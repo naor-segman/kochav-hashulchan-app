@@ -52,7 +52,7 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, meal
           {(g.count || 1) > 1 && <span className={base.gCountBadge}>+{(g.count || 1) - 1}</span>}
         </span>
         {/* The names were being stored and never shown. A pasted row
-            of "דניאל ישראל (אודליה,מיכאל,אריאל) 053…" parsed
+            of "ישראל ישראלי (מיכל,אורי,תמר) 052…" parsed
             correctly — companions and all — and then the list drew
             "+3" and nothing else, so the only way to find out whether
             the paste had understood anything was to open the edit
@@ -358,7 +358,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     const rows    = allRows.slice(0, slotsLeft);
     const skipped = allRows.length - rows.length;
     const newGuests = rows.map(r => ({
-      // "עמיר סגמן+1 (יובל סגמן)" is ONE row of TWO seats — count is the seats
+      // "ציון ציוני+1 (מיכל ציוני)" is ONE row of TWO seats — count is the seats
       // and companions the other names, exactly as the edit form stores them.
       // Hard-coding count: 1 here is what threw every "+1" in a pasted list
       // away, silently, along with the companion's name.
@@ -679,7 +679,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                 against the surrounding paragraph (bug class 7). */}
             <p className={styles.listAddHint}>
               שם אחד בכל שורה. הצורה שנקלטת הכי טוב:{" "}
-              <bdi className={styles.listAddSample}>דניאל ישראל (אודליה, מיכאל, אריאל) 0533307300</bdi>{" "}
+              <bdi className={styles.listAddSample}>ישראל ישראלי (מיכל, אורי, תמר) 052-1234567</bdi>{" "}
               — השם הראשי, מי שמצטרף אליו בסוגריים, והטלפון. תקבלו שורה אחת עם ארבעה
               מקומות וכל השמות. גם רשימה פשוטה של שמות בלבד עובדת, וגם "+1"; מה שלא
               יזוהה תוכלו לתקן במסך האישור לפני שמשהו נכנס. בחרו למטה לאיזה צד ולאיזו
@@ -700,7 +700,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               className={[base.input, styles.listAddTextarea].join(" ")}
               value={listText}
               onChange={e => setListText(e.target.value)}
-              placeholder={"דניאל ישראל (אודליה, מיכאל, אריאל) 0533307300\nשרה כהן, 050-1234567\nדוד לוי\nעמיר סגמן+1 (יובל סגמן)\n..."}
+              placeholder={"ישראל ישראלי (מיכל, אורי, תמר) 052-1234567\nשרה כהן, 054-7654321\nדוד לוי\nציון ציוני+1 (מיכל ציוני)\n..."}
               rows={6}
               autoFocus
               aria-label="הדביקו כאן את רשימת השמות"
@@ -820,7 +820,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           </Field>
           <Field label="טלפון" hint="לשליחת ההזמנה ואישור ההגעה בוואטסאפ">
             {/* As the RSVP form asks for it: a phone keyboard, written LTR. */}
-            <input className={base.input} value={form.phone} placeholder="050-0000000"
+            <input className={base.input} value={form.phone} placeholder="052-1234567"
               type="tel" inputMode="tel" dir="ltr" autoComplete="off"
               onChange={e => setF("phone", e.target.value)} />
           </Field>

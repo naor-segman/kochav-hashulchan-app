@@ -54,7 +54,7 @@ const renderCard = (el, url = "/events/local-wedding") => render(
 
 // 320 people in two rows — the price is per PERSON and rounds UP to the 350
 // step (₪399); to the nearest it would be the 300 step, ₪349.
-const WEDDING = { id: "local-wedding", cloudId: "cloud-wedding", name: "נאור ומיכל",
+const WEDDING = { id: "local-wedding", cloudId: "cloud-wedding", name: "ישראל ומיכל",
   guests: [{ id: "g1", count: 200 }, { id: "g2", count: 120 }] };
 
 beforeEach(() => {

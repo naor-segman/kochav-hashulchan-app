@@ -33,7 +33,7 @@ beforeEach(() => { sheets.length = 0; });
 describe("guest Excel export carries the companions (89)", () => {
   it("a column of companion names, filled for the family, empty for a single", async () => {
     const ev = normalizeEvent({ id: "e1", name: "x", type: "חתונה", guests: [
-      { id: "g1", name: "דניאל ישראל", count: 4, companions: ["אודליה", "מיכאל", "אריאל"], side: "bride" },
+      { id: "g1", name: "ישראל ישראלי", count: 4, companions: ["מיכל", "אורי", "תמר"], side: "bride" },
       { id: "g2", name: "רון", count: 1, side: "groom" },
     ] });
     render(<GuestManagerScreen activeEvent={ev} patchEvent={vi.fn()} go={vi.fn()} showToast={vi.fn()} />);
@@ -42,7 +42,7 @@ describe("guest Excel export carries the companions (89)", () => {
     const col = aoa[0].indexOf("שמות המלווים");
     expect(col).toBeGreaterThan(-1);
     const row = (name) => aoa.find(r => r[0] === name);
-    expect(row("דניאל ישראל")[col]).toBe("אודליה, מיכאל, אריאל");
+    expect(row("ישראל ישראלי")[col]).toBe("מיכל, אורי, תמר");
     expect(row("רון")[col]).toBe("");
     // The old columns kept their places.
     expect(aoa[0].slice(0, 8)).toEqual(["שם מלא", "טלפון", "צד", "קבוצה", "כמות", "מנה", "אישור הגעה", "הערות"]);

@@ -160,8 +160,8 @@ export function editImportRow(rows, id, patch, existingGuests = []) {
       }
     }
     // The names box is kept AS TYPED while the host types: splitting and
-    // trimming every keystroke ate the space in "יובל סגמן" the moment it was
-    // typed — "יובלסגמן" (fifth review 30.9).
+    // trimming every keystroke ate the space in "מיכל ציוני" the moment it was
+    // typed — "מיכלציוני" (fifth review 30.9).
     if (patch.companionsText !== undefined) next.companionsText = String(patch.companionsText);
     const compIn = patch.companionsText !== undefined ? next.companionsText.split(",") : patch.companions;
     if (compIn !== undefined) {

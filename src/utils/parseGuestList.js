@@ -120,7 +120,7 @@ const MAX_SEATS = 50;
  *
  * `expected` is the count declared by a "+N" when there was one. If the commas
  * alone already produced that many names we stop there and never touch the
- * spaces — "+1 (יובל סגמן)" is ONE companion with a surname, not two people.
+ * spaces — "+1 (מיכל ציוני)" is ONE companion with a surname, not two people.
  */
 // "בן/בת זוג", "בן זוג", "מלווה/ת" — ONE seat whose name the host does not know
 // yet. Its slash is not a separator: split on it, "+1 (בן/בת זוג)" became
@@ -159,10 +159,10 @@ function splitOnVav(part) {
 const PHONE_G = new RegExp(`${PHONE_RE.source}|${BARE_MOBILE_RE.source}`, "g");
 
 /**
- * One line, two people: "עמיר סגמן 0501234567 יובל סגמן 0521111111".
+ * One line, two people: "ציון ציוני 0501234567 מיכל ציוני 0521111111".
  *
  * It used to collapse into a single guest called
- * "עמיר סגמן יובל סגמן 0521111111" — one person invented, one person lost, and
+ * "ציון ציוני מיכל ציוני 0521111111" — one person invented, one person lost, and
  * a phone number printed as part of a name. Rejecting the line instead would
  * lose both of them just as silently, and the data is not actually ambiguous:
  * two complete Israeli numbers with a name beside each is two guests. So we

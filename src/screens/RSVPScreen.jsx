@@ -432,7 +432,7 @@ export default function RSVPScreen() {
                   type="tel"
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
-                  placeholder="050-0000000"
+                  placeholder="052-1234567"
                   dir="ltr"
                   autoComplete="tel"
                   disabled={submitting}

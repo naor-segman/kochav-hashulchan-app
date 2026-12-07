@@ -31,7 +31,7 @@ const MOCK = {
   name: "חתונת נועה וטל", type: "חתונה", date: "2026-09-15", venue: "בית על הים, תל אביב",
   brideName: "נועה", groomName: "טל",
   rsvpToken: "aaaaaaaa", giftToken: "cccccccc",
-  giftBitPhone: "050-1234567",
+  giftBitPhone: "052-1234567",
   site: {
     enabled: true, themeKey: "rose", heroEn: "OUR WEDDING DAY", coverPhoto: null,
     story: "אחרי שבע שנים, המון אהבה וכלב אחד — אנחנו מתחתנים. נשמח לחגוג איתכם.",
@@ -47,7 +47,7 @@ const MOCK = {
       { id: "1", q: "איך מגיעים לאירוע? יש חניה?", a: "חניה חינם בחניון שנקר 2, במרחק דקה." },
       { id: "2", q: "מתי צריך לאשר הגעה?", a: "מומלץ לאשר בהקדם כדי שנוכל לתכנן את ההושבה." },
     ],
-    contactPhone: "050-1234567",
+    contactPhone: "052-1234567",
     sections: { schedule: true, location: true, gift: true, blessings: true, faq: true },
   },
 };

@@ -82,12 +82,12 @@ check('guest screen no longer says משפחת האב', !/משפחת האב/.test
 
 // ── 2. Companion names in the guest list ────────────────────────────────────
 await load(seed({
-  guests: [{ id: 'g1', name: 'דניאל ישראל', side: 'bride', group: 'משפחה',
-             count: 4, phone: '0533307300',
-             companions: ['אודליה', 'מיכאל', 'אריאל'] }],
+  guests: [{ id: 'g1', name: 'ישראל ישראלי', side: 'bride', group: 'משפחה',
+             count: 4, phone: '0521234567',
+             companions: ['מיכל', 'אורי', 'תמר'] }],
 }), '/events/e1/guests');
 const listText = await p.textContent('body');
-for (const n of ['אודליה', 'מיכאל', 'אריאל']) {
+for (const n of ['מיכל', 'אורי', 'תמר']) {
   check('companion "' + n + '" is visible in the list', listText.includes(n));
 }
 
@@ -98,18 +98,18 @@ const wayBtn = await p.$('button:has-text("להדביק רשימה שכבר יש
 if (wayBtn) await wayBtn.click(); else check('paste chooser found', false);
 await p.waitForTimeout(500);
 const hint = await p.textContent('body');
-check('the hint shows the parenthesised format', /\(אודליה, מיכאל, אריאל\)/.test(hint));
+check('the hint shows the parenthesised format', /\(מיכל, אורי, תמר\)/.test(hint));
 
 const ta = await p.$('textarea');
 if (ta) {
-  await ta.fill('דניאל ישראל (אודליה, מיכאל, אריאל) 0533307300');
+  await ta.fill('ישראל ישראלי (מיכל, אורי, תמר) 052-1234567');
   await p.waitForTimeout(400);
   const reviewBtn = await p.$('button:has-text("בדקו")');
   if (reviewBtn) await reviewBtn.click(); else check('review button found', false);
   await p.waitForTimeout(600);
   const review = await p.textContent('body');
   check('review screen shows the companions before confirming',
-    ['אודליה', 'מיכאל', 'אריאל'].every(n => review.includes(n)));
+    ['מיכל', 'אורי', 'תמר'].every(n => review.includes(n)));
 
   // 'הוסיף' is a substring of 'להוסיף' — the loose match clicked the
   // add-manually chooser instead, which unmounts the review and drops it.
@@ -119,12 +119,12 @@ if (ta) {
   const ev2 = await readEvent();
   const g = (ev2.guests || [])[0];
   check('the pasted row stored 4 seats', g && g.count === 4, 'count=' + (g && g.count));
-  check('the pasted row stored the phone', g && g.phone === '0533307300', 'phone=' + (g && g.phone));
+  check('the pasted row stored the phone', g && g.phone === '0521234567', 'phone=' + (g && g.phone));
   check('the pasted row stored all three companions',
     g && (g.companions || []).length === 3, JSON.stringify(g && g.companions));
   const afterAdd = await p.textContent('body');
   check('and the names are visible in the list afterwards',
-    ['אודליה', 'מיכאל', 'אריאל'].every(n => afterAdd.includes(n)));
+    ['מיכל', 'אורי', 'תמר'].every(n => afterAdd.includes(n)));
 } else {
   check('paste textarea found', false);
 }

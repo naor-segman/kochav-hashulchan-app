@@ -181,7 +181,7 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast }
                   onChange={e => setForm(p => ({ ...p, contact: e.target.value }))} />
               </Field>
               <Field label="טלפון" hint="אופציונלי">
-                <input className={base.input} value={form.phone} placeholder="050-0000000"
+                <input className={base.input} value={form.phone} placeholder="052-1234567"
                   onChange={e => setForm(p => ({ ...p, phone: e.target.value }))} />
               </Field>
               <Field label="סטטוס">

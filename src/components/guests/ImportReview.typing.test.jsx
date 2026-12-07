@@ -5,8 +5,8 @@ import { render, screen, fireEvent } from "../../test/dom.js";
 import ImportReview from "./ImportReview.jsx";
 import { buildImportRows, readyImportRows } from "../../utils/importReview.js";
 
-/* Fifth review 30.9, measured in a browser: typing "יובל סגמן" into the names
- * box stored "יובלסגמן"; clearing the seats box to type 12 cut the names and
+/* Fifth review 30.9, measured in a browser: typing "מיכל ציוני" into the names
+ * box stored "מיכלציוני"; clearing the seats box to type 12 cut the names and
  * then read "112". */
 
 const store = { rows: null };   // what the screen last handed back
@@ -23,9 +23,9 @@ describe("the review step keeps what the host types", () => {
     const names = screen.getByDisplayValue("דנה, רון");
     // Keystroke by keystroke, each appended to what the box shows — as a
     // browser does.
-    for (const ch of ", יובל סגמן") type(names, names.value + ch);
-    expect(names.value).toBe("דנה, רון, יובל סגמן");
-    expect(readyImportRows(store.rows)[0].companions).toEqual(["דנה", "רון", "יובל סגמן"]);
+    for (const ch of ", מיכל ציוני") type(names, names.value + ch);
+    expect(names.value).toBe("דנה, רון, מיכל ציוני");
+    expect(readyImportRows(store.rows)[0].companions).toEqual(["דנה", "רון", "מיכל ציוני"]);
   });
 
   it("clearing the seats to type 12 keeps the names, and reads 12", () => {
