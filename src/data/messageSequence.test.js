@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "fs";
 import {
   MESSAGE_STAGES, stageByKey, audienceFor, reachable,
@@ -6,6 +6,10 @@ import {
   STAGE_LINKS, linkForStage,
 } from "./messageSequence.js";
 import { normalizeEvent, TOKEN_KEYS } from "../utils/eventHelpers.js";
+
+// These tests guard the album for the day it comes back, so they run with it
+// switched ON. The hidden state (172) is pinned in src/data/features.test.js.
+vi.mock("./features.js", () => ({ ALBUM_ENABLED: true }));
 
 const g = (id, extra = {}) => ({ id, name: id, phone: "0501234567", rsvp: "pending", ...extra });
 

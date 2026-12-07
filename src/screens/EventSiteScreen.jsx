@@ -11,6 +11,7 @@ import Icon from "../components/ui/Icon.jsx";
 import { COMPANY } from "../data/company.js";
 import { siteLocation } from "../utils/siteLocation.js";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
+import { ALBUM_ENABLED } from "../data/features.js";
 
 // Map a local (host-owned) event into the public-site shape, so the host can
 // preview drafts securely from inside the authenticated app.
@@ -31,7 +32,7 @@ const MOCK = {
   name: "חתונת נועה וטל", type: "חתונה", date: "2026-09-15", venue: "בית על הים, תל אביב",
   brideName: "נועה", groomName: "טל",
   rsvpToken: "aaaaaaaa", giftToken: "cccccccc",
-  giftBitPhone: "050-1234567",
+  giftBitPhone: "052-1234567",
   site: {
     enabled: true, themeKey: "rose", heroEn: "OUR WEDDING DAY", coverPhoto: null,
     story: "אחרי שבע שנים, המון אהבה וכלב אחד — אנחנו מתחתנים. נשמח לחגוג איתכם.",
@@ -47,7 +48,7 @@ const MOCK = {
       { id: "1", q: "איך מגיעים לאירוע? יש חניה?", a: "חניה חינם בחניון שנקר 2, במרחק דקה." },
       { id: "2", q: "מתי צריך לאשר הגעה?", a: "מומלץ לאשר בהקדם כדי שנוכל לתכנן את ההושבה." },
     ],
-    contactPhone: "050-1234567",
+    contactPhone: "052-1234567",
     sections: { schedule: true, location: true, gift: true, blessings: true, faq: true },
   },
 };
@@ -212,7 +213,7 @@ export default function EventSiteScreen({ localEvent }) {
   // Israel's today, not the device's: a guest abroad on the evening before is
   // already on the day in Israel (T5).
   const albumDays = daysUntilIsrael(ev.date);
-  const albumUrl = ev.albumToken && albumDays !== null && albumDays <= 0
+  const albumUrl = ALBUM_ENABLED && ev.albumToken && albumDays !== null && albumDays <= 0
     ? `/album/${ev.albumToken}` : null;
 
   const navItems = !visible ? [] : [

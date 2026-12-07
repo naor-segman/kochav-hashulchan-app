@@ -3,7 +3,7 @@ import Icon from "../components/ui/Icon.jsx";
 import { uid } from "../utils/uid.js";
 import {
   VENDOR_STATUSES, VENDOR_CATEGORIES, PAYMENT_STATUSES,
-  vendorStatus, vendorCategory, shownPayment, amountDue,
+  vendorStatus, vendorCategoryLabel, shownPayment, amountDue,
   parseAmount, vendorTotals,
 } from "../data/vendorConstants.js";
 import EmptyState from "../components/ui/EmptyState.jsx";
@@ -16,11 +16,14 @@ import base from "../styles/screenBase.module.css";
 import styles from "./VendorsScreen.module.css";
 
 const EMPTY = {
-  name: "", category: "venue", status: "lead",
+  name: "", category: "venue", categoryText: "", status: "lead",
   contact: "", phone: "", price: "", paid: "", payment: "none", note: "",
 };
 
 const ils = n => "₪" + Math.round(n).toLocaleString("he-IL");
+
+// The host's own word is kept only while "אחר" is the category.
+const ownCategory = f => (f.category === "other" ? (f.categoryText || "").trim() : "");
 
 export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast }) {
   const { confirm, dialog } = useConfirm();
@@ -60,14 +63,15 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast }
       // could move a vendor to "לא ממשיכים" any more (3.10). The form's status
       // is written only when the host changed it there.
       const { category, contact, phone, price, paid, payment, note } = form;
+      const categoryText = ownCategory(form);
       const statusChanged = form.status !== editBaseStatus;
       write(l => l.map(v => v.id === editId
-        ? { ...v, name, category, contact, phone, price, paid, payment, note,
+        ? { ...v, name, category, categoryText, contact, phone, price, paid, payment, note,
             ...(statusChanged ? { status: form.status } : {}) }
         : v));
       showToast("הספק עודכן ✓");
     } else {
-      write(l => [...l, { id: uid(), ...form, name }]);
+      write(l => [...l, { id: uid(), ...form, name, categoryText: ownCategory(form) }]);
       showToast("הספק נוסף ✓");
     }
     resetForm(); setEditId(null); setAdding(false);
@@ -170,18 +174,30 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast }
                   onKeyDown={e => { if (e.key === "Enter") save(); if (e.key === "Escape") setAdding(false); }} />
                 {nameErr && <p id="vendor-err-name" role="alert" className={base.fieldError}>{nameErr}</p>}
               </Field>
-              <Field label="קטגוריה">
-                <select className={base.select} value={form.category}
-                  onChange={e => setForm(p => ({ ...p, category: e.target.value }))}>
-                  {VENDOR_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-                </select>
-              </Field>
+              {/* One grid cell for the category and, under "אחר", the host's own
+                  word (168): a cell that comes and goes would reflow every pair
+                  below it. The box sits OUTSIDE the Field so "קטגוריה" keeps
+                  naming the select — a Field with two controls labels a group. */}
+              <div>
+                <Field label="קטגוריה">
+                  <select className={base.select} value={form.category}
+                    onChange={e => setForm(p => ({ ...p, category: e.target.value }))}>
+                    {VENDOR_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  </select>
+                </Field>
+                {form.category === "other" && (
+                  <input className={[base.input, styles.otherInput].join(" ")} value={form.categoryText}
+                    placeholder="מה הספק? למשל: קונדיטוריה"
+                    aria-label="סוג הספק (אחר)"
+                    onChange={e => setForm(p => ({ ...p, categoryText: e.target.value }))} />
+                )}
+              </div>
               <Field label="איש קשר" hint="אופציונלי">
                 <input className={base.input} value={form.contact}
                   onChange={e => setForm(p => ({ ...p, contact: e.target.value }))} />
               </Field>
               <Field label="טלפון" hint="אופציונלי">
-                <input className={base.input} value={form.phone} placeholder="050-0000000"
+                <input className={base.input} value={form.phone} placeholder="052-1234567"
                   onChange={e => setForm(p => ({ ...p, phone: e.target.value }))} />
               </Field>
               <Field label="סטטוס">
@@ -239,7 +255,7 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast }
                     <div className={styles.rowTop}>
                       <span className={styles.name}>{v.name}</span>
                       <span className={[styles.tag, styles["tone_" + st.tone]].join(" ")}>{st.label}</span>
-                      <span className={styles.cat}>{vendorCategory(v.category).label}</span>
+                      <span className={styles.cat}>{vendorCategoryLabel(v)}</span>
                     </div>
                     {(v.contact || v.phone) && (
                       <div className={styles.rowMeta}>

@@ -489,7 +489,7 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
                      * fetchRSVPResponses and already being written into the
                      * guest row — it was simply never shown here, so this
                      * screen said "מגיעים · 2" and dropped the fact that the
-                     * second one is ירדן. Reported after the first real
+                     * second one is מיכל. Reported after the first real
                      * end-to-end RSVP.
                      *
                      * This screen is the raw responses, and it is where the

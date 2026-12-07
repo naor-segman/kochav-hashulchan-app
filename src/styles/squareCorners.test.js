@@ -13,7 +13,7 @@ import { join } from "node:path";
  * frames on the home page draw real phones and laptops; admin is not touched. */
 const EXEMPT = [
   /^src\/admin\//,
-  /^src\/screens\/(EventSite|Invite|Announcement|RSVP|Album|Gift|GiftWall|Collab|SampleInvitation)Screen\.module\.css$/,
+  /^src\/screens\/(EventSite|Invite|Announcement|RSVP|Album|Gift|GiftWall|SampleInvitation)Screen\.module\.css$/,
   /^src\/components\/(guest|consent|marketing)\//,
   /^src\/components\/support\/SupportButton\.module\.css$/,
 ];

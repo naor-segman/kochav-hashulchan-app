@@ -218,7 +218,7 @@ export default function EntranceScreen({
   // The door link is a share link like any other: in guest mode the event has
   // no cloud row, so /entrance/<token> resolves to "הקישור אינו תקין" for the
   // greeter it was handed to.
-  const { guard, gate } = useShareGate();
+  const { guard, copyGuard, gate } = useShareGate();
   const { eventId, token } = useParams();
   const navigate = useNavigate();
   const isToken  = mode === "token";
@@ -1101,7 +1101,7 @@ export default function EntranceScreen({
                 לחפש אורח ולסמן הגעה — ורק את זה. מספרי טלפון, מתנות והוספת אורחים
                 לא נגישים דרכו.
               </p>
-              <code className={styles.linkUrl}>{`${window.location.origin}/entrance/${ev.tokens?.hostess || ""}`}</code>
+              <code className={styles.linkUrl} onCopy={copyGuard("הקישור לדיילת")}>{`${window.location.origin}/entrance/${ev.tokens?.hostess || ""}`}</code>
               <div className={styles.linkActions}>
                 <button
                   className={styles.linkCopy}

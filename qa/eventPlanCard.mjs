@@ -40,7 +40,7 @@ for (const w of [390, 1280]) {
   await p.goto(base + "/app", { waitUntil: "networkidle" });
   const id = await p.evaluate(() => {
     const id = crypto.randomUUID();
-    const ev = { id, name: "נאור ומיכל", type: "חתונה", date: "2027-05-20", venue: "אולמי X",
+    const ev = { id, name: "ישראל ומיכל", type: "חתונה", date: "2027-05-20", venue: "אולמי X",
                  // 8 rows × 40 = 320 people. One row of 320 is not a real list:
                  // normalizeEvent caps a row at 50, and read back as 50.
                  guests: Array.from({ length: 8 }, (_, i) => ({ id: "g" + i, name: "משפחה " + i, count: 40 })), tables: [], seating: {}, constraints: [], version: 1, updatedAt: Date.now() };

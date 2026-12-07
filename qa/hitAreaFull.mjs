@@ -85,11 +85,22 @@ await page.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
  *     box containing the other is nesting by design (the inner control wins
  *     the taps on it), not two neighbours fighting over an edge.
  */
-const small = [], overlap = [];
-for (const [name, path] of SCREENS) {
-  await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1100);
+/* A FIXED element (the WhatsApp support button) against a control that
+ * scrolls (7.12, 177). The pass reported "תמיכה בוואטסאפ" overlapping three
+ * controls — measured by hand, every one of them only in the middle of a
+ * scroll, with the page passing underneath a floating button; at the end of
+ * the page nothing was under it. Anything that scrolls passes under a
+ * floating button at SOME offset; the defect is a control that can NOT be
+ * scrolled clear of it. So such a pair is reported only when no offset on the
+ * screen showed that control clear — and a control the fixed element covers
+ * so completely that it could not be measured at all (it used to be skipped
+ * silently) counts as not clear. Both halves are proved by selfTest() below
+ * before any screen is read. */
+async function scan(name, open, small, overlap) {
+  await open();
   const best = new Map();   // control id → its best reading on this screen
+  const underFixed = new Map();   // control id → what was reported, while never seen clear
+  const clear = new Set();        // control ids seen at some offset with no fixed element on them
 
   // elementFromPoint is VIEWPORT-relative and returns null below the fold, so
   // the page is walked a screen at a time rather than measured in one pass.
@@ -135,7 +146,12 @@ for (const [name, path] of SCREENS) {
         .filter(({ r }) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight);
       const underSticky = (el, cx, cy) => sticky.some(({ s, r }) => !s.contains(el) &&
         cx + 22 > r.left && cx - 22 < r.right && cy + 22 > r.top && cy - 22 < r.bottom);
-      const out = { measured: [], overlap: [] };
+      const fixedOf = (el) => {
+        for (let n = el; n && n !== document.body; n = n.parentElement)
+          if (getComputedStyle(n).position === 'fixed') return n;
+        return null;
+      };
+      const out = { measured: [], overlap: [], fixedHits: [], buried: [] };
       const seen = [];
       for (const el of document.querySelectorAll('button, a[href], select, input[type=checkbox], input[type=radio]')) {
         const r = el.getBoundingClientRect();
@@ -144,6 +160,11 @@ for (const [name, path] of SCREENS) {
         if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue;
         const cs = getComputedStyle(el);
         if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
+        // Inside a CLOSED <details> a control keeps a box (29x34 for the site
+        // editor's FAQ delete buttons) while nothing is drawn. It used to fall
+        // out at "covered entirely" below; now that a fixed element on top of
+        // it is reported, it would be reported for being invisible (7.12).
+        if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
         // A checkbox inside a label IS the label as far as a finger is
         // concerned — tapping anywhere on the row toggles it. Measuring the
         // 16px box inside a 44px label is the box-measurement mistake again,
@@ -169,8 +190,16 @@ for (const [name, path] of SCREENS) {
           if (!m || Math.min(w.h, w.w) > Math.min(m.h, m.w)) m = w;
           if (m.h >= 43 && m.w >= 43) break;
         }
-        if (!m) continue;   // covered by something else entirely; not a size question
         if (!el.dataset.hitId) el.dataset.hitId = String(++window.__hitN);
+        if (!m) {
+          // Covered entirely. By a FIXED element, that is the defect this
+          // pass exists for — unless another offset shows it clear.
+          const over = document.elementFromPoint(cx, cy);
+          const f = over && fixedOf(over);
+          if (f && !f.contains(el)) out.buried.push({ id: el.dataset.hitId,
+            text: `"${(f.getAttribute('aria-label') || f.textContent || '').trim().slice(0, 30)}" covers "${(el.getAttribute('aria-label') || el.textContent || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 30)}"` });
+          continue;
+        }
         const label = (el.getAttribute('aria-label') || el.textContent || el.tagName)
           .trim().replace(/\s+/g, ' ').slice(0, 30);
         out.measured.push({ id: el.dataset.hitId, h: m.h, w: m.w,
@@ -179,12 +208,15 @@ for (const [name, path] of SCREENS) {
         // on top, so part of one control belongs to its neighbour. Not when one
         // BOX contains the other — that is a control drawn on a bigger one.
         const eff = { l: m.x - m.lft, r: m.x + m.rgt, t: m.y - m.up, b: m.y + m.down, label,
+                      id: el.dataset.hitId, fixed: !!fixedOf(el),
                       box: { l: r.left, r: r.right, t: r.top, b: r.bottom } };
         const inside = (a, b) => a.l >= b.l - 0.5 && a.r <= b.r + 0.5 && a.t >= b.t - 0.5 && a.b <= b.b + 0.5;
         for (const p of seen) {
           if (inside(eff.box, p.box) || inside(p.box, eff.box)) continue;
-          if (eff.l < p.r && eff.r > p.l && eff.t < p.b && eff.b > p.t)
-            out.overlap.push(`"${p.label}" ∩ "${eff.label}"`);
+          if (!(eff.l < p.r && eff.r > p.l && eff.t < p.b && eff.b > p.t)) continue;
+          const text = `"${p.label}" ∩ "${eff.label}"`;
+          if (p.fixed !== eff.fixed) out.fixedHits.push({ id: p.fixed ? eff.id : p.id, text });
+          else out.overlap.push(text);
         }
         seen.push(eff);
       }
@@ -195,10 +227,50 @@ for (const [name, path] of SCREENS) {
       if (!b0 || Math.min(m.h, m.w) > Math.min(b0.h, b0.w)) best.set(m.id, m);
     }
     for (const o of found.overlap) overlap.push(`${name.padEnd(12)} ${o}`);
+    const touched = new Set();
+    for (const h of [...found.fixedHits, ...found.buried]) {
+      touched.add(h.id);
+      if (!underFixed.has(h.id)) underFixed.set(h.id, h.text);
+    }
+    for (const m of found.measured) if (!touched.has(m.id)) clear.add(m.id);
   }
+  for (const [id, text] of underFixed) if (!clear.has(id)) overlap.push(`${name.padEnd(12)} ${text}`);
   // The walk steps whole pixels from a fractional centre and loses one at
   // each end, so a true 44 measures 43.
   for (const m of best.values()) if (m.h < 43 || m.w < 43) small.push(`${name.padEnd(12)} ${m.text}`);
+}
+
+/* The check above must still catch what it is for. Two synthetic pages: a
+ * control a floating button covers at the only offset there is (must be
+ * reported — once half-covered, once buried), and a control that scrolls
+ * under one and back out (must not be). */
+async function selfTest() {
+  const fab = `<button aria-label="צף" style="position:fixed;bottom:20px;left:20px;width:56px;height:56px;margin:0">צף</button>`;
+  const btn = (style, t) => `<button style="position:absolute;width:120px;height:48px;margin:0;${style}">${t}</button>`;
+  const pageOf = (h, body) => `<!doctype html><html dir="rtl"><body style="margin:0;height:${h}px;position:relative">${body}${fab}</body></html>`;
+  const cases = [
+    ['corner under it, no scroll', pageOf(844, btn('left:50px;bottom:60px', 'פינה')), true],
+    ['buried, no scroll',       pageOf(844, btn('left:12px;bottom:24px;width:60px', 'קבור')), true],
+    ['corner under it, scrolls clear', pageOf(3000, btn('left:50px;top:736px', 'עובר')), false],
+  ];
+  let ok = true;
+  for (const [label, html, expect] of cases) {
+    const S = [], O = [];
+    await scan('selftest', async () => { await page.setContent(html); await page.waitForTimeout(100); }, S, O);
+    const got = O.length > 0;
+    console.log(`self-test  ${got === expect ? 'PASS' : 'FAIL'}  ${label}: ${got ? 'reported' : 'not reported'}${O.length ? '  ' + O.join(' | ') : ''}`);
+    if (got !== expect) ok = false;
+  }
+  return ok;
+}
+
+const small = [], overlap = [];
+if (!(await selfTest())) { console.log('the check itself is broken — not reading any screen'); await b.close(); process.exit(2); }
+for (const [name, path] of SCREENS) {
+  await scan(name, async () => {
+    await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1100);
+  }, small, overlap);
 }
 await b.close();
 

@@ -42,7 +42,7 @@ const ROUTES = [
   ['/events/e1/seating', 'הושבה'], ['/events/e1/rsvps', 'אישורים'],
   ['/events/e1/collab', 'טבלה שיתופית'], ['/events/e1/site', 'אתר האירוע'],
   ['/events/e1/costs', 'תקציב'], ['/events/e1/tasks', 'משימות'],
-  ['/events/e1/announce', 'הזמנות'], ['/events/e1/vendors', 'ספקים'],
+  ['/events/e1/announce', 'יצירת הזמנה'], ['/events/e1/vendors', 'ספקים'],
   ['/events/e1/share', 'קישורים לאורחים'],
   ['/events/e1/messages', 'הודעות'], ['/events/e1/nametags', 'כרטיסי שם'],
   ['/events/e1/checkin', 'צ׳ק אין'], ['/account', 'חשבון'], ['/help', 'עזרה'],

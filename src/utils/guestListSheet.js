@@ -5,7 +5,7 @@ import { guestCompanionNames } from "./eventHelpers.js";
  *
  * Moved out of the screen so it can be tested without a download. What it
  * fixes (89): the export had no column for companion names. A list pasted as
- * "דניאל ישראל (אודליה, מיכאל, אריאל)" kept those names in the app — the list
+ * "ישראל ישראלי (מיכל, אורי, תמר)" kept those names in the app — the list
  * and the seating screen both show them — and the spreadsheet the host
  * downloaded "as a backup" had "4" in the count column and the three names
  * nowhere. Last column, so a sheet laid out by the old export keeps its columns

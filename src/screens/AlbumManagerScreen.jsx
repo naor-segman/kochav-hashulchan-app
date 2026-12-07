@@ -37,7 +37,7 @@ import styles from "./AlbumManagerScreen.module.css";
  * photo for privacy reasons needs to know that only delete does what they want.
  */
 export default function AlbumManagerScreen({ activeEvent: ev, showToast, go }) {
-  const { guard, gate } = useShareGate();
+  const { guard, copyGuard, gate } = useShareGate();
   // The guests' upload link lives here, on the album's own screen (owner,
   // 3.10). It used to sit inside the site editor's "עיצוב האתר" card, the
   // last place a host would look for where guests send photos.
@@ -143,7 +143,8 @@ export default function AlbumManagerScreen({ activeEvent: ev, showToast, go }) {
           </p>
           <div className={styles.shareRow}>
             <input className={[base.input, styles.shareInput].join(" ")} readOnly dir="ltr" value={albumUrl}
-              aria-label="הקישור לאלבום המשותף" onFocus={e => e.target.select()} />
+              aria-label="הקישור לאלבום המשותף" onFocus={e => e.target.select()}
+              onCopy={copyGuard("הקישור לאלבום")} />
             <button className={base.btnSm} onClick={copyAlbum}>העתיקו</button>
             <QrCode url={albumUrl} label="אלבום משותף" filename="qr-album" gate={run => guard("קוד ה-QR של האלבום", run)} />
           </div>

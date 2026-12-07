@@ -30,6 +30,7 @@
  * reorder is a deliberate edit in one place and the numbers on the screens
  * (`שלב N מתוך 5`) always have one source to agree with.
  * ──────────────────────────────────────────────────────────────────────────── */
+import { ALBUM_ENABLED } from "./features.js";
 
 export const BUILD_STEP_COUNT = 5;
 
@@ -65,7 +66,7 @@ export const AREAS = [
       { id: "tasks",    label: "משימות",      mark: "tasks",         hint: "מה נשאר לעשות ועד מתי" },
       { id: "costs",    label: "תקציב",       mark: "budget",        hint: "כמה תכננתם, כמה כבר שילמתם" },
       { id: "vendors",  label: "ספקים",       mark: "vendors",       hint: "אולם, צלם, די-ג׳יי — ומה סוכם" },
-      { id: "announce", label: "הזמנות",      mark: "announcements", hint: "שמרו את התאריך והזמנה דיגיטלית" },
+      { id: "announce", label: "יצירת הזמנה", mark: "announcements", hint: "שמרו את התאריך והזמנה דיגיטלית" },
       { id: "site",     label: "אתר האירוע",  mark: "site",          hint: "עמוד לאורחים עם כל הפרטים" },
       // Every public link the event has, in one place. They used to be a card
       // at the bottom of פרטי האירוע — a form about the host's own details —
@@ -94,7 +95,8 @@ export const AREAS = [
       // because that is when it fills: guests upload during the party and the
       // morning after. Until this there was no host screen at all — the only
       // way to see the photos was the same public link a guest opens.
-      { id: "album",    label: "אלבום משותף", short: "אלבום", mark: "album", hint: "התמונות שהאורחים העלו — להסתיר או למחוק" },
+      // Hidden, not deleted (172): src/data/features.js.
+      ...(ALBUM_ENABLED ? [{ id: "album", label: "אלבום משותף", short: "אלבום", mark: "album", hint: "התמונות שהאורחים העלו — להסתיר או למחוק" }] : []),
     ],
   },
 ];

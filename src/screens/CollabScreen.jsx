@@ -55,6 +55,11 @@ export default function CollabScreen() {
   // Rows whose last save failed — kept held so the poll can't revert them.
   const [failed, setFailed] = useState(() => new Set());
   const [deleteFailed, setDeleteFailed] = useState(null);   // the row's name, or null
+  // Rows folded down to their name line (owner, 7.12 — 155: "ברשימות ארוכות
+  // זה ממש ממש ארוך"). Per device, not shared: one relative folding the list
+  // must not fold it for the others. A row nobody folded — a new one, or one
+  // another relative just added — is open.
+  const [folded, setFolded] = useState(() => new Set());
   const [excelFailed, setExcelFailed]   = useState(false);
   const [me, setMe] = useState(() => { try { return localStorage.getItem("collab_me") || ""; } catch { return ""; } });
 
@@ -303,6 +308,14 @@ export default function CollabScreen() {
 
   const completeCount = rows.filter(isComplete).length;
 
+  const allFolded = rows.length > 0 && rows.every(r => folded.has(r.id));
+  const foldAll = () => setFolded(allFolded ? new Set() : new Set(rows.map(r => r.id)));
+  const foldRow = id => setFolded(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -352,13 +365,27 @@ export default function CollabScreen() {
             המחיקה של {deleteFailed} לא נשמרה — בדקו חיבור ונסו שוב.
           </p>
         )}
+        {rows.length > 1 && (
+          <button type="button" className={styles.foldAll} onClick={foldAll}>
+            <Icon name={allFolded ? "chevronDown" : "chevronUp"} size={16} />
+            {allFolded ? "פתחו את הפרטים של כולם" : "קפלו את הפרטים של כולם"}
+          </button>
+        )}
         <div className={styles.rowsList}>
           {rows.map(r => {
             const miss = collabRowMissing(r);
             const complete = miss.length === 0;
+            const isFolded = folded.has(r.id);
+            const seats = r.guests_count || 1;
+            const bodyId = `collab-row-${r.id}`;
             return (
               <div key={r.id} className={[styles.guestCard, complete ? styles.cardOk : styles.cardWarn].join(" ")}>
                 <div className={styles.cardTop}>
+                  <button type="button" className={styles.fold} onClick={() => foldRow(r.id)}
+                    aria-expanded={!isFolded} aria-controls={bodyId}
+                    aria-label={`הפרטים של ${r.name?.trim() || "השורה"}`}>
+                    <Icon name={isFolded ? "chevronDown" : "chevronUp"} size={16} />
+                  </button>
                   <input className={[styles.input, styles.nameInput].join(" ")} value={r.name || ""} placeholder="שם מלא" aria-label="שם מלא"
                     onChange={e => editRow(r.id, { name: e.target.value })} />
                   <button className={styles.del} onClick={() => removeRow(r.id)} aria-label="מחיקת שורה" title="מחיקה"><Icon name="close" size={14} /></button>
@@ -369,6 +396,20 @@ export default function CollabScreen() {
                   </p>
                 )}
 
+                {/* Folded, the row is its name, one line of what it holds,
+                    and whether it saved — enough to find someone in a long
+                    list without scrolling through every field. */}
+                {isFolded && (
+                  <p className={styles.foldedLine}>
+                    {[`${seats} ${seats === 1 ? "מקום" : "מקומות"}`,
+                      r.side ? sides[r.side] : "",
+                      r.guest_group || ""].filter(Boolean).join(" · ")}
+                  </p>
+                )}
+
+                {/* `hidden`, not unmounted: aria-controls keeps pointing at
+                    something, and nothing typed is lost by folding. */}
+                <div id={bodyId} className={styles.cardBody} hidden={isFolded}>
                 <input className={[styles.input, styles.phoneInput].join(" ")} value={r.phone || ""} placeholder="טלפון" aria-label="טלפון" dir="ltr" inputMode="tel"
                   onChange={e => editRow(r.id, { phone: e.target.value })} />
 
@@ -437,6 +478,7 @@ export default function CollabScreen() {
                   aria-label="הערות"
                   onChange={e => editRow(r.id, { notes: e.target.value })}
                 />
+                </div>
 
                 {complete
                   ? <div className={styles.rowOk}><Icon name="check" size={13} /> מלאה — מסונכרנת לרשימה</div>
@@ -446,7 +488,7 @@ export default function CollabScreen() {
                       {/* Never a scolding, always an instruction: the one case
                           where a person can be genuinely stuck is not knowing
                           the name, so say what to write. */}
-                      {missingCompanionSeats(r.companions, r.guests_count).length > 0 && (
+                      {!isFolded && missingCompanionSeats(r.companions, r.guests_count).length > 0 && (
                         <span className={styles.rowWarnHint}>{COMPANION_NAME_HINT}</span>
                       )}
                     </div>

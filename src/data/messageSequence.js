@@ -3,6 +3,7 @@ import { hasDefiniteArticle } from "../utils/hebrewPrefix.js";
 // screen building "/rsvp/" by hand while ShareLinksScreen built it from this
 // list is two copies of every guest-facing URL — bug class 6.
 import { SHARE_LINKS, shareUrl } from "../components/share/shareLinks.js";
+import { ALBUM_ENABLED } from "./features.js";
 
 /**
  * The message sequence a host actually sends.
@@ -97,7 +98,11 @@ export const MESSAGE_STAGES = [
     // are holding the photos, and the album had no door — ShareLinksScreen's own
     // comment calls it "a finished feature with no door on it". Same one-line
     // shape as above, so no album token means no dangling line.
-    body: "היי {{שם}} 💛\n\nתודה ענקית שהייתם איתנו ב{{אירוע}} — זה לא היה אותו דבר בלעדיכם!\n\nצילמתם? נשמח לתמונות:\n📸 {{קישור}}",
+    // With the album hidden (172) the message is the thank-you alone — no
+    // "send us photos" line pointing at a page that is not offered.
+    body: ALBUM_ENABLED
+      ? "היי {{שם}} 💛\n\nתודה ענקית שהייתם איתנו ב{{אירוע}} — זה לא היה אותו דבר בלעדיכם!\n\nצילמתם? נשמח לתמונות:\n📸 {{קישור}}"
+      : "היי {{שם}} 💛\n\nתודה ענקית שהייתם איתנו ב{{אירוע}} — זה לא היה אותו דבר בלעדיכם!",
   },
 ];
 
@@ -131,7 +136,7 @@ export const STAGE_LINKS = {
   reminder1:   ["rsvp"],
   reminder2:   ["rsvp"],
   details:     ["site"],
-  thanks:      ["album"],
+  thanks:      ALBUM_ENABLED ? ["album"] : [],
 };
 
 /**
@@ -151,7 +156,7 @@ function linkWorks(key, ev, stageKey) {
         && (stageKey !== "invitation" || (!!ann.invitation?.showRsvp && !!t.rsvp));
     case "site":        return !!t.invite && !!ev?.eventSite?.enabled;
     case "rsvp":        return !!t.rsvp;
-    case "album":       return !!t.album;
+    case "album":       return ALBUM_ENABLED && !!t.album;
     default:            return false;
   }
 }

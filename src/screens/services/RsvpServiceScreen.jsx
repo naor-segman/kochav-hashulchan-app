@@ -292,7 +292,7 @@ export default function RsvpServiceScreen({ user = null }) {
           <h2 className={styles.h2}>אין לכם זמן לשלוח? אנחנו שולחים.</h2>
           <p className={styles.howSub}>
             בלי לשבת על הטלפון ובלי לרדוף אחרי תשובות. המחיר לפי מספר המוזמנים,
-            ואפשר לראות אותו מראש <Link to="/pricing">בדף המחירים</Link>.
+            ואפשר לראות אותו מראש <Link to="/pricing" className={styles.inlineLink}>בדף המחירים</Link>.
           </p>
           <div className={styles.depthGrid}>
             {PAID.map(c => (

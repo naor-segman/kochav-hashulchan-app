@@ -24,7 +24,7 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
   // Sharing is the moment guest mode stops being free. A guest event has no
   // cloud row, so the link resolves to nothing for everyone it is sent to —
   // withholding it is honest; showing it and letting it be copied is not.
-  const { guard, gate } = useShareGate();
+  const { guard, copyGuard, gate } = useShareGate();
   const [rows, setRows] = useState([]);
   const [loadState, setLoadState] = useState("loading"); // loading | ready | offline
 
@@ -124,7 +124,8 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
             בלי הרשמה ובלי סיסמה — וכל שורה שהושלמה מופיעה ברשימת האורחים שלכם מיד:
           </p>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input className={base.input} readOnly value={collabLink} dir="ltr" aria-label="קישור לטבלה השיתופית" />
+            <input className={base.input} readOnly value={collabLink} dir="ltr" aria-label="קישור לטבלה השיתופית"
+              onCopy={copyGuard("הקישור לטבלה השיתופית")} />
             <button className={base.btnSm} onClick={() => guard("הקישור לטבלה השיתופית", async () => {
               try { await navigator.clipboard.writeText(collabLink); showToast("הקישור הועתק ✓"); }
               catch { showToast("העתיקו ידנית", "err"); }

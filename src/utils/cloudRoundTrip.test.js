@@ -46,7 +46,7 @@ const MAXIMAL = {
   celebrantName: "עידו",
   organizationName: "חברת אלפא",
   contactName: "רותי",
-  ownerName: "נאור",
+  ownerName: "ישראל",
   noShowPct: 7,
   guests: [
     { id: "g1", name: "טל שוורץ", side: "bride", group: "משפחה", count: 3,

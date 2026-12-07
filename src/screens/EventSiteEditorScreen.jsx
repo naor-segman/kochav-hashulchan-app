@@ -53,7 +53,7 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
   // Sharing is the moment guest mode stops being free. A guest event has no
   // cloud row, so the link resolves to nothing for everyone it is sent to —
   // withholding it is honest; showing it and letting it be copied is not.
-  const { guard, gate } = useShareGate();
+  const { guard, copyGuard, gate } = useShareGate();
   // null = preview closed. Otherwise the device frame width to render in.
   const [previewDevice, setPreviewDevice] = useState(null);
   const site = ev.eventSite;
@@ -255,7 +255,8 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
           </button>
         </div>
         <div data-tour="site.link" className={styles.shareRow}>
-          <input className={[base.input, styles.shareInput].join(" ")} readOnly value={siteUrl} dir="ltr" aria-label="קישור לאתר האירוע" />
+          <input className={[base.input, styles.shareInput].join(" ")} readOnly value={siteUrl} dir="ltr" aria-label="קישור לאתר האירוע"
+            onCopy={copyGuard("הקישור לאתר האירוע")} />
           <button className={base.btnSm} onClick={() => guard("הקישור לאתר האירוע", copyLink)}>{copied ? "הועתק ✓" : "העתיקו"}</button>
           <button
             className={[base.btnSm, previewDevice ? "" : base.btnGhost].filter(Boolean).join(" ")}
@@ -599,13 +600,13 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
       <div className={base.card}>
         <SectionLabel>הודעה אישית ויצירת קשר</SectionLabel>
         <Fold label="ההודעה והטלפון">
-        <Field label="הודעה אישית מכם (אופציונלי)" hint='תוצג לאורח אחרי אישור ההגעה. למשל: "היי, כאן נאור וירדן — כיף שאתם באים לחגוג איתנו!"'>
+        <Field label="הודעה אישית מכם (אופציונלי)" hint='תוצג לאורח אחרי אישור ההגעה. למשל: "היי, כאן ישראל ומיכל — כיף שאתם באים לחגוג איתנו!"'>
           <textarea className={base.textarea} rows={2} value={site.rsvpMessage}
             placeholder="כמה מילים חמות מכם לאורחים…"
             onChange={e => set({ rsvpMessage: e.target.value })} />
         </Field>
         <Field label="טלפון לוואטסאפ (אופציונלי)" hint="אורחים יוכלו לפנות אליכם ישירות מהאתר">
-          <input className={base.input} value={site.contactPhone} placeholder="050-1234567" inputMode="tel"
+          <input className={base.input} value={site.contactPhone} placeholder="052-1234567" inputMode="tel"
             onChange={e => set({ contactPhone: e.target.value })} />
         </Field>
         </Fold>

@@ -107,3 +107,15 @@ describe("vendorTotals.remaining is the sum of what each row says is owed", () =
     expect(vendorTotals(vendors).remaining).toBe(4000);
   });
 });
+
+describe("vendorCategoryLabel (168)", async () => {
+  const { vendorCategoryLabel } = await import("./vendorConstants.js");
+  it("אחר shows the host's own word; empty falls back to אחר", () => {
+    expect(vendorCategoryLabel({ category: "other", categoryText: " קונדיטוריה " })).toBe("קונדיטוריה");
+    expect(vendorCategoryLabel({ category: "other", categoryText: "  " })).toBe("אחר");
+    expect(vendorCategoryLabel({ category: "other" })).toBe("אחר");
+  });
+  it("a listed category ignores any leftover word", () => {
+    expect(vendorCategoryLabel({ category: "music", categoryText: "מגנטים" })).toBe("מוזיקה / DJ");
+  });
+});

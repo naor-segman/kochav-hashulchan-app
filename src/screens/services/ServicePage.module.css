@@ -499,3 +499,8 @@
 @media (prefers-reduced-motion: reduce) {
   .depthCard { transition: none; }
 }
+
+/* A link inside a sentence (177). Its box is one line of text, 20px — a thumb
+   on a phone misses it. Vertical padding on an INLINE box grows what a tap
+   can hit without moving a single line of the paragraph. */
+.inlineLink { padding-block: 12px; }

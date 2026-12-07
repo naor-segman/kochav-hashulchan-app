@@ -30,7 +30,7 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
   // Sharing is the moment guest mode stops being free. A guest event has no
   // cloud row, so the link resolves to nothing for everyone it is sent to —
   // withholding it is honest; showing it and letting it be copied is not.
-  const { guard, gate } = useShareGate();
+  const { guard, copyGuard, gate } = useShareGate();
   const [kind, setKind] = useState("saveTheDate");
   const [preview, setPreview] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -148,7 +148,8 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
 
         {token ? (
           <div className={styles.shareRow}>
-            <input className={[base.input, styles.shareInput].join(" ")} readOnly value={url} dir="ltr" aria-label="קישור לדף" />
+            <input className={[base.input, styles.shareInput].join(" ")} readOnly value={url} dir="ltr" aria-label="קישור לדף"
+              onCopy={copyGuard("קישור ההזמנה")} />
             <button className={base.btnSm} onClick={copy}>{copied ? "הועתק ✓" : "העתיקו"}</button>
             <QrCode url={url} label={meta.label} filename={`${meta.label}.png`} gate={run => guard("קוד ה-QR של הדף", run)} />
           </div>
