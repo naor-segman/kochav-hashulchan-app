@@ -309,3 +309,6 @@
     margin-inline: 7px;
   }
 }
+
+/* 168 — the free-text box under "אחר", inside the category's own cell. */
+.otherInput { margin-top: 6px; }

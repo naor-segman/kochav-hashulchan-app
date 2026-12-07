@@ -47,3 +47,26 @@ describe("VendorsScreen — editing a vendor's status", () => {
     expect(state().vendors[0]).toMatchObject({ name: "צלם אירועים", status: "booked" });
   });
 });
+
+describe("VendorsScreen — \"אחר\" with the host's own word (168)", () => {
+  it("the box appears only under אחר, and the word is saved and shown on the row", () => {
+    const state = mount();
+    fireEvent.click(screen.getByRole("button", { name: "עריכה" }));
+    expect(screen.queryByLabelText("סוג הספק (אחר)")).toBeNull();
+    fireEvent.change(screen.getByLabelText("קטגוריה"), { target: { value: "other" } });
+    fireEvent.change(screen.getByLabelText("סוג הספק (אחר)"), { target: { value: "  קונדיטוריה " } });
+    fireEvent.click(screen.getByRole("button", { name: /שמרו/ }));
+    expect(state().vendors[0]).toMatchObject({ category: "other", categoryText: "קונדיטוריה" });
+    expect(screen.getByText("קונדיטוריה")).toBeTruthy();
+  });
+
+  it("switching back to a listed category drops the word", () => {
+    const state = mount();
+    fireEvent.click(screen.getByRole("button", { name: "עריכה" }));
+    fireEvent.change(screen.getByLabelText("קטגוריה"), { target: { value: "other" } });
+    fireEvent.change(screen.getByLabelText("סוג הספק (אחר)"), { target: { value: "מגנטים" } });
+    fireEvent.change(screen.getByLabelText("קטגוריה"), { target: { value: "music" } });
+    fireEvent.click(screen.getByRole("button", { name: /שמרו/ }));
+    expect(state().vendors[0]).toMatchObject({ category: "music", categoryText: "" });
+  });
+});

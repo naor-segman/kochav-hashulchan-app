@@ -68,6 +68,16 @@ export const VENDOR_CATEGORIES = [
 export const vendorCategory = v =>
   VENDOR_CATEGORIES.find(c => c.value === v) || VENDOR_CATEGORIES.at(-1);
 
+/** The category as the host should read it. "אחר" carries the host's own
+ *  word for it — "קונדיטוריה", "מגנטים" — when one was typed (owner, 7.12 —
+ *  168); the free text is ignored for any listed category, so switching back
+ *  from "אחר" cannot leave a stale word on the row. */
+export function vendorCategoryLabel(v) {
+  const c = vendorCategory(v?.category);
+  const own = typeof v?.categoryText === "string" ? v.categoryText.trim() : "";
+  return c.value === "other" && own ? own : c.label;
+}
+
 /** Money helper — tolerant of "12,000", "₪12000" and empty. */
 export function parseAmount(v) {
   if (typeof v === "number") return Number.isFinite(v) ? v : 0;
