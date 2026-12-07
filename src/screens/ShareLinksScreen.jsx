@@ -140,11 +140,11 @@ export default function ShareLinksScreen({ activeEvent: ev, go, showToast }) {
         <SectionLabel>איפה עורכים את מה שמאחורי הקישור</SectionLabel>
         <p className={[base.fieldHint, base.fieldHintSep].join(" ")}>
           הכתובת נשארת אותה כתובת גם אחרי שמשנים את התוכן. את ההזמנה ואת דף שמירת
-          התאריך עורכים במסך ההזמנות; את מה שהאורח רואה באתר — במסך אתר האירוע.
+          התאריך עורכים במסך יצירת ההזמנה; את מה שהאורח רואה באתר — במסך אתר האירוע.
         </p>
         <div className={styles.jumpRow}>
           <button className={[base.btnSm, base.btnGhost].join(" ")} type="button" onClick={() => go("announce")}>
-            להזמנות <Icon name="arrowLeft" size={13} />
+            ליצירת הזמנה <Icon name="arrowLeft" size={13} />
           </button>
           <button className={[base.btnSm, base.btnGhost].join(" ")} type="button" onClick={() => go("site")}>
             לאתר האירוע <Icon name="arrowLeft" size={13} />

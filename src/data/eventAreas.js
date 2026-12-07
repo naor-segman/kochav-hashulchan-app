@@ -65,7 +65,7 @@ export const AREAS = [
       { id: "tasks",    label: "משימות",      mark: "tasks",         hint: "מה נשאר לעשות ועד מתי" },
       { id: "costs",    label: "תקציב",       mark: "budget",        hint: "כמה תכננתם, כמה כבר שילמתם" },
       { id: "vendors",  label: "ספקים",       mark: "vendors",       hint: "אולם, צלם, די-ג׳יי — ומה סוכם" },
-      { id: "announce", label: "הזמנות",      mark: "announcements", hint: "שמרו את התאריך והזמנה דיגיטלית" },
+      { id: "announce", label: "יצירת הזמנה", mark: "announcements", hint: "שמרו את התאריך והזמנה דיגיטלית" },
       { id: "site",     label: "אתר האירוע",  mark: "site",          hint: "עמוד לאורחים עם כל הפרטים" },
       // Every public link the event has, in one place. They used to be a card
       // at the bottom of פרטי האירוע — a form about the host's own details —
