@@ -11,6 +11,7 @@ import Icon from "../components/ui/Icon.jsx";
 import { COMPANY } from "../data/company.js";
 import { siteLocation } from "../utils/siteLocation.js";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
+import { ALBUM_ENABLED } from "../data/features.js";
 
 // Map a local (host-owned) event into the public-site shape, so the host can
 // preview drafts securely from inside the authenticated app.
@@ -212,7 +213,7 @@ export default function EventSiteScreen({ localEvent }) {
   // Israel's today, not the device's: a guest abroad on the evening before is
   // already on the day in Israel (T5).
   const albumDays = daysUntilIsrael(ev.date);
-  const albumUrl = ev.albumToken && albumDays !== null && albumDays <= 0
+  const albumUrl = ALBUM_ENABLED && ev.albumToken && albumDays !== null && albumDays <= 0
     ? `/album/${ev.albumToken}` : null;
 
   const navItems = !visible ? [] : [

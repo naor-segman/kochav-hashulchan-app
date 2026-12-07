@@ -66,6 +66,7 @@
 
 import { getPlanLimits } from "../admin/lib/planConfig.js";
 import { PACKAGES, FREE_PACKAGE, GUESTS_MIN, priceFor, formatShekel } from "./pricingCurve.js";
+import { ALBUM_ENABLED } from "./features.js";
 
 /* ── 5.10: the per-guest model (WORKPLAN 136/139) ────────────────────────────
  * Free · "בלי הפתעות" · "עד התשובה האחרונה", the two paid ones priced by the
@@ -173,7 +174,7 @@ export const PLANS = [
           // the declaration, the blessing and the projected wall, and that is
           // all this line may claim.
           "הצהרת מתנה וברכה מהאורח, וקיר ברכות שמוקרן על מסך באולם — בלי סכומים",
-          "אלבום משותף — האורחים מעלים תמונות לקישור אחד",
+          ...(ALBUM_ENABLED ? ["אלבום משותף — האורחים מעלים תמונות לקישור אחד"] : []),
         ],
       },
       {

@@ -44,6 +44,7 @@ const ResetPasswordScreen = lazy(() => import("./screens/ResetPasswordScreen.jsx
 const AccountScreen      = lazy(() => import("./screens/AccountScreen.jsx"));
 const AuthCallbackScreen = lazy(() => import("./screens/AuthCallbackScreen.jsx"));
 import { useStorageWarnings } from "./hooks/useStorageWarnings.js";
+import { ALBUM_ENABLED } from "./data/features.js";
 // Lazy-load the entire admin subtree — Supabase and admin screens never
 // appear in the customer-facing initial bundle.
 // Heavy authenticated screens. SeatingScreen alone drags in @dnd-kit, and a
@@ -188,7 +189,10 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
         <Route path="vendors"     element={<Suspense fallback={<Loading />}><VendorsScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
         <Route path="messages"    element={<Suspense fallback={<Loading />}><MessagesScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
         <Route path="nametags"    element={<Suspense fallback={<Loading />}><NameTagsScreen activeEvent={activeEvent} /></Suspense>} />
-        <Route path="album"       element={<Suspense fallback={<Loading />}><AlbumManagerScreen activeEvent={activeEvent} showToast={showToast} go={go} /></Suspense>} />
+        {/* Hidden, not deleted (172): an old bookmark lands on the event, not on a screen that is not offered. */}
+        <Route path="album"       element={ALBUM_ENABLED
+          ? <Suspense fallback={<Loading />}><AlbumManagerScreen activeEvent={activeEvent} showToast={showToast} go={go} /></Suspense>
+          : <Navigate to=".." relative="path" replace />} />
         {/* The event's front page. This used to redirect to `setup`, which is
             why opening an event dropped a first-time host straight into a form
             with no idea what the other thirteen screens were for. */}

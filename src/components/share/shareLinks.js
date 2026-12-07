@@ -17,6 +17,7 @@
  * these ride the SAME `invite` token — the announcements deliberately reuse it,
  * so adding them needed no migration and no new public RPC.
  * ──────────────────────────────────────────────────────────────────────────── */
+import { ALBUM_ENABLED } from "../../data/features.js";
 
 export const SHARE_GROUPS = [
   {
@@ -78,6 +79,8 @@ export const SHARE_GROUPS = [
         // that still promised the guest a payment route that is not there.
         say: "האורח משאיר לכם ברכה ומצהיר על סכום. המתנה עצמה עוברת ביום האירוע.",
       },
+      // Hidden, not deleted (172): src/data/features.js.
+      ...(ALBUM_ENABLED ? [
       {
         // Orphaned until now: `album` was in TOKEN_KEYS, it had a route, it had
         // fetchAlbumPhotos/uploadAlbumPhoto and its own storage bucket, and
@@ -91,6 +94,7 @@ export const SHARE_GROUPS = [
         mark: "album",
         say: "האורחים מעלים את התמונות שהם צילמו, והכל נאסף למקום אחד במקום להסתובב בין עשרים צ׳אטים.",
       },
+      ] : []),
     ],
   },
   {

@@ -1,7 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "fs";
 import { SHARE_GROUPS, SHARE_LINKS, shareUrl } from "./shareLinks.js";
 import { TOKEN_KEYS } from "../../utils/eventHelpers.js";
+
+// These tests guard the album for the day it comes back, so they run with it
+// switched ON. The hidden state (172) is pinned in src/data/features.test.js.
+vi.mock("../../data/features.js", () => ({ ALBUM_ENABLED: true }));
 
 // ── The door test ─────────────────────────────────────────────────────────────
 //

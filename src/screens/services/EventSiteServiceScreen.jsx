@@ -5,6 +5,7 @@ import { serviceById } from "../../data/services.js";
 import styles from "./ServicePage.module.css";
 import { useHashScroll } from "../../hooks/useHashScroll.js";
 import ProductShot from "../../components/marketing/ProductShot.jsx";
+import { ALBUM_ENABLED } from "../../data/features.js";
 
 /**
  * Service page 2 of 6 — אתר לאירוע והזמנה דיגיטלית. Checklist 87.
@@ -239,8 +240,9 @@ export default function EventSiteServiceScreen({ user = null }) {
             <div className={styles.depthCard}>
               <h3 className={styles.depthTitle}>מה ששולחים לכולם</h3>
               <p className={styles.depthBody}>
-                שמרו את התאריך, ההזמנה, כרטיס ההזמנה, אתר האירוע, אישור ההגעה,
-                המתנה והאלבום. שבעה קישורים, כל אחד נפתח בטלפון בלי הרשמה.
+                {ALBUM_ENABLED
+                  ? "שמרו את התאריך, ההזמנה, כרטיס ההזמנה, אתר האירוע, אישור ההגעה, המתנה והאלבום. שבעה קישורים, כל אחד נפתח בטלפון בלי הרשמה."
+                  : "שמרו את התאריך, ההזמנה, כרטיס ההזמנה, אתר האירוע, אישור ההגעה והמתנה. שישה קישורים, כל אחד נפתח בטלפון בלי הרשמה."}
               </p>
             </div>
             <div className={styles.depthCard}>
@@ -260,8 +262,8 @@ export default function EventSiteServiceScreen({ user = null }) {
         </div>
       </section>
 
-      {/* ── Album ── */}
-      <section className={styles.friction}>
+      {/* ── Album ── hidden, not deleted (172): src/data/features.js */}
+      {ALBUM_ENABLED && <section className={styles.friction}>
         <div className={styles.sectionInner}>
           <h2 className={styles.h2}>ואחרי הערב, כל התמונות במקום אחד</h2>
           <p className={styles.howSub}>
@@ -286,7 +288,7 @@ export default function EventSiteServiceScreen({ user = null }) {
             אותה לפני. שלחו אותו למי שהייתם מזמינים לחתונה.
           </p>
         </div>
-      </section>
+      </section>}
 
       {/* ── Close ── */}
       <section className={styles.close}>
