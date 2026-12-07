@@ -63,8 +63,11 @@ export default function ShareGateDialog({ what, onClose }) {
 
         <div className={styles.body}>
           <p className={styles.line}>
+            {/* `what` is a whole noun phrase at every caller ("הקישור לאלבום",
+                "קוד ה-QR של הדף", "ההודעה לאורחים"). Prefixed with "הקישור ל"
+                it read "הקישור להקישור לאלבום" — found 7.12 while wiring 149. */}
             {what
-              ? `הקישור ל${what} נפתח אצל האורחים מהשרת שלנו.`
+              ? `מה ששולחים לאורחים, כמו ${what}, נפתח אצלם מהשרת שלנו.`
               : "קישורי השיתוף נפתחים אצל האורחים מהשרת שלנו."}
             {" "}האירוע הזה נוצר בלי חשבון, ולכן הוא קיים רק בדפדפן הזה — הקישור פשוט לא ייפתח אצל מי שתשלחו לו.
           </p>

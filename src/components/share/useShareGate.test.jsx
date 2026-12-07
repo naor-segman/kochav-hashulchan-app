@@ -34,7 +34,9 @@ describe("copying a link field by hand (149)", () => {
     render(<MemoryRouter><Field /></MemoryRouter>);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(copyWentThrough()).toBe(false);
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("alertdialog").textContent).toContain("כמו הקישור לאתר האירוע,");
+    // The dialog used to prefix "הקישור ל" to a phrase that already said it.
+    expect(screen.getByRole("alertdialog").textContent).not.toContain("הקישור להקישור");
   });
 
   it("with an account: the copy goes through and nothing opens", () => {
