@@ -93,7 +93,10 @@ src/
 Hebrew, short and precise — not long explanations. **Never start work without his
 approval** (3.10: "שים לב שאתה לא עובד על כלום בלי אישור שלי!") — **except
 findings**: "את כל הממצאים אתה יכול לטפל בהם אתה לא צריך אותי" (3.10). Merge only
-when he says so. "תחשוב לפני שאתה ממליץ": one considered recommendation, not a
+when he says so. **Run Supabase migrations yourself** through the Supabase
+tools — do not paste them for him to run (8.12: "תעשה את המיגרציה בעצמך למה
+אתה כל פעם מבקש ממני"). Check the live function/table first, apply, then
+verify the result and the grants. "תחשוב לפני שאתה ממליץ": one considered recommendation, not a
 changing list of options. Never ask for passwords, keys or IDs in chat.
 
 **One person builds this.** Address them in the singular in Hebrew. There is no

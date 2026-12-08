@@ -1,11 +1,17 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Icon from "../components/ui/Icon.jsx";
 import { guestSeatNames } from "../utils/eventHelpers.js";
 import { bigLabel, bigLabelTier } from "../utils/tableCardLabel.js";
 import { seatsOf } from "../utils/arrival.js";
 import { tableLabel } from "../components/seating/tableLabel.js";
 import { fitTentNames } from "../utils/tentNames.js";
+import { compressImage, blobToDataUrl } from "../utils/imageCompress.js";
+import { uploadSitePhoto, deleteSitePhoto } from "../utils/sitePhotos.js";
 import { NAME_TAG_SIZES } from "../data/nameTagSizes.js";
+import {
+  CARD_TEMPLATES, CARD_INKS, CARD_FONTS, CARD_REF, SIZE_PRESETS, SIZE_LIMITS, LOGO_MODES,
+  normalizeCardDesign, cardSize, presetOf, pageFit, cardScale, cmLabel,
+} from "../data/cardDesign.js";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
@@ -34,56 +40,133 @@ import styles from "./NameTagsScreen.module.css";
  *
  * Nothing was removed. Place cards (one per SEAT — a couple needs two), wearable
  * name tags and small stickers are all still here.
+ *
+ * ── 171: the host's design and sizes ────────────────────────────────────────
+ * A template (frame + font + ink), a line of their own, a logo or background
+ * image, and a size per kind in centimetres (data/cardDesign.js). The preview
+ * is the PAGES, drawn to scale: every length on a card is `n * var(--mm)`,
+ * where --mm is a page-width fraction on screen and 1mm in print — so what the
+ * host sees is what the printer lays out, and a name that would not fit is
+ * shrunk on the preview first (useFitText) and prints at that size.
  */
 
-/* perPage is print geometry (the @media print block of
-   NameTagsScreen.module.css). The table lives in data/nameTagSizes.js so the
-   event-day service page quotes the same numbers instead of a copy. */
+/* perPage is print geometry — data/cardDesign.js pageFit, from the size the
+   host chose. The default sizes are NAME_TAG_SIZES (the event-day service
+   page quotes those numbers). */
 const SIZES = NAME_TAG_SIZES;
 
-// bigLabel/bigLabelTier moved to utils/tableCardLabel.js — they are pure, and
-// the size a label is set at is now the thing that decides whether the card
-// prints or is clipped, so it is tested rather than eyeballed.
-
-/* Written out rather than composed as `styles["tentBig_" + tier]`, so
-   qa/cssmod.mjs can see all four class names and tell us when one is renamed
-   away — a computed lookup returns undefined silently and the card prints at
-   the default size. */
-const BIG_TIER = {
-  xl: styles.tentBig_xl,
-  lg: styles.tentBig_lg,
-  md: styles.tentBig_md,
-  sm: styles.tentBig_sm,
+const FRAME = {
+  none: null,
+  double: styles.frame_double,
+  bar: styles.frame_bar,
+  corners: styles.frame_corners,
 };
 
+const chunk = (list, n) => {
+  const out = [];
+  for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
+  return out;
+};
+
+/**
+ * Shrinks a card's own text until it fits its box — a long name on a small
+ * sticker, a big table name on a narrow tent. Measured on the preview, which
+ * is the print layout at scale, and kept as --fit so the paper matches.
+ */
+function useFitText(rootRef, deps) {
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    const run = () => {
+      for (const el of root.querySelectorAll("[data-fit]")) {
+        let f = 1;
+        el.style.setProperty("--fit", "1");
+        while (f > 0.55 && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
+          f = Math.round((f - 0.05) * 100) / 100;
+          el.style.setProperty("--fit", String(f));
+        }
+      }
+    };
+    run();
+    // A face that arrives late changes every width; measure again when it does.
+    let live = true;
+    document.fonts?.ready?.then(() => { if (live) run(); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+}
+
+/** The frame and background a card carries — the same for every kind. */
+function CardDecor({ design }) {
+  const frame = FRAME[CARD_TEMPLATES.find(t => t.key === design.template)?.frame];
+  return (
+    <>
+      {design.logo && design.logoMode === "bg" && (
+        <img className={styles.logoBg} src={design.logo} alt="" />
+      )}
+      {frame && <span className={[styles.frame, frame].join(" ")} aria-hidden="true" />}
+    </>
+  );
+}
+
+/** The host's own line and top logo, above a card's content. */
+function CardHead({ design }) {
+  return (
+    <>
+      {design.logo && design.logoMode === "top" && (
+        <img className={styles.logoTop} src={design.logo} alt="" />
+      )}
+      {design.topLine && <span className={styles.topLine}>{design.topLine}</span>}
+    </>
+  );
+}
+
 /** One side of the tent. Both sides are identical; only one is rotated. */
-function TentFace({ card, showNames, flip = false }) {
+function TentFace({ card, showNames, design, flip = false }) {
   const { shown, more, size } = card.fit;
   const dense = showNames && size === "sm";
   return (
     <div className={[styles.tentFace, flip ? styles.tentFaceFlip : "", dense ? styles.tentFaceDense : ""].filter(Boolean).join(" ")}>
-      <span className={[styles.tentBig, BIG_TIER[card.tier] || BIG_TIER.xl].join(" ")}>
-        {card.big}
-      </span>
-      {card.full !== card.big && <span className={styles.tentFull}>{card.full}</span>}
-      {/* Fitted to the face: a smaller size first, then "ועוד N" — never a
-          list that silently loses its tail (סב35b). */}
-      {showNames && shown.length > 0 && (
-        <span className={[styles.tentNames, dense ? styles.tentNamesSm : ""].filter(Boolean).join(" ")}>
-          {[...shown, ...(more > 0 ? [`ועוד ${more}`] : [])].join(" · ")}
+      <CardDecor design={design} />
+      <div className={styles.faceBody} data-fit="">
+        <CardHead design={design} />
+        <span className={styles.tentBig} style={{ "--fs-big": card.bigMm }}>
+          {card.big}
         </span>
-      )}
+        {card.full !== card.big && <span className={styles.tentFull}>{card.full}</span>}
+        {/* Fitted to the face: a smaller size first, then "ועוד N" — never a
+            list that silently loses its tail (סב35b). */}
+        {showNames && shown.length > 0 && (
+          <span className={[styles.tentNames, dense ? styles.tentNamesSm : ""].filter(Boolean).join(" ")}>
+            {[...shown, ...(more > 0 ? [`ועוד ${more}`] : [])].join(" · ")}
+          </span>
+        )}
+      </div>
     </div>
   );
 }
 
-export default function NameTagsScreen({ activeEvent: ev }) {
+export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast }) {
   const [size, setSize]           = useState("table");
   const [scope, setScope]         = useState("seated");
   const [showTable, setShowTable] = useState(true);
   const [showNames, setShowNames] = useState(true);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [logoErr, setLogoErr]     = useState(null);
+  const [logoBusy, setLogoBusy]   = useState(false);
+  const fileRef = useRef(null);
+  const sheetRef = useRef(null);
+
+  const design = useMemo(() => normalizeCardDesign(ev.cardDesign), [ev.cardDesign]);
+  const setDesign = patch => patchEvent?.(e => ({ ...e, cardDesign: { ...normalizeCardDesign(e.cardDesign), ...patch } }));
 
   const isTableMode = size === "table";
+  const dims  = cardSize(design, size);
+  const fit   = pageFit(size, dims);
+  const scale = cardScale(size, dims);
+  const ref   = CARD_REF[size];
+  const preset = presetOf(size, dims);
+
   const tableOf = useCallback(id => ev.tables?.find(t => t.id === id), [ev.tables]);
 
   // ── Per-seat cards (place cards / tags / stickers) ─────────────────────────
@@ -109,6 +192,13 @@ export default function NameTagsScreen({ activeEvent: ev }) {
   }, [ev.guests, ev.seating, scope, tableOf]);
 
   // ── Table cards ────────────────────────────────────────────────────────────
+  // How much text a face holds against the measured A4 face: the area at the
+  // card's own type size, less what a top logo or the host's line takes.
+  const tentDims = cardSize(design, "table");
+  const tentScale = cardScale("table", tentDims);
+  const room = (tentDims.w / CARD_REF.table.w / tentScale) * (tentDims.h / CARD_REF.table.h / tentScale)
+    * (design.logo && design.logoMode === "top" ? 0.7 : 1) * (design.topLine ? 0.9 : 1);
+
   const tableCards = useMemo(() => {
     const active = (ev.guests || []).filter(g => g.rsvp !== "declined");
     return (ev.tables || [])
@@ -123,23 +213,77 @@ export default function NameTagsScreen({ activeEvent: ev }) {
           big,
           // How large that label may be set — a number gets the whole card, a
           // name gets the size that keeps it on one line and leaves the guests
-          // their room. See utils/tableCardLabel.js.
-          tier: bigLabelTier(big),
+          // their room. See utils/tableCardLabel.js; scaled to the card.
+          bigMm: CARD_REF.table.big[bigLabelTier(big)] * tentScale,
           full: tableLabel(t),
           seats: rows.reduce((s, g) => s + seatsOf(g), 0),
           names,
-          fit: fitTentNames(names),
+          fit: fitTentNames(names, room),
         };
       })
       // An empty table gets no card: it is a card someone has to carry, fold
       // and place for a table nobody is sitting at.
       .filter(c => scope === "all" || c.seats > 0)
       .sort((a, b) => a.full.localeCompare(b.full, "he", { numeric: true }));
-  }, [ev.tables, ev.guests, ev.seating, scope]);
+  }, [ev.tables, ev.guests, ev.seating, scope, tentScale, room]);
 
-  const cards    = isTableMode ? tableCards : seatCards;
-  const sizeMeta = SIZES.find(s => s.key === size);
-  const pages    = Math.ceil(cards.length / sizeMeta.perPage) || 0;
+  const cards = isTableMode ? tableCards : seatCards;
+  const pages = chunk(cards, fit.perPage);
+
+  useFitText(sheetRef, [cards, design, size, dims.w, dims.h, showNames, showTable]);
+
+  const ink  = CARD_INKS.find(i => i.key === design.ink)?.hex;
+  const font = CARD_FONTS.find(f => f.key === design.font)?.stack;
+  const sheetVars = {
+    "--w": dims.w, "--h": dims.h, "--ph": fit.printedH, "--cols": fit.cols, "--s": scale,
+    "--ink": ink, "--card-font": font, "--logo-op": design.logoOpacity,
+    "--fs-top": ref.top * scale,
+    ...(isTableMode
+      ? { "--fs-full": ref.full * scale, "--fs-names": ref.names * scale, "--fs-names-sm": ref.namesSm * scale }
+      : { "--fs-name": ref.name * scale, "--fs-table": ref.table * scale }),
+  };
+
+  // ── Size ───────────────────────────────────────────────────────────────────
+  const setDims = d => setDesign({ sizes: { ...design.sizes, [size]: d } });
+  const pickPreset = p => { setCustomOpen(false); setDims({ w: p.w, h: p.h }); };
+  const maxH = SIZE_LIMITS.maxH(size);
+  const setCm = (axis, v) => {
+    const mm = Math.round(Number(v) * 10);
+    if (!Number.isFinite(mm) || mm <= 0) return;
+    const lo = axis === "w" ? SIZE_LIMITS.minW : SIZE_LIMITS.minH;
+    const hi = axis === "w" ? SIZE_LIMITS.maxW : maxH;
+    setDims({ ...dims, [axis]: Math.min(hi, Math.max(lo, mm)) });
+  };
+
+  // ── Logo / background ──────────────────────────────────────────────────────
+  // Same path as the event site's photos: the cloud folder of a synced event,
+  // the bytes themselves for an event that has no cloud row yet.
+  const onLogo = async file => {
+    setLogoErr(null);
+    if (!file || !file.type.startsWith("image/")) { setLogoErr("יש לבחור קובץ תמונה"); return; }
+    setLogoBusy(true);
+    try {
+      const prev = design.logo;
+      // A background spans a whole card on paper, so it keeps more pixels
+      // than a screen photo; PNG transparency survives as WebP.
+      const { blob, ext } = await compressImage(file, 1600, 0.85);
+      let src, failed = null;
+      if (!ev.cloudId) src = await blobToDataUrl(blob);
+      else {
+        try { src = await uploadSitePhoto(ev.cloudId, blob, ext); }
+        catch (e) { src = await blobToDataUrl(blob); failed = e?.message || String(e); }
+      }
+      setDesign({ logo: src });
+      deleteSitePhoto(prev);
+      if (failed) setLogoErr(`התמונה נשמרה על המכשיר הזה בלבד — ההעלאה לענן נכשלה: ${failed}`);
+      else showToast?.("התמונה נוספה לכרטיסים ✓");
+    } catch {
+      setLogoErr("שגיאה בעיבוד התמונה");
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+  const removeLogo = () => { deleteSitePhoto(design.logo); setDesign({ logo: null }); };
 
   return (
     <div className={[base.page, styles.root].join(" ")}>
@@ -147,128 +291,264 @@ export default function NameTagsScreen({ activeEvent: ev }) {
         <PageHeader
           title="כרטיסי שולחן ותגי שם"
           mark="nameTags"
-          sub="הדפסה ישירה מהדפדפן — בלי תוכנה נוספת."
+          sub="מעצבים פעם אחת, בוחרים גודל, ומדפיסים ישר מהדפדפן."
         />
-
-        <div className={base.card}>
-          <SectionLabel>מה מדפיסים</SectionLabel>
-
-          {/* A wrapper per option group: the guided tour (124) lights the label
-              AND its options — tagging the label alone lit a 19px line. */}
-          <div data-tour="nametags.size">
-            <p className={base.fieldHint}>גודל</p>
-            <div className={styles.opts}>
-              {SIZES.map(s => (
-                <button
-                  key={s.key}
-                  className={[styles.opt, size === s.key ? styles.optOn : ""].filter(Boolean).join(" ")}
-                  onClick={() => setSize(s.key)}
-                  aria-pressed={size === s.key}
-                >
-                  <b>{s.label}</b>
-                  <span>{s.note}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div data-tour="nametags.scope">
-            <p className={base.fieldHint} style={{ marginTop: 14 }}>למי</p>
-            <div className={styles.opts}>
-              {(isTableMode
-                ? [
-                  ["seated", "שולחנות מאוישים", "רק שולחנות שיושבים בהם"],
-                  ["all",    "כל השולחנות",     "כולל שולחנות ריקים"],
-                ]
-                : [
-                  ["seated",    "רק משובצים", "מי שכבר יש לו שולחן"],
-                  ["confirmed", "רק שאישרו",  "כולל מי שעדיין לא שובץ"],
-                  ["all",       "כל האורחים", "חוץ ממי שסירב"],
-                ]
-              ).map(([v, l, note]) => (
-                <button
-                  key={v}
-                  className={[styles.opt, scope === v ? styles.optOn : ""].filter(Boolean).join(" ")}
-                  onClick={() => setScope(v)}
-                  aria-pressed={scope === v}
-                >
-                  <b>{l}</b><span>{note}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {isTableMode ? (
-            <>
-              <label className={styles.check}>
-                <input type="checkbox" checked={showNames} onChange={e => setShowNames(e.target.checked)} />
-                <span>הציגו את שמות היושבים מתחת למספר</span>
-              </label>
-              <p data-tour="nametags.fold" className={styles.foldNote}>
-                <Icon name="cards" size={15} /> כל כרטיס מודפס כפול — קפלו על הקו המקווקו
-                והכרטיס עומד לבד, קריא משני הצדדים.
-              </p>
-            </>
-          ) : (
-            <label className={styles.check}>
-              <input type="checkbox" checked={showTable} onChange={e => setShowTable(e.target.checked)} />
-              <span>הציגו מספר שולחן על הכרטיס</span>
-            </label>
-          )}
-
-          <div data-tour="nametags.print" className={styles.actions}>
-            <button className={base.btnPrimary} onClick={() => window.print()} disabled={cards.length === 0}>
-              <Icon name="print" /> הדפיסו {cards.length} {isTableMode ? "כרטיסי שולחן" : "כרטיסים"}
-            </button>
-            <span className={styles.count}>
-              {/* Exact now for every size — the place-card line said "בערך". */}
-              {`${sizeMeta.perPage} בעמוד · ${pages === 1 ? "דף אחד" : pages + " דפים"}`}
-            </span>
-          </div>
-
-          {cards.length === 0 && (
-            <EmptyState
-              mark="nameTags"
-              illustration="placecard"
-              title={isTableMode ? "אין שולחנות להדפסה" : "אין כרטיסים להדפסה"}
-              text={isTableMode
-                ? "הגדירו שולחנות ושבצו אליהם אורחים, או בחרו “כל השולחנות”."
-                : "בחרו קהל אחר, או שבצו אורחים לשולחנות תחילה."}
-            />
-          )}
-        </div>
-
-        {cards.length > 0 && <p className={styles.previewNote}>תצוגה מקדימה של ההדפסה:</p>}
       </div>
 
-      {/* The print surface. On screen it renders as a preview; @media print
-          hides everything else and lays these out on the page. */}
-      {cards.length > 0 && isTableMode && (
-        <div data-tour="nametags.preview" className={[styles.sheet, styles.sheet_table].join(" ")}>
-          {tableCards.map(c => (
-            <div key={c.key} className={styles.tent}>
-              {/* Upper half, upside-down: once folded it faces the other side of
-                  the table. Two halves, one sheet, one fold. */}
-              <TentFace card={c} showNames={showNames} flip />
-              <div className={styles.tentFold} aria-hidden="true" />
-              <TentFace card={c} showNames={showNames} />
-            </div>
-          ))}
-        </div>
-      )}
+      <div className={styles.layout}>
+        <div className={[styles.screenOnly, styles.controls].join(" ")}>
+          <div className={base.card}>
+            <SectionLabel>מה מדפיסים</SectionLabel>
 
-      {cards.length > 0 && !isTableMode && (
-        <div data-tour="nametags.preview" className={[styles.sheet, styles["sheet_" + size]].join(" ")}>
-          {seatCards.map(c => (
-            <div key={c.key} className={styles.card}>
-              <span className={styles.cardName}>{c.name}</span>
-              {showTable && c.table && (
-                <span className={styles.cardTable}>{c.table}</span>
+            {/* A wrapper per option group: the guided tour (124) lights the label
+                AND its options — tagging the label alone lit a 19px line. */}
+            <div data-tour="nametags.size">
+              <p className={base.fieldHint}>סוג</p>
+              <div className={styles.opts}>
+                {SIZES.map(s => (
+                  <button
+                    key={s.key}
+                    className={[styles.opt, size === s.key ? styles.optOn : ""].filter(Boolean).join(" ")}
+                    onClick={() => { setSize(s.key); setCustomOpen(false); }}
+                    aria-pressed={size === s.key}
+                  >
+                    <b>{s.label}</b>
+                    <span>{s.note}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div data-tour="nametags.dims">
+              <p className={[base.fieldHint, styles.groupGap].join(" ")}>גודל {isTableMode ? "(כל צד של הכרטיס המקופל)" : ""}</p>
+              <div className={styles.chips} role="group" aria-label="גודל הכרטיס">
+                {SIZE_PRESETS[size].map(p => (
+                  <button key={p.key} type="button" aria-pressed={!customOpen && preset === p.key}
+                    className={[styles.chip, !customOpen && preset === p.key ? styles.chipOn : ""].filter(Boolean).join(" ")}
+                    onClick={() => pickPreset(p)}>
+                    {p.label} <small>{cmLabel(p)}</small>
+                  </button>
+                ))}
+                <button type="button" aria-pressed={customOpen || preset === "custom"}
+                  className={[styles.chip, customOpen || preset === "custom" ? styles.chipOn : ""].filter(Boolean).join(" ")}
+                  onClick={() => setCustomOpen(true)}>
+                  מידה אישית{preset === "custom" ? <small>{cmLabel(dims)}</small> : null}
+                </button>
+              </div>
+              {(customOpen || preset === "custom") && (
+                <div className={styles.custom}>
+                  <label className={styles.cmField}>
+                    <span>רוחב</span>
+                    <input className={base.input} type="number" inputMode="decimal" step="0.1"
+                      min={SIZE_LIMITS.minW / 10} max={SIZE_LIMITS.maxW / 10}
+                      defaultValue={dims.w / 10} key={`w-${size}-${dims.w}`}
+                      onBlur={e => setCm("w", e.target.value)}
+                      onKeyDown={e => { if (e.key === "Enter") setCm("w", e.target.value); }} />
+                    <span>ס״מ</span>
+                  </label>
+                  <label className={styles.cmField}>
+                    <span>גובה</span>
+                    <input className={base.input} type="number" inputMode="decimal" step="0.1"
+                      min={SIZE_LIMITS.minH / 10} max={maxH / 10}
+                      defaultValue={dims.h / 10} key={`h-${size}-${dims.h}`}
+                      onBlur={e => setCm("h", e.target.value)}
+                      onKeyDown={e => { if (e.key === "Enter") setCm("h", e.target.value); }} />
+                    <span>ס״מ</span>
+                  </label>
+                  <p className={base.fieldHint}>
+                    עד {SIZE_LIMITS.maxW / 10} על {maxH / 10} ס״מ{isTableMode ? " — הכרטיס מודפס כפול לקיפול" : ""}.
+                  </p>
+                </div>
               )}
             </div>
-          ))}
+
+            <div data-tour="nametags.scope">
+              <p className={[base.fieldHint, styles.groupGap].join(" ")}>למי</p>
+              <div className={styles.opts}>
+                {(isTableMode
+                  ? [
+                    ["seated", "שולחנות מאוישים", "רק שולחנות שיושבים בהם"],
+                    ["all",    "כל השולחנות",     "כולל שולחנות ריקים"],
+                  ]
+                  : [
+                    ["seated",    "רק משובצים", "מי שכבר יש לו שולחן"],
+                    ["confirmed", "רק שאישרו",  "כולל מי שעדיין לא שובץ"],
+                    ["all",       "כל האורחים", "חוץ ממי שסירב"],
+                  ]
+                ).map(([v, l, note]) => (
+                  <button
+                    key={v}
+                    className={[styles.opt, scope === v ? styles.optOn : ""].filter(Boolean).join(" ")}
+                    onClick={() => setScope(v)}
+                    aria-pressed={scope === v}
+                  >
+                    <b>{l}</b><span>{note}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {isTableMode ? (
+              <>
+                <label className={styles.check}>
+                  <input type="checkbox" checked={showNames} onChange={e => setShowNames(e.target.checked)} />
+                  <span>הציגו את שמות היושבים מתחת למספר</span>
+                </label>
+                <p data-tour="nametags.fold" className={styles.foldNote}>
+                  <Icon name="cards" size={15} /> כל כרטיס מודפס כפול — קפלו על הקו המקווקו
+                  והכרטיס עומד לבד, קריא משני הצדדים.
+                </p>
+              </>
+            ) : (
+              <label className={styles.check}>
+                <input type="checkbox" checked={showTable} onChange={e => setShowTable(e.target.checked)} />
+                <span>הציגו מספר שולחן על הכרטיס</span>
+              </label>
+            )}
+
+            <div data-tour="nametags.print" className={styles.actions}>
+              <button className={base.btnPrimary} onClick={() => window.print()} disabled={cards.length === 0}>
+                <Icon name="print" /> הדפיסו {cards.length} {isTableMode ? "כרטיסי שולחן" : "כרטיסים"}
+              </button>
+              <span className={styles.count}>
+                {/* Exact for every size — the place-card line said "בערך". */}
+                {`${fit.perPage} בעמוד · ${pages.length === 1 ? "דף אחד" : pages.length + " דפים"}`}
+              </span>
+            </div>
+
+            {cards.length === 0 && (
+              <EmptyState
+                mark="nameTags"
+                illustration="placecard"
+                title={isTableMode ? "אין שולחנות להדפסה" : "אין כרטיסים להדפסה"}
+                text={isTableMode
+                  ? "הגדירו שולחנות ושבצו אליהם אורחים, או בחרו “כל השולחנות”."
+                  : "בחרו קהל אחר, או שבצו אורחים לשולחנות תחילה."}
+              />
+            )}
+          </div>
+
+          {/* 171 — one design for every kind of card. */}
+          <div className={base.card} data-tour="nametags.design">
+            <SectionLabel>עיצוב</SectionLabel>
+
+            <p className={base.fieldHint}>תבנית</p>
+            <div className={styles.templates} role="group" aria-label="תבנית">
+              {CARD_TEMPLATES.map(t => (
+                <button key={t.key} type="button" aria-pressed={design.template === t.key}
+                  className={[styles.tpl, design.template === t.key ? styles.tplOn : ""].filter(Boolean).join(" ")}
+                  onClick={() => setDesign({ template: t.key, font: t.font, ink: t.ink })}>
+                  <span className={styles.tplSample}
+                    style={{ "--ink": CARD_INKS.find(i => i.key === t.ink)?.hex, "--card-font": CARD_FONTS.find(f => f.key === t.font)?.stack }}>
+                    {FRAME[t.frame] && <span className={[styles.frame, FRAME[t.frame]].join(" ")} aria-hidden="true" />}
+                    <span className={styles.tplWord}>12</span>
+                  </span>
+                  <b>{t.label}</b>
+                </button>
+              ))}
+            </div>
+
+            <p className={[base.fieldHint, styles.groupGap].join(" ")}>צבע</p>
+            <div className={styles.inks} role="group" aria-label="צבע">
+              {CARD_INKS.map(i => (
+                <button key={i.key} type="button" aria-pressed={design.ink === i.key} aria-label={i.label} title={i.label}
+                  className={[styles.ink, design.ink === i.key ? styles.inkOn : ""].filter(Boolean).join(" ")}
+                  style={{ "--swatch": i.hex }}
+                  onClick={() => setDesign({ ink: i.key })} />
+              ))}
+            </div>
+
+            <div className={[base.grid2, styles.groupGap].join(" ")}>
+              <label className={styles.field}>
+                <span className={base.fieldHint}>גופן</span>
+                <select className={base.select} value={design.font} onChange={e => setDesign({ font: e.target.value })}>
+                  {CARD_FONTS.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+                </select>
+              </label>
+              <label className={styles.field}>
+                <span className={base.fieldHint}>שורה משלכם (אופציונלי)</span>
+                <input className={base.input} value={design.topLine} maxLength={60}
+                  placeholder={ev.name ? `למשל: ${ev.name}` : "למשל: החתונה של דנה ויוסי"}
+                  onChange={e => setDesign({ topLine: e.target.value })} />
+              </label>
+            </div>
+
+            <p className={[base.fieldHint, styles.groupGap].join(" ")}>לוגו או תמונת רקע</p>
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" hidden
+              onChange={e => { if (e.target.files[0]) onLogo(e.target.files[0]); e.target.value = ""; }} />
+            <div className={styles.logoRow}>
+              {design.logo && <img className={styles.logoThumb} src={design.logo} alt="התמונה שנבחרה" />}
+              <button type="button" className={base.btnSecondary} disabled={logoBusy} onClick={() => fileRef.current?.click()}>
+                {logoBusy ? "מעלה…" : design.logo ? "החליפו תמונה" : "העלו לוגו או תמונה"}
+              </button>
+              {design.logo && (
+                <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={removeLogo}>הסירו</button>
+              )}
+            </div>
+            {logoErr && <p role="alert" className={base.fieldError}>{logoErr}</p>}
+            {design.logo && (
+              <>
+                <div className={[base.seg, styles.groupGap].join(" ")} role="group" aria-label="איפה התמונה">
+                  {LOGO_MODES.map(m => (
+                    <button key={m.key} type="button" aria-pressed={design.logoMode === m.key}
+                      className={[base.segBtn, design.logoMode === m.key ? base.segActive : ""].filter(Boolean).join(" ")}
+                      onClick={() => setDesign({ logoMode: m.key })}>{m.label}</button>
+                  ))}
+                </div>
+                {design.logoMode === "bg" && (
+                  <label className={[styles.field, styles.groupGap].join(" ")}>
+                    <span className={base.fieldHint}>כמה חזקה התמונה — חלשה יותר, הטקסט קריא יותר</span>
+                    <input type="range" min="0.1" max="1" step="0.05" value={design.logoOpacity}
+                      onChange={e => setDesign({ logoOpacity: Number(e.target.value) })} />
+                  </label>
+                )}
+              </>
+            )}
+          </div>
         </div>
-      )}
+
+        {/* The print surface: the pages, to scale. On screen a preview; in
+            print everything else is hidden and each page is a sheet. */}
+        {cards.length > 0 && (
+          <div className={styles.previewCol}>
+            <p className={[styles.previewNote, styles.screenOnly].join(" ")}>
+              כך ייצאו הדפים — {cmLabel(dims)} לכרטיס, {fit.perPage} בעמוד A4:
+            </p>
+            <div className={styles.pagesScroll}>
+              <div className={styles.pagesBox}>
+                <div ref={sheetRef} data-tour="nametags.preview" data-print-preview=""
+                  className={[styles.sheet, styles["sheet_" + size]].join(" ")}
+                  style={sheetVars}>
+                  {pages.map((page, pi) => (
+                    <div key={pi} className={styles.page} data-page="">
+                      {isTableMode
+                        ? page.map(c => (
+                          <div key={c.key} className={styles.tent}>
+                            {/* Upper half, upside-down: once folded it faces the
+                                other side of the table. Two halves, one fold. */}
+                            <TentFace card={c} showNames={showNames} design={design} flip />
+                            <div className={styles.tentFold} aria-hidden="true" />
+                            <TentFace card={c} showNames={showNames} design={design} />
+                          </div>
+                        ))
+                        : page.map(c => (
+                          <div key={c.key} className={styles.card}>
+                            <CardDecor design={design} />
+                            <div className={styles.faceBody} data-fit="">
+                              <CardHead design={design} />
+                              <span className={styles.cardName}>{c.name}</span>
+                              {showTable && c.table && <span className={styles.cardTable}>{c.table}</span>}
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

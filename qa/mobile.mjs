@@ -106,7 +106,11 @@ for (const [route, label] of ROUTES) {
       const fs = parseFloat(cs.fontSize);
       const text = (el.childNodes.length &&
         [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()));
-      if (text && fs && fs < 11) out.tiny.push(`${seen(el)} ${fs}px`);
+      // A print preview drawn to scale (171, name cards) is a picture of a
+      // sheet of paper, not interface text: at 390px an A4 page is 340px wide
+      // and its 4mm names are 8px by definition. Pinch-zoom reads it; the
+      // paper is what has to be legible, and qa/ the PDF check measures that.
+      if (text && fs && fs < 11 && !el.closest('[data-print-preview]')) out.tiny.push(`${seen(el)} ${fs}px`);
 
       // The EFFECTIVE hit area, not the box. A control can stay 22px tall and
       // still be comfortably tappable if a pseudo-element extends its target,

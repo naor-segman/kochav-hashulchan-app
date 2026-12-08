@@ -22,3 +22,10 @@
 .later { background: transparent; color: var(--text2); border: 2px solid transparent; }
 .later:hover { color: var(--text); }
 .save:focus-visible, .later:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Chrome, not the deliverable: it printed above the first sheet of name cards
+   and the seating printout, and pushed a card onto an extra page (found 8.12,
+   printing 171 to PDF). Same rule as the shell's own bars. */
+@media print {
+  .bar { display: none !important; }
+}

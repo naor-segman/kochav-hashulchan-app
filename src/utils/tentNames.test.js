@@ -65,3 +65,14 @@ describe("no CSS module declares an unnamed @page", () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe("fitTentNames — room (171)", () => {
+  const names = [...Array(30)].map((_, i) => "אורח מספר " + i);
+  it("half the room fits fewer names, double fits more, 1 is unchanged", () => {
+    const one = fitTentNames(names), half = fitTentNames(names, 0.5), dbl = fitTentNames(names, 2);
+    expect(fitTentNames(names, 1)).toEqual(one);
+    expect(half.shown.length).toBeLessThan(one.shown.length);
+    expect(dbl.shown.length).toBeGreaterThan(one.shown.length);
+    for (const r of [one, half, dbl]) expect(r.shown.length + r.more).toBe(30);
+  });
+});

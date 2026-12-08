@@ -255,3 +255,10 @@ describe("postponeToYmd", () => {
     }
   });
 });
+
+describe("eventPhotoUrls — the printed cards' logo (171)", () => {
+  it("is collected with the rest, and a base64 one is not", () => {
+    expect(eventPhotoUrls(ev({ cardDesign: { logo: URL_A } }))).toEqual([URL_A]);
+    expect(eventPhotoUrls(ev({ cardDesign: { logo: "data:image/png;base64,AA" } }))).toEqual([]);
+  });
+});

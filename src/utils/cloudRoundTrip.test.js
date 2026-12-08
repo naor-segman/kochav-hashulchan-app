@@ -92,6 +92,10 @@ const MAXIMAL = {
   giftPayboxLink: "https://payboxapp.page.link/abc",
   tokens: { rsvp: "TK-rsvp", album: "TK-album", invite: "TK-invite",
             gift: "TK-gift", hostess: "TK-hostess", collab: "TK-collab" },
+  // 171 — every key away from DEFAULT_CARD_DESIGN.
+  cardDesign: { template: "modern", font: "rubik", ink: "navy", topLine: "החתונה של דנה ויוסי",
+                sizes: { card: { w: 85, h: 55 }, table: { w: 148, h: 105 } },
+                logo: "data:image/png;base64,LOGO", logoMode: "bg", logoOpacity: 0.4 },
   eventSite: {
     // Every boolean here is the OPPOSITE of its default, or dropping it would
     // pass unnoticed.

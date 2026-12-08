@@ -29,12 +29,17 @@ const textLength = (names) =>
 
 /**
  * @param {string[]} names  every seat's name, already in print order
+ * @param {number} [room=1]  171: how much more (or less) text the face holds
+ *   than the measured A4 face — a card of another size, or one with a logo
+ *   on it. The budgets scale by it.
  * @returns {{ shown: string[], more: number, size: "lg"|"sm" }}
  */
-export function fitTentNames(names) {
+export function fitTentNames(names, room = 1) {
   const list = Array.isArray(names) ? names.filter(Boolean) : [];
-  if (textLength(list) <= TENT_NAMES_BUDGET.lg) return { shown: list, more: 0, size: "lg" };
-  if (textLength(list) <= TENT_NAMES_BUDGET.sm) return { shown: list, more: 0, size: "sm" };
+  const r = Number.isFinite(room) && room > 0 ? room : 1;
+  const budget = { lg: Math.floor(TENT_NAMES_BUDGET.lg * r), sm: Math.floor(TENT_NAMES_BUDGET.sm * r) };
+  if (textLength(list) <= budget.lg) return { shown: list, more: 0, size: "lg" };
+  if (textLength(list) <= budget.sm) return { shown: list, more: 0, size: "sm" };
 
   // Room for the "ועוד N" tail, at its widest.
   const tail = (n) => [...`ועוד ${n}`].length + SEP.length;
@@ -42,7 +47,7 @@ export function fitTentNames(names) {
   let used = 0;
   for (const n of list) {
     const add = [...n].length + (shown.length ? SEP.length : 0);
-    if (used + add + tail(list.length - shown.length - 1) > TENT_NAMES_BUDGET.sm) break;
+    if (used + add + tail(list.length - shown.length - 1) > budget.sm) break;
     shown.push(n);
     used += add;
   }

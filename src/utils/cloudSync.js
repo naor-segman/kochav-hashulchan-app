@@ -80,6 +80,8 @@ export function mapLocalEventToCloudPayload(localEvent, userId) {
       giftBitPhone:   localEvent.giftBitPhone   ?? "",
       giftPayboxLink: localEvent.giftPayboxLink ?? "",
       eventSite:      localEvent.eventSite      ?? null,
+      // 171 — the printed cards' design and sizes; the logo is a URL in it.
+      cardDesign:     localEvent.cardDesign     ?? null,
       noShowPct:      localEvent.noShowPct      ?? 10,
       // Floor plan: sync positions only — the image (base64) is too large for
       // Postgres JSONB and stays in localStorage on each device. If the user
@@ -179,6 +181,7 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     giftBitPhone:   p.giftBitPhone   ?? "",
     giftPayboxLink: p.giftPayboxLink ?? "",
     eventSite:      p.eventSite      ?? null,
+    cardDesign:     p.cardDesign     ?? null,
     noShowPct:      Number.isFinite(p.noShowPct) ? p.noShowPct : 10,
     // Floor plan: positions are synced; image stays in localStorage (too large for cloud).
     // On a new device the user must re-upload the image, but positions are restored.

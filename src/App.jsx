@@ -190,7 +190,7 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
         {/* 167: the same suppliers, before they are closed. */}
         <Route path="quotes"      element={<Suspense fallback={<Loading />}><VendorsScreen view="quotes" activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} go={go} /></Suspense>} />
         <Route path="messages"    element={<Suspense fallback={<Loading />}><MessagesScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
-        <Route path="nametags"    element={<Suspense fallback={<Loading />}><NameTagsScreen activeEvent={activeEvent} /></Suspense>} />
+        <Route path="nametags"    element={<Suspense fallback={<Loading />}><NameTagsScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
         {/* Hidden, not deleted (172): an old bookmark lands on the event, not on a screen that is not offered. */}
         <Route path="album"       element={ALBUM_ENABLED
           ? <Suspense fallback={<Loading />}><AlbumManagerScreen activeEvent={activeEvent} showToast={showToast} go={go} /></Suspense>
