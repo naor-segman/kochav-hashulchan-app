@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
-import { Link } from "react-router-dom";
 import styles from "./PackagePicker.module.css";
+import PackageCards from "./PackageCards.jsx";
 import {
   GUESTS_MIN, GUESTS_MAX, GUESTS_STEP, GUEST_PRESETS,
   snapGuests, stepFor, priceFor, formatShekel, PACKAGES, PRICING_RULES,
@@ -8,7 +8,7 @@ import {
 import { COMPANY } from "../../data/company.js";
 
 /**
- * "כמה מוזמנים יש לכם?" → the two self-serve packages at YOUR price (136).
+ * "כמה רשומות יש לכם?" → the three packages at YOUR price (136; 143/144, 8.12).
  * The owner, on DIGINET's version: the price changes as you choose, so it
  * reads as trustworthy instead of "a general high price, and work out the
  * extras yourself".
@@ -112,34 +112,9 @@ export default function PackagePicker({ initial = 300 }) {
           </a>
         </div>
       ) : (
-      <div className={styles.cards}>
-        {PACKAGES.map(p => {
-          const price = formatShekel(priceFor(p.key, current));
-          return (
-            <article key={p.key} className={[styles.card, p.highlight ? styles.cardHi : ""].join(" ")}>
-              {/* h2: the picker sits right under /pricing's h1 (servicePages caught
-                  1→3 here). */}
-              <h2 className={styles.name}>{p.name}</h2>
-              <p className={styles.lead}>{p.lead}</p>
-              <p className={styles.price}>
-                <span className={styles.amount}>{price}</span>
-                <span className={styles.per}>עד {current} רשומות</span>
-              </p>
-              <Link to="/signup" className={[styles.cta, p.highlight ? styles.ctaHi : ""].join(" ")}>
-                בחירת חבילה · {price}
-              </Link>
-              <ul className={styles.lines}>
-                {p.lines.map(l => (
-                  <li key={l.t} className={l.ok ? styles.yes : styles.no}>
-                    <span className={styles.mark} aria-hidden="true">{l.ok ? "✓" : "✕"}</span>
-                    <span>{l.ok ? "" : <span className="sr-only">לא כלול: </span>}{l.t}</span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          );
-        })}
-      </div>
+      /* The three packages at THIS count — the same cards as the home page
+         (143, owner 8.12), the free one first. */
+      <PackageCards count={current} heading="h2" />
       )}
       <p className={styles.over}>
         יותר מ-{GUESTS_MAX.toLocaleString("en-US")} רשומות? <a href="#human">דברו איתנו</a>

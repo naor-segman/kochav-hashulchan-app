@@ -4,9 +4,9 @@ import Footer from "../components/layout/Footer.jsx";
 import SectionMark from "../components/ui/SectionMark.jsx";
 import PackagePicker from "../components/marketing/PackagePicker.jsx";
 import { COMPANY } from "../data/company.js";
-import { FREE_PACKAGE, HUMAN_SERVICES, GUESTS_MAX } from "../data/pricingCurve.js";
+import { HUMAN_SERVICES, GUESTS_MAX } from "../data/pricingCurve.js";
 import { PLAN_LIMITS } from "../admin/lib/planConfig.js";
-import { PLANS, PRICING_FOOTNOTE } from "../data/pricing.js";
+import { PRICING_FOOTNOTE } from "../data/pricing.js";
 import styles from "./PricingScreen.module.css";
 import { useHashScroll } from "../hooks/useHashScroll.js";
 
@@ -63,55 +63,11 @@ export default function PricingScreen({ user }) {
           </div>
         </section>
 
-        {/* The full contents, one block per package — every line is a claim
-            checked against the code in src/data/pricing.js. */}
-        <section className={styles.detail} id="whats-inside">
-          <div className={styles.inner}>
-            <h2 className={[styles.h2, styles.center].join(" ")}>מה בדיוק נכנס בכל חבילה</h2>
-            <p className={[styles.small, styles.footnote].join(" ")}>{PRICING_FOOTNOTE}</p>
-            {PLANS.map(plan => (
-              <details key={plan.key} className={styles.detailPlan} open={plan.key === "event"}>
-                <summary>
-                  <span className={styles.detailName}>{plan.name}</span>
-                  <span className={styles.detailPrice}>{plan.price}</span>
-                </summary>
-                {plan.inherits && <p className={styles.inherits}>{plan.inherits}</p>}
-                <div className={styles.detailGrid}>
-                  {plan.groups.map(group => (
-                    <div key={group.title} className={styles.group}>
-                      <h3 className={styles.groupTitle}>{group.title}</h3>
-                      <ul className={styles.groupList}>
-                        {group.items.map(text => <li key={text}><span aria-hidden="true">✓</span>{text}</li>)}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            ))}
-          </div>
-        </section>
-
-        <section className={styles.free}>
-          <div className={[styles.inner, styles.freeGrid].join(" ")}>
-            <div>
-              <p className={styles.eyebrow}>עוד לא בטוחים?</p>
-              <h2 className={styles.h2}>מתחילים בחינם, ורק אחר כך מחליטים</h2>
-              <p className={styles.text}>{FREE_PACKAGE.lead}. בונים את הרשימה, שולחים את האישורים ורואים את ההושבה עובדת — וכשתרצו שהכל יקרה לבד, משדרגים.</p>
-              <Link to="/app" className={styles.btnPrimary}>{FREE_PACKAGE.cta} ←</Link>
-            </div>
-            <article className={styles.freeCard}>
-              <div className={styles.freeHead}><h3>{FREE_PACKAGE.name}</h3><span>{FREE_PACKAGE.price}</span></div>
-              <ul className={styles.lines}>
-                {FREE_PACKAGE.lines.map(l => (
-                  <li key={l.t} className={l.ok ? styles.yes : styles.no}>
-                    <span aria-hidden="true">{l.ok ? "✓" : "✕"}</span>
-                    <span>{!l.ok && <span className="sr-only">לא כלול: </span>}{l.t}</span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          </div>
-        </section>
+        {/* The long "מה בדיוק נכנס בכל חבילה" fold and the separate free card
+            that sat under it are gone (owner, 8.12: "רשימה מסורבלת וארוכה"):
+            the free package is the first of the three cards above, and each
+            card opens its full list in a window. */}
+        <p className={[styles.small, styles.footnote, styles.center].join(" ")}>{PRICING_FOOTNOTE}</p>
 
         <section className={styles.human} id="human">
           <div className={styles.inner}>

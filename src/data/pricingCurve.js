@@ -152,6 +152,25 @@ export const PACKAGES = [
   },
 ];
 
+/* The three cards side by side (143, owner 8.12: "הדברים העיקריים צריכים
+   להופיע בכל חבילה… לא חפירה של מליון שורות, אבל לראות שלא מפספסים דברים
+   מאד חשובים ומהותיים שמבדילים בין החבילות"). ONE list of rows, the same on
+   every card, so what differs is visible by the ✓ and ✕ in the same place —
+   the DIGINET layout he pointed to. `true` = included, `false` = not, a
+   string = included, with that qualifier. Every row restates a line already
+   in FREE_PACKAGE / PACKAGES above; the full contents are in the "מה בדיוק
+   כלול" window (pricing.js PLANS). */
+export const COMPARE = [
+  { t: "הזמנה דיגיטלית ואתר לאירוע",                free: true,  auto: true, calls: true },
+  { t: "רשימת אורחים ואישורי הגעה, בלי הגבלה",      free: true,  auto: true, calls: true },
+  { t: "הושבה אוטומטית", free: `עד ${PLAN_LIMITS.free.maxSeatedSeats} מוזמנים`, auto: "בלי תקרה", calls: "בלי תקרה" },
+  { t: "וואטסאפ", free: "שולחים בעצמכם מהוואטסאפ שלכם", auto: "יוצא לבד: הזמנה, סבב שני, תזכורת ותודה", calls: "יוצא לבד: הזמנה, סבב שני, תזכורת ותודה" },
+  { t: "מספר השולחן נשלח לכל אורח ביום האירוע",     free: false, auto: true, calls: true },
+  { t: "מי יושב יחד ומי בשום אופן לא — אילוצים",    free: false, auto: true, calls: true },
+  { t: "מפת האולם, עמדת כניסה וכרטיסי שם",          free: false, auto: true, calls: true },
+  { t: "סבבי שיחות טלפון למי שלא ענה",             free: false, auto: false, calls: true },
+];
+
 /* Things that need people at the event — never a fixed price, because the
    cost is a person's evening, travel and the venue, and one person cannot be
    at two weddings on the same night. */

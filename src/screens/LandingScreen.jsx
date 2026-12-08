@@ -6,10 +6,11 @@ import SectionMark from "../components/ui/SectionMark.jsx";
 import LaptopFrame from "../components/marketing/LaptopFrame.jsx";
 import { ChatScene, DoorScene } from "../components/marketing/Scenes.jsx";
 import { useHashScroll } from "../hooks/useHashScroll.js";
+import PackageCards from "../components/marketing/PackageCards.jsx";
 import { useStillOnly } from "../hooks/useMediaQuery.js";
 import { COMPANY } from "../data/company.js";
 import {
-  FREE_PACKAGE, HUMAN_SERVICES, PAID_FROM, formatShekel, PRICING_RULES,
+  HUMAN_SERVICES, PRICING_RULES,
 } from "../data/pricingCurve.js";
 import styles from "./LandingScreen.module.css";
 
@@ -314,26 +315,9 @@ export default function LandingScreen({ user = null }) {
               <h2 className={styles.title}>מתחילים בחינם. משדרגים כשרוצים.</h2>
               <p className={styles.sub}>{PRICING_RULES.join(" · ")}</p>
             </div>
-            <div className={styles.priceGrid}>
-              <article className={styles.freeCard}>
-                <p className={styles.eyebrow}>{FREE_PACKAGE.name}</p>
-                <p className={styles.freeAmount}>{FREE_PACKAGE.price}</p>
-                <p className={styles.body}>{FREE_PACKAGE.lead}</p>
-                <ul className={styles.freeLines}>
-                  {FREE_PACKAGE.lines.filter(l => l.ok).map(l => <li key={l.t}><span aria-hidden="true">✓</span>{l.t}</li>)}
-                </ul>
-                <Link to="/app" className={styles.btnPrimaryBlock}>{FREE_PACKAGE.cta} ←</Link>
-              </article>
-              <article className={styles.paidCard}>
-                <p className={styles.eyebrow}>כשתרצו שהכל יקרה לבד</p>
-                <p className={styles.paidFrom}>חבילות החל מ-<span>{formatShekel(PAID_FROM)}</span></p>
-                <p className={styles.body}>
-                  וואטסאפ אוטומטי, הושבה בלי תקרה, מפת האולם ועמדת הכניסה —
-                  ובחבילה המלאה גם שיחות טלפון למי שלא ענה. המחיר לפי מספר הרשומות שלכם.
-                </p>
-                <Link to="/pricing" className={styles.btnOutlineBlock}>חשבו את המחיר שלכם ←</Link>
-              </article>
-            </div>
+            {/* The same three cards as /pricing (143, owner 8.12), "החל מ-"
+                here and the exact price on the stepper there. */}
+            <PackageCards />
           </div>
         </section>
 

@@ -11,7 +11,8 @@ import { priceFor, formatShekel } from "../../data/pricingCurve.js";
    typing rather than waiting for blur. */
 const at = (initial = 300) => render(<MemoryRouter><PackagePicker initial={initial} /></MemoryRouter>);
 const box = () => screen.getByRole("spinbutton");
-const amounts = () => [...document.querySelectorAll("article")].map(a => a.querySelector("p span")?.textContent);
+// The free card comes first (143, 8.12); the paid ones follow.
+const amounts = () => [...document.querySelectorAll("article")].slice(1).map(a => a.querySelector("[class*=amount]")?.textContent);
 
 describe("PackagePicker", () => {
   it("320 typed is the 350 step — the same price the event card shows", () => {
