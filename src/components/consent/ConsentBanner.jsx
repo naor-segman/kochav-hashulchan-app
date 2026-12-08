@@ -56,7 +56,9 @@ export default function ConsentBanner() {
 
   // Stays under the preferences while they are open, so closing them puts
   // focus back on "ניהול העדפות" rather than on a button that has gone.
-  const showBanner = analyticsConfigured && !answer && !isGuestRoute(pathname);
+  // Not in the draft preview framed beside the editor (148) — the host
+  // answers on the page around it.
+  const showBanner = analyticsConfigured && !answer && !isGuestRoute(pathname) && !/^\/events\/[^/]+\/preview-/i.test(pathname);
 
   /* On a sign-in form the question is a STRIP (136 stage C, owner 5.10). The
      full sheet is 244px at 390 and sat over the signup's consent box, its

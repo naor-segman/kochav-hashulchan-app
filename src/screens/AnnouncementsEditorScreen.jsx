@@ -6,6 +6,8 @@ import {
 } from "../data/announcementTemplates.js";
 import Field from "../components/ui/Field.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
+import LivePreview from "../components/preview/LivePreview.jsx";
+import lp from "../components/preview/LivePreview.module.css";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
 import QrCode from "../components/ui/QrCode.jsx";
 import base from "../styles/screenBase.module.css";
@@ -32,7 +34,6 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
   // withholding it is honest; showing it and letting it be copied is not.
   const { guard, copyGuard, gate } = useShareGate();
   const [kind, setKind] = useState("saveTheDate");
-  const [preview, setPreview] = useState(false);
   const [copied, setCopied] = useState(false);
   const fileRef = useRef(null);
 
@@ -100,12 +101,16 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
   };
 
   return (
-    <div className={base.page}>
+    <div className={[base.page, lp.page].join(" ")}>
       <PageHeader
         title="שמרו את התאריך וההזמנה"
         mark="announcements"
         sub="שני דפים מעוצבים לאותו אירוע — אחד לשמירת התאריך, אחד להזמנה עצמה."
       />
+
+      {/* 148: the form, and the guest page live beside it (a sheet on phones). */}
+      <div className={lp.layout}>
+      <div className={lp.main}>
 
       {/* Which of the two we're editing */}
       <div data-tour="announce.kinds" className={styles.kindTabs} role="group" aria-label="בחירת סוג הדף">
@@ -115,7 +120,7 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
             <button
               key={k.key}
               className={[styles.kindTab, kind === k.key ? styles.kindActive : ""].filter(Boolean).join(" ")}
-              onClick={() => { setKind(k.key); setPreview(false); }}
+              onClick={() => setKind(k.key)}
               aria-pressed={kind === k.key}
               type="button"
             >
@@ -141,9 +146,6 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
           >
             {ann.enabled ? "בטלו פרסום" : `פרסמו ${meta.label} ←`}
           </button>
-          <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => setPreview(p => !p)} aria-expanded={preview}>
-            {preview ? "סגרו תצוגה" : "תצוגה מקדימה"}
-          </button>
         </div>
 
         {token ? (
@@ -157,20 +159,6 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
           <p className={base.fieldHint}>הקישור ייווצר אחרי השמירה הראשונה של האירוע.</p>
         )}
 
-        {preview && (
-          <div className={styles.previewStage}>
-            {/* Version in the key so an edit actually remounts the frame —
-                otherwise the preview froze at whatever the state was when it
-                was opened. */}
-            <iframe
-              key={kind + ":" + (ev.version ?? 0)}
-              className={styles.previewFrame}
-              src={`/events/${ev.id}/preview-announce/${kind}`}
-              title={`תצוגה מקדימה — ${meta.label}`}
-              loading="lazy"
-            />
-          </div>
-        )}
       </div>
 
       {/* Content */}
@@ -288,6 +276,9 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
             <Icon name="bulb" /> &quot;שמרו את התאריך&quot; נשלח בדרך כלל חודשים מראש — שקלו אם אישורי ההגעה כבר פתוחים.
           </p>
         )}
+      </div>
+      </div>
+      <LivePreview key={kind} src={`/events/${ev.id}/preview-announce/${kind}`} title={`תצוגה חיה — ${meta.label}`} />
       </div>
       {gate}
     </div>

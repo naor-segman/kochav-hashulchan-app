@@ -23,6 +23,7 @@ import { mkdtempSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
+import { ALBUM_ENABLED } from '../src/data/features.js';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium } = createRequire(ROOT + '/')('playwright');
@@ -67,7 +68,9 @@ const SCREENS = [
   ['announce', '/events/:id/announce'], ['site', '/events/:id/site'], ['share', '/events/:id/share'],
   ['messages', '/events/:id/messages'], ['nametags', '/events/:id/nametags'], ['album', '/events/:id/album'],
   ['entrance', '/events/:id/entrance'],
-];
+// The album is hidden (172, src/data/features.js): its screen redirects to the
+// event, so there is no album tour to open. Back in the list when it returns.
+].filter(([k]) => k !== 'album' || ALBUM_ENABLED);
 
 execFileSync('node', ['node_modules/vite/bin/vite.js', 'build', '--outDir', OUT, '--emptyOutDir', '--logLevel', 'error'], {
   cwd: ROOT, stdio: 'inherit',

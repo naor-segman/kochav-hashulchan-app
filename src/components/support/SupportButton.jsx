@@ -38,7 +38,11 @@ export default function SupportButton() {
   // row with one hand, and the button sat over the rows and over "ביטול" in
   // the walk-in sheet. The greeter's token door is already a guest route.
   const atDoor = /^\/events\/[^/]+\/(entrance|checkin)\/?$/i.test(pathname);
-  if (!SUPPORT_PHONE || isGuestRoute(pathname) || isAuthFormRoute(pathname) || atDoor) return null;
+  // Nor inside the host's draft preview (/events/:id/preview-…), which is the
+  // whole app in a frame beside the editor (148): the button sat over the
+  // guest page in the phone.
+  const preview = /^\/events\/[^/]+\/preview-/i.test(pathname);
+  if (!SUPPORT_PHONE || isGuestRoute(pathname) || isAuthFormRoute(pathname) || atDoor || preview) return null;
   const href = supportHref();
   return (
     <a

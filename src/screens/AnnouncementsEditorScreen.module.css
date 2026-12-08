@@ -64,23 +64,7 @@
   font-size: var(--step--1);
 }
 
-.previewStage {
-  margin-top: 14px;
-  margin-inline: auto;
-  max-width: 390px;
-  border: 1px solid var(--border);
-  border-radius: 0;
-  overflow: hidden;
-  box-shadow: var(--shadow-md);
-}
 
-.previewFrame {
-  display: block;
-  width: 100%;
-  height: 620px;
-  border: 0;
-  background: var(--surface);
-}
 
 /* ── Design pickers ──────────────────────────────────────────────────────── */
 /* Was a wrapping flex row, so eleven palette chips huddled against the start
