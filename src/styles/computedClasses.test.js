@@ -36,6 +36,9 @@ const SITES = [
     // The sizes moved to data/nameTagSizes.js (audit 3.10, C8) so the event-day
     // page can quote them; read from there, still the source that produces them.
     prefix: "sheet_", values: NAME_TAG_SIZES.map(s => s.key).filter(k => k !== "table") },
+  // 157 — a table on the hall plan: the three states mapTableGeometry.fullness returns.
+  { file: "src/components/floorplan/MapTable.jsx", css: "src/components/floorplan/MapTable.module.css",
+    prefix: "state_", values: ["open", "full", "over"] },
   { file: "src/screens/TasksScreen.jsx", css: "src/screens/TasksScreen.module.css",
     prefix: "prio_", values: TASK_PRIORITIES.map(p => p.value) },
   { file: "src/screens/VendorsScreen.jsx", css: "src/screens/VendorsScreen.module.css",

@@ -195,9 +195,8 @@
 /* ── Table chip overlaid on image ────────────────────────────────────────── */
 /* A marker sits on an arbitrary photograph, so it cannot rely on the pixels
    underneath: it carries its OWN opaque ground (--surface) and its own hairline.
-   The old cream was a hardcoded literal at 92% opacity — the venue image bled
-   through every label, and the tint moved with whatever was behind it.
-   These genuinely float above the page, so --shadow-lg is legitimate here. */
+   157: it is the table and its count, nothing else — a compact marker the
+   size of what it stands for, not a card with a list of people in it. */
 .tableChip {
   position: absolute;
   /* PHYSICAL left/top on purpose. The stored position is a physical fraction
@@ -210,182 +209,102 @@
   left: 0;
   top: 0;
   transform: translate(-50%, -50%);
-  min-width: 120px;
-  max-width: 180px;
-  background: var(--surface);
-  border: 1px solid var(--border2);
-  border-radius: 0;
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
   z-index: 10;
-  transition: box-shadow var(--transition), border-color var(--transition);
   user-select: none;
 }
 
-/* Raise it in the stack, do not move it: the chip is a drag target and a
-   marker that shifts out from under the pointer on hover is a dropped drag. */
-.tableChip:hover {
-  border-color: var(--text2);
-  z-index: 20;
-}
+/* Raise it in the stack, do not move it: a marker that shifts out from under
+   the pointer on hover is a dropped drag. */
+.tableChip:hover,
+.tableChip:focus-within,
+.chipSelected { z-index: 20; }
 
-.chipDragging {
-  opacity: 0.4;
-  box-shadow: none !important;
-}
+.chipDragging { opacity: 0.35; }
 
-/* The live drop target. This is one of the two places on the canvas the accent
-   still earns its keep — it is the answer to "will it land here?". */
-.chipOver {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-border), var(--shadow-lg);
-}
-
-.chipHandle {
+/* The whole drawing is the drag handle — there is nothing else on it to hit. */
+.chipBody {
   touch-action: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
-  background: var(--nav-bg);
-  color: var(--nav-text);
-  font-size: var(--step--3);
-  font-weight: 800;
   cursor: grab;
-  line-height: 1.3;
+  outline: 1.5px dashed transparent;
+  outline-offset: 3px;
+  transition: outline-color var(--transition);
 }
+.chipBody:active { cursor: grabbing; }
+.tableChip:hover .chipBody { outline-color: var(--border2); }
+.tableChip.chipSelected .chipBody,
+.chipBody:focus-visible { outline-color: var(--accent); }
 
-.chipHandle:active { cursor: grabbing; }
+/* ✕ and the resize corner belong to the table being worked on — the
+   selected one, or the one under the mouse — not to all thirty at once.
+   visibility, not opacity: an invisible ✕ must not catch a tap. */
+.chipRemove,
+.chipResize { visibility: hidden; }
+.tableChip:hover .chipRemove,
+.tableChip:hover .chipResize,
+.tableChip:focus-within .chipRemove,
+.tableChip:focus-within .chipResize,
+.chipSelected .chipRemove,
+.chipSelected .chipResize { visibility: visible; }
 
-/* Remove-from-sketch button, tucked at the end of the header row (the capacity
-   pill's auto margin already pushes this group to the end). */
 .chipRemove {
-  margin-inline-start: 2px;
-  flex-shrink: 0;
-  width: 17px;
-  height: 17px;
+  position: absolute;
+  top: -8px;
+  inset-inline-start: -8px;
+  width: 20px;
+  height: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: none;
+  border: 1.5px solid var(--surface);
   border-radius: 0;
-  background: var(--white-glass);
-  color: var(--nav-text);
+  background: var(--text);
+  color: var(--surface);
   font-size: var(--step--3);
   line-height: 1;
   cursor: pointer;
-  transition: background var(--transition);
 }
-.chipRemove:hover { background: var(--red); color: var(--white); }
+.chipRemove:hover { background: var(--red); }
 
-/* Resize grip — bottom (inline-end) corner, inside the chip so it isn't clipped. */
+/* Resize: a small square on the corner, like every drawing tool's handle. */
 .chipResize {
   position: absolute;
-  bottom: 3px;
-  inset-inline-end: 3px;
-  width: 14px;
-  height: 14px;
-  border-radius: 0;
-  background: var(--accent);
-  border: 1.5px solid var(--white-soft);
+  bottom: -5px;
+  inset-inline-end: -5px;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
   cursor: nwse-resize;
   touch-action: none;
   z-index: 5;
-  opacity: 0.75;
-}
-.chipResize:hover { opacity: 1; }
-
-.chipCap {
-  font-size: var(--step--3);
-  font-weight: 600;
-  margin-inline-start: auto;
-  color: var(--nav-muted);
-  white-space: nowrap;
 }
 
-/* --red is 3.09:1 and --warn 3.00:1 against the near-black handle — both fail
-   as text. Filled instead: white on --red is 5.87:1, on --warn 5.28:1, and a
-   filled pill reads as a state at 10px in a way a tinted glyph never did. */
-.capOver,
-.capWarn {
-  border-radius: 0;
-  padding: 1px 6px;
-  color: var(--on-accent);
-  font-weight: 800;
-}
-.capOver { background: var(--red); }
-.capWarn { background: var(--warn); }
-
-.chipGuests {
-  padding: 6px 8px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  line-height: 1;
+@media (pointer: coarse) {
+  .chipResize { width: 16px; height: 16px; }
+  .chipRemove::after,
+  .chipResize::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
 }
 
-.chipEmpty {
-  font-size: var(--step--3);
-  color: var(--muted);
-  padding: 2px 0;
-}
-
-/* ── Guest pills (inside chips + unassigned panel) ───────────────────────── */
-/* touch-action:none is required by dnd-kit — without it the browser treats the
-   touch as a page scroll and the drag reads as "stuck". */
-/* Up to a dozen of these stack inside every marker. Tinted pink they turned the
-   sketch into a pink cloud and buried the venue underneath; neutral, they read
-   as names on a card — which is all they are. */
-.guestPill {
-  touch-action: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: var(--step--3);
-  font-weight: 600;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 0;
-  padding: 2px 8px;
-  color: var(--text);
-  cursor: grab;
-  white-space: nowrap;
-  transition: background var(--transition), border-color var(--transition);
-}
-.guestPill:hover {
-  background: var(--surface);
-  border-color: var(--text2);
-}
-.guestPill:active { cursor: grabbing; }
-
-.guestPill.dragging {
-  opacity: 0.3;
-}
-
-.pillCount {
-  font-size: var(--step--3);
-  color: var(--text2);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Drag overlay versions */
+/* Drag overlay version */
 /* A drag overlay genuinely floats — this is what --shadow-lg is for. */
-.overlayPill {
-  box-shadow: var(--shadow-lg);
-  transform: scale(1.08);
-  opacity: 0.95;
-  cursor: grabbing;
-}
 .overlayChip {
   /* Reset position/transform from .tableChip so the DragOverlay can position
      the chip correctly under the pointer without an unwanted -50%/-50% offset. */
   position: static;
   transform: none;
-  opacity: 0.95;
+  opacity: 0.9;
   cursor: grabbing;
 }
+
+/* "גודל השולחנות − +" in the toolbar. */
+.sizeGroup { display: inline-flex; align-items: center; gap: 4px; }
+.sizeLabel { font-size: var(--step--2); font-weight: 700; color: var(--text2); margin-inline-end: 2px; }
+.sizeGroup .toolBtn { min-width: 34px; font-size: var(--step-0); font-weight: 800; }
 
 /* ── Unplaced tables strip ───────────────────────────────────────────────── */
 .unplacedStrip {
@@ -438,52 +357,11 @@
   color: var(--text);
 }
 
-/* ── Unassigned guests panel ─────────────────────────────────────────────── */
-.unassignedPanel {
-  margin-top: 10px;
-  padding: 12px 14px;
-  background: var(--bg);
-  border: 1.5px dashed var(--border2);
-  border-radius: 0;
-  transition: border-color var(--transition), background var(--transition);
-}
-
-.panelOver {
-  border-color: var(--accent);
-  background: var(--accent-light);
-}
-
-.panelLabel {
-  font-size: var(--step--2);
-  font-weight: 700;
-  color: var(--muted);
-  margin-bottom: 8px;
-}
-
-.panelGuests {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
 @media (max-width: 600px) {
-  .tableChip {
-    min-width: 100px;
-    max-width: 150px;
-  }
-  .chipHandle { font-size: var(--step--3); }
-  .chipGuests { padding: 4px 6px; }
   /* On a narrow screen a chip centered near the sketch edge would extend past
      the viewport and scroll the whole page sideways. Clip to the sketch here
      (desktop keeps overflow:visible — it has margin room to spare). */
   .imageContainer { overflow: hidden; }
-}
-
-/* ── Table shape glyph in the chip header ────────────────────────────────── */
-.chipShape {
-  opacity: 0.75;
-  font-size: var(--step--3);
-  line-height: 1;
 }
 
 /* ── Venue fixtures (chuppah, stage, bar…) ───────────────────────────────── */
