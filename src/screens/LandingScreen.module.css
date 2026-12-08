@@ -178,6 +178,18 @@
 .points { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; justify-items: start; text-align: start; }
 .points li { display: flex; gap: 10px; font-weight: 600; color: var(--text); font-size: var(--step-0); }
 .points span { color: var(--accent-text); font-weight: 800; }
+/* The sample invitation's door (owner, 8.12 — moved from the hero). A text
+   link with a 44px tap area, in the accent's text colour. */
+.feelingLink {
+  display: inline-flex; align-items: center; min-height: 44px; margin-top: 12px;
+  font-size: var(--step-0); font-weight: 800; color: var(--accent-text);
+  text-decoration: underline; text-underline-offset: 4px;
+}
+.feelingLink:hover { text-decoration-thickness: 2px; }
+.feelingLink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+/* The hero's "ראו איך זה עובד" lands here; the sticky header must not cover
+   the heading it jumps to. */
+.watch { scroll-margin-top: 72px; }
 .phone { --w: min(290px, 74vw); }
 @media (min-width: 860px) {
   .feelingGrid { grid-template-columns: 1.1fr .9fr; gap: 64px; }
