@@ -36,12 +36,18 @@
   font-family: inherit;
 }
 
-.count {
-  fill: var(--text2);
-  font-size: 11px;
-  font-weight: 800;
-  font-family: inherit;
+/* One table, centred in its grid cell whatever its shape's proportions. */
+.cell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
+
+/* The whole drawing scales up with the card (≈2× at desktop), so the count
+   is set in drawing units, not in the page's type scale. */
+.count { font-size: 9px; }
 
 .caption {
   margin: 8px 2px 0;

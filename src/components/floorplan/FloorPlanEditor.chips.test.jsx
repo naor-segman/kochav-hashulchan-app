@@ -64,7 +64,7 @@ describe("FloorPlanEditor — a table is its number and its count (157)", () => 
 describe("VenueCanvas — the generated hall says how full, in words (157)", () => {
   it("prints 'N מתוך M' under each table", () => {
     const { container } = render(<VenueCanvas tables={EV.tables} guests={guests} seating={EV.seating} />);
-    const counts = [...container.querySelectorAll("text")].map(t => t.textContent).filter(t => t.includes("מתוך"));
+    const counts = [...container.querySelectorAll("[class*='count']")].map(t => t.textContent);
     expect(counts).toEqual(["2 מתוך 10", "1 מתוך 3"]);
   });
 });

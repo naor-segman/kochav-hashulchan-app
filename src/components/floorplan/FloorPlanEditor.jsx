@@ -19,7 +19,7 @@ import { uid } from "../../utils/uid.js";
 import { floorPlansNotSaved } from "../../utils/storage.js";
 import { nextTableNames } from "../../utils/tableNames.js";
 import { VENUE_ELEMENTS, venueElement } from "../../data/constants.js";
-import TableGlyph from "../ui/TableGlyph.jsx";
+import MapTable from "./MapTable.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
 import VenueCanvas from "./VenueCanvas.jsx";
 import { arrangeGrid } from "./arrangeGrid.js";
@@ -103,10 +103,7 @@ function measureArrangeBox(container) {
  * "8 מתוך 10", not "8/10": two numbers joined by a bare slash paint reversed
  * in an RTL line (CLAUDE.md, bug class 7) — the chip showed "10/4" for 4.
  */
-function TableChipOnImage({ table, index, seated, size = 1, fit = 1, onRemove, onResize }) {
-  const pct = table.capacity > 0 ? seated / table.capacity : 0;
-  const state = pct > 1 ? "over" : pct > 0.85 ? "warn" : "ok";
-
+function TableChipOnImage({ table, index, seated, size = 1, fit = 1, selected, onSelect, onRemove, onResize }) {
   const { attributes, listeners, setNodeRef, isDragging } =
     useDraggable({ id: "chip-" + table.id, data: { type: "chip", tableId: table.id } });
 
@@ -132,9 +129,9 @@ function TableChipOnImage({ table, index, seated, size = 1, fit = 1, onRemove, o
     <div
       ref={setNodeRef}
       data-table-chip=""
-      className={[styles.tableChip, isDragging ? styles.chipDragging : ""].filter(Boolean).join(" ")}
+      className={[styles.tableChip, isDragging ? styles.chipDragging : "", selected ? styles.chipSelected : ""].filter(Boolean).join(" ")}
       style={{ transform: `translate(-50%, -50%) scale(${size * fit})` }}
-      onClick={e => e.stopPropagation()}
+      onClick={e => { e.stopPropagation(); onSelect(); }}
     >
       <div
         className={styles.chipBody}
@@ -143,30 +140,22 @@ function TableChipOnImage({ table, index, seated, size = 1, fit = 1, onRemove, o
         title={`${table.name} — גררו כדי להזיז`}
         aria-label={`${table.name}, ${seated} מתוך ${table.capacity} — גררו כדי להזיז`}
       >
-        <TableGlyph
-          shape={table.shape}
-          capacity={table.capacity}
-          taken={seated}
-          size={54}
-          label={glyphLabel(table.name, index)}
-        />
-        <span className={[styles.chipCount, styles["count_" + state]].join(" ")}>
-          {seated} מתוך {table.capacity}
-        </span>
+        <MapTable shape={table.shape} capacity={table.capacity} taken={seated} label={glyphLabel(table.name, index)}>
+          <button
+            className={styles.chipRemove}
+            onClick={(e) => { e.stopPropagation(); onRemove(); }}
+            onPointerDown={(e) => e.stopPropagation()}
+            title="הסירו מהסקיצה"
+            aria-label={`הסירו את ${table.name} מהסקיצה`}
+          >✕</button>
+          <span
+            className={styles.chipResize}
+            onPointerDown={startResize}
+            title="גררו כדי לשנות גודל"
+            aria-hidden="true"
+          />
+        </MapTable>
       </div>
-      <button
-        className={styles.chipRemove}
-        onClick={(e) => { e.stopPropagation(); onRemove(); }}
-        onPointerDown={(e) => e.stopPropagation()}
-        title="הסירו מהסקיצה"
-        aria-label={`הסירו את ${table.name} מהסקיצה`}
-      >✕</button>
-      <span
-        className={styles.chipResize}
-        onPointerDown={startResize}
-        title="גררו כדי לשנות גודל"
-        aria-hidden="true"
-      />
     </div>
   );
 }
@@ -262,6 +251,10 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   // on a phone eight tables in a row overlapped each other and their ✕s
   // (measured at 390px). They scale with the sketch's width (chipSize.js).
   const [fit, setFit] = useState(1);
+  // The table whose ✕ and resize corner are showing. On a plan of thirty
+  // tables, thirty sets of handles is clutter; they belong to the one you
+  // are working on (and to whichever the mouse is over).
+  const [selectedId, setSelectedId] = useState(null);
   const observer = useRef(null);
   const sketchRef = useCallback((node) => {
     containerRef.current = node;
@@ -501,7 +494,8 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   // ── Place table on image by clicking ─────────────────────────────────────
 
   const handleImageClick = (e) => {
-    if (!placingId && !placingKind) return;
+    // A click on the bare sketch puts the selected table down.
+    if (!placingId && !placingKind) { setSelectedId(null); return; }
     const rect = containerRef.current.getBoundingClientRect();
     const x = Math.min(0.94, Math.max(0.06, (e.clientX - rect.left) / rect.width));
     const y = Math.min(0.94, Math.max(0.06, (e.clientY - rect.top)  / rect.height));
@@ -798,6 +792,8 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
                   seated={seatedAt(table.id)}
                   size={pos.size ?? 1}
                   fit={fit}
+                  selected={selectedId === table.id}
+                  onSelect={() => setSelectedId(table.id)}
                   onRemove={() => removeFromSketch(table.id)}
                   onResize={(s) => setTableSize(table.id, s)}
                 />
@@ -856,8 +852,8 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
         {activeTable && (
           <div className={[styles.tableChip, styles.overlayChip].join(" ")}>
             <div className={styles.chipBody}>
-              <TableGlyph shape={activeTable.shape} capacity={activeTable.capacity}
-                taken={seatedAt(activeTable.id)} size={54}
+              <MapTable shape={activeTable.shape} capacity={activeTable.capacity}
+                taken={seatedAt(activeTable.id)} showCount={false}
                 label={glyphLabel(activeTable.name, ev.tables.indexOf(activeTable))} />
             </div>
           </div>

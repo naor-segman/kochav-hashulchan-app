@@ -209,100 +209,79 @@
   left: 0;
   top: 0;
   transform: translate(-50%, -50%);
-  padding: 6px 8px 5px;
-  background: var(--surface);
-  border: 1px solid var(--border2);
-  border-radius: 0;
-  box-shadow: var(--shadow-md);
   z-index: 10;
-  transition: box-shadow var(--transition), border-color var(--transition);
   user-select: none;
 }
 
 /* Raise it in the stack, do not move it: a marker that shifts out from under
    the pointer on hover is a dropped drag. */
 .tableChip:hover,
-.tableChip:focus-within {
-  border-color: var(--text2);
-  z-index: 20;
-}
+.tableChip:focus-within,
+.chipSelected { z-index: 20; }
 
-.chipDragging {
-  opacity: 0.4;
-  box-shadow: none !important;
-}
+.chipDragging { opacity: 0.35; }
 
-/* The whole marker is the drag handle — there is nothing else on it to hit. */
+/* The whole drawing is the drag handle — there is nothing else on it to hit. */
 .chipBody {
   touch-action: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
   cursor: grab;
+  outline: 1.5px dashed transparent;
+  outline-offset: 3px;
+  transition: outline-color var(--transition);
 }
 .chipBody:active { cursor: grabbing; }
+.tableChip:hover .chipBody { outline-color: var(--border2); }
+.tableChip.chipSelected .chipBody,
+.chipBody:focus-visible { outline-color: var(--accent); }
 
-.chipCount {
-  font-size: var(--step--3);
-  font-weight: 800;
-  line-height: 1.2;
-  padding: 1px 6px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.count_ok   { color: var(--text2); }
-/* Filled, not tinted: a state read at 11px on a photograph. White on --warn
-   is 5.28:1, on --red 5.87:1. */
-.count_warn { color: var(--on-accent); background: var(--warn); }
-.count_over { color: var(--on-accent); background: var(--red); }
+/* ✕ and the resize corner belong to the table being worked on — the
+   selected one, or the one under the mouse — not to all thirty at once.
+   visibility, not opacity: an invisible ✕ must not catch a tap. */
+.chipRemove,
+.chipResize { visibility: hidden; }
+.tableChip:hover .chipRemove,
+.tableChip:hover .chipResize,
+.tableChip:focus-within .chipRemove,
+.tableChip:focus-within .chipResize,
+.chipSelected .chipRemove,
+.chipSelected .chipResize { visibility: visible; }
 
-/* Remove-from-sketch: in the corner, shown when the chip is hovered or has
-   focus — on a sketch of thirty tables thirty ✕s are noise. Always there on
-   touch, where there is no hover. */
 .chipRemove {
   position: absolute;
-  top: -9px;
-  inset-inline-start: -9px;
+  top: -8px;
+  inset-inline-start: -8px;
   width: 20px;
   height: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--surface);
+  border: 1.5px solid var(--surface);
   border-radius: 0;
-  background: var(--nav-bg);
-  color: var(--nav-text);
+  background: var(--text);
+  color: var(--surface);
   font-size: var(--step--3);
   line-height: 1;
   cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--transition), background var(--transition);
 }
-.tableChip:hover .chipRemove,
-.tableChip:focus-within .chipRemove { opacity: 1; }
-.chipRemove:hover { background: var(--red); color: var(--white); }
+.chipRemove:hover { background: var(--red); }
 
-/* Resize grip — the bottom inline-end corner, drawn as a corner so it reads as
-   "pull here". */
+/* Resize: a small square on the corner, like every drawing tool's handle. */
 .chipResize {
   position: absolute;
-  bottom: -1px;
-  inset-inline-end: -1px;
-  width: 14px;
-  height: 14px;
-  border-bottom: 3px solid var(--accent);
-  border-inline-end: 3px solid var(--accent);
+  bottom: -5px;
+  inset-inline-end: -5px;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
   cursor: nwse-resize;
   touch-action: none;
   z-index: 5;
 }
-.chipResize:hover { border-color: var(--accent-text); }
 
 @media (pointer: coarse) {
-  .chipRemove { opacity: 1; }
-  .chipResize { width: 18px; height: 18px; }
+  .chipResize { width: 16px; height: 16px; }
   .chipRemove::after,
   .chipResize::after {
     content: "";
@@ -318,8 +297,7 @@
      the chip correctly under the pointer without an unwanted -50%/-50% offset. */
   position: static;
   transform: none;
-  opacity: 0.95;
-  box-shadow: var(--shadow-lg);
+  opacity: 0.9;
   cursor: grabbing;
 }
 

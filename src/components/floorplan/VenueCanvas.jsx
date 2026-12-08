@@ -1,4 +1,4 @@
-import TableGlyph from "../ui/TableGlyph.jsx";
+import MapTable from "./MapTable.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
 import styles from "./VenueCanvas.module.css";
 
@@ -30,7 +30,7 @@ export default function VenueCanvas({ tables = [], guests = [], seating = {}, ma
 
   const { cols, rows } = grid(shown.length);
   const cell = 100;
-  const glyph = 68;
+  const glyph = 74;   // MapTable's size: a round 10-seater ≈ 63px of the 100px cell
   const pad  = 34;
   const w = cols * cell + pad * 2;
   const h = rows * cell + pad * 2 + 26;      // room for the entrance strip
@@ -59,27 +59,27 @@ export default function VenueCanvas({ tables = [], guests = [], seating = {}, ma
           const cx = pad + (cols - 1 - col) * cell + cell / 2;
           const cy = pad + row * cell + cell / 2;
           return (
-            <g key={t.id} transform={`translate(${cx - glyph / 2} ${cy - glyph / 2 - 8})`}>
+            <g key={t.id} transform={`translate(${cx - cell / 2} ${cy - cell / 2})`}>
               {/* The full name lives here, where it can be as long as the host
                   likes. Inside the glyph it becomes a number — which is how a
                   real floor plan identifies a table, and the only thing that
                   fits in 76px. Passing `t.name` straight in overlapped three
                   tables into each other; measured. */}
               <title>{t.name}</title>
-              <foreignObject width={glyph} height={glyph}>
-                <TableGlyph
-                  shape={t.shape}
-                  capacity={t.capacity}
-                  taken={seatsAt(t.id)}
-                  size={glyph}
-                  label={glyphLabel(t.name, i)}
-                />
+              {/* 157: the same drawing as on an uploaded sketch — tabletop,
+                  chairs, number, and "8 מתוך 10" under it. */}
+              <foreignObject width={cell} height={cell}>
+                <div className={styles.cell}>
+                  <MapTable
+                    shape={t.shape}
+                    capacity={t.capacity}
+                    taken={seatsAt(t.id)}
+                    size={glyph}
+                    label={glyphLabel(t.name, i)}
+                    countClassName={styles.count}
+                  />
+                </div>
               </foreignObject>
-              {/* 157: how full, in words — "8 מתוך 10" (never "8/10", which
-                  paints reversed in RTL). */}
-              <text x={glyph / 2} y={glyph + 14} textAnchor="middle" className={styles.count}>
-                {seatsAt(t.id)} מתוך {t.capacity}
-              </text>
             </g>
           );
         })}

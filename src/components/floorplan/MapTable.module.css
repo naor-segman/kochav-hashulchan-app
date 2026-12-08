@@ -1,0 +1,72 @@
+/* 157 — a table on the hall plan. Drawn, not boxed: the tabletop and its
+   chairs are the marker, so nothing here has a card, a fill behind it or a
+   coloured corner. */
+.wrap {
+  /* Its own size, always. A marker on the sketch hangs from a zero-width
+     anchor, and reset.css's `svg { max-width: 100% }` then squeezed the
+     drawing to the width of the words under it — a banquet table drawn
+     narrower than tall, letterboxed in its box (measured 55 × 66px). */
+  width: max-content;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1;
+}
+
+.drawing { position: relative; display: block; }
+
+/* One soft shadow under the whole drawing lifts it off a photograph without
+   a box around it. */
+.svg {
+  display: block;
+  max-width: none;
+  overflow: visible;
+  filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--text) 28%, transparent));
+}
+
+.top {
+  fill: var(--surface);
+  stroke: var(--text);
+  stroke-width: 1.6;
+}
+
+.chair {
+  fill: var(--surface);
+  stroke: var(--text2);
+  stroke-width: 1.1;
+}
+.chairOn {
+  fill: var(--text);
+  stroke: var(--text);
+  stroke-width: 1.1;
+}
+
+.num {
+  font-family: var(--font-family-serif);
+  font-weight: 700;
+  fill: var(--text);
+  letter-spacing: -0.01em;
+}
+
+/* Under the table, no box. The halo is the surface colour, so the words read
+   over a busy sketch as they would over paper. */
+.count {
+  font-size: var(--step--3);
+  font-weight: 700;
+  color: var(--text2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 0 2px var(--surface), 0 0 2px var(--surface),
+    0 0 4px var(--surface);
+}
+
+/* Exactly full is a finished table; over capacity is the one thing on the
+   plan that needs the host. */
+.state_open .count { color: var(--text2); }
+.state_full .count { color: var(--green); }
+.state_full .top   { stroke: var(--green); }
+.state_over .count { color: var(--red); }
+.state_over .top   { stroke: var(--red); stroke-width: 2.4; }
+.state_over .chairOn { fill: var(--red); stroke: var(--red); }
