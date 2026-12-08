@@ -81,6 +81,15 @@ describe("NameTagsScreen — sizes (171)", () => {
     expect(design().sizes.tag.h).toBe(277);
   });
 
+  it("a value past the limit shows the size that will print (review 8.12)", () => {
+    mount({ cardDesign: { sizes: { tag: { w: 190, h: 69 } } } });
+    fireEvent.click(screen.getByText("תג שם"));
+    const w = screen.getByRole("spinbutton", { name: /רוחב/ });
+    fireEvent.change(w, { target: { value: "25" } });
+    fireEvent.blur(w);
+    expect(screen.getByRole("spinbutton", { name: /רוחב/ }).value).toBe("19");
+  });
+
   it("the table card keeps its own size when another kind changes", () => {
     const { design } = mount({ cardDesign: { sizes: { table: { w: 148, h: 105 } } } });
     fireEvent.click(screen.getByText("מדבקה קטנה"));
