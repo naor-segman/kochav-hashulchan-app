@@ -27,6 +27,7 @@
  * "דוד לוי" line still produces exactly `{ name, phone }` and nothing
  * downstream has to learn a new shape for the common case.
  */
+import { naturalize } from "./naturalGuestLine.js";
 
 // Bidi control marks. Copying an RTL line out of WhatsApp or a spreadsheet
 // carries LRM/RLM/isolates that sit INVISIBLY between the name and the "+1",
@@ -406,6 +407,10 @@ function parseOnePerson(segment, { bareCount = true } = {}) {
   // foreign number, and reading its "+1" as a companion count would both invent
   // a seat and destroy the number.
   let rest = m ? segment.replace(m[0], " ") : segment;
+  // The ways people write "who comes with whom" ("בא עם", "ואשתו", "ועוד 2",
+  // "ומשפחה 4", "זוג", "אריאל ומיכל ישראל"), rewritten into the shapes read
+  // below — 154, naturalGuestLine.js.
+  rest = naturalize(rest);
 
   const plus = rest.match(PLUS_RE);
   if (plus) rest = rest.replace(plus[0], " ");

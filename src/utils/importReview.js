@@ -23,6 +23,7 @@
  */
 
 import { normalizePhone, nameMatchKey } from "./parseGuestList.js";
+import { looksUnsure } from "./naturalGuestLine.js";
 
 /** Digits only, so "050-123-4567" and "0501234567" are the same number. */
 const digits = s => String(s ?? "").replace(/\D/g, "");
@@ -40,6 +41,9 @@ const nameKey = nameMatchKey;
 export const IMPORT_WARNINGS = {
   duplicate:     { tone: "warn", label: "כבר ברשימה" },
   missingNames:  { tone: "warn", label: "חסרים שמות" },
+  // 154: the line was a sentence the rules could not settle ("עם הילדים",
+  // "ומשפחה" with no number, "דנה ויוסי") — look before it goes in.
+  unsure:        { tone: "warn", label: "בדקו את השורה הזו" },
   noPhone:       { tone: "info", label: "בלי טלפון" },
 };
 
@@ -57,6 +61,7 @@ function warningsFor(row, existingKeys) {
   }
   // "+2" with no names is three seats and only one person we can print. The
   // host may well not know the names yet, so this is a flag and never a block.
+  if (looksUnsure(row.name)) out.push("unsure");
   const seats = row.count || 1;
   // FILLED names: a partner placeholder ("+ בת זוג") is a seat with an empty
   // name, and counting entries let it pass unflagged (fifth review 30.9).
