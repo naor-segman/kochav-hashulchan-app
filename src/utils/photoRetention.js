@@ -112,6 +112,8 @@ export function eventPhotoUrls(ev) {
   if (ann && typeof ann === "object") {
     for (const k of Object.keys(ann)) push(ann[k]?.photo);
   }
+  // 171 — the printed cards' logo / background. Same bucket, same folder.
+  push(ev?.cardDesign?.logo);
 
   return [...new Set(out)];
 }

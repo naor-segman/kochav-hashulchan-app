@@ -75,22 +75,225 @@
 .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
 .count { font-size: var(--step--2); color: var(--muted); }
 
-.previewNote { font-size: var(--step--2); color: var(--muted); margin: 18px 0 8px; }
+.previewNote { font-size: var(--step--2); color: var(--muted); margin: 0 0 8px; }
 
-/* ── The sheet ───────────────────────────────────────────────────────────── */
-.sheet {
-  display: grid;
-  gap: 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 0;
-  padding: 12px;
+/* ── 171 — layout: the controls beside the pages on a wide screen ────────── */
+.layout { display: flex; flex-direction: column; gap: 16px; }
+.controls { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.previewCol { min-width: 0; }
+
+@media (min-width: 1100px) {
+  /* The pages need the width more than a reading column does. */
+  div.root { max-width: min(1400px, 100%); }
+  .layout { display: grid; grid-template-columns: minmax(360px, 420px) 1fr; align-items: start; }
+  .previewCol { position: sticky; top: 16px; }
 }
 
-.sheet_card  { grid-template-columns: repeat(2, 1fr); }
-.sheet_tag   { grid-template-columns: repeat(3, 1fr); }
-.sheet_small { grid-template-columns: repeat(4, 1fr); }
-.sheet_table { grid-template-columns: 1fr; gap: 16px; }
+.groupGap { margin-top: 14px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  padding: 7px 12px;
+  border-radius: 0;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.chip small { font-size: var(--step--3); font-weight: 600; color: var(--muted); }
+.chip:hover { border-color: var(--border2); background: var(--bg); }
+.chipOn,
+.chipOn:hover { border-color: var(--blush-line); background: var(--blush); }
+.chipOn small { color: var(--text2); }
+
+.custom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; }
+.custom .fieldHint, .custom p { flex-basis: 100%; margin: 0; }
+.cmField { display: inline-flex; align-items: center; gap: 6px; font-size: var(--step--1); font-weight: 700; color: var(--text2); }
+.cmField input { width: 84px; }
+
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+.templates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tpl {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: 0;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  font-family: inherit;
+  cursor: pointer;
+}
+.tpl b { font-size: var(--step--2); font-weight: 800; color: var(--text); }
+.tpl:hover { border-color: var(--border2); }
+.tplOn, .tplOn:hover { border-color: var(--blush-line); background: var(--blush); }
+
+/* A thumbnail of the frame itself, drawn with the same classes as the card. */
+.tplSample {
+  --mm: 1.4px;
+  --s: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--surface);
+  border: 1px dashed var(--border2);
+  overflow: hidden;
+}
+.tplWord { font-family: var(--card-font); font-weight: 800; font-size: var(--step-1); color: var(--ink); line-height: 1; }
+
+.inks { display: flex; flex-wrap: wrap; gap: 8px; }
+.ink {
+  width: 32px;
+  height: 32px;
+  border-radius: 0;
+  border: 2px solid var(--surface);
+  outline: 1px solid var(--border2);
+  background: var(--swatch);
+  cursor: pointer;
+}
+.inkOn { outline: 2px solid var(--text); outline-offset: 1px; }
+
+.logoRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.logoThumb { width: 56px; height: 56px; object-fit: contain; border: 1px solid var(--border); background: var(--bg); }
+
+/* ── The pages, to scale ──────────────────────────────────────────────────────
+   Every length on a card is `n * var(--mm)`: a 190th of the page box on
+   screen, one millimetre in print. So the preview is the print layout, small,
+   and the text a card had to shrink to on screen is the size it prints at. */
+/* The page is drawn at the column's width — whole, never cropped; on a phone
+   it is a small page, which is what it is. */
+.pagesScroll { min-width: 0; }
+.pagesBox { container-type: inline-size; }
+
+.sheet {
+  --mm: calc(100cqw / 190);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* A phone must not enlarge text it thinks is too small — the preview is a
+     page at scale, and boosting would measure a different card. */
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
+.page {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), calc(var(--w) * var(--mm)));
+  grid-auto-rows: calc(var(--ph) * var(--mm));
+  justify-content: center;
+  align-content: start;
+  width: 100%;
+  aspect-ratio: 190 / 277;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+
+/* ── A card (place card, tag, sticker) and a tent face ───────────────────── */
+.card,
+.tentFace {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--card-font);
+}
+.card {
+  /* A dashed border is the cut line — it has to survive printing. */
+  border: 1px dashed var(--border2);
+}
+
+/* The content box that useFitText measures: it may not grow past the card. */
+.faceBody {
+  --fit: 1;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(1.5 * var(--mm) * var(--s));
+  padding: calc(5 * var(--mm) * var(--s)) calc(6 * var(--mm) * var(--s));
+  text-align: center;
+  overflow: hidden;
+}
+
+.cardName {
+  font-weight: 700;
+  line-height: 1.15;
+  font-size: calc(var(--fs-name) * var(--mm) * var(--fit));
+  overflow-wrap: anywhere;
+}
+.cardTable {
+  font-size: calc(var(--fs-table) * var(--mm) * var(--fit));
+  opacity: 0.8;
+}
+
+.topLine {
+  font-size: calc(var(--fs-top) * var(--mm) * var(--fit));
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+
+.logoTop {
+  max-height: calc(var(--h) * 0.22 * var(--mm));
+  max-width: 60%;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+.logoBg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: var(--logo-op);
+  pointer-events: none;
+}
+
+/* Per kind: a sticker is small enough that the frame's inset is the margin. */
+.sheet_card  .faceBody,
+.sheet_tag   .faceBody { padding-block: calc(4 * var(--mm) * var(--s)); }
+.sheet_small .faceBody { padding: calc(3 * var(--mm) * var(--s)); gap: calc(0.8 * var(--mm) * var(--s)); }
+.sheet_table .faceBody { padding: calc(6 * var(--mm) * var(--s)) calc(8 * var(--mm) * var(--s)); gap: calc(2.5 * var(--mm) * var(--s)); }
+
+/* ── Frames — drawn with borders, which every printer prints (a background
+   needs the "print backgrounds" box the host will not have ticked). ─────── */
+.frame {
+  position: absolute;
+  inset: calc(2.5 * var(--mm) * var(--s));
+  pointer-events: none;
+  border-color: var(--ink);
+}
+.frame_double  { border: calc(1.4 * var(--mm) * var(--s)) double var(--ink); }
+.frame_bar     { border-top: calc(2.4 * var(--mm) * var(--s)) solid var(--ink); border-bottom: calc(0.5 * var(--mm) * var(--s)) solid var(--ink); }
+.frame_corners::before,
+.frame_corners::after {
+  content: "";
+  position: absolute;
+  width: calc(9 * var(--mm) * var(--s));
+  height: calc(9 * var(--mm) * var(--s));
+  border: 0 solid var(--ink);
+}
+.frame_corners::before { inset-block-start: 0; inset-inline-start: 0; border-block-start-width: calc(0.6 * var(--mm) * var(--s)); border-inline-start-width: calc(0.6 * var(--mm) * var(--s)); }
+.frame_corners::after  { inset-block-end: 0;   inset-inline-end: 0;   border-block-end-width:   calc(0.6 * var(--mm) * var(--s)); border-inline-end-width:   calc(0.6 * var(--mm) * var(--s)); }
 
 /* ── The table card: a tent, not a sheet ─────────────────────────────────────
    The number has to be readable from across a dark hall, so it is the largest
@@ -101,201 +304,66 @@
   display: flex;
   flex-direction: column;
   border: 1px dashed var(--border2);
-  border-radius: 0;
   overflow: hidden;
   break-inside: avoid;
-  page-break-inside: avoid;
 }
-
-.tentFace {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 22px 16px;
-  min-height: 130px;
-  text-align: center;
-  /* The tent clips (overflow:hidden, and it must, or the fold line stops
-     meaning anything). So the face has to be the thing that keeps its content
-     inside it: min-height:0 lets the names block shrink instead of pushing the
-     number out of the card. */
-  min-width: 0;
-  overflow: hidden;
-}
-
+.tentFace { flex: 1; }
 /* Rotated so the fold puts it the right way up on the far side. */
 .tentFaceFlip { transform: rotate(180deg); }
-
 .tentFold { border-top: 1px dashed var(--border2); }
 
 .tentBig {
-  font-family: var(--font-family-display);
-  font-size: var(--step-5);
+  font-size: calc(var(--fs-big) * var(--mm) * var(--fit));
   font-weight: 800;
   line-height: 1;
-  color: var(--text);
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  /* It is a flex item in a column: without these a long name sets its own
-     width, wraps into a block three lines tall and shoves everything else out
-     of a card that clips. */
   max-width: 100%;
   flex: 0 0 auto;
   overflow-wrap: anywhere;
 }
-
-/* ── How big the label is allowed to be ──────────────────────────────────────
-   One hardcoded size served a two-digit number and a five-word table name
-   equally badly. The tier comes from utils/tableCardLabel.js — character count,
-   because that is what drives the width — and the millimetres stay here with
-   the rest of the print geometry. Screen sizes are the preview of the same
-   decision, so what the host approves on screen is what leaves the printer. */
-.tentBig_xl { font-size: var(--step-5); }
-.tentBig_lg { font-size: var(--step-4); }
-.tentBig_md { font-size: var(--step-3); }
-.tentBig_sm { font-size: var(--step-2); }
-
 .tentFull {
-  font-family: var(--font-family-serif);
-  font-size: var(--step-1);
+  font-size: calc(var(--fs-full) * var(--mm) * var(--fit));
   font-weight: 700;
-  color: var(--text);
   max-width: 100%;
   flex: 0 0 auto;
   overflow-wrap: anywhere;
 }
-
-/* A long list steps down a size before anything is dropped (fitTentNames). */
-.tentNamesSm { font-size: var(--step--3); }
-
 /* Secondary to the number — but the guest standing at the table reads THIS to
-   know they are in the right seat, so it has to actually be on the paper. */
+   know they are in the right seat, so it has to actually be on the paper. A
+   long list steps down a size before anything is dropped (fitTentNames). */
 .tentNames {
-  font-size: var(--step--2);
-  color: var(--muted);
-  line-height: 1.6;
-  max-width: 46ch;
+  font-size: calc(var(--fs-names) * var(--mm) * var(--fit));
+  line-height: 1.4;
+  opacity: 0.85;
+  max-width: 100%;
   overflow-wrap: anywhere;
-  /* If a table ever holds more names than the face can take, this block is the
-     one that gives — never the number, and never by spilling over the fold
-     line. It clips ITSELF, so what is lost is the tail of the list rather than
-     the top of the card. */
   flex: 0 1 auto;
   min-height: 0;
   overflow: hidden;
 }
+.tentNamesSm { font-size: calc(var(--fs-names-sm) * var(--mm) * var(--fit)); line-height: 1.3; }
+.tentFaceDense .faceBody { gap: calc(1 * var(--mm) * var(--s)); }
 
-.card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  text-align: center;
-  /* A dashed border is the cut line — it has to survive printing. */
-  border: 1px dashed var(--border2);
-  border-radius: 0;
-  padding: 16px 10px;
-  min-height: 74px;
-  break-inside: avoid;
-  page-break-inside: avoid;
+/* Touch targets — see qa/mobile.mjs. */
+@media (pointer: coarse) {
+  .chip { min-height: 44px; }
+  .inks { gap: 12px; }
+  .ink { width: 40px; height: 40px; position: relative; }
+  .ink::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
 }
-
-.cardName {
-  font-family: var(--font-family-serif);
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--text);
-  word-break: break-word;
-}
-.sheet_card  .cardName { font-size: var(--step-2); }
-.sheet_tag   .cardName { font-size: var(--step-1); }
-.sheet_small .cardName { font-size: var(--step--1); }
-
-.cardTable { font-size: var(--step--2); color: var(--muted); }
-.sheet_small .cardTable { font-size: var(--step--3); }
 
 /* ── Print ───────────────────────────────────────────────────────────────── */
 @media print {
-  /* The only literals left in the codebase, and deliberately so: this block
-     describes ink on paper, not the interface. Paper is white, a place card is
-     printed black, and a brand palette that follows the tokens here would cost
-     the host toner and legibility on a card read across a table. */
-
-  /* Everything that is not the sheet is chrome — the page is the deliverable. */
+  /* Everything that is not the pages is chrome — the paper is the deliverable.
+     Paper is white and the cut lines are a light grey: ink on paper, not the
+     interface, so the literals here are deliberate. */
   .screenOnly { display: none !important; }
 
-  .sheet {
-    border: none;
-    padding: 0;
-    gap: 0;
-    background: #fff;
-  }
-
-  .card {
-    border: 1px dashed #bbb;
-    border-radius: 0;
-    min-height: 92px;
-    padding: 18px 8px;
-    /* Guides against a printer's unprintable margins. */
-    margin: 0;
-  }
-
-  .cardName  { color: #000; }
-  .cardTable { color: #555; }
-
-  /* Two tents per A4 — folded, each card stands about 74mm tall, which is the
-     height that survives a table centrepiece without hiding behind it. */
-  .sheet_table { gap: 0; }
-
-  .tent {
-    border: 1px dashed #bbb;
-    border-radius: 0;
-    height: 138mm;
-  }
-
-  .tentFace  { flex: 1; padding: 6mm 8mm; min-height: 0; gap: 2.5mm; }
-  /* A solid fold line: the person folding 30 of these is following it by eye. */
-  .tentFold  { border-top: 1px solid #999; }
-
-  /* The face is 138mm/2 less its padding — 57mm of usable height and 163mm of
-     usable width, i.e. 215 × 616 px at 96dpi. Every size below is measured
-     against that box, with the twelve names of a full table given their room
-     FIRST and the number taking what is left:
-       xl  "12"              28mm tall — a 2.8cm digit, read across a hall
-       lg  "1234"            22mm
-       md  "הורים"           14mm
-       sm  "שולחן הורי הכלה" 10mm, one line, names still print
-     46mm was not a bigger number, it was a card with nothing else on it: at
-     46mm the face ran 103px over on "12" and 426px over on a named table, and
-     `overflow: hidden` threw the guest list away. */
-  .tentBig    { color: #000; font-size: 28mm; }
-  .tentBig_xl { font-size: 28mm; }
-  .tentBig_lg { font-size: 22mm; }
-  .tentBig_md { font-size: 14mm; }
-  .tentBig_sm { font-size: 10mm; }
-
-  .tentFull  { color: #000; font-size: 4.5mm; }
-  /* 3.4mm is 9.6pt — under the 10pt floor for something read standing up, in a
-     hall, by someone who has just arrived. */
-  .tentNames { color: #333; font-size: 4.2mm; line-height: 1.4; max-width: 100%; }
-  /* The long-list size: 3.6mm is 10.2pt, still above that floor, and the
-     tighter line plus a smaller gap buys a fourth line (סב35b). */
-  .tentNamesSm { font-size: 3.6mm; line-height: 1.3; }
-  .tentFaceDense { gap: 2mm; }
-
-  /* ── Pages: what the screen promises is what the printer does (סב35c) ──
-     The page box is named and its margins stated, so neither the browser's
-     default nor another screen's @page decides how many cards fit. 190 × 277mm
-     of content:
-       tents         2 × 138mm                      = 2 per page
-       place cards   2 columns × 4 rows of 69mm     = 8
-       name tags     3 columns × 4 rows of 69mm     = 12
-       small         4 columns × 8 rows of 34mm     = 32
-     Fixed heights, not content heights: a name that wraps to two lines used to
-     grow its row and push the last row onto the next page. NAME_TAG_SIZES in
-     data/nameTagSizes.js is the same arithmetic. */
   @page nametags {
     size: A4 portrait;
     margin: 10mm;
@@ -305,15 +373,24 @@
      (invisible) boxes come first — measured, 8 tents printed 5 pages, the
      first one blank. `:has` scopes it to while this screen is mounted. */
   :global(html):has(.root) { page: nametags; }
-  /* The screen's page padding (28px) pushed the first row down and the second
-     tent off the first page. */
+  /* The screen's page padding pushed the first row down. */
   div.root { padding: 0; margin: 0; max-width: none; }
 
-  .sheet_card .card,
-  .sheet_tag  .card   { height: 69mm; min-height: 0; overflow: hidden; }
-  .sheet_small .card  { height: 34mm; min-height: 0; overflow: hidden; padding: 4mm 3mm; }
-}
+  .layout { display: block; }
+  .pagesScroll { overflow: visible; }
+  .pagesBox { min-width: 0; container-type: normal; }
 
-@media (max-width: 600px) {
-  .sheet_card, .sheet_tag, .sheet_small { grid-template-columns: repeat(2, 1fr); }
+  .sheet { --mm: 1mm; gap: 0; display: block; }
+  .page {
+    width: 190mm;
+    aspect-ratio: auto;
+    border: none;
+    box-shadow: none;
+    background: #fff;
+    break-after: page;
+  }
+  .page:last-child { break-after: auto; }
+
+  .card, .tent { border-color: #bbb; }
+  .tentFold { border-top: 1px solid #999; }
 }

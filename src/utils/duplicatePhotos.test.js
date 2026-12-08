@@ -138,3 +138,14 @@ describe("a duplicate carries no bookkeeping from the original", () => {
     expect(src.deletedRows.guests["g-old"]).toBe(RECENT);
   });
 });
+
+describe("duplicateEvent — the cards' design (171)", () => {
+  it("keeps the design but not a stored logo; a base64 logo comes along", () => {
+    const withStored = normalizeEvent({ id: "e1", cloudId: "EV-1", cardDesign: { template: "modern", logo: STORED("logo") } });
+    const copy = duplicateEvent(withStored);
+    expect(copy.cardDesign).toMatchObject({ template: "modern", logo: null });
+    expect(withStored.cardDesign.logo).toBe(STORED("logo"));   // the original is untouched
+    const withLegacy = normalizeEvent({ id: "e1", cardDesign: { logo: LEGACY } });
+    expect(duplicateEvent(withLegacy).cardDesign.logo).toBe(LEGACY);
+  });
+});

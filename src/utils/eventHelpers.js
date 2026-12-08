@@ -4,6 +4,7 @@ import { normalizeAnnouncements } from "../data/announcementTemplates.js";
 // The canonical predicate, imported rather than re-typed: a second copy of a
 // one-line rule is exactly the drift this codebase has already paid for.
 import { isStoredPhoto } from "./sitePhotos.js";
+import { normalizeCardDesign } from "../data/cardDesign.js";
 
 // ── Event schema helpers ──────────────────────────────────────────────────────
 //
@@ -334,6 +335,8 @@ export function normalizeEvent(ev) {
     // No-show factor (%) for the meal-count forecast. Israeli weddings run
     // ~8–15% no-shows; couples get burned ordering meals for 100% of confirmers.
     noShowPct: Number.isFinite(ev.noShowPct) ? ev.noShowPct : 10,
+    // 171 — how the printed cards look and their sizes (data/cardDesign.js).
+    cardDesign: normalizeCardDesign(ev.cardDesign),
   };
 }
 
@@ -443,6 +446,16 @@ function stripSharedPhotos(node, kind) {
   return node;
 }
 
+/* 171 — the cards' logo lives in the same folder as the site's photos, so a
+   copy must not keep pointing at the original's object (same reasoning as
+   above). The rest of the design comes along: it is the point of copying. */
+function copyCardDesign(d) {
+  if (!d) return d;
+  const out = JSON.parse(JSON.stringify(d));
+  if (isStoredPhoto(out.logo)) out.logo = null;
+  return out;
+}
+
 /**
  * Create a full copy of an event with new IDs for all entities.
  * Used by the "duplicate event" feature. The copy starts as a fresh
@@ -545,6 +558,7 @@ export function duplicateEvent(ev) {
     customGroups:     Array.isArray(ev.customGroups) ? [...ev.customGroups] : [],
     customTableTypes: Array.isArray(ev.customTableTypes) ? [...ev.customTableTypes] : [],
     sideLabels:       ev.sideLabels ? { ...ev.sideLabels } : (ev.sideLabels ?? null),
+    cardDesign:       copyCardDesign(ev.cardDesign),
     eventSite:        stripSharedPhotos(ev.eventSite ? JSON.parse(JSON.stringify(ev.eventSite)) : (ev.eventSite ?? null), "eventSite"),
     // Each duplicated event gets its own fresh public-URL tokens so that
     // the copy's public links don't collide with the original. Every key in
