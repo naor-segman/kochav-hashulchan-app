@@ -93,7 +93,9 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
 
   const saveForm = () => {
     const title = form.title.trim();
-    const owner = (form.owner || "").trim();
+    // A name typed in the open "שם חדש" box is the choice, even if "הוספה"
+    // was never pressed — it was dropped without a word (review, 8.12).
+    const owner = ((newName ?? "").trim() || form.owner || "").trim();
     if (!title) { setTitleErr("שם המשימה לא יכול להיות ריק"); titleRef.current?.focus(); return; }
     if (editId) {
       write(list => list.map(t => t.id === editId ? { ...t, ...form, title, owner } : t));
