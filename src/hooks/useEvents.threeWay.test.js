@@ -64,6 +64,23 @@ describe("three-way merge of single-value fields (סב55)", () => {
     expect(mergeCloudWithLocal([local2], [cloud2])[0].receptionTime).toBe("19:30");
   });
 
+  it("the printed cards' design is merged the same way, both directions (171, review 8.12)", () => {
+    const synced3 = normalizeEvent({ ...synced, cardDesign: { template: "clean" } });
+    const base3 = syncBaseOf(synced3);
+    const LOGO = "https://x.supabase.co/storage/v1/object/public/event-site/c-1/logo.webp";
+    // The phone added a logo; the stale laptop edited a note later.
+    const cloud = { ...synced3, cardDesign: { ...synced3.cardDesign, template: "modern", logo: LOGO },
+      version: 6, syncedVersion: 6, updatedAt: T + 10 };
+    const local = { ...synced3, syncBase: base3, version: 6, syncedVersion: 5, updatedAt: T + 20,
+      guests: [{ ...synced3.guests[0], notes: "צמחוני" }] };
+    expect(mergeCloudWithLocal([local], [cloud])[0].cardDesign).toMatchObject({ template: "modern", logo: LOGO });
+    // This device changed the design; a newer cloud copy changed only the date.
+    const local2 = { ...synced3, syncBase: base3, cardDesign: { ...synced3.cardDesign, ink: "navy" },
+      version: 6, syncedVersion: 5, updatedAt: T + 10 };
+    const cloud2 = { ...synced3, date: "2027-05-27", version: 6, syncedVersion: 6, updatedAt: T + 20 };
+    expect(mergeCloudWithLocal([local2], [cloud2])[0].cardDesign.ink).toBe("navy");
+  });
+
   it("the event site is merged the same way", () => {
     const cloud = { ...synced, eventSite: { ...synced.eventSite, story: "איך הכרנו" }, version: 6, syncedVersion: 6, updatedAt: T + 10 };
     const local = { ...synced, syncBase: base, name: "נוי ועידו", version: 6, syncedVersion: 5, updatedAt: T + 20 };
