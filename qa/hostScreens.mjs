@@ -214,6 +214,9 @@ const CHECKS = {
   async tasksDone(b, base) {
     const { ctx, p } = await page(b, base, { width: 390 });
     await p.goto(base + '/events/e1/tasks', { waitUntil: 'domcontentloaded' });
+    // 170: done tasks are folded under "הושלמו (N)" in the timeline view —
+    // open the fold, the card is measured as before.
+    await p.getByRole('button', { name: /^הושלמו \(\d+\)/ }).click({ timeout: 15000 });
     const card = p.locator('[class*=taskDone]').first();
     await card.waitFor({ timeout: 15000 });
     const m = await card.evaluate((c) => ({
