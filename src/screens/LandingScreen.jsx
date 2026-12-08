@@ -64,6 +64,8 @@ const FEELINGS = [
     // sold in the packages (pricing.js); the free tier is the link, said here.
     body: "ההזמנה מגיעה לאורחים בוואטסאפ, והם עונים בלחיצה על כפתור — בלי לצאת מהוואטסאפ, בלי הרשמה ובלי אפליקציה. התשובה נכנסת לרשימה שלכם לבד: מי מגיע וכמה.",
     points: ["מי אישר, מי סירב ומי עוד שותק — במבט אחד", "למי שלא ענה — סבב נוסף, לבד", "בחינם: קישור לאישור הגעה, שאתם שולחים מהוואטסאפ שלכם"],
+    // The sample invitation's door, moved here from the hero (owner, 8.12).
+    link: { to: "/sample-invitation", label: "צפו בהזמנה לדוגמה ←" },
     visual: "chat",
   },
   {
@@ -161,7 +163,11 @@ export default function LandingScreen({ user = null }) {
             </p>
             <div className={styles.heroActions}>
               <Link to="/app" className={styles.btnPrimary}>התחילו חינם ←</Link>
-              <Link to="/sample-invitation" className={styles.btnGhostDark}>צפו בהזמנה לדוגמה</Link>
+              {/* Owner, 8.12: an invitation is what every competitor shows —
+                  not what makes someone sign up. The whole system is: the
+                  "איך זה עובד" section, list to table. The sample invitation
+                  moved to the RSVP part below. */}
+              <a href="#how" className={styles.btnGhostDark}>ראו איך זה עובד</a>
             </div>
             <p className={styles.heroFree}>מתחילים בחינם · בלי כרטיס אשראי · בלי התחייבות</p>
           </div>
@@ -205,6 +211,7 @@ export default function LandingScreen({ user = null }) {
                 <ul className={styles.points}>
                   {f.points.map(pt => <li key={pt}><span aria-hidden="true">✓</span>{pt}</li>)}
                 </ul>
+                {f.link && <Link to={f.link.to} className={styles.feelingLink}>{f.link.label}</Link>}
               </div>
               <div className={styles.visual}>
                 {/* The computer alone here; the phone belongs to the RSVP part

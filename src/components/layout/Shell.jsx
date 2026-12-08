@@ -12,6 +12,7 @@ import Icon from "../ui/Icon.jsx";
 import { makeOpenScreen } from "../../utils/eventNameGate.js";
 import { COMPANY } from "../../data/company.js";
 import { markDraftCarry } from "../../utils/draftCarry.js";
+import SaveNudge from "./SaveNudge.jsx";
 import GuidedTour from "../tour/GuidedTour.jsx";
 import { TOURS } from "../../data/tours.js";
 import { useScreenTour } from "../../hooks/useScreenTour.js";
@@ -304,6 +305,9 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
           </div>
         </nav>
       )}
+
+      {/* 178: after real work without an account, one line offering to keep it. */}
+      {inEvent && !authLoading && !user && <SaveNudge event={activeEvent} />}
 
       <main id="main" tabIndex={-1} ref={mainRef} className={styles.main}>{children}</main>
 

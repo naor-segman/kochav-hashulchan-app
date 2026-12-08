@@ -53,6 +53,7 @@ export default function Field({ label, required, hint, children }) {
       <label
         id={labelId}
         className={styles.label}
+        data-field-label=""
         htmlFor={only ? targetId : undefined}
       >
         {label}
