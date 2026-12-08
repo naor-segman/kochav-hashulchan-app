@@ -43,16 +43,19 @@ export const AREAS = [
     when: "מהיום ועד שבוע לפני",
     mark: "seating",
     items: [
-      { id: "setup",       label: "פרטי האירוע",  short: "האירוע",  num: 1, hint: "שמות, תאריך ואולם" },
-      { id: "guests",      label: "אורחים",       num: 2, hint: "הרשימה — ידנית, בהדבקה מאקסל או בטבלה שיתופית" },
-      { id: "tables",      label: "שולחנות",      num: 3, hint: "כמה שולחנות יש באולם ומה הקיבולת" },
-      { id: "constraints", label: "אילוצים",      num: 4, hint: "מי חייב לשבת יחד ומי בשום אופן לא" },
-      { id: "seating",     label: "הושבה",        num: 5, hint: "לחיצה אחת — והשולחנות מסתדרים" },
+      // First in the row, beside "האירוע" (owner, 8.12 — 165: "להעביר את
+      // האישורי הגעה מצד ימין ל'האירוע'"). The area tab still lands on
+      // "פרטי האירוע" (areaLanding takes the first numbered step).
       // No `short`: "אישורים" on its own can be read as approvals of anything.
       // The full name is what the owner asked to see in both places.
       // "מי עוד לא ענה" is true since ת: the screen counts the guest-list rows
       // with no answer (a non-answer has no response row to count).
       { id: "rsvps",  label: "אישורי הגעה",  mark: "rsvp",   hint: "מי אישר, מי סירב, מי עוד לא ענה" },
+      { id: "setup",       label: "פרטי האירוע",  short: "האירוע",  num: 1, hint: "שמות, תאריך ואולם" },
+      { id: "guests",      label: "אורחים",       num: 2, hint: "הרשימה — ידנית, בהדבקה מאקסל או בטבלה שיתופית" },
+      { id: "tables",      label: "שולחנות",      num: 3, hint: "כמה שולחנות יש באולם ומה הקיבולת" },
+      { id: "constraints", label: "אילוצים",      num: 4, hint: "מי חייב לשבת יחד ומי בשום אופן לא" },
+      { id: "seating",     label: "הושבה",        num: 5, hint: "לחיצה אחת — והשולחנות מסתדרים" },
       { id: "collab", label: "טבלה שיתופית", mark: "collab", hint: "המשפחה מוסיפה אורחים בעצמה" },
     ],
   },
@@ -155,5 +158,7 @@ export function nextBuildStep(id) {
  */
 export function areaLanding(area) {
   const items = area?.items ?? [];
-  return (items.find(it => !it.standalone) ?? items[0])?.id ?? null;
+  // The first numbered step when the area has them: "אישורי הגעה" sits first
+  // in its row since 8.12 (165), and the tab must still open "פרטי האירוע".
+  return (items.find(it => it.num) ?? items.find(it => !it.standalone) ?? items[0])?.id ?? null;
 }
