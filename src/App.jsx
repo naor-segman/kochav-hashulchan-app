@@ -186,7 +186,9 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
         <Route path="costs"       element={<Suspense fallback={<Loading />}><CostScreen key={activeEvent.id} activeEvent={activeEvent} patchEvent={patchEvent} go={go} showToast={showToast} /></Suspense>} />
         <Route path="tasks"       element={<Suspense fallback={<Loading />}><TasksScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
         <Route path="announce"    element={<Suspense fallback={<Loading />}><AnnouncementsEditorScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
-        <Route path="vendors"     element={<Suspense fallback={<Loading />}><VendorsScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
+        <Route path="vendors"     element={<Suspense fallback={<Loading />}><VendorsScreen view="booked" activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} go={go} /></Suspense>} />
+        {/* 167: the same suppliers, before they are closed. */}
+        <Route path="quotes"      element={<Suspense fallback={<Loading />}><VendorsScreen view="quotes" activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} go={go} /></Suspense>} />
         <Route path="messages"    element={<Suspense fallback={<Loading />}><MessagesScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
         <Route path="nametags"    element={<Suspense fallback={<Loading />}><NameTagsScreen activeEvent={activeEvent} /></Suspense>} />
         {/* Hidden, not deleted (172): an old bookmark lands on the event, not on a screen that is not offered. */}

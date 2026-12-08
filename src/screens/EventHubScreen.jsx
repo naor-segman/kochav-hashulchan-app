@@ -83,7 +83,9 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
       confirmed, answered, confirmedPeople, invitedPeople,
       constraints: (ev.constraints || []).length,
       tasks: tasks.length, tasksDone,
-      vendors: (ev.vendors || []).length,
+      // 167: the two supplier tabs, split by status as the screen splits them.
+      vendors: (ev.vendors || []).filter(v => v.status === "booked").length,
+      quotes:  (ev.vendors || []).filter(v => v.status !== "booked" && v.status !== "declined").length,
     };
   }, [ev]);
 
@@ -102,6 +104,7 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
     if (id === "site")        return !!ev.eventSite?.enabled;
     if (id === "tasks")       return stats.tasks > 0;
     if (id === "vendors")     return stats.vendors > 0;
+    if (id === "quotes")      return stats.quotes > 0 || stats.vendors > 0;
     return false;
   };
 
@@ -116,7 +119,8 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
       case "seating":     return stats.seated ? `${stats.pct}% מהמקומות שובצו` : "עוד לא חושבה";
       case "rsvps":       return stats.answered ? `${stats.confirmed} אישרו מתוך ${stats.guests}` : "עוד לא נשלחו";
       case "tasks":       return stats.tasks ? `${stats.tasksDone} מתוך ${stats.tasks} בוצעו` : null;
-      case "vendors":     return stats.vendors ? `${stats.vendors} ספקים` : null;
+      case "vendors":     return stats.vendors ? `${stats.vendors} סגורים` : null;
+      case "quotes":      return stats.quotes ? `${stats.quotes} פתוחות` : null;
       case "site":        return ev.eventSite?.enabled ? "פורסם" : null;
       default:            return null;
     }

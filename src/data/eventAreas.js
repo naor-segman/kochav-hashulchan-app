@@ -68,7 +68,11 @@ export const AREAS = [
     items: [
       { id: "tasks",    label: "משימות",      mark: "tasks",         hint: "מה נשאר לעשות ועד מתי" },
       { id: "costs",    label: "תקציב",       mark: "budget",        hint: "כמה תכננתם, כמה כבר שילמתם" },
-      { id: "vendors",  label: "ספקים",       mark: "vendors",       hint: "אולם, צלם, די-ג׳יי — ומה סוכם" },
+      // 167 (owner, 7.12): "במקום העמודה של 'ספקים' לשנות ל'ספקים סגורים'…
+      // להוסיף עמודה של 'הצעות מחיר'". Quotes first — that is the order work
+      // happens in: you collect offers, then you close one.
+      { id: "quotes",   label: "הצעות מחיר",  mark: "quotes",        hint: "כל ההצעות לפי קטגוריה — ומי הכי משתלם" },
+      { id: "vendors",  label: "ספקים סגורים", mark: "vendors",      hint: "מי סגור, כמה שולם וכמה נשאר" },
       { id: "announce", label: "יצירת הזמנה", mark: "announcements", hint: "שמרו את התאריך והזמנה דיגיטלית" },
       { id: "site",     label: "אתר האירוע",  mark: "site",          hint: "עמוד לאורחים עם כל הפרטים" },
       // Every public link the event has, in one place. They used to be a card

@@ -139,6 +139,16 @@ const MARKS = {
     </>
   ),
 
+  /* Quotes (167) — an offer on paper: the page, two lines of terms, and the
+     price as the live part. The shopfront stays for the suppliers you closed. */
+  quotes: (s) => (
+    <>
+      <rect x="4.4" y="2.6" width="15.2" height="18.8" rx="2.4" className={s.plate} />
+      <path d="M7.8 7.4h8.4M7.8 10.6h5.6" className={s.line} />
+      <rect x="7.4" y="14" width="9.2" height="4.2" rx="1.2" className={s.live} />
+    </>
+  ),
+
   /* Messages — the bubble, with the message inside it as live content. */
   messages: (s) => (
     <>
