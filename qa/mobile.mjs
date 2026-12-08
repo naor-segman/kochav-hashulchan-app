@@ -30,7 +30,8 @@ const EVENT = {
   seating: { g1: 't1' },
   constraints: [{ id: 'c1', type: 'together', guestA: 'g1', guestB: 'g2' }],
   tasks: [{ id: 'k1', title: 'לסגור אולם', status: 'doing', priority: 'high' }],
-  vendors: [{ id: 'v1', name: 'להקת הכוכבים', category: 'music', status: 'lead', payment: 'none', price: 6000, paid: 0, phone: '0501112233' }],
+  vendors: [{ id: 'v1', name: 'להקת הכוכבים', category: 'music', status: 'lead', payment: 'none', price: 6000, paid: 0, phone: '0501112233' },
+            { id: 'v2', name: 'צלם', category: 'photographer', status: 'booked', payment: 'deposit', price: 8000, paid: 2000, phone: '0501112234' }],
   tokens: { rsvp: 'r1', album: 'al1', invite: 'i1', gift: 'gi1', hostess: 'h1', collab: 'c1' },
   cloudId: null, createdAt: 1700000000000, updatedAt: 1700000000000,
 };
@@ -42,7 +43,7 @@ const ROUTES = [
   ['/events/e1/seating', 'הושבה'], ['/events/e1/rsvps', 'אישורים'],
   ['/events/e1/collab', 'טבלה שיתופית'], ['/events/e1/site', 'אתר האירוע'],
   ['/events/e1/costs', 'תקציב'], ['/events/e1/tasks', 'משימות'],
-  ['/events/e1/announce', 'יצירת הזמנה'], ['/events/e1/vendors', 'ספקים'],
+  ['/events/e1/announce', 'יצירת הזמנה'], ['/events/e1/vendors', 'ספקים'], ['/events/e1/quotes', 'הצעות מחיר'],
   ['/events/e1/share', 'קישורים לאורחים'],
   ['/events/e1/messages', 'הודעות'], ['/events/e1/nametags', 'כרטיסי שם'],
   ['/events/e1/checkin', 'צ׳ק אין'], ['/account', 'חשבון'], ['/help', 'עזרה'],

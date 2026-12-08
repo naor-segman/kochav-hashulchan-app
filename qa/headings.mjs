@@ -45,7 +45,7 @@ const EVENT = {
 const EMPTY = { id: 'e2', name: 'אירוע ריק', type: 'חתונה', guests: [], tables: [], seating: {} };
 
 const TABS = ['setup', 'tables', 'guests', 'constraints', 'seating', 'site', 'share', 'rsvps', 'collab',
-  'costs', 'tasks', 'announce', 'vendors', 'messages', 'nametags', 'album', 'entrance']
+  'costs', 'tasks', 'announce', 'vendors', 'quotes', 'messages', 'nametags', 'album', 'entrance']
   // Hidden album (172): its route redirects to the event, so measuring it
   // measured the hub under the album's name.
   .filter(t => t !== 'album' || ALBUM_ENABLED);

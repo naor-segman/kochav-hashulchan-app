@@ -37,32 +37,6 @@
   margin-bottom: 14px;
 }
 
-.filters { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: auto; }
-
-.filterBtn {
-  font-family: inherit;
-  font-size: var(--step--1);
-  font-weight: 700;
-  padding: 6px 12px;
-  border-radius: 0;
-  border: 1px solid var(--border2);
-  background: var(--surface);
-  color: var(--text2);
-  cursor: pointer;
-  transition: background var(--transition), border-color var(--transition), color var(--transition);
-}
-.filterBtn:hover { border-color: var(--text2); color: var(--text); background: var(--bg); }
-
-/* Was a saturated --accent fill with a white label: 3.8:1, which is below AA
-   for any text at any size. It then became a --blush pill — correct in
-   principle, but a FOURTH way of drawing "selected" in one product. This is the
-   `.segActive` pair from screenBase, which is now the only one: --accent-text
-   on --accent-bg, 6.4:1. */
-.filterOn {
-  background: var(--accent-bg);
-  border-color: var(--accent-border);
-  color: var(--accent-text);
-}
 
 .formCard {
   background: var(--bg);
@@ -197,10 +171,8 @@
 .iconBtn:hover { background: var(--bg); color: var(--text); border-color: var(--text2); }
 .iconBtn:last-child:hover { background: var(--red); color: var(--on-accent); border-color: var(--red); }
 
-.noMatch { margin: 0; padding: 12px 4px; font-size: var(--step--1); color: var(--muted); }
-
 @media (max-width: 600px) {
-  .filters { margin-inline-start: 0; width: 100%; }
+  .switchTab { margin-inline-start: 0; }
   .rowMoney { align-items: flex-start; }
 }
 
@@ -208,25 +180,14 @@
    through a pseudo-element; the box does not move, so dense rows keep their
    density on a phone. */
 @media (pointer: coarse) {
-  .filterBtn {
-    position: relative;
-  }
-
-  .filterBtn::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 100%;
-    min-width: 44px;
-    height: 44px;
-  }
-
+  .textBtn,
+  .declinedToggle,
   .actBtn {
     position: relative;
   }
 
+  .textBtn::after,
+  .declinedToggle::after,
   .actBtn::after {
     content: "";
     position: absolute;
@@ -286,12 +247,6 @@
    both measured 42 (qa/hitAreaFull, audit 3.10 leftovers). 12px leaves the
    half-pixel no say; nothing moves on a mouse. */
 @media (pointer: coarse) {
-  .filters {
-    min-height: 44px;
-    align-items: center;
-    row-gap: 12px;
-  }
-
   /* Same collision one level up: the phone link is the last line of .rowMain,
      and the action buttons wrap onto the line directly beneath it. */
   .row {
@@ -309,6 +264,59 @@
     margin-inline: 7px;
   }
 }
+
+/* ── 167 — quotes, grouped by category ─────────────────────────────────── */
+.switchTab { margin-inline-start: auto; }
+
+.groups { display: flex; flex-direction: column; gap: 22px; }
+.group { min-width: 0; }
+
+.groupHead {
+  margin: 0 0 8px;
+  font-size: var(--step-0);
+  font-weight: 800;
+  color: var(--text);
+}
+.groupN { font-weight: 600; color: var(--muted); }
+
+/* The cheapest offer in a category, when there are at least two to compare. */
+.rowBest { border-color: var(--green); }
+
+.noPrice { font-size: var(--step--1); font-weight: 600; color: var(--muted); white-space: nowrap; }
+
+/* A quiet word-button: "לא ממשיכים", "החזירו להצעות". */
+.textBtn {
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--text2);
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border2);
+}
+.textBtn:hover { color: var(--text); text-decoration-color: currentColor; }
+
+.declined { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border); }
+.declinedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 4px 0;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  border: 0;
+  background: none;
+  color: var(--text2);
+  cursor: pointer;
+}
+.declinedToggle:hover { color: var(--text); }
 
 /* 168 — the free-text box under "אחר", inside the category's own cell. */
 .otherInput { margin-top: 6px; }
