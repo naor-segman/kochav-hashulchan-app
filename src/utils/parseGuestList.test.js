@@ -698,7 +698,10 @@ describe("an age and a spelling are not new guests or seats", () => {
 describe("a quoted spreadsheet cell", () => {
   it("a line break inside a cell is one guest with its phone", () => {
     const rows = parseGuestList('"דנה כהן\nויוסי"\t0501234567\nרון לוי\t0521234567');
-    expect(rows.map(r => [r.name, r.phone])).toEqual([["דנה כהן ויוסי", "0501234567"], ["רון לוי", "0521234567"]]);
+    expect(rows.map(r => [r.name, r.phone])).toEqual([["דנה כהן", "0501234567"], ["רון לוי", "0521234567"]]);
+    // 154 (8.12): "דנה כהן ויוסי" is Dana Cohen AND Yossi — one row, two
+    // seats. It was one guest named the whole line.
+    expect(rows[0]).toMatchObject({ count: 2, companions: ["יוסי"] });
   });
   it("a doubled quote inside is one quote; ד\"ר mid-cell is untouched", () => {
     const rows = parseGuestList('"ד""ר כהן"\t0501234567\nד"ר לוי\t0521234567');
