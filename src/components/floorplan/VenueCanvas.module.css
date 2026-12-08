@@ -36,6 +36,13 @@
   font-family: inherit;
 }
 
+.count {
+  fill: var(--text2);
+  font-size: 11px;
+  font-weight: 800;
+  font-family: inherit;
+}
+
 .caption {
   margin: 8px 2px 0;
   font-size: var(--step--1);

@@ -1,11 +1,11 @@
-import { useState, useRef, useCallback, useMemo } from "react";
+import { useState, useRef, useMemo, useCallback } from "react";
 import Icon from "../ui/Icon.jsx";
 import { canUseAI } from "../../utils/featureGates.js";
 import { readFunctionFailure, functionFailureMessage } from "../../utils/functionError.js";
 import { usePlan } from "../../hooks/usePlan.js";
 import {
   DndContext, DragOverlay,
-  useDraggable, useDroppable,
+  useDraggable,
   PointerSensor, TouchSensor,
   useSensor, useSensors,
   MeasuringStrategy,
@@ -20,8 +20,10 @@ import { floorPlansNotSaved } from "../../utils/storage.js";
 import { nextTableNames } from "../../utils/tableNames.js";
 import { VENUE_ELEMENTS, venueElement } from "../../data/constants.js";
 import TableGlyph from "../ui/TableGlyph.jsx";
+import { glyphLabel } from "../../utils/glyphLabel.js";
 import VenueCanvas from "./VenueCanvas.jsx";
 import { arrangeGrid } from "./arrangeGrid.js";
+import { clampSize, sketchFit, SIZE_STEP } from "./chipSize.js";
 import { floorPlanAnnouncements, FLOOR_PLAN_SCREEN_READER_INSTRUCTIONS } from "./floorPlanAnnouncements.js";
 import { RowKeyboardSensor } from "../seating/rowSensors.js";
 import GuidedTour from "../tour/GuidedTour.jsx";
@@ -91,41 +93,22 @@ function measureArrangeBox(container) {
 
 // ── DnD sub-components ───────────────────────────────────────────────────────
 
-function DraggableGuestPill({ guest, tableId }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-    id:   guest.id,
-    data: { type: "guest", guestId: guest.id, fromTableId: tableId },
-  });
-  return (
-    <span
-      ref={setNodeRef}
-      className={[styles.guestPill, isDragging ? styles.dragging : ""].filter(Boolean).join(" ")}
-      {...attributes}
-      {...listeners}
-    >
-      {guest.name}
-      {(guest.count || 1) > 1 && <span className={styles.pillCount}>×{guest.count}</span>}
-    </span>
-  );
-}
+/**
+ * A table on the sketch: its number and how full it is — nothing else (157,
+ * owner 7.12: "שישאר רק המספר שולחן וכמה מתוך כמה"). The names of the people
+ * at it lived here as a list of pills, which turned every marker into a card
+ * and the hall into a wall of text; who sits where is the seating screen's
+ * job. The full table name stays in the tooltip and the accessible name.
+ *
+ * "8 מתוך 10", not "8/10": two numbers joined by a bare slash paint reversed
+ * in an RTL line (CLAUDE.md, bug class 7) — the chip showed "10/4" for 4.
+ */
+function TableChipOnImage({ table, index, seated, size = 1, fit = 1, onRemove, onResize }) {
+  const pct = table.capacity > 0 ? seated / table.capacity : 0;
+  const state = pct > 1 ? "over" : pct > 0.85 ? "warn" : "ok";
 
-function TableChipOnImage({ table, guests, size = 1, onRemove, onResize }) {
-  const seated = guests.reduce((s, g) => s + (g.count || 1), 0);
-  const pct    = table.capacity > 0 ? seated / table.capacity : 0;
-
-  const {
-    attributes: dragAttrs,
-    listeners:  dragListeners,
-    setNodeRef: setDragRef,
-    isDragging,
-  } = useDraggable({ id: "chip-" + table.id, data: { type: "chip", tableId: table.id } });
-
-  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: "chip-" + table.id });
-
-  const mergedRef = useCallback((node) => {
-    setDragRef(node);
-    setDropRef(node);
-  }, [setDragRef, setDropRef]);
+  const { attributes, listeners, setNodeRef, isDragging } =
+    useDraggable({ id: "chip-" + table.id, data: { type: "chip", tableId: table.id } });
 
   // Pointer-based resize (separate from dnd-kit) — drag the corner handle to
   // match the chip to the physical table size. Live-updates the stored scale.
@@ -135,7 +118,7 @@ function TableChipOnImage({ table, guests, size = 1, onRemove, onResize }) {
     const x0 = e.clientX, y0 = e.clientY, s0 = size;
     const move = (ev) => {
       const d = ((ev.clientX - x0) + (ev.clientY - y0)) / 240; // down/out → bigger
-      onResize(Math.min(2, Math.max(0.6, +(s0 + d).toFixed(2))));
+      onResize(clampSize(s0 + d));
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
@@ -147,61 +130,42 @@ function TableChipOnImage({ table, guests, size = 1, onRemove, onResize }) {
 
   return (
     <div
-      ref={mergedRef}
+      ref={setNodeRef}
       data-table-chip=""
-      className={[
-        styles.tableChip,
-        isDragging ? styles.chipDragging : "",
-        isOver     ? styles.chipOver     : "",
-      ].filter(Boolean).join(" ")}
-      style={{ transform: `translate(-50%, -50%) scale(${size})` }}
+      className={[styles.tableChip, isDragging ? styles.chipDragging : ""].filter(Boolean).join(" ")}
+      style={{ transform: `translate(-50%, -50%) scale(${size * fit})` }}
       onClick={e => e.stopPropagation()}
     >
-      <div className={styles.chipHandle} {...dragAttrs} {...dragListeners} title="גררו כדי להזיז">
-        ⠿
-        {/* The chip sits ON a photograph of the real hall, so the one thing it
-            must do is look like the table it stands for. A ● said nothing about
-            shape or how full it is — this says both, at the size it has. */}
+      <div
+        className={styles.chipBody}
+        {...attributes}
+        {...listeners}
+        title={`${table.name} — גררו כדי להזיז`}
+        aria-label={`${table.name}, ${seated} מתוך ${table.capacity} — גררו כדי להזיז`}
+      >
         <TableGlyph
           shape={table.shape}
           capacity={table.capacity}
           taken={seated}
-          size={22}
-          className={styles.chipGlyph}
+          size={54}
+          label={glyphLabel(table.name, index)}
         />
-        {table.name}
-        <span className={[
-          styles.chipCap,
-          pct > 1        ? styles.capOver  : "",
-          pct > 0.85 && pct <= 1 ? styles.capWarn : "",
-        ].filter(Boolean).join(" ")}>
-          {seated}/{table.capacity}
+        <span className={[styles.chipCount, styles["count_" + state]].join(" ")}>
+          {seated} מתוך {table.capacity}
         </span>
-        <button
-          className={styles.chipRemove}
-          onClick={(e) => { e.stopPropagation(); onRemove(); }}
-          onPointerDown={(e) => e.stopPropagation()}
-          title="הסירו מהסקיצה"
-          aria-label="הסירו מהסקיצה"
-        >✕</button>
       </div>
-      <div className={styles.chipGuests}>
-        {guests.length === 0
-          ? <span className={styles.chipEmpty}>ריק</span>
-          : guests.slice(0, 6).map(g => (
-              <DraggableGuestPill key={g.id} guest={g} tableId={table.id} />
-            ))
-        }
-        {guests.length > 6 && (
-          <span className={styles.chipEmpty}>+{guests.length - 6} עוד</span>
-        )}
-      </div>
-
+      <button
+        className={styles.chipRemove}
+        onClick={(e) => { e.stopPropagation(); onRemove(); }}
+        onPointerDown={(e) => e.stopPropagation()}
+        title="הסירו מהסקיצה"
+        aria-label={`הסירו את ${table.name} מהסקיצה`}
+      >✕</button>
       <span
         className={styles.chipResize}
         onPointerDown={startResize}
         title="גררו כדי לשנות גודל"
-        aria-label="שנו גודל"
+        aria-hidden="true"
       />
     </div>
   );
@@ -227,22 +191,6 @@ function UploadZone({ onClick, onDrop }) {
       <div className={styles.uploadHint}>
         לחצו לבחירת קובץ תמונה, או גררו לכאן<br />
         (JPG, PNG — התמונה נשמרת במכשיר שלכם בלבד)
-      </div>
-    </div>
-  );
-}
-
-function UnassignedPanel({ guests }) {
-  const { setNodeRef, isOver } = useDroppable({ id: "unassigned" });
-  return (
-    <div data-tour="tables.unassigned"
-      ref={setNodeRef}
-      className={[styles.unassignedPanel, isOver ? styles.panelOver : ""].filter(Boolean).join(" ")}
-    >
-      <div className={styles.panelLabel}>לא משובצים ({guests.length})</div>
-      <div className={styles.panelGuests}>
-        {guests.map(g => <DraggableGuestPill key={g.id} guest={g} tableId={null} />)}
-        {guests.length === 0 && <span style={{ fontSize: 12, color: "var(--green)", fontWeight: 700 }}>כולם משובצים ✓</span>}
       </div>
     </div>
   );
@@ -310,6 +258,19 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   const [detResult,  setDetResult]  = useState(null);
   const [activeId,   setActiveId]   = useState(null);
   const containerRef = useRef(null);
+  // The markers are drawn in pixels but the sketch shrinks with the screen:
+  // on a phone eight tables in a row overlapped each other and their ✕s
+  // (measured at 390px). They scale with the sketch's width (chipSize.js).
+  const [fit, setFit] = useState(1);
+  const observer = useRef(null);
+  const sketchRef = useCallback((node) => {
+    containerRef.current = node;
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    observer.current = new ResizeObserver(([entry]) => setFit(sketchFit(entry.contentRect.width)));
+    observer.current.observe(node);
+  }, []);
   const fileInputRef = useRef(null);
 
   const sensors = useSensors(
@@ -336,8 +297,8 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   const sketchTour = useScreenTour(hasImage ? "floorplan" : null);
   const positions  = floorPlan.tablePositions ?? {};
   const placedIds  = new Set(Object.keys(positions));
+  const seatedAt   = (tid) => ev.guests.reduce((n, g) => n + (ev.seating[g.id] === tid ? (g.count || 1) : 0), 0);
   const unplaced   = ev.tables.filter(t => !placedIds.has(t.id));
-  const unassigned = ev.guests.filter(g => !ev.seating[g.id] && g.rsvp !== "declined");
 
   // ── Upload ────────────────────────────────────────────────────────────────
 
@@ -608,6 +569,22 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
     }));
   };
 
+  // Every table on the sketch a step bigger or smaller at once (157) — a
+  // sketch photographed from far away needs all of them smaller, not one.
+  const resizeAll = (step) => {
+    patchEvent(e => {
+      const cur = e.floorPlan?.tablePositions ?? {};
+      return {
+        ...e,
+        floorPlan: {
+          ...e.floorPlan,
+          tablePositions: Object.fromEntries(Object.entries(cur).map(([id, p]) =>
+            [id, { ...p, size: clampSize((p.size ?? 1) + step) }])),
+        },
+      };
+    });
+  };
+
   // Set a table chip's size (scale) so it can match the physical table.
   const setTableSize = (tableId, size) => {
     patchEvent(e => {
@@ -628,7 +605,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   const handleDragStart  = ({ active }) => setActiveId(active.id);
   const handleDragCancel = () => setActiveId(null);
 
-  const handleDragEnd = ({ active, over, delta }) => {
+  const handleDragEnd = ({ active, delta }) => {
     setActiveId(null);
     if (!active?.data?.current) return;
     const { type } = active.data.current;
@@ -660,39 +637,9 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       });
       return;
     }
-
-    if (type === "guest") {
-      if (!over) return;
-      const { guestId, fromTableId } = active.data.current;
-      const toTableId = over.id === "unassigned" ? null
-        : over.id.startsWith("chip-")           ? over.id.slice(5)
-        : null;
-      if (toTableId === fromTableId) return;
-      // Capacity guard — mirror SeatingScreen so the map can't overbook a table.
-      if (toTableId) {
-        const table   = ev.tables.find(t => t.id === toTableId);
-        const dragged = ev.guests.find(g => g.id === guestId);
-        const draggedSeats = dragged?.count || 1;
-        const occupied = ev.guests
-          .filter(g => ev.seating[g.id] === toTableId && g.id !== guestId)
-          .reduce((s, g) => s + (g.count || 1), 0);
-        if (table && occupied + draggedSeats > table.capacity) {
-          showToast(`"${table.name}" מלא — ${occupied}/${table.capacity} מקומות תפוסים`, "err");
-          return;
-        }
-      }
-      patchEvent(e => ({
-        ...e,
-        seating: toTableId
-          ? { ...e.seating, [guestId]: toTableId }
-          : Object.fromEntries(Object.entries(e.seating).filter(([id]) => id !== guestId)),
-      }));
-    }
   };
 
   // Drag overlay content
-  const activeGuest = activeId && !activeId.startsWith("chip-")
-    ? ev.guests.find(g => g.id === activeId) : null;
   const activeTable = activeId?.startsWith("chip-")
     ? ev.tables.find(t => t.id === activeId.slice(5)) : null;
 
@@ -753,6 +700,11 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
         <button className={styles.toolBtn} onClick={() => fileInputRef.current?.click()}>
           החליפו תמונה
         </button>
+        <span className={styles.sizeGroup} role="group" aria-label="גודל כל השולחנות">
+          <span className={styles.sizeLabel}>גודל השולחנות</span>
+          <button className={styles.toolBtn} type="button" onClick={() => resizeAll(-SIZE_STEP)} aria-label="הקטינו את כל השולחנות">−</button>
+          <button className={styles.toolBtn} type="button" onClick={() => resizeAll(SIZE_STEP)} aria-label="הגדילו את כל השולחנות">+</button>
+        </span>
         {/* The sketch tour, again (124) — the Shell's "?" explains the tables
             screen; this one explains the editor. */}
         <button className={styles.toolBtn} onClick={sketchTour.start} type="button" aria-label="סיור בעורך הסקיצה">
@@ -810,7 +762,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       {/* Floor plan image with table chips */}
       <div data-tour="tables.sketch"
         className={[styles.imageContainer, (placingId || placingKind) ? styles.placingMode : ""].filter(Boolean).join(" ")}
-        ref={containerRef}
+        ref={sketchRef}
         onClick={handleImageClick}
       >
         <img
@@ -831,10 +783,10 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
         ))}
 
         {ev.tables
-          .filter(t => positions[t.id])
-          .map(table => {
-            const pos    = positions[table.id];
-            const guests = ev.guests.filter(g => ev.seating[g.id] === table.id);
+          .map((table, index) => ({ table, index }))
+          .filter(({ table }) => positions[table.id])
+          .map(({ table, index }) => {
+            const pos = positions[table.id];
             return (
               <div
                 key={table.id}
@@ -842,8 +794,10 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
               >
                 <TableChipOnImage
                   table={table}
-                  guests={guests}
+                  index={index}
+                  seated={seatedAt(table.id)}
                   size={pos.size ?? 1}
+                  fit={fit}
                   onRemove={() => removeFromSketch(table.id)}
                   onResize={(s) => setTableSize(table.id, s)}
                 />
@@ -897,24 +851,15 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
         </div>
       )}
 
-      {/* Unassigned guests droppable panel */}
-      {(unassigned.length > 0 || ev.guests.length > 0) && (
-        <UnassignedPanel guests={unassigned} />
-      )}
-
       {/* Drag overlay */}
       <DragOverlay>
-        {activeGuest && (
-          <span className={[styles.guestPill, styles.overlayPill].join(" ")}>
-            {activeGuest.name}
-            {(activeGuest.count || 1) > 1 && (
-              <span className={styles.pillCount}>×{activeGuest.count}</span>
-            )}
-          </span>
-        )}
         {activeTable && (
           <div className={[styles.tableChip, styles.overlayChip].join(" ")}>
-            <div className={styles.chipHandle}>⠿ {activeTable.name}</div>
+            <div className={styles.chipBody}>
+              <TableGlyph shape={activeTable.shape} capacity={activeTable.capacity}
+                taken={seatedAt(activeTable.id)} size={54}
+                label={glyphLabel(activeTable.name, ev.tables.indexOf(activeTable))} />
+            </div>
           </div>
         )}
       </DragOverlay>

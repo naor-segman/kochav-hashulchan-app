@@ -30,6 +30,7 @@ export default function VenueCanvas({ tables = [], guests = [], seating = {}, ma
 
   const { cols, rows } = grid(shown.length);
   const cell = 100;
+  const glyph = 68;
   const pad  = 34;
   const w = cols * cell + pad * 2;
   const h = rows * cell + pad * 2 + 26;      // room for the entrance strip
@@ -58,22 +59,27 @@ export default function VenueCanvas({ tables = [], guests = [], seating = {}, ma
           const cx = pad + (cols - 1 - col) * cell + cell / 2;
           const cy = pad + row * cell + cell / 2;
           return (
-            <g key={t.id} transform={`translate(${cx - 38} ${cy - 38})`}>
+            <g key={t.id} transform={`translate(${cx - glyph / 2} ${cy - glyph / 2 - 8})`}>
               {/* The full name lives here, where it can be as long as the host
                   likes. Inside the glyph it becomes a number — which is how a
                   real floor plan identifies a table, and the only thing that
                   fits in 76px. Passing `t.name` straight in overlapped three
                   tables into each other; measured. */}
               <title>{t.name}</title>
-              <foreignObject width="76" height="76">
+              <foreignObject width={glyph} height={glyph}>
                 <TableGlyph
                   shape={t.shape}
                   capacity={t.capacity}
                   taken={seatsAt(t.id)}
-                  size={76}
+                  size={glyph}
                   label={glyphLabel(t.name, i)}
                 />
               </foreignObject>
+              {/* 157: how full, in words — "8 מתוך 10" (never "8/10", which
+                  paints reversed in RTL). */}
+              <text x={glyph / 2} y={glyph + 14} textAnchor="middle" className={styles.count}>
+                {seatsAt(t.id)} מתוך {t.capacity}
+              </text>
             </g>
           );
         })}

@@ -441,8 +441,8 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
           <SectionLabel>מפת אולם — אופציונלי</SectionLabel>
           <p className={styles.floorPlanHint}>
             תכונה לרשות בלבד. אם קיבלתם סקיצה של האולם מהמקום — העלו אותה כאן,
-            מקמו עליה את השולחנות, ותוכלו לגרור אורחים ישירות על גבי המפה. אין
-            חובה — סידור ההושבה הרגיל נעשה במסך "הושבה".
+            מקמו עליה את השולחנות ושנו את הגודל שלהם. על המפה רואים מספר שולחן
+            וכמה יושבים בו; מי יושב איפה — במסך "הושבה".
           </p>
           <FloorPlanEditor ev={ev} patchEvent={patchEvent} showToast={showToast} />
         </div>
