@@ -146,9 +146,25 @@
   word-break: break-word;
 }
 
+/* 170 — date, "בתהליך", topic and owner on one wrapping line. */
+.taskMeta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.taskMeta:empty { display: none; }
+
+.doing,
+.catTag,
+.ownerTag {
+  display: inline-block;
+  font-size: var(--step--3);
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 0;
+}
+.doing    { color: var(--warn); background: var(--warn-bg); }
+.catTag   { color: var(--text2); background: var(--bg); }
+.ownerTag { color: var(--accent-text); background: var(--accent-bg); }
+
 .due {
   display: inline-block;
-  margin-top: 6px;
   font-size: var(--step--3);
   font-weight: 700;
   color: var(--text2);
@@ -225,12 +241,115 @@
   .board { grid-template-columns: 1fr; }
 }
 
+/* ── 170 — views, groups, owners ─────────────────────────────────────────── */
+.viewBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 16px;
+}
+.viewSeg { flex: 0 1 360px; }
+
+.groups { display: flex; flex-direction: column; gap: 20px; }
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--step-0);
+  font-weight: 800;
+  color: var(--text);
+}
+.group[data-late] .groupHead { color: var(--red); border-bottom-color: var(--red-border); }
+
+.groupN {
+  font-size: var(--step--3);
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--bg);
+  padding: 1px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.groupList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.groupList .task { margin-bottom: 0; }
+
+.doneFold { padding-top: 12px; border-top: 1px solid var(--border); }
+.doneToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 4px 0;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  border: 0;
+  background: none;
+  color: var(--text2);
+  cursor: pointer;
+}
+.doneToggle:hover { color: var(--text); }
+
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 0;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text2);
+  cursor: pointer;
+}
+.chip:hover { border-color: var(--text2); color: var(--text); }
+.chipOn,
+.chipOn:hover { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-text); }
+.chipAdd { border-style: dashed; }
+.chipSm { font-size: var(--step--2); padding: 4px 10px; }
+.quickDue { margin-top: 8px; }
+
+.ownerField { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.ownerLabel { font-size: var(--step--1); font-weight: 700; color: var(--text2); }
+
+.newName { display: inline-flex; align-items: center; gap: 6px; }
+.newNameInput { width: 150px; }
+
 /* Touch targets — see qa/mobile.mjs. Only the tappable area grows to 44px,
    through a pseudo-element; the box does not move, so dense rows keep their
    density on a phone. */
 @media (pointer: coarse) {
+  .chips { row-gap: 14px; }
+  .chip,
+  .doneToggle,
   .moveBtn {
     position: relative;
+  }
+
+  .chip::after,
+  .doneToggle::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 100%;
+    min-width: 44px;
+    height: 44px;
   }
 
   .moveBtn::after {

@@ -13,6 +13,19 @@ export const TASK_PRIORITIES = [
   { value: "low",    label: "נמוכה" },
 ];
 
+// 170 — what a task is about, for the "by category" view. A task the host
+// typed has the category they picked; one loaded from a starter list carries
+// it from the row below (and an older one is matched by its title).
+export const TASK_CATEGORIES = [
+  { value: "venue",    label: "אולם ומקום" },
+  { value: "vendors",  label: "ספקים" },
+  { value: "guests",   label: "אורחים ואישורים" },
+  { value: "invites",  label: "הזמנות" },
+  { value: "personal", label: "אישי וטקס" },
+  { value: "day",      label: "יום האירוע" },
+  { value: "general",  label: "כללי" },
+];
+
 export const TASK_STATUSES = [
   { value: "todo",  label: "לביצוע" },
   { value: "doing", label: "בתהליך" },
@@ -20,43 +33,43 @@ export const TASK_STATUSES = [
 ];
 
 const WEDDING = [
-  { title: "לסגור אולם ותאריך",             offset: 180, priority: "high"   },
-  { title: "לחתום עם צלם",                  offset: 150, priority: "high"   },
-  { title: "לסגור DJ / להקה",               offset: 150, priority: "high"   },
-  { title: "לבחור שמלה וחליפה",             offset: 120, priority: "normal" },
-  { title: "לסגור רב / עורך טקס",           offset: 120, priority: "high"   },
-  { title: "לבנות את רשימת המוזמנים",       offset:  90, priority: "high"   },
-  { title: "לעצב ולשלוח הזמנה דיגיטלית",    offset:  60, priority: "high"   },
-  { title: "לסגור עיצוב ופרחים",            offset:  60, priority: "normal" },
-  { title: "לפתוח אישורי הגעה",             offset:  45, priority: "high"   },
-  { title: "לסגור הסעות",                   offset:  30, priority: "normal" },
-  { title: "טעימות באולם",                  offset:  30, priority: "normal" },
-  { title: "לסגור מספר מנות מול האולם",     offset:  10, priority: "high"   },
-  { title: "לסיים סידורי הושבה",            offset:   7, priority: "high"   },
-  { title: "להדפיס שילוט ורשימת כניסה",     offset:   3, priority: "normal" },
-  { title: "לתדרך את הדיילת/צוות הכניסה",   offset:   2, priority: "normal" },
+  { title: "לסגור אולם ותאריך",             offset: 180, priority: "high"  , category: "venue" },
+  { title: "לחתום עם צלם",                  offset: 150, priority: "high"  , category: "vendors" },
+  { title: "לסגור DJ / להקה",               offset: 150, priority: "high"  , category: "vendors" },
+  { title: "לבחור שמלה וחליפה",             offset: 120, priority: "normal", category: "personal" },
+  { title: "לסגור רב / עורך טקס",           offset: 120, priority: "high"  , category: "vendors" },
+  { title: "לבנות את רשימת המוזמנים",       offset:  90, priority: "high"  , category: "guests" },
+  { title: "לעצב ולשלוח הזמנה דיגיטלית",    offset:  60, priority: "high"  , category: "invites" },
+  { title: "לסגור עיצוב ופרחים",            offset:  60, priority: "normal", category: "vendors" },
+  { title: "לפתוח אישורי הגעה",             offset:  45, priority: "high"  , category: "guests" },
+  { title: "לסגור הסעות",                   offset:  30, priority: "normal", category: "vendors" },
+  { title: "טעימות באולם",                  offset:  30, priority: "normal", category: "venue" },
+  { title: "לסגור מספר מנות מול האולם",     offset:  10, priority: "high"  , category: "venue" },
+  { title: "לסיים סידורי הושבה",            offset:   7, priority: "high"  , category: "guests" },
+  { title: "להדפיס שילוט ורשימת כניסה",     offset:   3, priority: "normal", category: "day" },
+  { title: "לתדרך את הדיילת/צוות הכניסה",   offset:   2, priority: "normal", category: "day" },
 ];
 
 const MITZVAH = [
-  { title: "לסגור אולם ותאריך",           offset: 150, priority: "high"   },
-  { title: "לתאם עם בית הכנסת",           offset: 120, priority: "high"   },
-  { title: "לסגור צלם",                   offset:  90, priority: "high"   },
-  { title: "לסגור DJ / הגברה",            offset:  90, priority: "normal" },
-  { title: "לבנות את רשימת המוזמנים",     offset:  75, priority: "high"   },
-  { title: "לשלוח הזמנות",                offset:  45, priority: "high"   },
-  { title: "לפתוח אישורי הגעה",           offset:  35, priority: "high"   },
-  { title: "לסגור מספר מנות",             offset:  10, priority: "high"   },
-  { title: "לסיים סידורי הושבה",          offset:   7, priority: "high"   },
+  { title: "לסגור אולם ותאריך",           offset: 150, priority: "high"  , category: "venue" },
+  { title: "לתאם עם בית הכנסת",           offset: 120, priority: "high"  , category: "venue" },
+  { title: "לסגור צלם",                   offset:  90, priority: "high"  , category: "vendors" },
+  { title: "לסגור DJ / הגברה",            offset:  90, priority: "normal", category: "vendors" },
+  { title: "לבנות את רשימת המוזמנים",     offset:  75, priority: "high"  , category: "guests" },
+  { title: "לשלוח הזמנות",                offset:  45, priority: "high"  , category: "invites" },
+  { title: "לפתוח אישורי הגעה",           offset:  35, priority: "high"  , category: "guests" },
+  { title: "לסגור מספר מנות",             offset:  10, priority: "high"  , category: "venue" },
+  { title: "לסיים סידורי הושבה",          offset:   7, priority: "high"  , category: "guests" },
 ];
 
 const BUSINESS = [
-  { title: "לאשר תקציב",                  offset:  90, priority: "high"   },
-  { title: "לסגור מקום ותאריך",           offset:  75, priority: "high"   },
-  { title: "לבנות רשימת מוזמנים",         offset:  45, priority: "high"   },
-  { title: "לשלוח הזמנות",                offset:  30, priority: "high"   },
-  { title: "לתאם ספקים (הגברה/קייטרינג)", offset:  30, priority: "normal" },
-  { title: "לאסוף אישורי הגעה",           offset:  14, priority: "high"   },
-  { title: "לסגור סידורי הושבה",          offset:   7, priority: "normal" },
+  { title: "לאשר תקציב",                  offset:  90, priority: "high"  , category: "general" },
+  { title: "לסגור מקום ותאריך",           offset:  75, priority: "high"  , category: "venue" },
+  { title: "לבנות רשימת מוזמנים",         offset:  45, priority: "high"  , category: "guests" },
+  { title: "לשלוח הזמנות",                offset:  30, priority: "high"  , category: "invites" },
+  { title: "לתאם ספקים (הגברה/קייטרינג)", offset:  30, priority: "normal", category: "vendors" },
+  { title: "לאסוף אישורי הגעה",           offset:  14, priority: "high"  , category: "guests" },
+  { title: "לסגור סידורי הושבה",          offset:   7, priority: "normal", category: "guests" },
 ];
 
 // Keyed by the Hebrew strings normalizeEvent actually stores (constants.js
@@ -65,14 +78,14 @@ const BUSINESS = [
 // Birthday / family / "other" had no list at all and silently got the wedding
 // one. These are the items those events genuinely share.
 const SOCIAL = [
-  { title: "לסגור מקום ותאריך",        offset: 90, priority: "high"   },
-  { title: "לבנות את רשימת המוזמנים",  offset: 60, priority: "high"   },
-  { title: "לסגור קייטרינג / אוכל",    offset: 45, priority: "normal" },
-  { title: "לשלוח הזמנות",             offset: 30, priority: "high"   },
-  { title: "לפתוח אישורי הגעה",        offset: 21, priority: "high"   },
-  { title: "לסגור מוזיקה / הגברה",     offset: 21, priority: "normal" },
-  { title: "לסגור מספר מנות",          offset: 10, priority: "high"   },
-  { title: "לסיים סידורי הושבה",       offset:  5, priority: "normal" },
+  { title: "לסגור מקום ותאריך",        offset: 90, priority: "high"  , category: "venue" },
+  { title: "לבנות את רשימת המוזמנים",  offset: 60, priority: "high"  , category: "guests" },
+  { title: "לסגור קייטרינג / אוכל",    offset: 45, priority: "normal", category: "vendors" },
+  { title: "לשלוח הזמנות",             offset: 30, priority: "high"  , category: "invites" },
+  { title: "לפתוח אישורי הגעה",        offset: 21, priority: "high"  , category: "guests" },
+  { title: "לסגור מוזיקה / הגברה",     offset: 21, priority: "normal", category: "vendors" },
+  { title: "לסגור מספר מנות",          offset: 10, priority: "high"  , category: "venue" },
+  { title: "לסיים סידורי הושבה",       offset:  5, priority: "normal", category: "guests" },
 ];
 
 // A brit is the one event here that is not planned for months. The date is set
@@ -81,13 +94,13 @@ const SOCIAL = [
 // ותאריך, 90 יום לפני" for an event eight days away — which is exactly why
 // "אחר" was not an acceptable answer for it.
 const BRIT = [
-  { title: "לתאם מוהל",                          offset: 6, priority: "high"   },
-  { title: "לסגור מקום — בית / בית כנסת / אולם", offset: 5, priority: "high"   },
-  { title: "להודיע למשפחה ולחברים",              offset: 5, priority: "high"   },
-  { title: "להזמין כיבוד / קייטרינג",            offset: 3, priority: "high"   },
-  { title: "לוודא סנדק וכיבודים",                offset: 3, priority: "normal" },
-  { title: "לאסוף אישורי הגעה",                  offset: 2, priority: "normal" },
-  { title: "לסדר ישיבה למבוגרים ולהורים",        offset: 1, priority: "normal" },
+  { title: "לתאם מוהל",                          offset: 6, priority: "high"  , category: "vendors" },
+  { title: "לסגור מקום — בית / בית כנסת / אולם", offset: 5, priority: "high"  , category: "venue" },
+  { title: "להודיע למשפחה ולחברים",              offset: 5, priority: "high"  , category: "invites" },
+  { title: "להזמין כיבוד / קייטרינג",            offset: 3, priority: "high"  , category: "vendors" },
+  { title: "לוודא סנדק וכיבודים",                offset: 3, priority: "normal", category: "personal" },
+  { title: "לאסוף אישורי הגעה",                  offset: 2, priority: "normal", category: "guests" },
+  { title: "לסדר ישיבה למבוגרים ולהורים",        offset: 1, priority: "normal", category: "guests" },
 ];
 
 const BY_TYPE = {
@@ -103,6 +116,18 @@ const BY_TYPE = {
   "אירוע משפחתי":  SOCIAL,
   "אחר":           SOCIAL,
 };
+
+// Every starter title → its category, so tasks loaded before 170 (which have
+// no category field) still land in the right group.
+const CATEGORY_BY_TITLE = new Map(
+  [WEDDING, MITZVAH, BUSINESS, SOCIAL, BRIT].flat().map(r => [r.title, r.category]),
+);
+
+/** The category a task is shown under: its own, else its starter row's, else "general". */
+export function taskCategory(t) {
+  if (t?.category && TASK_CATEGORIES.some(c => c.value === t.category)) return t.category;
+  return CATEGORY_BY_TITLE.get((t?.title || "").trim()) || "general";
+}
 
 /** Seed rows for an event type — plain data, no ids or dates yet. */
 export function starterTasks(type) {
