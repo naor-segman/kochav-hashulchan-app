@@ -362,3 +362,6 @@
 
   .humanPhoto img { aspect-ratio: 16 / 9; max-height: 240px; }
 }
+
+/* 181 — the help band under the price cards. */
+.helpGap { margin-top: 24px; }

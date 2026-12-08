@@ -3,6 +3,7 @@ import SiteHeader from "../components/layout/SiteHeader.jsx";
 import Footer from "../components/layout/Footer.jsx";
 import SectionMark from "../components/ui/SectionMark.jsx";
 import PackagePicker from "../components/marketing/PackagePicker.jsx";
+import HelpChoose from "../components/marketing/HelpChoose.jsx";
 import { COMPANY } from "../data/company.js";
 import { HUMAN_SERVICES, GUESTS_MAX } from "../data/pricingCurve.js";
 import { PLAN_LIMITS } from "../admin/lib/planConfig.js";
@@ -68,6 +69,11 @@ export default function PricingScreen({ user }) {
             the free package is the first of the three cards above, and each
             card opens its full list in a window. */}
         <p className={[styles.small, styles.footnote, styles.center].join(" ")}>{PRICING_FOOTNOTE}</p>
+
+        {/* 181 (owner, 8.12): help choosing, under the cards. */}
+        <section className={styles.helpBand}>
+          <div className={styles.inner}><HelpChoose /></div>
+        </section>
 
         <section className={styles.human} id="human">
           <div className={styles.inner}>

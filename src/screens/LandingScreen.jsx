@@ -7,6 +7,7 @@ import LaptopFrame from "../components/marketing/LaptopFrame.jsx";
 import { ChatScene, DoorScene } from "../components/marketing/Scenes.jsx";
 import { useHashScroll } from "../hooks/useHashScroll.js";
 import PackageCards from "../components/marketing/PackageCards.jsx";
+import HelpChoose from "../components/marketing/HelpChoose.jsx";
 import { useStillOnly } from "../hooks/useMediaQuery.js";
 import { COMPANY } from "../data/company.js";
 import {
@@ -318,6 +319,8 @@ export default function LandingScreen({ user = null }) {
             {/* The same three cards as /pricing (143, owner 8.12), "החל מ-"
                 here and the exact price on the stepper there. */}
             <PackageCards />
+            {/* 181: help choosing, under the cards (as on /pricing). */}
+            <div className={styles.helpGap}><HelpChoose /></div>
           </div>
         </section>
 
