@@ -200,7 +200,7 @@ export const PLANS = [
     key: "event",
     name: PACKAGES[0].name,
     price: from("auto"),
-    per: "לפי מספר המוזמנים",
+    per: "לפי מספר הרשומות",
     // "במחיר של שתי מנות באולם" put a hall meal at ₪345. Nothing in the repo
     // sources that number, and rule 3 above bans an unearned one.
     desc: "כל הערב מסודר — מההושבה ועד הדלת",
@@ -319,7 +319,7 @@ export const PLANS = [
     key: "calls",
     name: PACKAGES[1].name,
     price: from("calls"),
-    per: "לפי מספר המוזמנים",
+    per: "לפי מספר הרשומות",
     desc: PACKAGES[1].lead,
     cta: "מחשבים את המחיר",
     ctaTo: "/pricing",
@@ -357,4 +357,4 @@ export const PLAN_DB_KEY = { free: "free", event: "pro", calls: "enterprise" };
 
 /** The line under the table. It answers the three fears at once. */
 export const PRICING_FOOTNOTE =
-  "תשלום אחד לאירוע — לא מנוי. המחיר לפי מספר המוזמנים, ואתם רואים אותו לפני שמשלמים.";
+  "תשלום אחד לאירוע — לא מנוי. המחיר לפי מספר הרשומות, ואתם רואים אותו לפני שמשלמים.";

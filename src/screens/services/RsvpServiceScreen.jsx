@@ -291,7 +291,7 @@ export default function RsvpServiceScreen({ user = null }) {
         <div className={styles.sectionInner}>
           <h2 className={styles.h2}>אין לכם זמן לשלוח? אנחנו שולחים.</h2>
           <p className={styles.howSub}>
-            בלי לשבת על הטלפון ובלי לרדוף אחרי תשובות. המחיר לפי מספר המוזמנים,
+            בלי לשבת על הטלפון ובלי לרדוף אחרי תשובות. המחיר לפי מספר הרשומות,
             ואפשר לראות אותו מראש <Link to="/pricing" className={styles.inlineLink}>בדף המחירים</Link>.
           </p>
           <div className={styles.depthGrid}>

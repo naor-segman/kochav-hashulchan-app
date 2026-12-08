@@ -52,10 +52,13 @@ function Spy() { lastSearch = useLocation().search; return null; }
 const renderCard = (el, url = "/events/local-wedding") => render(
   <MemoryRouter initialEntries={[url]}><Routes><Route path="/events/:id" element={<>{el}<Spy /></>} /></Routes></MemoryRouter>);
 
-// 320 people in two rows — the price is per PERSON and rounds UP to the 350
-// step (₪399); to the nearest it would be the 300 step, ₪349.
+// Since 8.12 the price is per RECORD — a row of the list, one phone, whatever
+// its count (owner: "לפי רשומות כמו אצלם"). 320 rows of two people each: the
+// 350 step (₪349) — not 640 people, and rounded UP, never to the nearest
+// (the 300 step, ₪299).
+const rows = (n, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: `g${i}`, count: 2, ...extra }));
 const WEDDING = { id: "local-wedding", cloudId: "cloud-wedding", name: "ישראל ומיכל",
-  guests: [{ id: "g1", count: 200 }, { id: "g2", count: 120 }] };
+  guests: rows(320) };
 
 beforeEach(() => {
   authValue = { user: { id: "u1" }, loading: false };
@@ -69,30 +72,30 @@ describe("EventPlanCard — an unpaid event", () => {
   it("offers the package at THIS event's price, on the button", () => {
     renderCard(<EventPlanCard ev={WEDDING} />);
     const btn = screen.getByRole("button");
-    expect(btn.textContent).toContain("₪399");
-    expect(document.body.textContent).toContain("עד 350 מוזמנים");
+    expect(btn.textContent).toContain("₪349");
+    expect(document.body.textContent).toContain("עד 350 רשומות");
   });
 
-  it("people who declined are not priced — the same count as the seating gate", () => {
-    // 320 coming + 200 declined: still the 350 step, not 550.
-    renderCard(<EventPlanCard ev={{ ...WEDDING, guests: [...WEDDING.guests, { id: "g3", count: 200, rsvp: "declined" }, null] }} />);
-    expect(screen.getByRole("button").textContent).toContain("₪399");
+  it("rows that declined are not priced, nor empty slots", () => {
+    // 320 rows coming + 200 declined: still the 350 step, not 550.
+    renderCard(<EventPlanCard ev={{ ...WEDDING, guests: [...WEDDING.guests, ...rows(200, { rsvp: "declined" }).map(g => ({ ...g, id: "d" + g.id })), null] }} />);
+    expect(screen.getByRole("button").textContent).toContain("₪349");
   });
 
   it("signed out: the price line stays, and the reason comes with a way forward", () => {
     authValue = { user: null, loading: false };
     renderCard(<EventPlanCard ev={WEDDING} />);
-    expect(document.body.textContent).toContain("עד 350 מוזמנים");
+    expect(document.body.textContent).toContain("עד 350 רשומות");
     expect(document.body.textContent).toContain("כדי לרכוש צריך להיות מחוברים לחשבון");
     expect(screen.getByRole("link", { name: "פתיחת חשבון חינם" }).getAttribute("href")).toBe("/signup");
   });
 
-  it("above 1,000 people there is no price to press — a quote, on WhatsApp", () => {
-    renderCard(<EventPlanCard ev={{ ...WEDDING, guests: [{ id: "g", count: 1001 }] }} />);
+  it("above 1,000 records there is no price to press — a quote, on WhatsApp", () => {
+    renderCard(<EventPlanCard ev={{ ...WEDDING, guests: rows(1001) }} />);
     expect(screen.queryByRole("button")).toBeNull();
     const link = screen.getByRole("link");
     expect(link.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/\d+\?text=/);
-    expect(decodeURIComponent(link.getAttribute("href"))).toContain("1001 מוזמנים");
+    expect(decodeURIComponent(link.getAttribute("href"))).toContain("1001 רשומות");
     expect(document.body.textContent).not.toMatch(/₪/);
   });
 
@@ -170,9 +173,9 @@ describe("EventPlanCard — a paid event", () => {
     // The point of the whole change: the wedding is paid for, the bar mitzvah
     // is not, and the same host sees both answers.
     purchases = bought;
-    // No guests yet: the smallest step, 100 people.
+    // No guests yet: the smallest step, 100 records.
     renderCard(<EventPlanCard ev={{ id: "local-bar", cloudId: "cloud-bar", name: "בר מצווה" }} />);
-    expect(screen.getByRole("button").textContent).toContain("₪149");
+    expect(screen.getByRole("button").textContent).toContain("₪109");
   });
 });
 
@@ -216,7 +219,7 @@ describe("EventPlanCard — back from checkout (29.9 review)", () => {
     renderCard(<EventPlanCard ev={WEDDING} />, "/events/local-wedding?checkout=cancelled");
     await flush();
     expect(document.body.textContent).toContain("לא חויבתם");
-    expect(screen.getByRole("button").textContent).toContain("₪399");
+    expect(screen.getByRole("button").textContent).toContain("₪349");
     expect(refreshes).toBe(0);
   });
 });

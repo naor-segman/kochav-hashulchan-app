@@ -329,7 +329,7 @@ export default function LandingScreen({ user = null }) {
                 <p className={styles.paidFrom}>חבילות החל מ-<span>{formatShekel(PAID_FROM)}</span></p>
                 <p className={styles.body}>
                   וואטסאפ אוטומטי, הושבה בלי תקרה, מפת האולם ועמדת הכניסה —
-                  ובחבילה המלאה גם שיחות טלפון למי שלא ענה. המחיר לפי מספר המוזמנים שלכם.
+                  ובחבילה המלאה גם שיחות טלפון למי שלא ענה. המחיר לפי מספר הרשומות שלכם.
                 </p>
                 <Link to="/pricing" className={styles.btnOutlineBlock}>חשבו את המחיר שלכם ←</Link>
               </article>

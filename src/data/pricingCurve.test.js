@@ -37,7 +37,7 @@ describe("pricingCurve: the price", () => {
 
   it("the 'from' price is the cheapest point on the curve", () => {
     expect(PAID_FROM).toBe(priceFor("auto", GUESTS_MIN));
-    expect(PAID_FROM).toBe(149);
+    expect(PAID_FROM).toBe(109);   // per record, 8.12
   });
 
   it("an unknown package has no price, rather than a wrong one", () => {
@@ -91,5 +91,25 @@ describe("pricingCurve: the cards agree with the rest of the product", () => {
       expect(PLAN_META[PLAN_DB_KEY[plan.key]].label, pkg.key).toBe(pkg.name);
     }
     expect(PLANS[0].name).toBe(FREE_PACKAGE.name);
+  });
+});
+
+/* 8.12 (owner, in the walkthrough): priced per RECORD — one row of the list,
+   one phone — ~10% under DIGINET at every point, 100–1,000. */
+describe("pricingCurve: per record (8.12)", async () => {
+  const { recordsIn } = await import("./pricingCurve.js");
+  it("a record is a row, whatever its count; declined rows and empty slots are not priced", () => {
+    expect(recordsIn([{ count: 4 }, { count: 1 }, {}, null, { count: 3, rsvp: "declined" }])).toBe(3);
+    expect(recordsIn(undefined)).toBe(0);
+  });
+  it("the approved points, and under DIGINET at each one they sell", () => {
+    const AUTO  = { 100: 109, 200: 219, 300: 299, 400: 389, 500: 469, 600: 539, 700: 599, 800: 649, 900: 699, 1000: 749 };
+    const CALLS = { 100: 219, 200: 429, 300: 619, 400: 789, 500: 939, 600: 1079, 700: 1259, 800: 1429, 900: 1599, 1000: 1769 };
+    const DIGINET_DIGITAL = { 100: 119, 200: 239, 300: 339, 400: 429, 500: 519, 600: 599, 700: 659, 800: 719 };
+    const DIGINET_CALLS   = { 100: 249, 200: 479, 300: 689, 400: 879, 500: 1049, 600: 1199, 700: 1399, 800: 1599 };
+    for (const [n, p] of Object.entries(AUTO))  expect(priceFor("auto", +n), `auto ${n}`).toBe(p);
+    for (const [n, p] of Object.entries(CALLS)) expect(priceFor("calls", +n), `calls ${n}`).toBe(p);
+    for (const [n, p] of Object.entries(DIGINET_DIGITAL)) expect(priceFor("auto", +n), `auto ${n}`).toBeLessThan(p);
+    for (const [n, p] of Object.entries(DIGINET_CALLS))   expect(priceFor("calls", +n), `calls ${n}`).toBeLessThan(p);
   });
 });
