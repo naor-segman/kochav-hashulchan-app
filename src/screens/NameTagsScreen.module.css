@@ -253,7 +253,10 @@
 }
 
 .logoTop {
-  max-height: calc(var(--h) * 0.22 * var(--mm));
+  /* A height, not a max-height: the space is held before the image decodes,
+     so the text is fitted around it from the first measure. */
+  height: calc(var(--h) * 0.22 * var(--mm));
+  width: auto;
   max-width: 60%;
   object-fit: contain;
   flex: 0 0 auto;

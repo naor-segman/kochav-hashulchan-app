@@ -91,7 +91,13 @@ function useFitText(rootRef, deps) {
     // A face that arrives late changes every width; measure again when it does.
     let live = true;
     document.fonts?.ready?.then(() => { if (live) run(); });
-    return () => { live = false; };
+    // …and so does a logo: measured before it decoded, the text was fitted to
+    // a card with no logo on it and the logo then pushed it out of the box —
+    // and print uses the same --fit (review, 8.12).
+    const imgs = [...root.querySelectorAll("img")].filter(i => !i.complete);
+    const again = () => { if (live) run(); };
+    imgs.forEach(i => i.addEventListener("load", again, { once: true }));
+    return () => { live = false; imgs.forEach(i => i.removeEventListener("load", again)); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 }
