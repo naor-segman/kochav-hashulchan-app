@@ -90,6 +90,13 @@
   min-width: 0;
 }
 
+/* 177: a row with an ⓘ in any of its labels gives every label in it the same
+   8px (Field.module.css), so the controls stay level. Touch only. */
+@media (pointer: coarse) {
+  .grid2:has([data-infotip]) [data-field-label],
+  .batchGrid:has([data-infotip]) [data-field-label] { padding-block-end: 8px; }
+}
+
 @media (max-width: 480px) {
   .grid2 {
     grid-template-columns: 1fr;

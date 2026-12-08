@@ -30,3 +30,13 @@
   color: var(--muted);
   font-size: var(--step--1);
 }
+
+/* 177 (owner, 8.12): an ⓘ in the label grows a 44px tap area on touch
+   screens (InfoTip.module.css), and with 4px between label and control it
+   reached 8px into the control below — a tap on the top of the "צורה" select
+   opened the tip. Eight more pixels under such a label, on touch only. The
+   label's pair in a grid row gets the same space (screenBase.module.css), so
+   the controls in a row stay level. */
+@media (pointer: coarse) {
+  .label:has([data-infotip]) { padding-block-end: 8px; }
+}

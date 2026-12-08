@@ -6,7 +6,7 @@ import styles from "./InfoTip.module.css";
 export default function InfoTip({ text }) {
   const [open, setOpen] = useState(false);
   return (
-    <span className={styles.wrap}>
+    <span className={styles.wrap} data-infotip="">
       <button
         type="button"
         className={styles.btn}
