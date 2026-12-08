@@ -107,7 +107,7 @@ export const PAID_FROM = Math.min(ANCHORS.auto[GUESTS_MIN], ANCHORS.calls[GUESTS
 
 export const FREE_PACKAGE = {
   key: "free",
-  name: "הרשימה בידיים",
+  name: "חינם באהבה",   // owner, 8.12 — was "הרשימה בידיים"
   price: "₪0",
   lead: "מתחילים בלי כרטיס אשראי ובלי התחייבות",
   lines: [
@@ -126,7 +126,7 @@ export const FREE_PACKAGE = {
 export const PACKAGES = [
   {
     key: "auto",
-    name: "בלי הפתעות",
+    name: "רץ אוטומטי",   // owner, 8.12 — was "בלי הפתעות"
     lead: "הכל קורה לבד — ההזמנות, התזכורות וההושבה",
     lines: [
       { ok: true,  t: "וואטסאפ אוטומטי: הזמנה, וסבב שני למי שלא ענה" },
@@ -140,11 +140,11 @@ export const PACKAGES = [
   },
   {
     key: "calls",
-    name: "עד התשובה האחרונה",
+    name: "הכל עלינו — כולל שיחות",   // owner, 8.12 — was "עד התשובה האחרונה"
     lead: "ומי שלא ענה בוואטסאפ — מקבל טלפון מאיתנו",
     highlight: true,
     lines: [
-      { ok: true,  t: "כל מה שב״בלי הפתעות״" },
+      { ok: true,  t: "כל מה שב״רץ אוטומטי״" },
       { ok: true,  t: "סבבי שיחות של נציג אנושי למי שלא ענה" },
       { ok: true,  t: "כל תשובה נכנסת לרשימה שלכם לבד" },
       { ok: true,  t: "אתם לא מתקשרים לאף אחד" },

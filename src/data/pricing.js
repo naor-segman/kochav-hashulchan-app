@@ -324,7 +324,7 @@ export const PLANS = [
     cta: "מחשבים את המחיר",
     ctaTo: "/pricing",
     note: "תשלום אחד לאירוע. לא מנוי.",
-    inherits: "כל מה שב״בלי הפתעות״, ועוד:",
+    inherits: "כל מה שב״רץ אוטומטי״, ועוד:",
     groups: [
       {
         title: "סבבי שיחות",

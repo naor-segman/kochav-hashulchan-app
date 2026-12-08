@@ -94,7 +94,7 @@ export default function EventPlanCard({ ev }) {
   // Prices and names come from the pricing data, never retyped: this card and
   // the pricing page have to agree, and they are the two surfaces a buyer
   // compares.
-  const paidTier = PLANS[1];                       // "בלי הפתעות"
+  const paidTier = PLANS[1];                       // "רץ אוטומטי" (the auto package)
   const paidKey  = PLAN_DB_KEY[paidTier.key];      // → "pro"
   /* The price of THIS event (136, owner 5.10): the package is priced by the
      number of invited people, and this card knows the list — so it shows the

@@ -144,9 +144,9 @@ describe("planConfig — Hebrew labels, and the raw DB key never reaching a scre
     }
     // The customer-facing names of the three packages (checklist 31). These are
     // what appear in the account screen, so they must match the pricing page.
-    expect(getPlanLabel("free")).toBe("הרשימה בידיים");
-    expect(getPlanLabel("pro")).toBe("בלי הפתעות");
-    expect(getPlanLabel("enterprise")).toBe("עד התשובה האחרונה");
+    expect(getPlanLabel("free")).toBe("חינם באהבה");
+    expect(getPlanLabel("pro")).toBe("רץ אוטומטי");
+    expect(getPlanLabel("enterprise")).toBe("הכל עלינו — כולל שיחות");
   });
 
   it("never falls through to the raw key for an unknown plan", () => {
@@ -341,7 +341,7 @@ describe("plan lookups do not read through the prototype chain", () => {
   it("still answers correctly for the real keys", () => {
     expect(isKnownPlan("free")).toBe(true);
     expect(getPlanLimits("pro").maxGuests).toBe(getPlanLimits("pro").maxGuests);
-    expect(getPlanMeta("free")?.label).toBe("הרשימה בידיים");
+    expect(getPlanMeta("free")?.label).toBe("חינם באהבה");
   });
 
   it("survives a non-string key without throwing", () => {
