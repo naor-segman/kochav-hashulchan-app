@@ -6,6 +6,8 @@ import { SITE_THEME_LIST, SITE_FONTS, DEFAULT_SITE_FONT } from "../data/eventSit
 import PhotoRetentionNotice from "../components/feedback/PhotoRetentionNotice.jsx";
 import Field from "../components/ui/Field.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
+import LivePreview from "../components/preview/LivePreview.jsx";
+import lp from "../components/preview/LivePreview.module.css";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./EventSiteEditorScreen.module.css";
@@ -54,8 +56,6 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
   // cloud row, so the link resolves to nothing for everyone it is sent to —
   // withholding it is honest; showing it and letting it be copied is not.
   const { guard, copyGuard, gate } = useShareGate();
-  // null = preview closed. Otherwise the device frame width to render in.
-  const [previewDevice, setPreviewDevice] = useState(null);
   const site = ev.eventSite;
   const fileRef = useRef(null);
   const [copied, setCopied] = useState(false);
@@ -226,12 +226,16 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
   };
 
   return (
-    <div className={base.page}>
+    <div className={[base.page, lp.page].join(" ")}>
       <PageHeader
         title="אתר האירוע"
         mark="site"
         sub="האתר נבנה אוטומטית מפרטי האירוע. מלאו פרטים, בחרו עיצוב, פרסמו — ואז שלחו את הקישור לאורחים."
       />
+
+      {/* 148: the form, and the guest page live beside it (a sheet on phones). */}
+      <div className={lp.layout}>
+      <div className={lp.main}>
 
       {/* `showPurged` only here: this is the screen where an empty gallery is
           otherwise unexplained. On the hub it would be a permanent notice about
@@ -258,47 +262,9 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
           <input className={[base.input, styles.shareInput].join(" ")} readOnly value={siteUrl} dir="ltr" aria-label="קישור לאתר האירוע"
             onCopy={copyGuard("הקישור לאתר האירוע")} />
           <button className={base.btnSm} onClick={() => guard("הקישור לאתר האירוע", copyLink)}>{copied ? "הועתק ✓" : "העתיקו"}</button>
-          <button
-            className={[base.btnSm, previewDevice ? "" : base.btnGhost].filter(Boolean).join(" ")}
-            onClick={() => setPreviewDevice(previewDevice ? null : "mobile")}
-            aria-expanded={!!previewDevice}
-          >
-            {previewDevice ? "סגרו תצוגה" : "תצוגה מקדימה"}
-          </button>
           <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => window.open("/events/" + ev.id + "/preview-site", "_blank")}>פתחו בלשונית</button>
         </div>
 
-        {previewDevice && (
-          <div className={styles.previewWrap}>
-            <div className={styles.previewBar}>
-              {[["mobile", "מובייל"], ["desktop", "דסקטופ"]].map(([key, label]) => (
-                <button
-                  key={key}
-                  className={[styles.deviceBtn, previewDevice === key ? styles.deviceActive : ""].filter(Boolean).join(" ")}
-                  onClick={() => setPreviewDevice(key)}
-                  aria-pressed={previewDevice === key}
-                  type="button"
-                >{label}</button>
-              ))}
-              <span className={styles.previewHint}>התצוגה מתעדכנת בכל שמירה</span>
-            </div>
-            {/* Rendered in an iframe rather than inline so the site's own theme
-                variables and layout can't leak into the editor's styles. */}
-            <div className={[styles.previewStage, previewDevice === "mobile" ? styles.stageMobile : styles.stageDesktop].join(" ")}>
-              {/* Keyed on the event version too. With only previewDevice the
-                  frame never remounted, so it kept showing the state from the
-                  moment the preview opened while the hint beside it promised
-                  "מתעדכנת בכל שמירה". */}
-              <iframe
-                key={previewDevice + ":" + (ev.version ?? 0)}
-                className={styles.previewFrame}
-                src={"/events/" + ev.id + "/preview-site"}
-                title="תצוגה מקדימה של אתר האירוע"
-                loading="lazy"
-              />
-            </div>
-          </div>
-        )}
       </div>
 
       {/* ── Share with guests ── */}
@@ -614,6 +580,9 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
 
       {/* The "not published" warning used to be repeated here; the publish
           card at the top already says it, in the warning colour (31.10). */}
+      </div>
+      <LivePreview src={"/events/" + ev.id + "/preview-site"} title="תצוגה חיה של אתר האירוע" />
+      </div>
       {gate}
     </div>
   );

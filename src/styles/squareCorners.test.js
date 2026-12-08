@@ -16,6 +16,8 @@ const EXEMPT = [
   /^src\/screens\/(EventSite|Invite|Announcement|RSVP|Album|Gift|GiftWall|SampleInvitation)Screen\.module\.css$/,
   /^src\/components\/(guest|consent|marketing)\//,
   /^src\/components\/support\/SupportButton\.module\.css$/,
+  // 148: the live preview draws a real phone (rounded glass, island, handle).
+  /^src\/components\/preview\//,
 ];
 
 function cssFiles(dir) {

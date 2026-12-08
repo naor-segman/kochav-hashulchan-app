@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from "react";
+import { useMediaQuery } from "../../hooks/useMediaQuery.js";
+import styles from "./LivePreview.module.css";
+
+/**
+ * The guest's page, live, beside the editor (148, owner 7.12: "לשים אותה בצד,
+ * כדי שיראו אותו משתנה בלייב כשגוללים… גם באתר האירוע").
+ *
+ *   wide screen  → a phone beside the form, sticky while the form scrolls
+ *   phone/tablet → a floating "תצוגה" button that opens it in a sheet from
+ *                  the bottom (closed with ✕, Escape, the backdrop or a swipe
+ *                  down on the handle)
+ *
+ * The frame is the real page (/events/:id/preview-…), drawn at a phone's 390px
+ * and scaled into the frame. It follows the edits by itself: the app inside
+ * hears the editor's writes to localStorage the way a second tab does
+ * (useEvents, 33a), so the frame is never remounted per keystroke.
+ */
+const GUEST_W = 390;
+export const WIDE_QUERY = "(min-width: 1100px)";
+
+function Phone({ src, title }) {
+  const screenRef = useRef(null);
+  const [scale, setScale] = useState(0.8);
+  useEffect(() => {
+    const el = screenRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(([e]) => setScale(e.contentRect.width / GUEST_W));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className={styles.device}>
+      <span className={styles.island} aria-hidden="true" />
+      <div className={styles.screen} ref={screenRef}>
+        <iframe className={styles.frame} src={src} title={title}
+                style={{ width: GUEST_W, height: `${100 / scale}%`, transform: `scale(${scale})` }} />
+      </div>
+    </div>
+  );
+}
+
+export default function LivePreview({ src, title }) {
+  const wide = useMediaQuery(WIDE_QUERY);
+  const dialogRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const drag = useRef(null);
+  const [dy, setDy] = useState(0);
+
+  const show = () => {
+    setOpen(true);
+    requestAnimationFrame(() => {
+      const d = dialogRef.current;
+      if (d && !d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
+    });
+  };
+  const close = () => { dialogRef.current?.close?.(); };
+
+  if (wide) {
+    return (
+      <aside className={styles.side} aria-label="תצוגה חיה">
+        <p className={styles.cap}>
+          <span className={styles.live} aria-hidden="true" /> תצוגה חיה — ככה האורחים רואים
+        </p>
+        <Phone src={src} title={title} />
+      </aside>
+    );
+  }
+
+  // Swipe down on the handle to close — the gesture a bottom sheet promises.
+  const onDown = (e) => { drag.current = e.clientY; e.currentTarget.setPointerCapture?.(e.pointerId); };
+  const onMove = (e) => { if (drag.current != null) setDy(Math.max(0, e.clientY - drag.current)); };
+  const onUp = () => {
+    if (drag.current == null) return;
+    const far = dy > 90;
+    drag.current = null; setDy(0);
+    if (far) close();
+  };
+
+  return (
+    <>
+      <button type="button" className={styles.fab} onClick={show} aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2"
+             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
+        </svg>
+        תצוגה
+      </button>
+      <dialog ref={dialogRef} className={styles.sheet} aria-label={title}
+              style={dy ? { transform: `translateY(${dy}px)` } : undefined}
+              onClose={() => setOpen(false)}
+              onClick={e => { if (e.target === dialogRef.current) close(); }}>
+        <div className={styles.handleRow} onPointerDown={onDown} onPointerMove={onMove}
+             onPointerUp={onUp} onPointerCancel={onUp}>
+          <span className={styles.handle} aria-hidden="true" />
+        </div>
+        <div className={styles.sheetHead}>
+          <p className={styles.sheetTitle}>תצוגה חיה — ככה האורחים רואים</p>
+          <button type="button" className={styles.close} onClick={close} aria-label="סגירת התצוגה">✕</button>
+        </div>
+        {/* Mounted only while open: a closed sheet should not run a second
+            copy of the app in the background. */}
+        {open && <div className={styles.sheetBody}><Phone src={src} title={title} /></div>}
+      </dialog>
+    </>
+  );
+}

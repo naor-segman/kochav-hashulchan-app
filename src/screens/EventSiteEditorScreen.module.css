@@ -148,77 +148,17 @@
 }
 
 /* ── In-editor device preview ────────────────────────────────────────────── */
-.previewWrap {
-  margin-top: 14px;
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-}
 
-.previewBar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-  flex-wrap: wrap;
-}
 
-.deviceBtn {
-  font-family: inherit;
-  font-size: var(--step--2);
-  font-weight: 700;
-  padding: 4px 14px;
-  border-radius: 0;
-  border: 1px solid var(--border2);
-  background: var(--surface);
-  color: var(--text2);
-  cursor: pointer;
-  transition: background var(--transition), border-color var(--transition), color var(--transition);
-}
-.deviceBtn:hover { border-color: var(--border2); color: var(--text); }
 
 /* Mobile / desktop is a view switch sitting directly above the preview it
    governs. White on --accent was 3.80:1; the segmented-active ground is
    6.04:1 and lets the preview stay the brightest thing in the section. */
-.deviceActive,
-.deviceActive:hover {
-  background: var(--accent-bg);
-  border-color: var(--accent-border);
-  color: var(--accent-text);
-}
 
-.previewHint {
-  font-size: var(--step--3);
-  color: var(--muted);
-  margin-inline-start: auto;
-}
 
-.previewStage {
-  margin-inline: auto;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 0;
-  overflow: hidden;
-  box-shadow: var(--shadow-md);
-  transition: max-width var(--transition);
-}
 
 /* Widths approximate the real devices so line lengths and wrapping match what
    a guest actually sees, rather than just scaling the same layout down. */
-.stageMobile  { max-width: 390px; }
-.stageDesktop { max-width: 100%; }
-
-.previewFrame {
-  display: block;
-  width: 100%;
-  height: 560px;
-  border: 0;
-  background: var(--surface);
-}
-
-@media (max-width: 600px) {
-  .previewFrame { height: 460px; }
-  .previewHint  { margin-inline-start: 0; width: 100%; }
-}
 
 
 /* The copy button beside a read-only URL. It arrives as a filled --cta from the

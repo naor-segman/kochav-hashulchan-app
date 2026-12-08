@@ -36,10 +36,13 @@ describe("netlify.toml: security headers on /*", () => {
 
   it("does not forbid framing entirely — the editors preview in a same-origin iframe", () => {
     // 'none' / DENY would blank both previews. They exist, and they are same-origin:
+    // Since 148 (8.12) the frame lives in one component, LivePreview, and
+    // each editor hands it a same-origin /events/… address.
     for (const f of ["src/screens/EventSiteEditorScreen.jsx", "src/screens/AnnouncementsEditorScreen.jsx"]) {
       const src = readFileSync(f, "utf8");
-      expect(src, f).toMatch(/<iframe[\s\S]*?src=\{[`"]\/events\//);
+      expect(src, f).toMatch(/<LivePreview[\s\S]*?src=\{[`"]\/events\//);
     }
+    expect(readFileSync("src/components/preview/LivePreview.jsx", "utf8")).toMatch(/<iframe[\s\S]*?src=\{src\}/);
     expect(h["X-Frame-Options"]).not.toBe("DENY");
     expect(h["Content-Security-Policy"]).not.toMatch(/frame-ancestors 'none'/);
   });
