@@ -10,11 +10,42 @@
   padding: 48px 20px 64px;
   display: grid; gap: 40px; align-items: center;
 }
+/* Phone: title, then the phone, then the rest (146). Wide: the words in one
+   column, the phone beside them across both rows. */
+.inner { grid-template-areas: "head" "device" "text"; }
+.head { grid-area: head; min-width: 0; }
+.text { grid-area: text; min-width: 0; }
+.deviceCol { grid-area: device; }
 @media (min-width: 900px) {
-  .inner { grid-template-columns: minmax(0, 1fr) auto; gap: 64px; padding-block: 72px 88px; }
+  .inner {
+    grid-template-columns: minmax(0, 1fr) auto; gap: 0 64px; padding-block: 72px 88px;
+    grid-template-areas: "head device" "text device";
+    grid-template-rows: auto 1fr;
+  }
+  .head { align-self: end; }
+}
+@media (max-width: 899px) {
+  .inner { gap: 24px; }
+  .head .title { margin-bottom: 0; }
 }
 
-.text { min-width: 0; }
+/* "לחצו על הסמארטפון 👆" — says the phone is live (146). A tag in the
+   heading's colours, not a tooltip: it has to be read before anything is
+   touched. The nudge is the only motion, and reduced motion drops it. */
+.hint {
+  margin: 0;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 16px;
+  background: var(--text); color: var(--surface);
+  font-size: var(--step-0); font-weight: 800;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hint span { display: inline-block; animation: hintTap 1.6s ease-in-out infinite; }
+}
+@keyframes hintTap {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(5px); }
+}
 .eyebrow { margin: 0 0 12px; font-size: var(--step--1); font-weight: 800; letter-spacing: .08em; color: var(--accent-text); }
 .title {
   margin: 0 0 16px;
@@ -87,7 +118,7 @@
 }
 
 /* The phone and, once the visitor has moved inside it, the way back. */
-.deviceCol { display: grid; justify-items: center; gap: 16px; }
+.deviceCol { display: grid; justify-items: center; gap: 16px; min-width: 0; }
 .backBtn {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 44px; padding: 0 20px;
