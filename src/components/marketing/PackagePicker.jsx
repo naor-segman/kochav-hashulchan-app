@@ -18,6 +18,7 @@ export default function PackagePicker({ initial = 300 }) {
   const [draft, setDraft] = useState(null);       // what is being typed
   const [over, setOver] = useState(null);         // a typed number above the top step
   const id = useId();
+  const [whatIs, setWhatIs] = useState(false);
 
   /* A typed number is priced the way the event's own card prices a list: rounded
      UP to the step that covers it (stepFor), and above the top step there is no
@@ -82,8 +83,14 @@ export default function PackagePicker({ initial = 300 }) {
         </div>
         {/* What a record is (owner, 8.12 — DIGINET's definition, and the
             shape of our own list): one row, one phone. */}
-        <p className={styles.recordNote}>
-          <strong>מה נחשב לרשומה?</strong> אורח או משפחה עם מספר טלפון אחד. משפחה של 4 עם טלפון אחד = רשומה אחת.
+        {/* Owner, 8.12: "אנשים נורמליים מדברים באורחים ולא ברשומות" — one
+            tap away, not a paragraph in the way. */}
+        <button type="button" className={styles.what} aria-expanded={whatIs}
+                aria-controls={`${id}-w`} onClick={() => setWhatIs(v => !v)}>
+          מה זה רשומה?
+        </button>
+        <p id={`${id}-w`} className={styles.recordNote} hidden={!whatIs}>
+          אורח או משפחה עם מספר טלפון אחד. משפחה של 4 עם טלפון אחד = רשומה אחת.
         </p>
         <p className={styles.rules}>{PRICING_RULES.join(" · ")}</p>
       </div>

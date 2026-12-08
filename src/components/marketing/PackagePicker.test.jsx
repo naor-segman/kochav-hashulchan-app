@@ -58,3 +58,15 @@ describe("PackagePicker", () => {
     expect(document.querySelectorAll('[aria-live]').length).toBe(1);
   });
 });
+
+describe("\"מה זה רשומה?\" (owner, 8.12)", () => {
+  it("is one tap away, closed until asked", () => {
+    at();
+    const btn = screen.getByRole("button", { name: "מה זה רשומה?" });
+    const note = document.getElementById(btn.getAttribute("aria-controls"));
+    expect(note.hidden).toBe(true);
+    fireEvent.click(btn);
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toContain("משפחה של 4 עם טלפון אחד = רשומה אחת");
+  });
+});

@@ -112,5 +112,11 @@
 .quote .cta { width: 100%; max-width: 360px; }
 
 /* "מה נחשב לרשומה?" (8.12) — under the stepper, before the rules line. */
-.recordNote { margin: 12px 0 0; font-size: var(--step--1); color: var(--text2); line-height: 1.6; text-align: center; }
+.what {
+  min-height: 44px; padding: 0 8px; background: none; border: 0; cursor: pointer;
+  font: inherit; font-size: var(--step--1); font-weight: 700;
+  color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px;
+}
+.what:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.recordNote { margin: 0; padding: 10px 12px; background: var(--blush-soft); font-size: var(--step--1); color: var(--text2); line-height: 1.6; text-align: center; }
 .recordNote strong { color: var(--text); }

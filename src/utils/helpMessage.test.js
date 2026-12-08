@@ -1,13 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { helpMessage } from "./helpMessage.js";
 
-/* 181: the help form writes the WhatsApp message the visitor sends. */
+/* 181: the help form writes the WhatsApp message the visitor sends — the
+   kind of event and its size, nothing else (owner, 8.12). */
 describe("helpMessage (181)", () => {
-  it("names the event, the size and the date, from the string — no day shift", () => {
-    const t = helpMessage({ name: " דנה ", type: "חתונה", records: "300", date: "2027-06-01" });
-    expect(t).toBe("היי, אשמח לעזרה בבחירת חבילה.\nשם: דנה\nהאירוע: חתונה\nבערך 300 רשומות\nתאריך: 1.6.2027");
+  it("the event and its size", () => {
+    expect(helpMessage({ type: "בר מצווה", records: " 250 " }))
+      .toBe("היי, אשמח לעזרה בבחירת חבילה.\nהאירוע: בר מצווה\nבערך 250 רשומות");
   });
-  it("leaves out what was not filled", () => {
-    expect(helpMessage({ name: "דנה", type: "", records: "", date: "" })).toBe("היי, אשמח לעזרה בבחירת חבילה.\nשם: דנה");
+  it("nothing filled in still sends the greeting", () => {
+    expect(helpMessage({ type: "", records: "" })).toBe("היי, אשמח לעזרה בבחירת חבילה.");
   });
 });

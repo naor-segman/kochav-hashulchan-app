@@ -15,10 +15,9 @@ import { helpMessage } from "../../utils/helpMessage.js";
 export default function HelpChoose() {
   const id = useId();
   const dialogRef = useRef(null);
-  const nameRef = useRef(null);
-  const [form, setForm] = useState({ name: "", type: EVENT_TYPES[0], records: "", date: "" });
-  const [err, setErr] = useState(null);
-  const set = (k) => (e) => { setForm(f => ({ ...f, [k]: e.target.value })); if (k === "name") setErr(null); };
+  const [form, setForm] = useState({ type: "", records: "" });
+  const [whatIs, setWhatIs] = useState(false);
+  const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const open = () => {
     const d = dialogRef.current;
@@ -26,9 +25,9 @@ export default function HelpChoose() {
   };
   const close = () => dialogRef.current?.close?.();
 
+  // Nothing is required (owner, 8.12): WhatsApp brings the name and number.
   const send = (e) => {
     e.preventDefault();
-    if (!form.name.trim()) { setErr("כתבו שם, כדי שנדע למי לחזור"); nameRef.current?.focus(); return; }
     const url = `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(helpMessage(form))}`;
     window.open(url, "_blank", "noopener");
     close();
@@ -51,33 +50,28 @@ export default function HelpChoose() {
             <h2 id={`${id}-t`} className={styles.sheetTitle}>בואו נדבר על האירוע</h2>
             <button type="button" className={styles.close} onClick={close} aria-label="סגירה">✕</button>
           </div>
-          <p className={styles.lead}>ההודעה נפתחת אצלכם בוואטסאפ — שולחים, ואנחנו חוזרים עם המלצה.</p>
+          <p className={styles.lead}>שני פרטים קטנים, לא חובה — וההודעה נפתחת אצלכם בוואטסאפ.</p>
 
           <label className={styles.field}>
-            <span className={styles.label}>שם <span className={styles.req} aria-hidden="true">*</span></span>
-            <input ref={nameRef} className={styles.input} value={form.name} onChange={set("name")}
-                   placeholder="ישראל ישראלי" autoComplete="name"
-                   aria-required="true" aria-invalid={err ? true : undefined}
-                   aria-describedby={err ? `${id}-e` : undefined} />
-            {err && <span id={`${id}-e`} role="alert" className={styles.error}>{err}</span>}
+            <span className={styles.label}>סוג האירוע</span>
+            <select className={styles.input} value={form.type} onChange={set("type")}>
+              <option value="">בחרו…</option>
+              {EVENT_TYPES.map(t => <option key={t}>{t}</option>)}
+            </select>
           </label>
-          <div className={styles.row}>
-            <label className={styles.field}>
-              <span className={styles.label}>סוג האירוע</span>
-              <select className={styles.input} value={form.type} onChange={set("type")}>
-                {EVENT_TYPES.map(t => <option key={t}>{t}</option>)}
-              </select>
-            </label>
-            <label className={styles.field}>
-              <span className={styles.label}>כמה רשומות, בערך</span>
-              <input className={styles.input} value={form.records} onChange={set("records")}
-                     inputMode="numeric" placeholder="300" />
-            </label>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor={`${id}-n`}>כמה רשומות, בערך</label>
+            <input id={`${id}-n`} className={styles.input} value={form.records} onChange={set("records")}
+                   inputMode="numeric" placeholder="300" />
+            {/* Owner, 8.12: "אנשים נורמליים מדברים באורחים ולא ברשומות". */}
+            <button type="button" className={styles.what} aria-expanded={whatIs}
+                    aria-controls={`${id}-w`} onClick={() => setWhatIs(v => !v)}>
+              מה זה רשומה?
+            </button>
+            <p id={`${id}-w`} className={styles.whatText} hidden={!whatIs}>
+              רשומה היא אורח או משפחה עם מספר טלפון אחד. משפחה של 4 עם טלפון אחד = רשומה אחת.
+            </p>
           </div>
-          <label className={styles.field}>
-            <span className={styles.label}>תאריך <span className={styles.opt}>אם כבר ידוע</span></span>
-            <input className={styles.input} type="date" value={form.date} onChange={set("date")} />
-          </label>
 
           <button type="submit" className={styles.send}>שליחה בוואטסאפ ←</button>
         </form>

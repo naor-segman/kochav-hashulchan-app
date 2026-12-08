@@ -34,24 +34,26 @@
   font-size: var(--step-0); cursor: pointer;
 }
 .lead { margin: 0; font-size: var(--step--1); color: var(--text2); line-height: 1.6; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
-@media (max-width: 380px) { .row { grid-template-columns: minmax(0, 1fr); } }
 .field { display: grid; gap: 6px; min-width: 0; }
 .label { font-size: var(--step--1); font-weight: 700; color: var(--text); }
-.req { color: var(--accent-text); }
-.opt { font-weight: 400; color: var(--muted); }
 .input {
   width: 100%; min-height: 48px; padding: 10px 12px; box-sizing: border-box;
   border: 1px solid var(--border2); border-radius: 0; background: var(--surface);
   font: inherit; font-size: var(--font-size-base); color: var(--text);
 }
 .input:focus { outline: none; border-color: var(--cta); box-shadow: 0 0 0 3px rgba(var(--cta-rgb), .18); }
-.input[aria-invalid="true"] { border-color: var(--red); }
-.error { font-size: var(--step--1); font-weight: 700; color: var(--red-text); }
+/* "מה זה רשומה?" — a small text button under the field, 44px to tap. */
+.what {
+  justify-self: start; min-height: 44px; padding: 0;
+  background: none; border: 0; cursor: pointer;
+  font: inherit; font-size: var(--step--1); font-weight: 700;
+  color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px;
+}
+.whatText { margin: 0; padding: 10px 12px; background: var(--blush-soft); font-size: var(--step--1); color: var(--text); line-height: 1.6; }
 .send {
   min-height: 52px; margin-top: 4px;
   background: var(--cta); color: var(--on-accent); border: 2px solid var(--cta);
   font: inherit; font-size: var(--step-0); font-weight: 800; cursor: pointer;
 }
 .send:hover { background: var(--cta-dark); border-color: var(--cta-dark); }
-.open:focus-visible, .close:focus-visible, .send:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.open:focus-visible, .close:focus-visible, .send:focus-visible, .what:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
