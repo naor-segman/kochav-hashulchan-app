@@ -11,14 +11,15 @@ import { priceFor, formatShekel } from "../../data/pricingCurve.js";
    typing rather than waiting for blur. */
 const at = (initial = 300) => render(<MemoryRouter><PackagePicker initial={initial} /></MemoryRouter>);
 const box = () => screen.getByRole("spinbutton");
-const amounts = () => [...document.querySelectorAll("article")].map(a => a.querySelector("p span")?.textContent);
+// The free card comes first (143, 8.12); the paid ones follow.
+const amounts = () => [...document.querySelectorAll("article")].slice(1).map(a => a.querySelector("[class*=amount]")?.textContent);
 
 describe("PackagePicker", () => {
   it("320 typed is the 350 step — the same price the event card shows", () => {
     at();
     fireEvent.change(box(), { target: { value: "320" } });
     expect(amounts()[0]).toBe(formatShekel(priceFor("auto", 350)));
-    expect(document.body.textContent).toContain("עד 350 מוזמנים");
+    expect(document.body.textContent).toContain("עד 350 רשומות");
   });
 
   it("prices while typing, before the field is left", () => {
@@ -34,7 +35,7 @@ describe("PackagePicker", () => {
     expect(document.querySelectorAll("article").length).toBe(0);
     expect(screen.queryByText(/בחירת חבילה/)).toBeNull();
     const wa = screen.getByRole("link", { name: "הצעת מחיר בוואטסאפ" });
-    expect(decodeURIComponent(wa.getAttribute("href"))).toContain("5000 מוזמנים");
+    expect(decodeURIComponent(wa.getAttribute("href"))).toContain("5000 רשומות");
     expect(box().value).toBe("5000");
   });
 
@@ -52,7 +53,7 @@ describe("PackagePicker", () => {
   it("a screen reader hears the number and the two prices, not both whole cards", () => {
     at(300);
     const live = document.querySelector('[aria-live="polite"]');
-    expect(live.textContent).toContain("עד 300 מוזמנים");
+    expect(live.textContent).toContain("עד 300 רשומות");
     expect(live.textContent.length).toBeLessThan(120);
     expect(document.querySelectorAll('[aria-live]').length).toBe(1);
   });

@@ -101,7 +101,7 @@ export const PLAN_LIMITS = {
 
 export const PLAN_META = {
   free: {
-    label:       "הרשימה בידיים",
+    label:       "חינם באהבה",
     labelEn:     "Free",
     // Tokens, not hex (107, 29.9). Each pair measured on its own ground:
     // --muted on --bg 4.86:1.
@@ -110,7 +110,7 @@ export const PLAN_META = {
     borderColor: "var(--border)",
   },
   pro: {
-    label:       "בלי הפתעות",
+    label:       "רץ אוטומטי",
     labelEn:     "Event",
     // Was Tailwind blue — outside the palette. --accent-text on --accent-bg 6.04:1.
     color:       "var(--accent-text)",
@@ -121,7 +121,7 @@ export const PLAN_META = {
     /* "עד התשובה האחרונה" since 5.10 — the second self-serve package of the
        per-guest model (src/data/pricingCurve.js). It was "אנחנו שם איתכם", a
        person at the door; that service is now sold by quote and is not a plan. */
-    label:       "עד התשובה האחרונה",
+    label:       "הכל עלינו — כולל שיחות",
     labelEn:     "Calls",
     // Was the literal #E8437B — a hardcoded colour outside tokens.css, and
     // --accent measures 3.80:1 on white and 3.63:1 on the cream ground below,

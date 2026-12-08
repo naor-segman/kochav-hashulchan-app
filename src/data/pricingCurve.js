@@ -8,7 +8,17 @@
  *     50). The ONLY difference between them is the human call rounds;
  *   • anything that needs a person AT the event is by quote.
  *
- * The unit is PEOPLE, not guest-list rows. A row is one phone and our message
+ * ── 8.12: the unit is RECORDS now (owner, in the walkthrough) ───────────────
+ * "צריך לשנות את התמחור שלנו לפי רשומות כמו אצלם… אחרת אף אחד לא יקח אותנו.
+ * אנחנו חייבים לשבור את המחיר שלהם". A record is a row of the guest list —
+ * one phone: a family of four on one phone is ONE record (DIGINET's own
+ * definition, and our data model already). Priced per people, a 500-phone
+ * wedding (~830 people, our unmeasured estimate) cost ₪739 / ₪1,309 against
+ * DIGINET's ₪519 / ₪1,049. The approved curve is ~10% under theirs at every
+ * point, 100–1,000 records; above 1,000 is a quote. The paragraph below is
+ * the reasoning of the per-PEOPLE model it replaced, kept as history.
+ *
+ * (Before 8.12) The unit is PEOPLE, not guest-list rows. A row is one phone and our message
  * cost is per row (Meta bills per template message), but a 500-person wedding
  * is roughly 300 rows and pricing by rows would cut the revenue of the event
  * our pricing is built around. People is also the number every couple already
@@ -31,8 +41,11 @@ export const GUEST_PRESETS = [150, 300, 500, 800];
 /* Anchor points every 100 people. Between them the price is interpolated and
    then pulled to the nearest number ending in 9. */
 const ANCHORS = {
-  auto:  { 100: 149, 200: 249, 300: 349, 400: 449, 500: 529, 600: 599, 700: 659, 800: 719, 900: 769, 1000: 819 },
-  calls: { 100: 249, 200: 429, 300: 599, 400: 769, 500: 919, 600: 1049, 700: 1169, 800: 1279, 900: 1389, 1000: 1489 },
+  // Per RECORD (8.12, approved by the owner). DIGINET at the same points:
+  //   auto  (their "דיגיטלי בוואטסאפ"): 119 239 339 429 519 599 659 719 (to 800)
+  //   calls (their "ראש שקט"):          249 479 689 879 1049 1199 1399 1599
+  auto:  { 100: 109, 200: 219, 300: 299, 400: 389, 500: 469, 600: 539, 700: 599, 800: 649, 900: 699, 1000: 749 },
+  calls: { 100: 219, 200: 429, 300: 619, 400: 789, 500: 939, 600: 1079, 700: 1259, 800: 1429, 900: 1599, 1000: 1769 },
 };
 
 /** Clamp any typed number onto the stepper's grid. */
@@ -52,6 +65,16 @@ export function peopleIn(guests) {
     .filter(Boolean)
     .filter(g => g.rsvp !== "declined")
     .reduce((n, g) => n + Math.max(1, Number(g.count) || 1), 0);
+}
+
+/** How many RECORDS a guest list prices at (8.12): one per row of the list —
+    a row is one phone, whatever its `count` — leaving out the rows that
+    declined, the same rule peopleIn() keeps for people. */
+export function recordsIn(guests) {
+  return (Array.isArray(guests) ? guests : [])
+    .filter(Boolean)
+    .filter(g => g.rsvp !== "declined")
+    .length;
 }
 
 /** The step that covers `people` invited — rounded UP, never to the nearest:
@@ -84,7 +107,7 @@ export const PAID_FROM = Math.min(ANCHORS.auto[GUESTS_MIN], ANCHORS.calls[GUESTS
 
 export const FREE_PACKAGE = {
   key: "free",
-  name: "הרשימה בידיים",
+  name: "חינם באהבה",   // owner, 8.12 — was "הרשימה בידיים"
   price: "₪0",
   lead: "מתחילים בלי כרטיס אשראי ובלי התחייבות",
   lines: [
@@ -103,7 +126,7 @@ export const FREE_PACKAGE = {
 export const PACKAGES = [
   {
     key: "auto",
-    name: "בלי הפתעות",
+    name: "רץ אוטומטי",   // owner, 8.12 — was "בלי הפתעות"
     lead: "הכל קורה לבד — ההזמנות, התזכורות וההושבה",
     lines: [
       { ok: true,  t: "וואטסאפ אוטומטי: הזמנה, וסבב שני למי שלא ענה" },
@@ -117,16 +140,35 @@ export const PACKAGES = [
   },
   {
     key: "calls",
-    name: "עד התשובה האחרונה",
+    name: "הכל עלינו — כולל שיחות",   // owner, 8.12 — was "עד התשובה האחרונה"
     lead: "ומי שלא ענה בוואטסאפ — מקבל טלפון מאיתנו",
     highlight: true,
     lines: [
-      { ok: true,  t: "כל מה שב״בלי הפתעות״" },
+      { ok: true,  t: "כל מה שב״רץ אוטומטי״" },
       { ok: true,  t: "סבבי שיחות של נציג אנושי למי שלא ענה" },
       { ok: true,  t: "כל תשובה נכנסת לרשימה שלכם לבד" },
       { ok: true,  t: "אתם לא מתקשרים לאף אחד" },
     ],
   },
+];
+
+/* The three cards side by side (143, owner 8.12: "הדברים העיקריים צריכים
+   להופיע בכל חבילה… לא חפירה של מליון שורות, אבל לראות שלא מפספסים דברים
+   מאד חשובים ומהותיים שמבדילים בין החבילות"). ONE list of rows, the same on
+   every card, so what differs is visible by the ✓ and ✕ in the same place —
+   the DIGINET layout he pointed to. `true` = included, `false` = not, a
+   string = included, with that qualifier. Every row restates a line already
+   in FREE_PACKAGE / PACKAGES above; the full contents are in the "מה בדיוק
+   כלול" window (pricing.js PLANS). */
+export const COMPARE = [
+  { t: "הזמנה דיגיטלית ואתר לאירוע",                free: true,  auto: true, calls: true },
+  { t: "רשימת אורחים ואישורי הגעה, בלי הגבלה",      free: true,  auto: true, calls: true },
+  { t: "הושבה אוטומטית", free: `עד ${PLAN_LIMITS.free.maxSeatedSeats} מוזמנים`, auto: "בלי תקרה", calls: "בלי תקרה" },
+  { t: "וואטסאפ", free: "שולחים בעצמכם מהוואטסאפ שלכם", auto: "יוצא לבד: הזמנה, סבב שני, תזכורת ותודה", calls: "יוצא לבד: הזמנה, סבב שני, תזכורת ותודה" },
+  { t: "מספר השולחן נשלח לכל אורח ביום האירוע",     free: false, auto: true, calls: true },
+  { t: "מי יושב יחד ומי בשום אופן לא — אילוצים",    free: false, auto: true, calls: true },
+  { t: "מפת האולם, עמדת כניסה וכרטיסי שם",          free: false, auto: true, calls: true },
+  { t: "סבבי שיחות טלפון למי שלא ענה",             free: false, auto: false, calls: true },
 ];
 
 /* Things that need people at the event — never a fixed price, because the

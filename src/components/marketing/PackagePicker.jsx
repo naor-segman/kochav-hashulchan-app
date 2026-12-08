@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
-import { Link } from "react-router-dom";
 import styles from "./PackagePicker.module.css";
+import PackageCards from "./PackageCards.jsx";
 import {
   GUESTS_MIN, GUESTS_MAX, GUESTS_STEP, GUEST_PRESETS,
   snapGuests, stepFor, priceFor, formatShekel, PACKAGES, PRICING_RULES,
@@ -8,7 +8,7 @@ import {
 import { COMPANY } from "../../data/company.js";
 
 /**
- * "כמה מוזמנים יש לכם?" → the two self-serve packages at YOUR price (136).
+ * "כמה רשומות יש לכם?" → the three packages at YOUR price (136; 143/144, 8.12).
  * The owner, on DIGINET's version: the price changes as you choose, so it
  * reads as trustworthy instead of "a general high price, and work out the
  * extras yourself".
@@ -49,13 +49,13 @@ export default function PackagePicker({ initial = 300 }) {
   return (
     <div className={styles.wrap}>
       <div className={styles.picker} role="group" aria-labelledby={`${id}-q`}>
-        <p className={styles.q} id={`${id}-q`}>כמה מוזמנים יש לכם?</p>
+        <p className={styles.q} id={`${id}-q`}>כמה רשומות יש לכם?</p>
         <div className={styles.stepper}>
           {/* aria-disabled, not disabled: a keyboard user pressing + up to the
               top had the focused button disabled under them, and focus fell to
               <body>. */}
           <button type="button" className={styles.stepBtn} onClick={() => step(GUESTS_STEP)}
-                  aria-disabled={atMax || undefined} aria-label={`הוספת ${GUESTS_STEP} מוזמנים`}>+</button>
+                  aria-disabled={atMax || undefined} aria-label={`הוספת ${GUESTS_STEP} רשומות`}>+</button>
           <label className={styles.count}>
             <input
               id={`${id}-n`}
@@ -68,10 +68,10 @@ export default function PackagePicker({ initial = 300 }) {
               onKeyDown={e => { if (e.key === "Enter") commit(); }}
               aria-describedby={`${id}-u`}
             />
-            <span className={styles.unit} id={`${id}-u`}>מוזמנים</span>
+            <span className={styles.unit} id={`${id}-u`}>רשומות</span>
           </label>
           <button type="button" className={styles.stepBtn} onClick={() => step(-GUESTS_STEP)}
-                  aria-disabled={atMin || undefined} aria-label={`הורדת ${GUESTS_STEP} מוזמנים`}>−</button>
+                  aria-disabled={atMin || undefined} aria-label={`הורדת ${GUESTS_STEP} רשומות`}>−</button>
         </div>
         <div className={styles.presets}>
           {GUEST_PRESETS.map(n => (
@@ -80,6 +80,11 @@ export default function PackagePicker({ initial = 300 }) {
                     onClick={() => { setDraft(null); setOver(null); setGuests(n); }}>{n}</button>
           ))}
         </div>
+        {/* What a record is (owner, 8.12 — DIGINET's definition, and the
+            shape of our own list): one row, one phone. */}
+        <p className={styles.recordNote}>
+          <strong>מה נחשב לרשומה?</strong> אורח או משפחה עם מספר טלפון אחד. משפחה של 4 עם טלפון אחד = רשומה אחת.
+        </p>
         <p className={styles.rules}>{PRICING_RULES.join(" · ")}</p>
       </div>
 
@@ -88,18 +93,18 @@ export default function PackagePicker({ initial = 300 }) {
           on every press. */}
       <p className="sr-only" aria-live="polite">
         {current != null
-          ? `עד ${current} מוזמנים: ${PACKAGES.map(p => `${p.name} ${formatShekel(priceFor(p.key, current))}`).join(", ")}`
-          : `מעל ${GUESTS_MAX.toLocaleString("en-US")} מוזמנים — המחיר בהצעה`}
+          ? `עד ${current} רשומות: ${PACKAGES.map(p => `${p.name} ${formatShekel(priceFor(p.key, current))}`).join(", ")}`
+          : `מעל ${GUESTS_MAX.toLocaleString("en-US")} רשומות — המחיר בהצעה`}
       </p>
 
       {current == null ? (
         <div className={styles.quote}>
           <p className={styles.quoteText}>
-            מעל {GUESTS_MAX.toLocaleString("en-US")} מוזמנים המחיר בהצעה — כתבו לנו ונחזור אליכם עם מחיר לאירוע שלכם.
+            מעל {GUESTS_MAX.toLocaleString("en-US")} רשומות המחיר בהצעה — כתבו לנו ונחזור אליכם עם מחיר לאירוע שלכם.
           </p>
           <a
             className={[styles.cta, styles.ctaHi].join(" ")}
-            href={`https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(`היי, אשמח להצעת מחיר לאירוע של ${over ?? typed} מוזמנים`)}`}
+            href={`https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(`היי, אשמח להצעת מחיר לאירוע של ${over ?? typed} רשומות`)}`}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -107,37 +112,12 @@ export default function PackagePicker({ initial = 300 }) {
           </a>
         </div>
       ) : (
-      <div className={styles.cards}>
-        {PACKAGES.map(p => {
-          const price = formatShekel(priceFor(p.key, current));
-          return (
-            <article key={p.key} className={[styles.card, p.highlight ? styles.cardHi : ""].join(" ")}>
-              {/* h2: the picker sits right under /pricing's h1 (servicePages caught
-                  1→3 here). */}
-              <h2 className={styles.name}>{p.name}</h2>
-              <p className={styles.lead}>{p.lead}</p>
-              <p className={styles.price}>
-                <span className={styles.amount}>{price}</span>
-                <span className={styles.per}>עד {current} מוזמנים</span>
-              </p>
-              <Link to="/signup" className={[styles.cta, p.highlight ? styles.ctaHi : ""].join(" ")}>
-                בחירת חבילה · {price}
-              </Link>
-              <ul className={styles.lines}>
-                {p.lines.map(l => (
-                  <li key={l.t} className={l.ok ? styles.yes : styles.no}>
-                    <span className={styles.mark} aria-hidden="true">{l.ok ? "✓" : "✕"}</span>
-                    <span>{l.ok ? "" : <span className="sr-only">לא כלול: </span>}{l.t}</span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          );
-        })}
-      </div>
+      /* The three packages at THIS count — the same cards as the home page
+         (143, owner 8.12), the free one first. */
+      <PackageCards count={current} heading="h2" />
       )}
       <p className={styles.over}>
-        יותר מ-{GUESTS_MAX.toLocaleString("en-US")} מוזמנים? <a href="#human">דברו איתנו</a>
+        יותר מ-{GUESTS_MAX.toLocaleString("en-US")} רשומות? <a href="#human">דברו איתנו</a>
       </p>
     </div>
   );
