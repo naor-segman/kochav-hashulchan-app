@@ -27,6 +27,19 @@ const readView = () => {
   try { const v = localStorage.getItem(VIEW_KEY); return VIEWS.some(x => x.value === v) ? v : "timeline"; }
   catch { return "timeline"; }
 };
+// Quick deadlines under the date field, counted back from the event (170,
+// owner 8.12) — so a task gets a place on the timeline without arithmetic.
+const QUICK_DUE = [
+  { days: 30, label: "חודש לפני" },
+  { days: 14, label: "שבועיים לפני" },
+  { days: 7,  label: "שבוע לפני" },
+  { days: 1,  label: "יום לפני" },
+];
+// Calendar arithmetic from the local parts — never ms or toISOString (bug class 2).
+const daysBefore = (iso, days) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return localISODate(new Date(y, m - 1, d - days));
+};
 const catLabel = t => TASK_CATEGORIES.find(c => c.value === taskCategory(t))?.label;
 // toISOString() gives the UTC date, so between local midnight and 03:00 in
 // Israel a task due yesterday was neither counted as overdue nor flagged.
@@ -245,6 +258,18 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
               <Field label="תאריך יעד" hint="אופציונלי">
                 <input className={base.input} type="date" value={form.due}
                   onChange={e => setForm(p => ({ ...p, due: e.target.value }))} />
+                {/^\d{4}-\d{2}-\d{2}$/.test(ev.date || "") && (
+                  <div className={[styles.chips, styles.quickDue].join(" ")} role="group" aria-label="תאריך מהיר לפי האירוע">
+                    {QUICK_DUE.map(q => ({ ...q, iso: daysBefore(ev.date, q.days) }))
+                      // A date already behind us is no deadline.
+                      .filter(q => q.iso >= today)
+                      .map(q => (
+                        <button key={q.days} type="button" aria-pressed={form.due === q.iso}
+                          className={[styles.chip, styles.chipSm, form.due === q.iso ? styles.chipOn : ""].filter(Boolean).join(" ")}
+                          onClick={() => setForm(p => ({ ...p, due: q.iso }))}>{q.label}</button>
+                      ))}
+                  </div>
+                )}
               </Field>
               <Field label="עדיפות">
                 <select className={base.select} value={form.priority}

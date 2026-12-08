@@ -94,6 +94,33 @@ describe("TasksScreen — באחריות (170)", () => {
   });
 });
 
+describe("TasksScreen — quick deadlines from the event date (170)", () => {
+  it("'שבוע לפני' fills the date 7 calendar days before the event", () => {
+    const state = mount({ date: "2099-03-30", tasks: [] });   // across the March DST change
+    fireEvent.click(screen.getByRole("button", { name: /משימה חדשה/ }));
+    fireEvent.change(screen.getByLabelText(/מה צריך לעשות/), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "שבוע לפני" }));
+    expect(screen.getByRole("button", { name: "שבוע לפני" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "הוסיפו" }));
+    expect(state()[0].due).toBe("2099-03-23");
+  });
+
+  it("no event date — no quick buttons; a date already past is not offered", () => {
+    mount({ tasks: [] });
+    fireEvent.click(screen.getByRole("button", { name: /משימה חדשה/ }));
+    expect(screen.queryByRole("group", { name: "תאריך מהיר לפי האירוע" })).toBeNull();
+  });
+
+  it("an event in 10 days offers the week and the day, not the month", () => {
+    const d = new Date(); d.setDate(d.getDate() + 10);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    mount({ date: iso, tasks: [] });
+    fireEvent.click(screen.getByRole("button", { name: /משימה חדשה/ }));
+    const g = screen.getByRole("group", { name: "תאריך מהיר לפי האירוע" });
+    expect(within(g).getAllByRole("button").map(b => b.textContent)).toEqual(["שבוע לפני", "יום לפני"]);
+  });
+});
+
 describe("TasksScreen — starter list carries its topic", () => {
   it("loaded tasks have a category and an empty owner", () => {
     const state = mount({ tasks: [] });
