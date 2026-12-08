@@ -21,6 +21,7 @@ import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
+import { ALBUM_ENABLED } from '../src/data/features.js';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium } = createRequire(ROOT + '/')('playwright');
@@ -44,7 +45,10 @@ const EVENT = {
 const EMPTY = { id: 'e2', name: 'אירוע ריק', type: 'חתונה', guests: [], tables: [], seating: {} };
 
 const TABS = ['setup', 'tables', 'guests', 'constraints', 'seating', 'site', 'share', 'rsvps', 'collab',
-  'costs', 'tasks', 'announce', 'vendors', 'messages', 'nametags', 'album', 'entrance'];
+  'costs', 'tasks', 'announce', 'vendors', 'messages', 'nametags', 'album', 'entrance']
+  // Hidden album (172): its route redirects to the event, so measuring it
+  // measured the hub under the album's name.
+  .filter(t => t !== 'album' || ALBUM_ENABLED);
 
 execFileSync('node', ['node_modules/vite/bin/vite.js', 'build', '--outDir', OUT, '--emptyOutDir', '--logLevel', 'error'], {
   cwd: ROOT, stdio: 'inherit',
