@@ -21,7 +21,12 @@ const NUM = {
   "שישה": 6, "שש": 6, "שבעה": 7, "שבע": 7, "שמונה": 8, "תשעה": 9, "תשע": 9,
   "עשרה": 10, "עשר": 10,
 };
-const NUM_WORD = Object.keys(NUM).sort((a, b) => b.length - a.length).join("|");
+// "שני" / "שתי" are construct forms — a number only BEFORE a noun ("שני
+// אנשים", "שתי בנות"). Alone they are names: "דוד לוי + שני" is David and
+// Shani, and reading it as "+2" gave three seats and lost her (review, 8.12).
+const CONSTRUCT = new Set(["שני", "שתי"]);
+const COUNTED_NOUN = "(?:אנשים|איש|נפשות|מלווים|מלוות|נוספים|נוספות|ילדים|ילדות|בנים|בנות|חברים|חברות|אורחים|אורחות)";
+const NUM_WORD = Object.keys(NUM).filter(w => !CONSTRUCT.has(w)).sort((a, b) => b.length - a.length).join("|");
 
 // One companion each, named by the relation — a real answer for a place card
 // (COMPANION_NAME_HINT: "בעל" / "חבר" is better than an empty chair).
@@ -39,9 +44,10 @@ const PARENTS = ["הוריו", "הוריה", "ההורים"];
 const REL_RE = new RegExp(`(?:^|\\s)ו(${[...PARENTS, ...REL].map(r => r.replace("/", "\\/")).join("|")})\\s*$`, "u");
 
 const SEATS_NOUN = "(?:אנשים|איש|נפשות|מלווים|מלוות|נוספים|נוספות)";
-// Weiss, Wolf, Wolfson… — Israeli surnames that begin with ו. A ו starting
-// one of these is the name, not "and".
-const VAV_SURNAME = /^ו(?:יי|ול|ו)/u;
+// Weiss, Wolf, Wolfson, Vaknin, Vanunu… — Israeli surnames that begin with ו.
+// A ו starting one of these is the name, not "and": "רונית לוי וקנין" is one
+// person, and splitting it made "קנין" a guest (review, 8.12).
+const VAV_SURNAME = /^ו(?:יי|ול|ו|קנין|ענונו|נונו|אזנה|יסמן|יצמן|יזל|קסלר|גנר|רטהיים|ינר|ינשטיין|ייס|יס$|ולך|קנונו|זאנה)/u;
 // …and first names that begin with ו: "רונית ורד כהן" is Ronit and VERED,
 // not Ronit and "רד".
 const VAV_NAMES = new Set(["ורד", "ורדה", "ורדית", "ויקי", "ויוי", "ולרי", "ויקטור", "ויולט", "ויויאן", "ונסה", "ולנטינה", "ואדים", "וסילי", "ויטלי", "ויטה", "ולדי"]);
@@ -53,8 +59,10 @@ const UNCOUNTED = /^ו?(?:ה?משפחה|משפחתו|משפחתה|ה?ילדים|
 const isAndWord = (w) => w.startsWith("ו") && w.length >= 3 && !VAV_SURNAME.test(w) && !VAV_NAMES.has(w) && !UNCOUNTED.test(w);
 
 function numberWordsToDigits(s) {
-  return s.replace(new RegExp(`((?:^|\\s)(?:ו?עוד|\\+|עם|ו?משפחה(?:\\s+של)?)\\s*)(${NUM_WORD})(?=\\s|$|[)])`, "gu"),
-    (_, pre, w) => `${pre}${NUM[w]}`);
+  const lead = "((?:^|\\s)(?:ו?עוד|\\+|עם|ו?משפחה(?:\\s+של)?)\\s*)";
+  return s
+    .replace(new RegExp(`${lead}(${NUM_WORD})(?=\\s|$|[)])`, "gu"), (_, pre, w) => `${pre}${NUM[w]}`)
+    .replace(new RegExp(`${lead}(שני|שתי)(?=\\s+${COUNTED_NOUN})`, "gu"), (_, pre, w) => `${pre}${NUM[w]}`);
 }
 
 /** Companions written after "עם", as "+ name" groups the parser reads. */
@@ -94,7 +102,9 @@ export function naturalize(input) {
   s = numberWordsToDigits(s);
 
   // "ועוד 2", "+ עוד 2", "עוד 3 אנשים" — that many more.
-  s = s.replace(new RegExp(`(?:^|\\s)(?:\\+\\s*)?ו?עוד\\s+(\\d{1,2})(?:\\s+${SEATS_NOUN})?\\s*$`, "u"), (_, n) => ` +${n}`);
+  // "עם עוד 2 אנשים" too: the "עם" goes with it, or it was left in the name
+  // as "דוד לוי +" (review, 8.12).
+  s = s.replace(new RegExp(`(?:^|\\s)(?:\\+\\s*|עם\\s+)?ו?עוד\\s+(\\d{1,2})(?:\\s+${COUNTED_NOUN})?\\s*$`, "u"), (_, n) => ` +${n}`);
 
   // "ומשפחה 4", "+ משפחה של 5", "עם המשפחה (3)" — the family, N in all.
   s = s.replace(new RegExp(`(?:^|\\s)(?:\\+\\s*|עם\\s+)?(?:ו|ה)?(?:משפחה|משפחתו|משפחתה)(?:\\s+של)?\\s*[-–—:]?\\s*(\\d{1,2})(?:\\s+${SEATS_NOUN})?\\s*$`, "u"),

@@ -75,3 +75,23 @@ describe("what the rules cannot settle is flagged, not guessed (154)", () => {
     ["דוד וייס", false],
   ])("%s → unsure %s", (t, want) => expect(looksUnsure(parseGuestList(t)[0].name)).toBe(want));
 });
+
+describe("review 8.12 — names that looked like numbers or like 'and'", () => {
+  const row = (l) => { const r = parseGuestList(l)[0]; return { name: r.name, count: r.count, companions: r.companions ?? [] }; };
+  it("'שני' alone is a name (Shani), not two", () => {
+    expect(row("דוד לוי + שני")).toEqual({ name: "דוד לוי", count: 2, companions: ["שני"] });
+    expect(row("דוד לוי עם שני")).toEqual({ name: "דוד לוי", count: 2, companions: ["שני"] });
+    expect(row("דוד לוי + שני כהן")).toEqual({ name: "דוד לוי", count: 2, companions: ["שני כהן"] });
+  });
+  it("'שני' before a noun still counts", () => {
+    expect(row("דוד לוי עם עוד שני אנשים")).toMatchObject({ name: "דוד לוי", count: 3 });
+    expect(row("דוד לוי ועוד שתי בנות")).toMatchObject({ name: "דוד לוי", count: 3 });
+  });
+  it("a surname that starts with ו is not 'and'", () => {
+    for (const l of ["רונית לוי וקנין", "חיים דוד וענונו", "שרה כהן ויסמן", "אבי משה ואזנה"]) {
+      expect(row(l), l).toMatchObject({ name: l, companions: [] });
+    }
+    // …and a real companion still splits.
+    expect(row("רונית לוי ויוסי")).toMatchObject({ name: "רונית לוי", count: 2, companions: ["יוסי"] });
+  });
+});
