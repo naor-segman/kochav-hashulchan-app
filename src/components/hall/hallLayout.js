@@ -20,9 +20,11 @@ const unitsWide = (t) => bounds(t.shape, Math.max(1, Math.round(t.capacity) || 1
  * @param {object} positions  floorPlan.tablePositions
  * @param {number} frameW     the px width available
  * @param {number} minPx      the size a typical table must not fall under
+ * @param {{maxH?: number, aspect?: number}} [fit]  a height the whole room must
+ *        fit in (the confirm screen shows the hall at a glance) — it wins over minPx
  * @returns {{ placed: Array<{t, i, pos}>, unplaced: Array<{t, i}>, roomW: number, sizeOf: (t, pos) => number }}
  */
-export function hallLayout(tables, positions, frameW, minPx) {
+export function hallLayout(tables, positions, frameW, minPx, fit = {}) {
   const pos = positions && typeof positions === "object" ? positions : {};
   const placed = [], unplaced = [];
   (tables || []).forEach((t, i) => {
@@ -37,7 +39,9 @@ export function hallLayout(tables, positions, frameW, minPx) {
   const typical = ks.length ? ks[Math.floor(ks.length / 2)] : (DEFAULT_LEN * 100) / unitsWide({ shape: "round", capacity: 10 });
 
   // Never so narrow that the typical table is unreadable — the frame scrolls.
-  const roomW = Math.round(Math.min(MAX_ROOM, Math.max(frameW > 0 ? frameW : 800, minPx / typical)));
+  let roomW = Math.min(MAX_ROOM, Math.max(frameW > 0 ? frameW : 800, minPx / typical));
+  if (fit.maxH > 0 && fit.aspect > 0) roomW = Math.min(roomW, fit.maxH * fit.aspect, frameW > 0 ? frameW : roomW);
+  roomW = Math.round(roomW);
   const sizeOf = (t, p) => Math.round(Math.min(220, Math.max(24, (k(t, p) ?? typical) * roomW)));
   return { placed, unplaced, roomW, sizeOf };
 }

@@ -161,6 +161,90 @@ try {
     const fp = await p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1::u_u-host')).events.find(e => e.id === 'e2')?.floorPlan);
     ok(fp?.aspect === 2 && /^data:image\/jpeg;base64,/.test(fp?.image ?? ''), 'aspect 2 for a 600×300 sketch, image stored', String(fp?.aspect));
   }
+
+  // ── 158 step 3: the hall's own upload and "ככה זיהינו את האולם — נכון?" ──
+  for (const [w, label] of [[1280, 'desktop'], [390, 'phone']]) {
+    console.log(`── the hall: upload the venue's map, confirm (${label})`);
+    await p.setViewportSize({ width: w, height: 900 });
+    const guestsOf = (n) => Array.from({ length: n }, (_, i) => ({ id: 'g' + i, name: 'אורח ' + i, count: 1, rsvp: 'confirmed', side: 'bride' }));
+    const fresh3 = { ...ev, id: 'e3', tables: [], guests: guestsOf(20), floorPlan: null };
+    await p.evaluate((e) => {
+      for (const key of ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1']) {
+        const s = JSON.parse(localStorage.getItem(key) || '{"events":[]}');
+        s.events = [...s.events.filter(x => x.id !== e.id), e]; s.activeEventId = e.id;
+        localStorage.setItem(key, JSON.stringify(s));
+      }
+    }, fresh3);
+    sent = null;
+    await p.goto(`${base}/events/e3/tables`, { waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('[data-testid="hall-map-file"]', { state: 'attached', timeout: 30000 }).catch(() => {});
+    await p.keyboard.press('Escape');
+    const big = await p.evaluate(() => !![...document.querySelectorAll('button')].find(x => /יש לכם מפה מהאולם/.test(x.textContent)));
+    ok(big, 'the empty hall offers "יש לכם מפה מהאולם?"');
+    const hallPng = await p.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 800; c.height = 640;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 800, 640); x.strokeRect(50, 50, 100, 40);
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await (await p.$('[data-testid="hall-map-file"]')).setInputFiles({ name: 'venue.png', mimeType: 'image/png', buffer: Buffer.from(hallPng, 'base64') });
+    await p.waitForFunction(() => /ככה זיהינו את האולם/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
+    ok(sent?.width === 800 && sent?.height === 640, 'the map went for reading with its size', JSON.stringify(sent && [sent.width, sent.height]));
+    const review = await p.evaluate(() => {
+      const d = document.querySelector('dialog[open]');
+      return d && { text: d.innerText.replace(/\s+/g, ' '), tables: d.querySelectorAll('[aria-label="מפת האולם"] button').length };
+    });
+    ok(review && /3 שולחנות · 30 מקומות/.test(review.text) && /רחבת ריקודים/.test(review.text),
+       'the summary: 3 tables, 30 seats, the dance floor', review?.text.slice(0, 120));
+    ok(review?.tables === 3 && /שולחן אחד מסומן/.test(review?.text), 'drawn in our symbols; the unsure table is flagged', String(review?.tables));
+    await p.screenshot({ path: `/tmp/qa-hallDetect-${label}.png` });
+    ok(await p.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); return window.scrollX === 0; }), 'no sideways page scroll');
+
+    // Fix the unsure table: one seat more.
+    await p.evaluate(() => [...document.querySelectorAll('dialog[open] [aria-label="מפת האולם"] button')].find(x => /כדאי לבדוק/.test(x.getAttribute('aria-label')))?.click());
+    await p.waitForTimeout(400);
+    await p.evaluate(() => [...document.querySelectorAll('dialog[open] button')].find(x => x.getAttribute('aria-label') === 'יותר מקומות')?.click());
+    await p.evaluate(() => [...document.querySelectorAll('dialog[open] button')].find(x => x.textContent.trim() === 'סיימתי')?.click());
+    await p.waitForTimeout(300);
+    const after = await p.evaluate(() => document.querySelector('dialog[open]')?.innerText.replace(/\s+/g, ' '));
+    ok(/31 מקומות/.test(after || '') && !/מסומן/.test(after || ''), 'a fix in place: 31 seats, nothing flagged any more', (after || '').slice(0, 90));
+    let before = await p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1::u_u-host')).events.find(e => e.id === 'e3'));
+    ok(before.tables.length === 0 && /^data:image\/jpeg/.test(before.floorPlan?.image || '') && before.floorPlan.aspect === 1.25,
+       'nothing written before "נכון" — except the sketch itself', `${before.tables.length} tables, aspect ${before.floorPlan?.aspect}`);
+    await p.evaluate(() => [...document.querySelectorAll('dialog[open] button')].find(x => /נכון — בנו את האולם/.test(x.textContent))?.click());
+    await p.waitForTimeout(800);
+    const done = await p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1::u_u-host')).events.find(e => e.id === 'e3'));
+    ok(done.tables.length === 3 && done.tables.map(t => t.capacity).join() === '12,10,9' && done.floorPlan.elements.length === 2,
+       'after "נכון": three tables with the fix, the fixtures', done.tables.map(t => `${t.name}/${t.capacity}`).join(' '));
+    const drawn = await p.evaluate(() => !document.querySelector('dialog[open]') && document.querySelectorAll('[aria-label="מפת האולם"] button').length);
+    ok(drawn === 3, 'the hall is now drawn as the map', String(drawn));
+    await p.screenshot({ path: `/tmp/qa-hallDetect-built-${label}.png` });
+  }
+
+  console.log('── a hall that already has tables and seated guests');
+  await p.setViewportSize({ width: 1280, height: 900 });
+  const busy = { ...ev, id: 'e4', guests: [{ id: 'g1', name: 'דנה', count: 3, rsvp: 'confirmed' }],
+    tables: [{ id: 'a1', name: 'שולחן 1', capacity: 10, shape: 'round' }], seating: { g1: 'a1' }, floorPlan: null };
+  await p.evaluate((e) => {
+    for (const key of ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1']) {
+      const s = JSON.parse(localStorage.getItem(key) || '{"events":[]}');
+      s.events = [...s.events.filter(x => x.id !== e.id), e]; s.activeEventId = e.id;
+      localStorage.setItem(key, JSON.stringify(s));
+    }
+  }, busy);
+  await p.goto(`${base}/events/e4/tables`, { waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('[data-testid="hall-map-file"]', { state: 'attached', timeout: 30000 }).catch(() => {});
+  await p.keyboard.press('Escape');
+  const png2 = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 500; c.height = 400; return c.toDataURL('image/png').split(',')[1]; });
+  await (await p.$('[data-testid="hall-map-file"]')).setInputFiles({ name: 'v.png', mimeType: 'image/png', buffer: Buffer.from(png2, 'base64') });
+  await p.waitForFunction(() => /ככה זיהינו את האולם/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
+  const mode = await p.evaluate(() => document.querySelector('dialog[open] fieldset')?.innerText.replace(/\s+/g, ' '));
+  ok(/כבר יש שולחן אחד/.test(mode || '') && /3 מקומות שכבר שובצו יחזרו/.test(mode || ''), 'asks replace or add, and says who goes back to waiting', mode);
+  await p.evaluate(() => [...document.querySelectorAll('dialog[open] button')].find(x => /נכון — בנו את האולם/.test(x.textContent))?.click());
+  await p.waitForTimeout(800);
+  const rep = await p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1::u_u-host')).events.find(e => e.id === 'e4'));
+  ok(rep.tables.length === 3 && !rep.tables.some(t => t.id === 'a1') && Object.keys(rep.seating).length === 0 && rep.guests.length === 1,
+     'replace (the default): the old table goes, its guest back to waiting, the guest kept', `${rep.tables.length} tables, seating ${JSON.stringify(rep.seating)}`);
+  ok(errs.length === 0, 'no page errors (whole run)', errs.join(' | '));
 } finally {
   await b.close();
   await stop();

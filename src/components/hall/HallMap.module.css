@@ -38,8 +38,12 @@
   cursor: pointer;
   transition: border-color var(--transition);
 }
-.spot > .table { position: absolute; }
+/* A tap area of at least 36px around a small drawing (a dense hall fitted to
+   a phone draws a table ~22px wide). */
+.spot > .table { position: absolute; min-width: 36px; min-height: 36px; justify-content: center; }
 .table:hover { border-color: var(--border2); }
+/* The confirm screen (158): a table the detection was unsure of. */
+.flag, .flag:hover { border-color: var(--accent); }
 .table:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
 /* The table's seating preference, under it (--accent-text on --accent-bg,

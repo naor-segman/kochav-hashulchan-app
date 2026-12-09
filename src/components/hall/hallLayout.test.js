@@ -38,4 +38,11 @@ describe("hallLayout (158)", () => {
     const { roomW } = hallLayout([T("a")], { a: { x: 0.5, y: 0.5, len: 0.0001 } }, 360, 46);
     expect(roomW).toBeLessThanOrEqual(2400);
   });
+
+  it("fit: the whole room in a given height and in the frame, whatever minPx asks", () => {
+    const pos = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`t${i}`, { x: 0.5, y: 0.5, len: 0.05 }]));
+    const tables = Object.keys(pos).map(id => T(id));
+    expect(hallLayout(tables, pos, 1000, 46, { maxH: 500, aspect: 1.25 }).roomW).toBe(625);
+    expect(hallLayout(tables, pos, 360, 46, { maxH: 500, aspect: 1.25 }).roomW).toBe(360);
+  });
 });

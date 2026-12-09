@@ -1,0 +1,138 @@
+/* 158 — upload the venue's map, and "ככה זיהינו את האולם — נכון?". */
+
+/* On the empty hall: the second way to start, as large as the first. */
+.bigBtn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1.5px dashed var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.bigBtn:hover { border-color: var(--text2); }
+.bigBtn span { display: flex; flex-direction: column; gap: 2px; }
+.bigBtn b { font-size: var(--step-0); font-weight: 900; }
+.bigBtn small { font-size: var(--step--2); color: var(--muted); font-weight: 600; }
+
+/* In the hall: a quiet button beside the hint. */
+.smallBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--step--2);
+  font-weight: 800;
+  cursor: pointer;
+}
+.smallBtn:hover { border-color: var(--text2); }
+
+/* ── The dialog: full screen on a phone, a large card on a desktop ─────── */
+.dialog {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--surface);
+  color: var(--text);
+  overflow: auto;
+}
+.dialog::backdrop { background: rgba(var(--text-rgb), .5); }
+@media (min-width: 900px) {
+  .dialog {
+    width: min(1100px, 94vw);
+    height: auto;
+    max-height: 92vh;
+    margin: auto;
+    border: 1px solid var(--border2);
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+.reading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 64px 24px;
+  text-align: center;
+  font-size: var(--step--1);
+  color: var(--text2);
+}
+.reading b { font-size: var(--step-1); color: var(--text); }
+.spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: hallDetectSpin 0.9s linear infinite;
+}
+@keyframes hallDetectSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+.review { padding: 0 16px 18px; }
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.title { flex: 1; margin: 0; font-size: var(--step-1); font-weight: 900; }
+.close {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--step-0);
+  cursor: pointer;
+}
+.summary { margin: 12px 0 4px; font-size: var(--step--1); color: var(--text2); }
+.summary b { color: var(--text); }
+/* --accent-text on --accent-bg: the same pairing as a table's preference. */
+.unsure {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  font-size: var(--step--2);
+  font-weight: 700;
+  color: var(--accent-text);
+  background: var(--accent-bg);
+}
+.note { margin: 6px 0 0; font-size: var(--step--2); color: var(--muted); }
+.preview { margin-top: 12px; }
+.hint { margin: 8px 0 0; font-size: var(--step--2); color: var(--muted); font-weight: 600; }
+
+.mode {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mode legend { padding: 0 4px; font-size: var(--step--2); font-weight: 800; color: var(--text2); }
+.mode label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: var(--step--1); font-weight: 700; cursor: pointer; }
+.mode small { font-weight: 600; color: var(--muted); }
+.mode input { accent-color: var(--accent); }
+
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }

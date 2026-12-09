@@ -22,7 +22,7 @@ import styles from "./HallMap.module.css";
  */
 const MIN_TABLE_PX = 46;
 
-export default function HallMap({ ev, seatedAt, onOpen }) {
+export default function HallMap({ ev, seatedAt, onOpen, flagged, fitHeight }) {
   const frameRef = useRef(null);
   const [frameW, setFrameW] = useState(0);
   useEffect(() => {
@@ -35,12 +35,13 @@ export default function HallMap({ ev, seatedAt, onOpen }) {
 
   const tables = ev.tables || [];
   const fp = ev.floorPlan || {};
-  const { placed, unplaced, roomW, sizeOf } = hallLayout(tables, fp.tablePositions, frameW || 800, MIN_TABLE_PX);
   const aspect = fp.aspect || 1.5;
+  const { placed, unplaced, roomW, sizeOf } = hallLayout(tables, fp.tablePositions, frameW || 800, MIN_TABLE_PX,
+    fitHeight ? { maxH: fitHeight, aspect } : {});
 
   const tableButton = (t, i, size, angle) => (
-    <button key={t.id} type="button" className={styles.table}
-      aria-label={`${t.name}, ${seatedAt(t.id)} מתוך ${t.capacity} — לחצו לעריכה`}
+    <button key={t.id} type="button" className={[styles.table, flagged?.has(t.id) ? styles.flag : ""].filter(Boolean).join(" ")}
+      aria-label={`${t.name}, ${seatedAt(t.id)} מתוך ${t.capacity}${flagged?.has(t.id) ? " — כדאי לבדוק" : ""} — לחצו לעריכה`}
       onClick={() => onOpen(t.id)}>
       <MapTable shape={t.shape} capacity={t.capacity} taken={seatedAt(t.id)} label={glyphLabel(t.name, i)}
         size={size} angle={angle} showCount={size >= 72} />
@@ -83,7 +84,9 @@ function Fixture({ el, roomW }) {
   const meta = venueElement(el.kind);
   const label = el.label || meta?.label || "אחר";
   const icon = meta?.icon;
-  const area = el.len > 0 && el.wid > 0;
+  // An area only when it is big enough to hold its own name; a sliver would
+  // break the word letter by letter ("פסנת ר", measured at 390px).
+  const area = el.len > 0 && el.wid > 0 && el.len * roomW >= 64 && el.wid * roomW >= 22;
   const style = { left: `${el.x * 100}%`, top: `${el.y * 100}%` };
   if (area) {
     Object.assign(style, {
