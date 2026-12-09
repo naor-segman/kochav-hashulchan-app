@@ -13,14 +13,17 @@ import styles from "./MapTable.module.css";
  */
 /** `size` is the px width of a 100-unit drawing: a round 10-seater comes out
     about 0.85 × size wide, a banquet table wider and shorter. */
-export default function MapTable({ shape = "round", capacity = 10, taken = 0, label, size = 100, showCount = true, countClassName = "", children }) {
+/** `angle` (158) turns the table as the venue's map draws it — the tabletop and
+    its chairs, never the number, which stays upright to be read. */
+export default function MapTable({ shape = "round", capacity = 10, taken = 0, label, size = 100, angle = 0, showCount = true, countClassName = "", children }) {
   const cap = Math.max(1, Math.round(capacity) || 1);
   const full = Math.max(0, Math.round(taken) || 0);
   const state = fullness(full, cap);
   const top = topSize(shape);
   const seat = chairSize(cap);
   const c = VB / 2;
-  const box = bounds(shape, cap);
+  const turn = Number.isFinite(angle) ? ((Math.round(angle) % 180) + 180) % 180 : 0;
+  const box = bounds(shape, cap, turn);
   const text = String(label ?? "");
   // A number fills the top; a word ("הורי") steps down so it stays inside it.
   const fs = text.length <= 2 ? 26 : text.length <= 3 ? 21 : 15;
@@ -33,6 +36,7 @@ export default function MapTable({ shape = "round", capacity = 10, taken = 0, la
       <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
         width={(box.w * size) / 100} height={(box.h * size) / 100}
         className={styles.svg} aria-hidden="true">
+        <g transform={turn ? `rotate(${turn} ${c} ${c})` : undefined}>
         {chairs(shape, cap).map((ch, i) => (
           <rect
             key={i}
@@ -45,6 +49,7 @@ export default function MapTable({ shape = "round", capacity = 10, taken = 0, la
         {top.kind === "rect"
           ? <rect x={c - top.hw} y={c - top.hh} width={top.hw * 2} height={top.hh * 2} rx="3" className={styles.top} />
           : <ellipse cx={c} cy={c} rx={top.hw} ry={top.hh} className={styles.top} />}
+        </g>
         <text x={c} y={c} dy="0.35em" textAnchor="middle" className={styles.num} style={{ fontSize: fs }}>
           {text}
         </text>

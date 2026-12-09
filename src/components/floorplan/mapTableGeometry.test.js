@@ -52,3 +52,30 @@ describe("banquet tables and the drawing box (157)", () => {
     expect(o.w).toBeLessThan(VB * 0.8);
   });
 });
+
+describe("bounds with an angle (158)", () => {
+  it("angle 0 is the box it always was", () => {
+    for (const s of ["round", "rect", "square", "ellipse"]) expect(bounds(s, 10, 0)).toEqual(bounds(s, 10));
+  });
+  it("a banquet table turned 90° is as tall as it was wide", () => {
+    const flat = bounds("rect", 12), up = bounds("rect", 12, 90);
+    expect(up.w).toBeCloseTo(flat.h, 6);
+    expect(up.h).toBeCloseTo(flat.w, 6);
+  });
+  it("turned 30°, the box holds every turned chair", () => {
+    const b = bounds("rect", 12, 30);
+    const a = Math.PI / 6, C = 60;
+    for (const ch of chairs("rect", 12)) {
+      const x = C + (ch.x - C) * Math.cos(a) - (ch.y - C) * Math.sin(a);
+      const y = C + (ch.x - C) * Math.sin(a) + (ch.y - C) * Math.cos(a);
+      expect(x).toBeGreaterThanOrEqual(b.x); expect(x).toBeLessThanOrEqual(b.x + b.w);
+      expect(y).toBeGreaterThanOrEqual(b.y); expect(y).toBeLessThanOrEqual(b.y + b.h);
+    }
+  });
+  it("a round tabletop turned is still its own width, not its bounding square's diagonal", () => {
+    // Two chairs (top and bottom), so the WIDTH is the tabletop's alone: 62.
+    // Turning the corners of its bounding square gave 87.7 at 45°.
+    expect(bounds("round", 2).w).toBeCloseTo(62, 6);
+    expect(bounds("round", 2, 45).w).toBeLessThan(70);
+  });
+});

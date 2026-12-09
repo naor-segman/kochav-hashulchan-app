@@ -9,6 +9,8 @@ import { TABLE_SHAPES } from "../../data/constants.js";
 import TableSheet from "./TableSheet.jsx";
 import PreferencePicker from "./PreferencePicker.jsx";
 import { preferenceText } from "../../utils/tablePreference.js";
+import { aspectOf } from "../../utils/eventHelpers.js";
+import HallMap from "./HallMap.jsx";
 import base from "../../styles/screenBase.module.css";
 import styles from "./HallBuilder.module.css";
 
@@ -109,6 +111,11 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const short = guestSeats - capacity;
   const tray = trayKinds(tables);
   const open = tables.find(t => t.id === openId);
+  // 158: once the venue's map gave the hall its proportions and at least one
+  // table its place, the hall is drawn as that map — not as a grid.
+  const positions = ev.floorPlan?.tablePositions || {};
+  const asMap = aspectOf(ev.floorPlan?.aspect) !== null
+    && tables.some(t => Number.isFinite(positions[t.id]?.x) && Number.isFinite(positions[t.id]?.y));
 
   return (
     <>
@@ -129,6 +136,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
       <div className={styles.hall} data-tour="tables.hall">
         <p className={styles.hallHint}>לחצו על שולחן כדי לשנות אותו, או לבחור מי הייתם רוצים שישב בו</p>
         {tables.length === 0 && <p className={styles.emptyHall}>האולם ריק — הוסיפו שולחנות מהמגש למטה.</p>}
+        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} /> : (
         <div className={styles.floor}>
           {tables.map((t, i) => (
             <button key={t.id} type="button" className={styles.table}
@@ -140,6 +148,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
             </button>
           ))}
         </div>
+        )}
       </div>
 
       <div className={styles.tray} data-tour="tables.tray">

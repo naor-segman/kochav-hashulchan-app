@@ -79,15 +79,30 @@ export function chairs(shape, capacity) {
  * the words under it sit under it — a fixed square left a round table using
  * half its box and its count floating far below.
  */
-export function bounds(shape, capacity) {
+export function bounds(shape, capacity, angle = 0) {
   const top = topSize(shape);
   const { w, h } = chairSize(capacity);
   const r = Math.max(w, h) / 2 + 1.5;
-  let x0 = C - top.hw, x1 = C + top.hw, y0 = C - top.hh, y1 = C + top.hh;
-  for (const ch of chairs(shape, capacity)) {
-    x0 = Math.min(x0, ch.x - r); x1 = Math.max(x1, ch.x + r);
-    y0 = Math.min(y0, ch.y - r); y1 = Math.max(y1, ch.y + r);
+  // 158: a table the venue's map draws at an angle. The drawing turns about
+  // the centre, so the box is taken over the TURNED points — the tabletop's
+  // corners and every chair (a circle of radius r turns into itself).
+  const a = ((Number(angle) || 0) * Math.PI) / 180;
+  const cos = Math.cos(a), sin = Math.sin(a);
+  const turn = (x, y) => [C + (x - C) * cos - (y - C) * sin, C + (x - C) * sin + (y - C) * cos];
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const take = (x, y, pad) => {
+    x0 = Math.min(x0, x - pad); x1 = Math.max(x1, x + pad);
+    y0 = Math.min(y0, y - pad); y1 = Math.max(y1, y + pad);
+  };
+  if (top.kind === "rect") {
+    for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) take(...turn(C + cx * top.hw, C + cy * top.hh), 0);
+  } else {
+    // An ellipse's own extent when turned — its bounding box's corners would
+    // stick out past it (a round table turned 45° came out 40% too wide).
+    const ex = Math.hypot(top.hw * cos, top.hh * sin), ey = Math.hypot(top.hw * sin, top.hh * cos);
+    take(C - ex, C - ey, 0); take(C + ex, C + ey, 0);
   }
+  for (const ch of chairs(shape, capacity)) take(...turn(ch.x, ch.y), r);
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
