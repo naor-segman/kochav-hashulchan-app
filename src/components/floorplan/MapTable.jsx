@@ -26,7 +26,12 @@ export default function MapTable({ shape = "round", capacity = 10, taken = 0, la
   const box = bounds(shape, cap, turn);
   const text = String(label ?? "");
   // A number fills the top; a word ("הורי") steps down so it stays inside it.
-  const fs = text.length <= 2 ? 26 : text.length <= 3 ? 21 : 15;
+  // And never under 11px on screen (158, 9.12: a hall map fitted to a phone
+  // drew a round table 34px wide and its number at 8px). Below ~42px the units
+  // grow to hold 11px, up to what the tabletop can still contain.
+  const base = text.length <= 2 ? 26 : text.length <= 3 ? 21 : 15;
+  const fsMax = text.length <= 2 ? 38 : text.length <= 3 ? 28 : 18;
+  const fs = Math.min(fsMax, Math.max(base, (11 * 100) / Math.max(1, size)));
 
   return (
     <span className={[styles.wrap, styles["state_" + state]].join(" ")}>

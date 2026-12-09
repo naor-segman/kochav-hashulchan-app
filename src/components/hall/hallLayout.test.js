@@ -45,4 +45,9 @@ describe("hallLayout (158)", () => {
     expect(hallLayout(tables, pos, 1000, 46, { maxH: 500, aspect: 1.25 }).roomW).toBe(625);
     expect(hallLayout(tables, pos, 360, 46, { maxH: 500, aspect: 1.25 }).roomW).toBe(360);
   });
+
+  it("no table is drawn under 30 — where its number can still be 11px", () => {
+    const { sizeOf } = hallLayout([T("a")], { a: { x: 0.5, y: 0.5, len: 0.001 } }, 360, 10, { maxH: 100, aspect: 1 });
+    expect(sizeOf(T("a"), { len: 0.001 })).toBe(30);
+  });
 });

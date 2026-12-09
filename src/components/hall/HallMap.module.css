@@ -79,8 +79,6 @@
    (measured: "dark grey block on left wall…" ran 180px past its box). */
 .area .fixtureText { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .marker {
-  transform: translate(-50%, -50%);
-  max-width: 140px;
   padding: 2px 6px;
   border: 1px solid var(--border2);
   background: var(--bg);
@@ -88,6 +86,15 @@
 /* The dance floor and the stage are what a guest asks to sit near or far
    from — drawn with a solid edge, the rest dashed. */
 .solid { border-style: solid; }
+/* An area's name moved off a table to its top or bottom edge. */
+.labelTop    { align-items: flex-start; }
+.labelBottom { align-items: flex-end; }
+/* Too crowded for its name: a small mark, the name in its tooltip. */
+.compact { padding: 0; }
+.dot { width: 6px; height: 6px; background: var(--text2); }
+/* The estimate of a name's width can fall short by a letter; never spill. */
+.marker { overflow: hidden; }
+.marker .fixtureText { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 .fixtureText {
   display: inline-flex;
