@@ -91,7 +91,13 @@ function useFitText(rootRef, deps) {
     // A face that arrives late changes every width; measure again when it does.
     let live = true;
     document.fonts?.ready?.then(() => { if (live) run(); });
-    return () => { live = false; };
+    // …and so does a logo: measured before it decoded, the text was fitted to
+    // a card with no logo on it and the logo then pushed it out of the box —
+    // and print uses the same --fit (review, 8.12).
+    const imgs = [...root.querySelectorAll("img")].filter(i => !i.complete);
+    const again = () => { if (live) run(); };
+    imgs.forEach(i => i.addEventListener("load", again, { once: true }));
+    return () => { live = false; imgs.forEach(i => i.removeEventListener("load", again)); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 }
@@ -247,12 +253,16 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
   const setDims = d => setDesign({ sizes: { ...design.sizes, [size]: d } });
   const pickPreset = p => { setCustomOpen(false); setDims({ w: p.w, h: p.h }); };
   const maxH = SIZE_LIMITS.maxH(size);
-  const setCm = (axis, v) => {
-    const mm = Math.round(Number(v) * 10);
-    if (!Number.isFinite(mm) || mm <= 0) return;
+  // The box always ends up showing the size that will print: a value past
+  // the limit is clamped, and the box said "25" while the card printed at
+  // 19 (review, 8.12) — the input is uncontrolled and its key had not moved.
+  const setCm = (axis, input) => {
+    const mm = Math.round(Number(input.value) * 10);
     const lo = axis === "w" ? SIZE_LIMITS.minW : SIZE_LIMITS.minH;
     const hi = axis === "w" ? SIZE_LIMITS.maxW : maxH;
-    setDims({ ...dims, [axis]: Math.min(hi, Math.max(lo, mm)) });
+    const next = Number.isFinite(mm) && mm > 0 ? Math.min(hi, Math.max(lo, mm)) : dims[axis];
+    input.value = String(next / 10);
+    if (next !== dims[axis]) setDims({ ...dims, [axis]: next });
   };
 
   // ── Logo / background ──────────────────────────────────────────────────────
@@ -342,8 +352,8 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
                     <input className={base.input} type="number" inputMode="decimal" step="0.1"
                       min={SIZE_LIMITS.minW / 10} max={SIZE_LIMITS.maxW / 10}
                       defaultValue={dims.w / 10} key={`w-${size}-${dims.w}`}
-                      onBlur={e => setCm("w", e.target.value)}
-                      onKeyDown={e => { if (e.key === "Enter") setCm("w", e.target.value); }} />
+                      onBlur={e => setCm("w", e.target)}
+                      onKeyDown={e => { if (e.key === "Enter") setCm("w", e.target); }} />
                     <span>ס״מ</span>
                   </label>
                   <label className={styles.cmField}>
@@ -351,8 +361,8 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
                     <input className={base.input} type="number" inputMode="decimal" step="0.1"
                       min={SIZE_LIMITS.minH / 10} max={maxH / 10}
                       defaultValue={dims.h / 10} key={`h-${size}-${dims.h}`}
-                      onBlur={e => setCm("h", e.target.value)}
-                      onKeyDown={e => { if (e.key === "Enter") setCm("h", e.target.value); }} />
+                      onBlur={e => setCm("h", e.target)}
+                      onKeyDown={e => { if (e.key === "Enter") setCm("h", e.target); }} />
                     <span>ס״מ</span>
                   </label>
                   <p className={base.fieldHint}>

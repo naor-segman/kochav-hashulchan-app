@@ -1,0 +1,210 @@
+import { useState } from "react";
+import MapTable from "../floorplan/MapTable.jsx";
+import Icon from "../ui/Icon.jsx";
+import { glyphLabel } from "../../utils/glyphLabel.js";
+import { nextTableNames } from "../../utils/tableNames.js";
+import { uid } from "../../utils/uid.js";
+import { TABLE_KINDS, trayKinds, tablesFor, tableToRemove, kindLabel } from "../../utils/hallKinds.js";
+import { TABLE_SHAPES } from "../../data/constants.js";
+import TableSheet from "./TableSheet.jsx";
+import PreferencePicker from "./PreferencePicker.jsx";
+import { preferenceText } from "../../utils/tablePreference.js";
+import base from "../../styles/screenBase.module.css";
+import styles from "./HallBuilder.module.css";
+
+/**
+ * 159 — the tables screen as a hall (owner, 7.12: "יותר משחקי, שלב אחרי שלב,
+ * פחות רשימתי"; 8.12: "שיוכלו לראות סקיצה שלמה של האולם שלהם עם כל השולחנות").
+ *
+ *   1. An empty hall asks one question — which table does the venue have —
+ *      and builds the hall from the guest list in one tap.
+ *   2. The hall: every table drawn, a meter that says whether everyone has a
+ *      seat, and a tray where "+" / "−" add or take away a table of a kind.
+ *   3. A tap on a table opens it: name, seats, shape, delete — and (stage B)
+ *      who the host would prefer to seat there.
+ *
+ * The list view stays one tab away for whoever wants every field at once.
+ */
+export default function HallBuilder({ ev, patchEvent, showToast, confirm, removeTable, guestSeats }) {
+  const [openId, setOpenId] = useState(null);
+  const [manual, setManual] = useState(false);
+  const [pick, setPick]     = useState(TABLE_KINDS[0].key);
+  const [guessSeats, setGuessSeats] = useState("100");
+  const [other, setOther]   = useState(null);   // { shape, capacity } while adding a kind of its own
+
+  const tables  = ev.tables || [];
+  const lockedTables = ev.lockedTables || [];
+  const seatedAt = (tid) => (ev.guests || []).reduce((n, g) => n + (ev.seating?.[g.id] === tid ? (g.count || 1) : 0), 0);
+  const capacity = tables.reduce((s, t) => s + (t.capacity || 0), 0);
+
+  const add = (kind, n = 1) => {
+    patchEvent(e => {
+      const names = nextTableNames(e.tables, n);
+      const rows = names.map(name => ({ id: uid(), name, capacity: kind.capacity, type: kind.type || "regular", shape: kind.shape }));
+      return { ...e, tables: [...e.tables, ...rows] };
+    });
+  };
+
+  const takeAway = async (kind) => {
+    const r = tableToRemove(kind, tables, seatedAt, lockedTables);
+    if (!r) { showToast("השולחנות מהסוג הזה נעולים — אפשר לשחרר אותם במסך ההושבה", "err"); return; }
+    const t = tables.find(x => x.id === r.id);
+    if (r.seated > 0 && !await confirm(
+      `ב"${t.name}" כבר יושבים ${r.seated}. להוריד אותו?\nהם יחזרו לרשימת הממתינים להושבה.`,
+      { danger: true, confirmLabel: "הורידו" },
+    )) return;
+    removeTable(r.id);
+  };
+
+  // ── 1. An empty hall ───────────────────────────────────────────────────────
+  if (tables.length === 0 && !manual) {
+    const kind = TABLE_KINDS.find(k => k.key === pick);
+    const seats = guestSeats > 0 ? guestSeats : Math.max(0, parseInt(guessSeats, 10) || 0);
+    const n = tablesFor(seats, kind.capacity);
+    return (
+      <div className={[base.card, styles.quick].join(" ")} data-tour="tables.quick">
+        <h2 className={styles.quickTitle}>כמה שולחנות צריך?</h2>
+        <p className={styles.quickLead}>בוחרים איזה שולחן יש באולם — ונבנה את האולם לפי הרשימה שלכם. אחר כך משנים כל שולחן כמו שרוצים.</p>
+
+        {guestSeats > 0 ? (
+          <div className={styles.bigNum}><b>{guestSeats}</b><span>מקומות ברשימה שלכם (בלי מי שסירב)</span></div>
+        ) : (
+          <label className={styles.guess}>
+            <span>כמה אורחים בערך? הרשימה עוד ריקה</span>
+            <input className={base.input} type="number" inputMode="numeric" min="1" max="2000" value={guessSeats}
+              onChange={e => setGuessSeats(e.target.value)} />
+          </label>
+        )}
+
+        <p className={styles.q}>איזה שולחן יש באולם?</p>
+        <div className={styles.kinds} role="group" aria-label="סוג השולחן">
+          {TABLE_KINDS.map(k => (
+            <button key={k.key} type="button" aria-pressed={pick === k.key}
+              className={[styles.kind, pick === k.key ? styles.kindOn : ""].filter(Boolean).join(" ")}
+              onClick={() => setPick(k.key)}>
+              <MapTable shape={k.shape} capacity={k.capacity} size={58} showCount={false} />
+              <b>{k.label}</b>
+              <small>{k.note}</small>
+            </button>
+          ))}
+        </div>
+
+        {seats > 0 && (
+          <p className={styles.result} role="status">
+            {n === 1 ? "שולחן אחד" : `${n} שולחנות`} {kind.label} = {n * kind.capacity} מקומות.
+            {" "}{n * kind.capacity - seats > 0 ? `יש מקום לכולם, ועוד ${n * kind.capacity - seats} פנויים.` : "בדיוק לכולם."}
+          </p>
+        )}
+
+        <button type="button" className={[base.btnPrimary, styles.build].join(" ")} disabled={seats < 1}
+          onClick={() => { add(kind, n); showToast(`האולם מוכן — ${n} שולחנות ✓`); }}>
+          בנו לי את האולם ←
+        </button>
+        <button type="button" className={styles.manual} onClick={() => setManual(true)}>אבנה בעצמי</button>
+      </div>
+    );
+  }
+
+  // ── 2. The hall ────────────────────────────────────────────────────────────
+  const short = guestSeats - capacity;
+  const tray = trayKinds(tables);
+  const open = tables.find(t => t.id === openId);
+
+  return (
+    <>
+      <div className={styles.meter} data-tour="tables.meter" role="status">
+        <div className={styles.meterRow}>
+          <b>{guestSeats > 0 ? `${capacity} מקומות ל-${guestSeats} אורחים` : `${capacity} מקומות באולם`}</b>
+          {guestSeats > 0 && (short > 0
+            ? <span className={styles.short}>חסרים {short} מקומות</span>
+            : <span className={styles.ok}>יש מקום לכולם ✓</span>)}
+        </div>
+        {guestSeats > 0 && (
+          <div className={styles.bar} aria-hidden="true">
+            <i className={short > 0 ? styles.barShort : styles.barOk} style={{ width: `${Math.min(100, (capacity / guestSeats) * 100)}%` }} />
+          </div>
+        )}
+      </div>
+
+      <div className={styles.hall} data-tour="tables.hall">
+        <p className={styles.hallHint}>לחצו על שולחן כדי לשנות אותו, או לבחור מי הייתם רוצים שישב בו</p>
+        {tables.length === 0 && <p className={styles.emptyHall}>האולם ריק — הוסיפו שולחנות מהמגש למטה.</p>}
+        <div className={styles.floor}>
+          {tables.map((t, i) => (
+            <button key={t.id} type="button" className={styles.table}
+              aria-label={`${t.name}, ${seatedAt(t.id)} מתוך ${t.capacity} — לחצו לעריכה`}
+              onClick={() => setOpenId(t.id)}>
+              <MapTable shape={t.shape} capacity={t.capacity} taken={seatedAt(t.id)} label={glyphLabel(t.name, i)} size={74} />
+              {t.name !== `שולחן ${glyphLabel(t.name, i)}` && <span className={styles.tableName}>{t.name}</span>}
+              {preferenceText(t, ev) && <span className={styles.prefer} title="העדפה להושבה">{preferenceText(t, ev)}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className={styles.tray} data-tour="tables.tray">
+        <p className={styles.trayTitle}>מוסיפים ומורידים — האולם מתעדכן מיד</p>
+        <div className={styles.trayKinds}>
+          {tray.map(k => (
+            <div key={k.key} className={styles.trayKind}>
+              <MapTable shape={k.shape} capacity={k.capacity} size={40} showCount={false} />
+              <b>{kindLabel(k)}</b>
+              <div className={styles.stepper}>
+                <button type="button" aria-label={`הורידו ${kindLabel(k)}`} disabled={k.ids.length === 0} onClick={() => takeAway(k)}>−</button>
+                <span aria-live="polite">{k.ids.length}</span>
+                <button type="button" className={styles.plus} aria-label={`הוסיפו ${kindLabel(k)}`} onClick={() => add(k)}>+</button>
+              </div>
+            </div>
+          ))}
+          {other ? (
+            <div className={[styles.trayKind, styles.otherKind].join(" ")}>
+              <select className={base.select} aria-label="צורה" value={other.shape} onChange={e => setOther(o => ({ ...o, shape: e.target.value }))}>
+                {TABLE_SHAPES.map(sh => <option key={sh.value} value={sh.value}>{sh.label}</option>)}
+              </select>
+              <div className={styles.stepper}>
+                <button type="button" aria-label="פחות מקומות" onClick={() => setOther(o => ({ ...o, capacity: Math.max(1, o.capacity - 1) }))}>−</button>
+                <span>{other.capacity}</span>
+                <button type="button" aria-label="יותר מקומות" onClick={() => setOther(o => ({ ...o, capacity: Math.min(100, o.capacity + 1) }))}>+</button>
+              </div>
+              <button type="button" className={base.btnSm} onClick={() => { add({ ...other, type: other.shape === "rect" ? "knight" : "regular" }); setOther(null); }}>הוסיפו</button>
+            </div>
+          ) : (
+            <button type="button" className={[styles.trayKind, styles.addOther].join(" ")} onClick={() => setOther({ shape: "round", capacity: 10 })}>
+              <Icon name="plus" size={18} /><b>שולחן אחר</b><small>צורה וגודל משלכם</small>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {open && (
+        <TableSheet
+          key={open.id}
+          table={open}
+          index={tables.indexOf(open)}
+          ev={ev}
+          seated={seatedAt(open.id)}
+          patchEvent={patchEvent}
+          onDelete={async () => {
+            const s = seatedAt(open.id);
+            if (!await confirm(s > 0
+              ? `למחוק את "${open.name}"?\nיושבים בו ${s} — הם יחזרו לרשימת הממתינים להושבה.`
+              : `למחוק את "${open.name}"?`, { danger: true, confirmLabel: "מחקו שולחן" })) return;
+            removeTable(open.id);
+            setOpenId(null);
+          }}
+          onClose={() => setOpenId(null)}
+        >
+          <PreferencePicker table={open} ev={ev} onChange={(prefer) => patchEvent(e => ({
+            ...e,
+            tables: e.tables.map(t => {
+              if (t.id !== open.id) return t;
+              const rest = { ...t };
+              delete rest.prefer;
+              return prefer ? { ...rest, prefer } : rest;
+            }),
+          }))} />
+        </TableSheet>
+      )}
+    </>
+  );
+}

@@ -283,6 +283,36 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
     }
   };
 
+  // 159/160 — the host's preferences, before anyone else chooses (owner, 8.12:
+  // "פה אנחנו מעדיפים שישבו הורי הכלה… רק העדפות, וההושבה האוטומטית צריכה
+  // להתחשב בזה"). A table may say "here, preferably" a group and/or a side
+  // (`table.prefer`). Its matching families sit there first, largest first,
+  // while they fit — never past capacity, never against an "apart", never
+  // moving anyone pinned. What does not fit continues below like everyone
+  // else, where affinity draws it to its own group: the group splits only
+  // when it must. A table with no preference is open to all, and so are the
+  // seats a preferred group leaves free.
+  if (!opts.ignorePrefs) {
+    for (const t of tState) {
+      const pref = preferenceOf(tables.find(x => x.id === t.id));
+      if (!pref || closed.has(t.id)) continue;
+      const mine = clusters
+        .filter(c => c.every(id => !seating[id]) && c.some(id => matchesPreference(guestMap[id], pref)))
+        .sort((a, b) => clusterSeats(b) - clusterSeats(a));
+      for (const c of mine) {
+        if (seatedCount(t, guestMap) + clusterSeats(c) > t.capacity) continue;
+        const combined = [...t.seated];
+        let ok = true;
+        for (const id of c) {
+          if (apartConflict(apartSet, id, combined)) { ok = false; break; }
+          combined.push(id);
+        }
+        if (!ok) continue;
+        c.forEach(id => { sit(t, id); seating[id] = t.id; });
+      }
+    }
+  }
+
   // Largest first. `oversizedLast` moves families that cannot fit any single
   // table to the end, so the ones that CAN sit whole get first pick and the
   // big family fills what is left (סב34a) — again only as a second opinion.
@@ -307,6 +337,23 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
   // guest who still fitted somewhere, which is the block's own precondition,
   // was 0. It also carried a regression test that never entered it.
   return seating;
+}
+
+/** A table's preference, or null when it has none worth acting on. */
+export function preferenceOf(table) {
+  const p = table?.prefer;
+  if (!p || typeof p !== "object") return null;
+  const group = typeof p.group === "string" && p.group.trim() ? p.group.trim() : null;
+  const side  = p.side === "bride" || p.side === "groom" ? p.side : null;
+  return group || side ? { group, side } : null;
+}
+
+/** Does this guest fit the preference? Group and side both have to hold when both are set. */
+export function matchesPreference(guest, pref) {
+  if (!guest || !pref) return false;
+  if (pref.group && (guest.group || "").trim() !== pref.group) return false;
+  if (pref.side && guest.side !== pref.side) return false;
+  return true;
 }
 
 function seatsPlaced(guests, seating) {
@@ -375,7 +422,20 @@ const SECOND_OPINIONS = [
 ];
 
 export function autoAssign(guests, tables, constraints, lockedSeating = {}, positions = null, closedTableIds = []) {
-  const base = roomAwareAssign(guests, tables, constraints, lockedSeating, positions, closedTableIds, {});
+  const best = bestPlan(guests, tables, constraints, lockedSeating, positions, closedTableIds, {});
+  // A preference is a wish, never a cost (159). The host's rules outrank it:
+  // when honouring the preferences seats fewer people, or splits a family the
+  // host bound "together" that ignoring them would have kept whole, the plan
+  // without them wins. An event with no preferences never gets here — its
+  // plan is exactly the one it always was (seatingGolden pins that).
+  if (!tables.some(preferenceOf)) return best.seating;
+  const plain = bestPlan(guests, tables, constraints, lockedSeating, positions, closedTableIds, { ignorePrefs: true });
+  const plainWins = plain.seats > best.seats || (plain.seats === best.seats && plain.splits < best.splits);
+  return plainWins ? plain.seating : best.seating;
+}
+
+function bestPlan(guests, tables, constraints, lockedSeating, positions, closedTableIds, extra) {
+  const base = roomAwareAssign(guests, tables, constraints, lockedSeating, positions, closedTableIds, { ...extra });
 
   const families = buildClusters(guests, constraints || []).filter(c => c.length > 1);
   const splits = seating =>
@@ -385,13 +445,13 @@ export function autoAssign(guests, tables, constraints, lockedSeating = {}, posi
   let best = base, bestSplits = splits(base), bestSeats = seatsPlaced(guests, base);
   for (const opts of SECOND_OPINIONS) {
     if (!bestSplits && allSeated(best)) break;
-    const alt = roomAwareAssign(guests, tables, constraints, lockedSeating, positions, closedTableIds, opts);
+    const alt = roomAwareAssign(guests, tables, constraints, lockedSeating, positions, closedTableIds, { ...opts, ...extra });
     const altSeats = seatsPlaced(guests, alt), altSplits = splits(alt);
     if (altSeats > bestSeats || (altSeats === bestSeats && altSplits < bestSplits)) {
       best = alt; bestSplits = altSplits; bestSeats = altSeats;
     }
   }
-  return best;
+  return { seating: best, seats: bestSeats, splits: bestSplits };
 }
 
 export function computeViolations(guests, tables, constraints, seating) {

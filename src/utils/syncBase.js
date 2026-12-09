@@ -35,6 +35,11 @@ export const SCALAR_FIELDS = [
   "receptionTime",
   "collabActive", "hostessWriteActive", "giftBitPhone", "giftPayboxLink",
   "eventSite", "announcements", "noShowPct", "costs",
+  // 171 — the printed cards' design and logo. Missing, a stale laptop's
+  // unrelated edit pushed yesterday's design back over the phone's new one,
+  // and the logo it replaced kept a reference the retention could never
+  // clear (review, 8.12).
+  "cardDesign",
   // Lists and maps the merge UNIONS but that keep no record of deletions. A
   // union brings back what the other device removed — a custom group, a
   // "sent" mark the host reset, an edited template put back to default — and

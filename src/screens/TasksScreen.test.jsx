@@ -73,6 +73,16 @@ describe("TasksScreen — באחריות (170)", () => {
     expect(state()[1]).toMatchObject({ title: "לסגור DJ", owner: "נועה" });
   });
 
+  it("a name typed in the open box is saved even without pressing 'הוספה' (review 8.12)", () => {
+    const state = mount({ tasks: [] });
+    fireEvent.click(screen.getByRole("button", { name: /משימה חדשה/ }));
+    fireEvent.change(screen.getByLabelText(/מה צריך לעשות/), { target: { value: "לסגור צלם" } });
+    fireEvent.click(screen.getByRole("button", { name: /שם חדש/ }));
+    fireEvent.change(screen.getByLabelText("שם חדש"), { target: { value: "אמא" } });
+    fireEvent.click(screen.getByRole("button", { name: "הוסיפו" }));
+    expect(state()[0].owner).toBe("אמא");
+  });
+
   it("a second tap on the chosen name clears it", () => {
     const state = mount({ tasks: [T("a", { owner: "אמא" })] });
     fireEvent.click(screen.getByRole("button", { name: "עריכת a" }));

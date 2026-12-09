@@ -140,12 +140,20 @@ for (const vp of VIEWPORTS) {
 
       // Sticky/fixed furniture eating the screen: how much vertical room is
       // left for content once the bars are counted.
+      // BANDS only, and only what is on screen (8.12): this summed every fixed
+      // element's height, so a 48px round button in a corner counted as a
+      // 48px strip across the screen, and a support button parked BELOW the
+      // viewport (top=398 on a 390px screen) counted in full — the editors
+      // "lost" 209px in landscape when their bars take 107.
       let chrome = 0;
       for (const el of document.querySelectorAll('body *')) {
         const cs = getComputedStyle(el);
         if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
         const b = el.getBoundingClientRect();
-        if (b.height > 0 && b.height < window.innerHeight) chrome += b.height;
+        if (b.height <= 0 || b.height >= window.innerHeight) continue;
+        if (b.width < window.innerWidth / 2) continue;
+        const visible = Math.min(b.bottom, window.innerHeight) - Math.max(b.top, 0);
+        if (visible > 0) chrome += visible;
       }
       out.chromeH = Math.round(chrome);
       out.viewH   = window.innerHeight;

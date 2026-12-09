@@ -17,7 +17,7 @@
 // Usage: pg_ctl a cluster, then
 //   PGPORT=5599 PGHOST=/tmp node qa/photoRetentionSql.mjs
 import { execFileSync } from 'child_process';
-import { readFileSync, writeFileSync } from 'fs';
+import { readFileSync, writeFileSync, readdirSync } from 'fs';
 
 const HOST = process.env.PGHOST || '/tmp';
 const PORT = process.env.PGPORT || '5599';
@@ -54,11 +54,17 @@ psql(`
   insert into public.profiles (id) values ('11111111-1111-1111-1111-111111111111');
 `);
 // The function as it stands after EVERY migration that redefines it — the
-// original, then 20260930000100 (סב43: a date with the right shape that is not
-// a date, e.g. 2026-02-30, raised inside the scan and stopped the purge for
-// every account).
-for (const MIG of ['supabase/migrations/20260817000000_photo_retention.sql',
-                   'supabase/migrations/20260930000100_purge_bad_dates.sql']) {
+// original, 20260930000100 (סב43: a date with the right shape that is not a
+// date, e.g. 2026-02-30, raised inside the scan and stopped the purge for
+// every account), 20261208000000 (171: the name cards' logo)…
+// FOUND, not listed: the list was kept by hand and the 171 migration was not
+// on it, so this file kept testing the old function (8.12, CLAUDE.md bug
+// class 6). Every migration that defines one of the two, in file order.
+const MIGS = readdirSync('supabase/migrations').filter(f => f.endsWith('.sql')).sort()
+  .map(f => `supabase/migrations/${f}`)
+  .filter(f => /function\s+public\.photo_purge_(due|finalize)\s*\(/i.test(readFileSync(f, 'utf8')));
+console.log(`(${MIGS.length} migrations define the purge functions: ${MIGS.map(m => m.split('/').pop().slice(0, 14)).join(', ')})`);
+for (const MIG of MIGS) {
   execFileSync('psql', ['-h', HOST, '-p', PORT, '-U', 'postgres', '-d', DB, '-q', '-v', 'ON_ERROR_STOP=1', '-f', MIG]);
 }
 
@@ -75,8 +81,8 @@ const rel   = (days) => psql(`select (public.photo_retention_today() + ${days}):
 // version formatted it from a counter and produced a 33-character "uuid" at the
 // tenth event — a bug in the harness, which is the cheaper kind, but the kind
 // that has previously been reported here as a bug in the code.
-function makeEvent({ date, site = {}, announcements = null, name = 'החתונה של דנה' }) {
-  const payload = { updatedAt: 1000, eventSite: site, ...(announcements ? { announcements } : {}) };
+function makeEvent({ date, site = {}, announcements = null, cardDesign = null, name = 'החתונה של דנה' }) {
+  const payload = { updatedAt: 1000, eventSite: site, ...(announcements ? { announcements } : {}), ...(cardDesign ? { cardDesign } : {}) };
   return psql(`insert into public.events (user_id, name, date, payload, version)
         values ('${OWNER}', ${lit(name)}, ${date === null ? 'null' : lit(date)},
                 ${lit(JSON.stringify(payload))}::jsonb, 1)
@@ -263,6 +269,25 @@ console.log('\n── an event with no announcements at all');
   ok(r.ok, 'finalize handles a payload with no announcements key', r.ok ? '' : r.out.split('\n')[0]);
   const after = JSON.parse(psql(`select payload from public.events where id='${id}'`));
   ok(after.announcements === undefined, 'and does not invent one');
+  ok(after.cardDesign === undefined, 'nor a cardDesign (171)');
+}
+
+// 171 (8.12): the printed cards' logo lives in the same folder.
+console.log('\n── the name cards\' logo (171)');
+{
+  const id = makeEvent({ date: rel(-40), site: { coverPhoto: null, gallery: [] },
+    cardDesign: { template: 'modern', ink: 'navy', logo: U('logo') } });
+  const row = due().find(r => r.startsWith(id));
+  ok(row && row.includes(U('logo')), 'a stored logo makes the event due, with its URL', row || 'not due');
+  psql(`select public.photo_purge_finalize('${id}')`);
+  const after = JSON.parse(psql(`select payload from public.events where id='${id}'`));
+  ok(after.cardDesign && after.cardDesign.logo === undefined, 'finalize removes the logo');
+  ok(after.cardDesign?.template === 'modern' && after.cardDesign?.ink === 'navy', 'and keeps the rest of the design');
+  ok(!dueIds().has(id), 'and the event is no longer due');
+
+  const b64 = makeEvent({ date: rel(-40), site: { coverPhoto: null, gallery: [] },
+    cardDesign: { logo: 'data:image/png;base64,AA' } });
+  ok(!dueIds().has(b64), 'a base64 logo has no object behind it — not due');
 }
 
 // ── Reachability ─────────────────────────────────────────────────────────────
