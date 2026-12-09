@@ -19,12 +19,14 @@ const SECRET = "SECRET-DETAIL-7f3a";          // must never reach a caller
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 let calls = [];
+let sent = null;          // the body of the last request to Anthropic
 let route = () => null;
 globalThis.fetch = async (input, init = {}) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const u = new URL(url);
   const key = `${(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase()} ${u.host}${u.pathname}`;
   calls.push(key);
+  if (key.includes("anthropic")) { try { sent = JSON.parse(init.body); } catch { sent = null; } }
   const r = await route(key, init);
   if (r instanceof Error) throw r;
   if (r) return r;
@@ -41,6 +43,7 @@ const ORIGIN = "https://plan.unica-events.co.il";
 async function scenario(name, { method = "POST", body = "{}", origin = ORIGIN, headers = {}, env = {}, routes = () => null } = {}) {
   setEnv(env);
   calls = [];
+  sent = null;
   route = routes;
   const h = new Headers({ "content-type": "application/json", Authorization: "Bearer jwt", ...headers });
   if (origin) h.set("Origin", origin);
@@ -55,11 +58,25 @@ async function scenario(name, { method = "POST", body = "{}", origin = ORIGIN, h
   console.log(JSON.stringify({
     name, status: res.status, body: text, acao: res.headers.get("access-control-allow-origin"),
     vary: res.headers.get("vary"), calls, leaked: text.includes(SECRET),
+    sent: sent && { model: sent.model, max_tokens: sent.max_tokens, output_config: sent.output_config,
+                    prompt: sent.messages?.[0]?.content?.find?.((b) => b.type === "text")?.text ?? null },
   }));
 }
 
 const img = JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg" });
 const anthropicOk = (text) => json({ content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
+// 158: Opus 5.5 thinks first, so the answer is NOT content[0].
+const anthropicThought = (text) => json({ content: [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
+const RICH = JSON.stringify({
+  plan_type: "event_hall",
+  tables: [
+    { shape: "rect", seats: 12, seats_estimated: false, label: "7", x: 250, y: 200, length: 40, width: 100, angle: 90, confidence: "high" },
+    { shape: "hexagon", seats: 10, seats_estimated: false, label: null, x: 500, y: 400, length: 60, width: 60, angle: 0, confidence: "low" },
+  ],
+  fixtures: [{ kind: "dancefloor", label: "רחבת ריקודים", x: 500, y: 600, length: 300, width: 200, angle: 0 },
+             { kind: "piano", label: "פסנתר", x: 900, y: 100, length: 50, width: 40, angle: 0 }],
+  note: null,
+});
 const stripeErr = () => json({ error: { type: "invalid_request_error", message: `No such customer: ${SECRET}` } }, 400);
 
 if (fnName === "detect-floor-plan") {
@@ -69,6 +86,10 @@ if (fnName === "detect-floor-plan") {
   await scenario("too-large", { body: JSON.stringify({ imageBase64: "A".repeat(8_000_001), mimeType: "image/jpeg" }) });
   await scenario("bad-mime", { body: JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "text/html" }) });
   await scenario("ok", { body: img, routes: (k) => k.includes("anthropic") ? anthropicOk('{"tables":[{"index":1,"seats":10,"x":10,"y":10}]}') : null });
+  await scenario("ok-rich", { body: JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg", width: 1000, height: 800 }),
+    routes: (k) => k.includes("anthropic") ? anthropicThought(RICH) : null });
+  await scenario("refusal", { body: img, routes: (k) => k.includes("anthropic")
+    ? json({ content: [], stop_reason: "refusal", stop_details: { type: "refusal", category: null, explanation: SECRET }, usage: {} }) : null });
   await scenario("user-limit", { body: img, routes: (k) => k.includes("claim_ai_call") ? json({ code: "53400", message: "rate limit reached" }, 400) : null });
   await scenario("global-limit", { body: img, routes: (k) => k.includes("claim_ai_call") ? json({ code: "53400", message: "global ai limit reached" }, 400) : null });
   await scenario("model-garbage", { body: img, routes: (k) => k.includes("anthropic") ? anthropicOk(`not json ${SECRET}`) : null });

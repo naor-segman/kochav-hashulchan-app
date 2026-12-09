@@ -62,6 +62,20 @@ try {
   }
   ok(d.ok?.status === 200 && claimed(d.ok) && d.ok.calls.indexOf(d.ok.calls.find(c => c.includes('claim'))) < d.ok.calls.findIndex(c => c.includes('anthropic')),
      'a valid request claims, then calls the model', JSON.stringify(d.ok?.calls));
+  // 158 — the request that goes out, and what comes back.
+  const rich = (() => { try { return JSON.parse(d['ok-rich']?.body); } catch { return null; } })();
+  const sent = d['ok-rich']?.sent;
+  ok(sent?.model === 'claude-opus-5-5' && sent?.output_config?.effort === 'medium' && sent?.output_config?.format?.type === 'json_schema',
+     '158: Opus 5.5, effort medium, structured output', JSON.stringify(sent && { model: sent.model, oc: Object.keys(sent.output_config ?? {}) }));
+  ok(/1000 x 800 pixels/.test(sent?.prompt ?? '') && /PERCENTAGE/.test(d.ok?.sent?.prompt ?? ''),
+     '158: pixels when the client sends the size, percent when it does not');
+  ok(d['ok-rich']?.status === 200 && rich?.tables?.length === 2 && rich.tables[0].label === '7' && rich.tables[0].angle === 90
+     && rich.tables[0].len === 10 && rich.tables[0].x === 25 && rich.tables[1].shape === 'round' && rich.aspect === 1.25,
+     '158: the answer after a thinking block is read, normalized to percent, shapes kept to ours', d['ok-rich']?.body?.slice(0, 160));
+  ok(rich?.elements?.map(e => e.kind).join() === 'dancefloor,other' && rich?.totalDetected === 2,
+     '158: an unknown fixture becomes "other"', JSON.stringify(rich?.elements?.map(e => e.kind)));
+  ok(d.refusal?.status === 422 && !d.refusal.leaked && /[֐-׿]/.test(note(d.refusal)),
+     '158: a refusal is a 422 with a Hebrew note, nothing of the model\'s explanation', d.refusal?.body?.slice(0, 120));
   ok(d['user-limit']?.status === 429 && /בעוד שעה/.test(note(d['user-limit'])), 'the host\'s own limit: 429 "נסו שוב בעוד שעה"', note(d['user-limit']));
   ok(d['global-limit']?.status === 429 && /עמוס היום/.test(note(d['global-limit'])), 'the global daily limit: 429 "עמוס היום"', note(d['global-limit']));
   // S5 — the stub plants SECRET-DETAIL-… in every upstream answer and error.

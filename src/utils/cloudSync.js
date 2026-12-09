@@ -89,6 +89,7 @@ export function mapLocalEventToCloudPayload(localEvent, userId) {
       // but the table positions will already be in place.
       floorPlanPositions: localEvent.floorPlan?.tablePositions ?? null,
       floorPlanElements:  localEvent.floorPlan?.elements ?? null,
+      floorPlanAspect:    localEvent.floorPlan?.aspect ?? null,
       tasks:              Array.isArray(localEvent.tasks) ? localEvent.tasks : [],
       announcements:      localEvent.announcements ?? null,
       vendors:            Array.isArray(localEvent.vendors) ? localEvent.vendors : [],
@@ -185,11 +186,12 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     noShowPct:      Number.isFinite(p.noShowPct) ? p.noShowPct : 10,
     // Floor plan: positions are synced; image stays in localStorage (too large for cloud).
     // On a new device the user must re-upload the image, but positions are restored.
-    floorPlan: (p.floorPlanPositions || p.floorPlanElements)
+    floorPlan: (p.floorPlanPositions || p.floorPlanElements || p.floorPlanAspect)
       ? {
           image: null,
           tablePositions: p.floorPlanPositions ?? {},
           elements: Array.isArray(p.floorPlanElements) ? p.floorPlanElements : [],
+          aspect: typeof p.floorPlanAspect === "number" ? p.floorPlanAspect : null,
         }
       : null,
   };

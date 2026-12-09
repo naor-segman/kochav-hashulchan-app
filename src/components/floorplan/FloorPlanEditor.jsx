@@ -17,8 +17,10 @@ const measuringConfig = { droppable: { strategy: MeasuringStrategy.Always } };
 import { supabase, isSupabaseConfigured } from "../../lib/supabase.js";
 import { uid } from "../../utils/uid.js";
 import { floorPlansNotSaved } from "../../utils/storage.js";
-import { nextTableNames } from "../../utils/tableNames.js";
-import { VENUE_ELEMENTS, venueElement } from "../../data/constants.js";
+import { detectedTableNames } from "../../utils/tableNames.js";
+import { aspectOf } from "../../utils/eventHelpers.js";
+import { detectedGeometry } from "./detectedGeometry.js";
+import { VENUE_ELEMENTS, TABLE_SHAPES, venueElement } from "../../data/constants.js";
 import MapTable from "./MapTable.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
 import VenueCanvas from "./VenueCanvas.jsx";
@@ -63,13 +65,26 @@ async function compressImage(file, maxPx = 1400, quality = 0.82) {
         const ctx = canvas.getContext("2d");
         if (!ctx) throw new Error("Canvas 2D context unavailable");
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", quality));
+        // The size goes with it (158): detection asks the model for pixels of
+        // exactly this image, and the hall is drawn in its proportions.
+        resolve({ dataUrl: canvas.toDataURL("image/jpeg", quality), width: w, height: h });
       } catch (err) {
         reject(err);
       }
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Failed to load image")); };
     img.src = url;
+  });
+}
+
+/** Pixel size of a stored sketch (a data URL), or null when it cannot be read. */
+function imageSizeOf(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img.naturalWidth > 0 && img.naturalHeight > 0
+      ? { width: img.naturalWidth, height: img.naturalHeight } : null);
+    img.onerror = () => resolve(null);
+    img.src = src;
   });
 }
 
@@ -301,13 +316,14 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       return;
     }
     try {
-      const dataUrl = await compressImage(file);
+      const { dataUrl, width, height } = await compressImage(file);
       patchEvent(e => ({
         ...e,
         // Spread the existing floorPlan: rebuilding it from scratch dropped
         // `elements`, so re-uploading a corrected venue sketch silently deleted
         // every חופה/במה/בר the host had placed.
-        floorPlan: { ...e.floorPlan, image: dataUrl, tablePositions: e.floorPlan?.tablePositions ?? {} },
+        floorPlan: { ...e.floorPlan, image: dataUrl, tablePositions: e.floorPlan?.tablePositions ?? {},
+                     aspect: aspectOf(width / height) },
       }));
       // Not before the write is known to have kept it (33b). The sketch is the
       // largest thing in storage; when the device is full persist() saves the
@@ -340,13 +356,17 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       showToast(aiGate.upgradeNote || "הזיהוי האוטומטי אינו זמין בתוכנית הנוכחית", "warn");
       return;
     }
-    const [, base64] = (floorPlan.image || "").split(",");
+    const [head, base64] = (floorPlan.image || "").split(",");
     if (!base64) return;
     setDetecting(true);
     setDetResult(null);
     try {
+      // The type the data URL says it is, and its pixel size: the model is asked
+      // for positions in pixels of exactly this image (158).
+      const mimeType = /^data:(image\/(?:jpeg|png|webp|gif));/.exec(head)?.[1] ?? "image/jpeg";
+      const size = await imageSizeOf(floorPlan.image);
       const { data, error } = await supabase.functions.invoke("detect-floor-plan", {
-        body: { imageBase64: base64, mimeType: "image/jpeg" },
+        body: { imageBase64: base64, mimeType, ...(size ?? {}) },
       });
       // NOT `if (error) throw error`. supabase-js wraps every non-2xx in a
       // FunctionsHttpError whose message is always the same useless sentence
@@ -466,25 +486,50 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       // everywhere else in the product — SeatingScreen's rename refuses one —
       // because the WhatsApp message and the printed entry card address a
       // table by name.
-      const names     = nextTableNames(e.tables, snapshot.tables.length);
-      const newTables = snapshot.tables.map((det, i) => ({
-        id:       newIds[i],
-        name:     names[i],
-        capacity: det.seats || 8,
-        type:     "regular",
-      }));
+      // 158: the venue's own numbering ("7" → "שולחן 7", "רזרבה 2" kept),
+      // still never a name already on the floor.
+      const names     = detectedTableNames(e.tables, snapshot.tables.map(det => det.label ?? null));
+      const newTables = snapshot.tables.map((det, i) => {
+        const shape = TABLE_SHAPES.some(s => s.value === det.shape) ? det.shape : undefined;
+        return {
+          id:       newIds[i],
+          name:     names[i],
+          capacity: det.seats || 8,
+          // The same pairing HallBuilder's "שולחן אחר" uses: a long table is a knight's.
+          type:     shape === "rect" ? "knight" : "regular",
+          ...(shape ? { shape } : {}),
+        };
+      });
       // Merge into fresh positions so any drags done since detection are kept.
       const freshPositions = { ...(e.floorPlan?.tablePositions ?? {}) };
       snapshot.tables.forEach((det, i) => {
         freshPositions[newIds[i]] = {
           x: Math.min(0.94, Math.max(0.06, det.x / 100)),
           y: Math.min(0.94, Math.max(0.06, det.y / 100)),
+          // Angle and size as the map draws them (158) — the hall is drawn
+          // from these; sizes are fractions of the map's width.
+          ...detectedGeometry(det),
         };
       });
+      // Fixtures the map shows (dance floor, stage, bar…) — ours, or "other"
+      // with the map's own words for it.
+      const detectedElements = (snapshot.elements ?? []).map(el => ({
+        id: uid(), kind: el.kind,
+        x: Math.min(0.96, Math.max(0.04, el.x / 100)),
+        y: Math.min(0.96, Math.max(0.04, el.y / 100)),
+        size: 1,
+        ...(el.label ? { label: el.label } : {}),
+        ...detectedGeometry(el),
+      }));
       return {
         ...e,
         tables:    e.tables.concat(newTables),
-        floorPlan: { ...e.floorPlan, tablePositions: freshPositions },
+        floorPlan: {
+          ...e.floorPlan,
+          tablePositions: freshPositions,
+          elements: [...(e.floorPlan?.elements ?? []), ...detectedElements],
+          ...(aspectOf(snapshot.aspect) ? { aspect: aspectOf(snapshot.aspect) } : {}),
+        },
       };
     });
     setDetResult(null);

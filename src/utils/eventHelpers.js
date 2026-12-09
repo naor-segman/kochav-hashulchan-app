@@ -167,6 +167,11 @@ function liveSeating(seating, tables) {
   const kept = entries.filter(([, tid]) => t.has(tid));
   return kept.length === entries.length ? seating : Object.fromEntries(kept);
 }
+/** A venue map's width ÷ height, or null. 0.1–10 covers any real plan; a
+ *  value outside it is a broken write, not a very long hall. */
+export function aspectOf(v) {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0.1 && v <= 10 ? Math.round(v * 1000) / 1000 : null;
+}
 const finiteOr = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : d);
 
 export function normalizeEvent(ev) {
@@ -293,6 +298,10 @@ export function normalizeEvent(ev) {
           image:          typeof ev.floorPlan.image === "string" && ev.floorPlan.image ? ev.floorPlan.image : null,
           tablePositions: tablePositionsOf(ev.floorPlan.tablePositions),
           elements:       rows(ev.floorPlan.elements),
+          // Width ÷ height of the venue map (158) — what the hall is drawn in.
+          // Without it a square room drawn into a wide box spreads every row
+          // apart. Set on upload and by detection; null on plans from before.
+          aspect:         aspectOf(ev.floorPlan.aspect),
         }
       : null,
     // Public-URL tokens — stable random UUIDs generated once, never changed.
@@ -512,6 +521,7 @@ export function duplicateEvent(ev) {
     // Venue fixtures carry no table references, but each still needs a fresh id
     // so the copy never shares element identity with the original.
     elements: (ev.floorPlan.elements ?? []).map(el => ({ ...el, id: uid() })),
+    aspect: ev.floorPlan.aspect ?? null,
   } : null;
 
   const now = Date.now();

@@ -829,3 +829,19 @@ describe("normalizeEvent — rows and text as the screens assume them (סב49)",
     expect(normalizeEvent(JSON.parse(JSON.stringify(once)))).toEqual(once);
   });
 });
+
+describe("floorPlan.aspect (158)", () => {
+  it("survives normalizeEvent", () => {
+    expect(normalizeEvent({ id: "x", floorPlan: { tablePositions: {}, aspect: 1.333333 } }).floorPlan.aspect).toBe(1.333);
+  });
+  it("anything that is not a real map's proportions becomes null", () => {
+    for (const a of [0, -1, 50, NaN, "1.2", null, undefined, Infinity]) {
+      expect(normalizeEvent({ id: "x", floorPlan: { tablePositions: {}, aspect: a } }).floorPlan.aspect).toBeNull();
+    }
+  });
+  it("a duplicated event keeps it", () => {
+    const src = normalizeEvent({ id: "x", name: "a", tables: [{ id: "t1", name: "1", capacity: 8 }],
+      floorPlan: { tablePositions: { t1: { x: 0.5, y: 0.5 } }, aspect: 1.5 } });
+    expect(duplicateEvent(src).floorPlan.aspect).toBe(1.5);
+  });
+});
