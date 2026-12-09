@@ -5,6 +5,8 @@ import { glyphLabel } from "../../utils/glyphLabel.js";
 import { preferenceText } from "../../utils/tablePreference.js";
 import { venueElement } from "../../data/constants.js";
 import { hallLayout } from "./hallLayout.js";
+import { placeFixtures } from "./fixtureLayout.js";
+import { bounds } from "../floorplan/mapTableGeometry.js";
 import styles from "./HallMap.module.css";
 
 /**
@@ -39,6 +41,19 @@ export default function HallMap({ ev, seatedAt, onOpen, flagged, fitHeight }) {
   const { placed, unplaced, roomW, sizeOf } = hallLayout(tables, fp.tablePositions, frameW || 800, MIN_TABLE_PX,
     fitHeight ? { maxH: fitHeight, aspect } : {});
 
+  // Every table's px box, so a fixture's name can keep off them (9.12).
+  const roomH = roomW / aspect;
+  const tableBoxes = placed.map(({ t, pos }) => {
+    const size = sizeOf(t, pos);
+    const b = bounds(t.shape, Math.max(1, Math.round(t.capacity) || 1), pos.angle || 0);
+    const w = (b.w * size) / 100, h = (b.h * size) / 100;
+    return { left: pos.x * roomW - w / 2, top: pos.y * roomH - h / 2, w, h };
+  });
+  const elements = (fp.elements || []).filter(el => Number.isFinite(el.x) && Number.isFinite(el.y));
+  const fixturePlaces = placeFixtures(elements.map(el => ({
+    ...el, label: el.label || venueElement(el.kind)?.label || "אחר", icon: venueElement(el.kind)?.icon,
+  })), tableBoxes, roomW, roomH);
+
   const tableButton = (t, i, size, angle) => (
     <button key={t.id} type="button" className={[styles.table, flagged?.has(t.id) ? styles.flag : ""].filter(Boolean).join(" ")}
       aria-label={`${t.name}, ${seatedAt(t.id)} מתוך ${t.capacity}${flagged?.has(t.id) ? " — כדאי לבדוק" : ""} — לחצו לעריכה`}
@@ -54,7 +69,7 @@ export default function HallMap({ ev, seatedAt, onOpen, flagged, fitHeight }) {
       <div className={styles.frame} ref={frameRef}>
         <div className={styles.room} role="group" aria-label="מפת האולם"
           style={{ width: roomW, aspectRatio: String(aspect) }}>
-          {(fp.elements || []).map(el => <Fixture key={el.id} el={el} roomW={roomW} />)}
+          {elements.map((el, n) => <Fixture key={el.id} el={el} place={fixturePlaces[n]} />)}
           {placed.map(({ t, i, pos }) => (
             <div key={t.id} className={styles.spot} style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}>
               {tableButton(t, i, sizeOf(t, pos), pos.angle || 0)}
@@ -78,30 +93,32 @@ export default function HallMap({ ev, seatedAt, onOpen, flagged, fitHeight }) {
 }
 
 /** A fixture: an area when the map gave its size (a dance floor, a stage), a
- *  small marker when it did not (one placed by hand on the sketch). */
-function Fixture({ el, roomW }) {
-  if (!Number.isFinite(el.x) || !Number.isFinite(el.y)) return null;
+ *  marker when it did not — where fixtureLayout.js put it, its name moved off
+ *  the tables, or folded into a small mark (the name in its tooltip) when the
+ *  hall is too crowded for it. */
+function Fixture({ el, place }) {
   const meta = venueElement(el.kind);
   const label = el.label || meta?.label || "אחר";
   const icon = meta?.icon;
-  // An area only when it is big enough to hold its own name; a sliver would
-  // break the word letter by letter ("פסנת ר", measured at 390px).
-  const area = el.len > 0 && el.wid > 0 && el.len * roomW >= 64 && el.wid * roomW >= 22;
-  const style = { left: `${el.x * 100}%`, top: `${el.y * 100}%` };
-  if (area) {
-    Object.assign(style, {
-      width: Math.max(28, el.len * roomW), height: Math.max(18, el.wid * roomW),
-      transform: `translate(-50%, -50%)${el.angle ? ` rotate(${el.angle}deg)` : ""}`,
-    });
-  }
+  const { area, box, compact, labelAt } = place;
+  const style = area && el.angle
+    ? { left: box.left + box.w / 2, top: box.top + box.h / 2, width: box.w, height: box.h,
+        transform: `translate(-50%, -50%) rotate(${el.angle}deg)` }
+    : { left: box.left, top: box.top, width: box.w, height: box.h };
+  const cls = [styles.fixture, area ? styles.area : styles.marker,
+    compact ? styles.compact : "",
+    labelAt === "top" ? styles.labelTop : labelAt === "bottom" ? styles.labelBottom : "",
+    el.kind === "dancefloor" || el.kind === "stage" ? styles.solid : ""].filter(Boolean).join(" ");
   return (
-    <div className={[styles.fixture, area ? styles.area : styles.marker,
-                     el.kind === "dancefloor" || el.kind === "stage" ? styles.solid : ""].filter(Boolean).join(" ")}
-      style={style} title={label}>
-      <span className={styles.fixtureText} style={el.angle && area ? { transform: `rotate(${-el.angle}deg)` } : undefined}>
-        {icon && <Icon name={icon} size={14} />}
-        <span>{label}</span>
-      </span>
+    <div className={cls} style={style} title={label} role={compact ? "img" : undefined} aria-label={compact ? label : undefined}>
+      {compact
+        ? (icon ? <Icon name={icon} size={13} /> : <span className={styles.dot} aria-hidden="true" />)
+        : (
+          <span className={styles.fixtureText} style={el.angle && area ? { transform: `rotate(${-el.angle}deg)` } : undefined}>
+            {icon && <Icon name={icon} size={14} />}
+            <span>{label}</span>
+          </span>
+        )}
     </div>
   );
 }
