@@ -1,7 +1,6 @@
 import { useState, useRef, useMemo, useCallback } from "react";
 import Icon from "../ui/Icon.jsx";
 import { canUseAI } from "../../utils/featureGates.js";
-import { readFunctionFailure, functionFailureMessage } from "../../utils/functionError.js";
 import { usePlan } from "../../hooks/usePlan.js";
 import {
   DndContext, DragOverlay,
@@ -17,7 +16,9 @@ const measuringConfig = { droppable: { strategy: MeasuringStrategy.Always } };
 import { supabase, isSupabaseConfigured } from "../../lib/supabase.js";
 import { uid } from "../../utils/uid.js";
 import { floorPlansNotSaved } from "../../utils/storage.js";
-import { nextTableNames } from "../../utils/tableNames.js";
+import { aspectOf } from "../../utils/eventHelpers.js";
+import { requestDetection, applyDetection } from "../../utils/venueDetection.js";
+import { compressSketch, imageSizeOf } from "../../utils/sketchImage.js";
 import { VENUE_ELEMENTS, venueElement } from "../../data/constants.js";
 import MapTable from "./MapTable.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
@@ -46,32 +47,6 @@ const ENABLE_AI_DETECT = true;
 
 // ── Image helpers ────────────────────────────────────────────────────────────
 
-async function compressImage(file, maxPx = 1400, quality = 0.82) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      try {
-        URL.revokeObjectURL(url);
-        let { naturalWidth: w, naturalHeight: h } = img;
-        const scale = Math.min(1, maxPx / Math.max(w, h));
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw new Error("Canvas 2D context unavailable");
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      } catch (err) {
-        reject(err);
-      }
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Failed to load image")); };
-    img.src = url;
-  });
-}
 
 // The sketch and chip sizes "סדרו על הסקיצה" lays out against (סב34d).
 // Chips that are already on the sketch are measured (they include any resize);
@@ -301,13 +276,14 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       return;
     }
     try {
-      const dataUrl = await compressImage(file);
+      const { dataUrl, width, height } = await compressSketch(file);
       patchEvent(e => ({
         ...e,
         // Spread the existing floorPlan: rebuilding it from scratch dropped
         // `elements`, so re-uploading a corrected venue sketch silently deleted
         // every חופה/במה/בר the host had placed.
-        floorPlan: { ...e.floorPlan, image: dataUrl, tablePositions: e.floorPlan?.tablePositions ?? {} },
+        floorPlan: { ...e.floorPlan, image: dataUrl, tablePositions: e.floorPlan?.tablePositions ?? {},
+                     aspect: aspectOf(width / height) },
       }));
       // Not before the write is known to have kept it (33b). The sketch is the
       // largest thing in storage; when the device is full persist() saves the
@@ -340,44 +316,16 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       showToast(aiGate.upgradeNote || "הזיהוי האוטומטי אינו זמין בתוכנית הנוכחית", "warn");
       return;
     }
-    const [, base64] = (floorPlan.image || "").split(",");
-    if (!base64) return;
+    if (!floorPlan.image) return;
     setDetecting(true);
     setDetResult(null);
     try {
-      const { data, error } = await supabase.functions.invoke("detect-floor-plan", {
-        body: { imageBase64: base64, mimeType: "image/jpeg" },
-      });
-      // NOT `if (error) throw error`. supabase-js wraps every non-2xx in a
-      // FunctionsHttpError whose message is always the same useless sentence
-      // and hides the body — which is the only part that says what happened.
-      // See utils/functionError.js: this cost days of a broken detect button
-      // that was only ever a mistyped API key.
-      const failure = await readFunctionFailure(error, data);
-      // The server's own ceiling, not the client-side plan gate above it. That
-      // gate is a UI affordance and this is the limit — say so in words rather
-      // than surfacing "rate_limited" to a host who has done nothing wrong.
-      // It arrives as a 429, so it only became reachable once the body was read.
-      if (failure?.code === "rate_limited") {
-        showToast(failure.note || "יותר מדי בקשות זיהוי. נסו שוב בעוד שעה.", "warn");
-        return;
-      }
-      // Same reasoning: a hall too big for one answer is a limit with a next
-      // step, not a fault of the host's. Prefixing it with "שגיאה בזיהוי" — which
-      // is what the throw below would do — reads as "your image is bad" and
-      // buries the one sentence that says what to do instead.
-      if (failure?.code === "too_many_tables") {
-        showToast(failure.note || "האולם גדול מכדי לזהות אותו בבת אחת. נסו לצלם אותו בחלקים.", "warn");
-        return;
-      }
-      if (failure) throw new Error(functionFailureMessage(failure));
-      if (!data?.tables?.length) {
-        showToast("לא זוהו שולחנות. נסו תמונה ברורה יותר.", "warn");
-        return;
-      }
-      setDetResult(data);
-    } catch (err) {
-      showToast("שגיאה בזיהוי: " + (err.message || String(err)), "err");
+      // The request, and the reading of its failures (rate limit, a hall too
+      // big for one answer, not a hall), are shared with the hall's own
+      // upload — utils/venueDetection.js.
+      const res = await requestDetection(supabase, floorPlan.image, await imageSizeOf(floorPlan.image));
+      if (!res.ok) { showToast(res.message, res.level); return; }
+      setDetResult(res.data);
     } finally {
       setDetecting(false);
     }
@@ -456,37 +404,9 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
 
   const handleConfirmDetection = () => {
     const snapshot = detResult; // capture before async state clear
-    // Pre-generate IDs so positions map can reference them before patchEvent runs
-    const newIds = snapshot.tables.map(() => uid());
-
-    patchEvent(e => {
-      // Names come from the event's own numbering, not from `tables.length`:
-      // delete "שולחן 5" from a fourteen-table event and a count-based name is
-      // "שולחן 14", which is already on the floor. A duplicate is a defect
-      // everywhere else in the product — SeatingScreen's rename refuses one —
-      // because the WhatsApp message and the printed entry card address a
-      // table by name.
-      const names     = nextTableNames(e.tables, snapshot.tables.length);
-      const newTables = snapshot.tables.map((det, i) => ({
-        id:       newIds[i],
-        name:     names[i],
-        capacity: det.seats || 8,
-        type:     "regular",
-      }));
-      // Merge into fresh positions so any drags done since detection are kept.
-      const freshPositions = { ...(e.floorPlan?.tablePositions ?? {}) };
-      snapshot.tables.forEach((det, i) => {
-        freshPositions[newIds[i]] = {
-          x: Math.min(0.94, Math.max(0.06, det.x / 100)),
-          y: Math.min(0.94, Math.max(0.06, det.y / 100)),
-        };
-      });
-      return {
-        ...e,
-        tables:    e.tables.concat(newTables),
-        floorPlan: { ...e.floorPlan, tablePositions: freshPositions },
-      };
-    });
+    // Added next to the tables already here; the venue's numbering, shapes,
+    // angles and fixtures (158) — utils/venueDetection.js.
+    patchEvent(e => applyDetection(e, snapshot));
     setDetResult(null);
     showToast("נוספו " + snapshot.tables.length + " שולחנות מהסקיצה ✓");
   };

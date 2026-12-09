@@ -149,3 +149,50 @@ describe("a table's seating preference (159/160)", () => {
     expect(screen.getByText(/עוד אין קבוצות ברשימת האורחים/)).toBeTruthy();
   });
 });
+
+describe("the hall drawn as the venue's map (158)", () => {
+  const tables = [
+    { id: "t1", name: "שולחן 7", capacity: 12, shape: "rect", type: "knight" },
+    { id: "t2", name: "רזרבה 2", capacity: 10, shape: "round" },
+    { id: "t3", name: "שולחן 9", capacity: 8, shape: "square" },   // not on the map
+  ];
+  const floorPlan = {
+    image: null, aspect: 1.25,
+    tablePositions: { t1: { x: 0.25, y: 0.25, len: 0.1, wid: 0.04, angle: 90 }, t2: { x: 0.5, y: 0.5, len: 0.06, wid: 0.06 } },
+    elements: [{ id: "el1", kind: "dancefloor", label: "רחבת ריקודים", x: 0.5, y: 0.8, len: 0.3, wid: 0.2 },
+               { id: "el2", kind: "other", label: "פסנתר", x: 0.9, y: 0.1, len: 0.05, wid: 0.04 }],
+  };
+
+  it("draws the placed tables and the fixtures in the room, the rest under it", () => {
+    mount({ tables, floorPlan });
+    const room = screen.getByRole("group", { name: "מפת האולם" });
+    const inRoom = within(room).getAllByRole("button").map(b => b.getAttribute("aria-label"));
+    expect(inRoom.length).toBe(2);
+    expect(inRoom[0]).toMatch(/^שולחן 7,/);
+    expect(within(room).getByText("רחבת ריקודים")).toBeTruthy();
+    expect(within(room).getByText("פסנתר")).toBeTruthy();
+    expect(screen.getByText("עוד לא על המפה")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^שולחן 9,/ })).toBeTruthy();
+    // The photograph is not shown — this is the map.
+    expect(room.querySelector("img")).toBeNull();
+  });
+
+  it("a table on the map opens its sheet like any other", () => {
+    mount({ tables, floorPlan });
+    fireEvent.click(within(screen.getByRole("group", { name: "מפת האולם" })).getAllByRole("button")[1]);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("without the map's proportions it stays the grid it was", () => {
+    mount({ tables, floorPlan: { ...floorPlan, aspect: null } });
+    expect(screen.queryByRole("group", { name: "מפת האולם" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /— לחצו לעריכה$/ }).length).toBe(3);
+  });
+
+  it("the long table is drawn turned, its number upright", () => {
+    mount({ tables, floorPlan });
+    const btn = within(screen.getByRole("group", { name: "מפת האולם" })).getAllByRole("button")[0];
+    expect(btn.querySelector("svg g")?.getAttribute("transform")).toBe("rotate(90 60 60)");
+    expect(btn.querySelector("svg text").closest("g")).toBeNull();
+  });
+});

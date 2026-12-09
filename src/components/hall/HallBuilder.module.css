@@ -93,7 +93,8 @@
   padding: 10px 12px 18px;
   margin-bottom: 12px;
 }
-.hallHint { margin: 0 0 6px; font-size: var(--step--2); color: var(--muted); font-weight: 600; }
+.hallTop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 6px; }
+.hallHint { margin: 0; font-size: var(--step--2); color: var(--muted); font-weight: 600; }
 .emptyHall { margin: 18px 0; text-align: center; color: var(--muted); font-size: var(--step--1); }
 .floor {
   display: grid;

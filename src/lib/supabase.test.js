@@ -7,7 +7,8 @@ describe("request deadlines", () => {
   it("15 s for the database, 90 s for functions, none for file uploads", () => {
     expect(deadlineFor("https://x.supabase.co/rest/v1/rpc/public_event_by_token")).toBe(15_000);
     expect(deadlineFor("https://x.supabase.co/auth/v1/token?grant_type=refresh_token")).toBe(15_000);
-    expect(deadlineFor("https://x.supabase.co/functions/v1/detect-floor-plan")).toBe(90_000);
+    expect(deadlineFor("https://x.supabase.co/functions/v1/detect-floor-plan")).toBe(150_000);
+    expect(deadlineFor("https://x.supabase.co/functions/v1/create-checkout-session")).toBe(90_000);
     expect(deadlineFor("https://x.supabase.co/storage/v1/object/event-album/e/t/a.jpg")).toBeNull();
   });
 

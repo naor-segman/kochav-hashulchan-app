@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { nextTableNames } from "./tableNames.js";
+import { nextTableNames, detectedTableNames } from "./tableNames.js";
 
 const tbl = (...names) => names.map(name => ({ id: name, name }));
 
@@ -80,5 +80,24 @@ describe("nextTableNames — a new prefix on a busy event", () => {
   it("starts at 1 whatever the table count", () => {
     const six = Array.from({ length: 6 }, (_, i) => ({ name: "שולחן " + (i + 1) }));
     expect(nextTableNames(six, 2, "רזרבה")).toEqual(["רזרבה 1", "רזרבה 2"]);
+  });
+});
+
+describe("detectedTableNames (158 — the venue's own numbering)", () => {
+  it("a printed number becomes 'שולחן N'; any other label is kept as written", () => {
+    expect(detectedTableNames([], ["7", "12", "רזרבה 2", "(R)1"]))
+      .toEqual(["שולחן 7", "שולחן 12", "רזרבה 2", "(R)1"]);
+  });
+  it("tables with no label are numbered after the map's own numbers", () => {
+    expect(detectedTableNames([], ["3", null, "5", null])).toEqual(["שולחן 3", "שולחן 6", "שולחן 5", "שולחן 7"]);
+  });
+  it("never duplicates a name already in the event or printed twice", () => {
+    const names = detectedTableNames([{ name: "שולחן 7" }], ["7", "8", "8", "07"]);
+    expect(new Set([...names, "שולחן 7"]).size).toBe(names.length + 1);
+    expect(names[1]).toBe("שולחן 8");
+  });
+  it("blank labels and garbage fall back to numbers", () => {
+    expect(detectedTableNames([], ["  ", 5, undefined])).toEqual(["שולחן 1", "שולחן 2", "שולחן 3"]);
+    expect(detectedTableNames([], null)).toEqual([]);
   });
 });

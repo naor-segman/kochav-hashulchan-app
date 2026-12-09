@@ -1,14 +1,22 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 import { corsHeaders } from "../_shared/cors.js";
+import { DETECT_MODEL, DETECTION_SCHEMA, detectionPrompt, normalizeDetection } from "../_shared/floorPlanDetect.js";
 // =============================================================================
 // detect-floor-plan — Supabase Edge Function
 //
-// Uses the Anthropic API (vision) to analyze a venue floor plan image and
-// detect how many tables exist and how many seats each one has.
+// Uses the Anthropic API (vision) to read a venue floor plan: every table with
+// its shape, seats, printed number, size and angle, and the fixtures (dance
+// floor, stage, bar…) — so the app can redraw the hall 1:1 in its own symbols
+// (WORKPLAN 158). Prompt, schema and normalizer: ../_shared/floorPlanDetect.js.
 //
-// Request  (POST, JSON): { imageBase64: string, mimeType: string }
-// Response (JSON):       { tables: [{ index, seats, x, y }], totalDetected, note? }
+// Request  (POST, JSON): { imageBase64, mimeType, width?, height? } — the pixel
+//          size of the image as sent; without it positions are asked in percent.
+// Response (JSON): { tables: [{ index, seats, x, y, shape, label, len, wid,
+//          angle, seatsEstimated, confidence }], elements: [{ kind, label, x, y,
+//          len, wid, angle }], planType, aspect, totalDetected, note, remaining }
+//          — x/y/len/wid in percent; the first four table fields are the shape
+//          older clients read.
 //
 // Required Edge Function secret (set in Supabase Dashboard → Settings → Edge Functions):
 //   ANTHROPIC_API_KEY — sk-ant-api03-…
@@ -27,27 +35,6 @@ function json(data: unknown, status = 200, cors: Record<string, string> = {}) {
 }
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
-
-const DETECTION_PROMPT = `You are analyzing a venue floor plan for an event seating management system.
-
-Examine this floor plan image carefully and identify all tables/seating areas.
-For each table you find, determine:
-1. Its approximate center position as a PERCENTAGE of the total image dimensions
-   (x = 0-100 from left to right, y = 0-100 from top to bottom)
-2. The number of chairs or seats visible or implied around it
-   (count chairs if visible; estimate from table size and type if not)
-
-Return ONLY valid JSON — no explanations, no markdown, no code fences. Raw JSON only:
-{
-  "tables": [
-    { "index": 1, "seats": 10, "x": 25.5, "y": 35.0 },
-    { "index": 2, "seats": 8,  "x": 60.0, "y": 25.0 }
-  ],
-  "note": "optional brief note about confidence or image quality"
-}
-
-If no tables can be detected (image is unclear, not a floor plan, etc.):
-{ "tables": [], "note": "explanation of why no tables were found" }`;
 
 Deno.serve(async (req: Request) => {
   const cors = corsHeaders(req.headers.get("Origin"), Deno.env.get("APP_ORIGINS"));
@@ -81,9 +68,10 @@ Deno.serve(async (req: Request) => {
     return reply({ error: "ANTHROPIC_API_KEY is not configured for this environment." }, 503);
   }
 
-  let imageBase64: string, mimeType: string;
+  let imageBase64: string, mimeType: string, width: unknown, height: unknown;
   try {
-    ({ imageBase64, mimeType } = await req.json() as { imageBase64: string; mimeType: string });
+    ({ imageBase64, mimeType, width, height } =
+      await req.json() as { imageBase64: string; mimeType: string; width?: unknown; height?: unknown });
   } catch {
     return reply({ error: "invalid JSON body" }, 400);
   }
@@ -98,6 +86,12 @@ Deno.serve(async (req: Request) => {
   if (!ALLOWED_TYPES.has(mimeType)) {
     return reply({ error: `Unsupported MIME type: ${mimeType}` }, 400);
   }
+  // The pixel size of the image AS SENT. Optional — a client from before 158
+  // sends none, and the prompt then asks for percentages instead of pixels.
+  const size = {
+    width:  Number.isInteger(width)  ? width as number  : undefined,
+    height: Number.isInteger(height) ? height as number : undefined,
+  };
 
   // A signed-in user can still call this in a loop, and the only limit in front
   // of it was `canUseAI(plan)` — which runs in the BROWSER. A client-side gate
@@ -135,15 +129,25 @@ Deno.serve(async (req: Request) => {
         "content-type":      "application/json",
       },
       body: JSON.stringify({
-        model:      "claude-haiku-4-5-20251001",
-        // A ceiling, not a reservation — output tokens are billed as generated,
-        // so raising this costs nothing on the small halls that are the normal
-        // case. At 2048 the response was truncated somewhere around 55 tables:
-        // the JSON came back cut mid-object, JSON.parse threw, and the host got
-        // "Could not parse detection result" with no way to know that the only
-        // problem was the size of their venue. A 2,500-person event is ~200
-        // tables, which needs roughly 8k.
-        max_tokens: 8192,
+        // 158 (9.12): measured on 13 real maps, Opus 5.5 was the only model
+        // that read the dense and the technical plans close to the truth and
+        // told a symbol sheet from a hall; Haiku returned "tables" off both.
+        // Thinking is always on for it; effort is set explicitly because its
+        // default (medium) is not the same as other models' (high).
+        model: DETECT_MODEL,
+        // A ceiling, not a reservation — billed as generated. It covers the
+        // model's thinking as well as the answer, and an answer now carries
+        // shape, number, size and angle per table: ~3k tokens for 56 tables,
+        // so a 200-table hall needs ~11k before any thinking. (At 2048 the old
+        // answer was cut around 55 tables and reported as "unreadable".)
+        max_tokens: 32000,
+        output_config: {
+          effort: "medium",
+          // Structured output: the answer is guaranteed to parse against the
+          // schema, so the fence-stripping and "unreadable" path below is for
+          // a refusal or a cut answer only.
+          format: { type: "json_schema", schema: DETECTION_SCHEMA },
+        },
         messages: [{
           role: "user",
           content: [
@@ -151,7 +155,7 @@ Deno.serve(async (req: Request) => {
               type:   "image",
               source: { type: "base64", media_type: mimeType as any, data: imageBase64 },
             },
-            { type: "text", text: DETECTION_PROMPT },
+            { type: "text", text: detectionPrompt(size.width, size.height) },
           ],
         }],
       }),
@@ -187,7 +191,18 @@ Deno.serve(async (req: Request) => {
                     note: "האולם גדול מכדי לזהות אותו בבת אחת. אפשר לצלם אותו בחלקים ולזהות כל חלק בנפרד." }, 422);
     }
 
-    const rawText: string = result.content?.[0]?.text ?? "";
+    // A refusal carries no answer to read. Said plainly rather than as "an
+    // unreadable result", which sends the host looking at their image.
+    if (result.stop_reason === "refusal") {
+      console.error("detect-floor-plan refused:", JSON.stringify(result.stop_details ?? null));
+      return reply({ error: "refused",
+                    note: "לא הצלחנו לקרוא את התמונה הזו. נסו תמונה אחרת של המפה, או מקמו את השולחנות ידנית." }, 422);
+    }
+
+    // The FIRST text block, not content[0]: with thinking on, content[0] is a
+    // thinking block and the answer comes after it.
+    const rawText: string =
+      (result.content ?? []).find((b: any) => b?.type === "text")?.text ?? "";
 
     let parsed: any;
     try {
@@ -200,17 +215,11 @@ Deno.serve(async (req: Request) => {
                     note: "לא הצלחנו לקרוא את תוצאת הזיהוי. נסו תמונה ברורה יותר." }, 502);
     }
 
-    const tables: Array<{ index: number; seats: number; x: number; y: number }> =
-      (parsed.tables ?? []).map((t: any, i: number) => ({
-        index: t.index ?? i + 1,
-        seats: Math.max(1, Math.round(Number(t.seats) || 8)),
-        x:     Math.min(100, Math.max(0, Number(t.x)  || 50)),
-        y:     Math.min(100, Math.max(0, Number(t.y)  || 50)),
-      }));
+    const det = normalizeDetection(parsed, size);
 
     // `remaining` lets the screen say how many detections are left instead of
     // only saying "no" once the ceiling is hit.
-    return reply({ tables, totalDetected: tables.length, note: parsed.note ?? null,
+    return reply({ ...det, totalDetected: det.tables.length,
                   remaining: typeof remaining === "number" ? remaining : null });
 
   } catch (err: any) {

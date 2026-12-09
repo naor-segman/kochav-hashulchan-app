@@ -1,0 +1,107 @@
+/* 158 — the hall drawn from the venue's map. The room is the floor; the
+   tables are the only things with weight on it. */
+
+/* Scrolls inside itself when the room is wider than the screen (a dense hall
+   on a phone) — the page never scrolls sideways. */
+.frame {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.room {
+  position: relative;
+  background: var(--surface);
+  border: 1.5px solid var(--border2);
+  margin-inline: auto;
+}
+
+/* A table hangs from its centre point. */
+.spot {
+  position: absolute;
+  width: 0;
+  height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.table {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 0;
+  border: 1.5px dashed transparent;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color var(--transition);
+}
+/* A tap area of at least 36px around a small drawing (a dense hall fitted to
+   a phone draws a table ~22px wide). */
+.spot > .table { position: absolute; min-width: 36px; min-height: 36px; justify-content: center; }
+.table:hover { border-color: var(--border2); }
+/* The confirm screen (158): a table the detection was unsure of. */
+.flag, .flag:hover { border-color: var(--accent); }
+.table:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The table's seating preference, under it (--accent-text on --accent-bg,
+   the same pairing as the grid hall). */
+.prefer {
+  max-width: 110px;
+  padding: 1px 5px;
+  font-size: var(--step--3);
+  font-weight: 800;
+  color: var(--accent-text);
+  background: var(--accent-bg);
+  text-align: center;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* ── Fixtures ─────────────────────────────────────────────────────────── */
+.fixture {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: var(--text2);
+}
+.area {
+  border: 1.5px dashed var(--border2);
+  background: var(--bg);
+  overflow: hidden;
+  padding: 2px;
+}
+/* A long label wraps inside its area instead of running across the tables
+   (measured: "dark grey block on left wall…" ran 180px past its box). */
+.area .fixtureText { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.marker {
+  transform: translate(-50%, -50%);
+  max-width: 140px;
+  padding: 2px 6px;
+  border: 1px solid var(--border2);
+  background: var(--bg);
+}
+/* The dance floor and the stage are what a guest asks to sit near or far
+   from — drawn with a solid edge, the rest dashed. */
+.solid { border-style: solid; }
+
+.fixtureText {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--step--3);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* ── Tables the map does not place yet ────────────────────────────────── */
+.scrollHint { margin: 6px 0 0; font-size: var(--step--3); color: var(--muted); font-weight: 600; }
+.waiting { margin-top: 12px; }
+.waitingTitle { margin: 0 0 6px; font-size: var(--step--2); color: var(--muted); font-weight: 700; }
+.waitingRow { display: flex; flex-wrap: wrap; gap: 10px 8px; }

@@ -167,3 +167,21 @@ describe("cloud round-trip — announcements", () => {
     expect(back.announcements).toEqual(announcements);
   });
 });
+
+describe("cloud round-trip — the venue map's proportions (158)", () => {
+  const ev = (floorPlan) => ({ id: "e1", name: "אירוע", type: "חתונה", date: "2026-09-01",
+    guests: [], tables: [], seating: {}, constraints: [], floorPlan });
+  const trip = (local) => mapCloudEventToLocalEvent({
+    id: "cloud-1", user_id: "u1", name: local.name, event_date: local.date,
+    payload: mapLocalEventToCloudPayload(local, "u1").payload,
+  });
+  it("carries floorPlan.aspect to the cloud and back", () => {
+    const back = trip(ev({ image: null, tablePositions: { t1: { x: 0.2, y: 0.3, angle: 90, len: 0.1, wid: 0.04 } }, elements: [], aspect: 1.25 }));
+    expect(back.floorPlan.aspect).toBe(1.25);
+    // A detected table's angle and size ride inside its position.
+    expect(back.floorPlan.tablePositions.t1).toEqual({ x: 0.2, y: 0.3, angle: 90, len: 0.1, wid: 0.04 });
+  });
+  it("a plan with only its proportions still comes back", () => {
+    expect(trip(ev({ image: null, tablePositions: {}, elements: [], aspect: 0.8 })).floorPlan?.aspect).toBe(0.8);
+  });
+});

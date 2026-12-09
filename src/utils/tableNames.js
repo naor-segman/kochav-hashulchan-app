@@ -50,4 +50,38 @@ export function nextTableNames(existing, count, prefix = "שולחן") {
   return names;
 }
 
+/**
+ * Names for tables read off a venue map (158): the venue's own numbering,
+ * because the host will stand in that hall with the venue's manager saying
+ * "table 7" (owner 9.12: "המספור… זהה למפה של האולם").
+ *
+ *   "7"        → "שולחן 7"      a bare number is a table number
+ *   "רזרבה 2"  → "רזרבה 2"      anything else is the venue's own name for it
+ *   null       → the next free "שולחן N"
+ *
+ * Still unique against the event and against each other: a label that is
+ * taken (the hall already has "שולחן 7", or the map printed 7 twice) falls back
+ * to the next free number rather than producing a duplicate.
+ *
+ * @param {Array<{name?: string}>} existing  the event's current tables
+ * @param {Array<string|null>} labels        one per detected table, in order
+ * @returns {string[]}
+ */
+export function detectedTableNames(existing, labels) {
+  const list = Array.isArray(labels) ? labels : [];
+  const taken = new Set((Array.isArray(existing) ? existing : []).map(t => String(t?.name ?? "").trim()));
+  const named = list.map(l => {
+    const t = typeof l === "string" ? l.trim() : "";
+    if (!t) return null;
+    const name = /^\d+$/.test(t) ? `שולחן ${Number(t)}` : t;
+    if (taken.has(name)) return null;
+    taken.add(name);
+    return name;
+  });
+  // The rest are numbered after EVERYTHING above, the map's names included.
+  const fresh = nextTableNames([...taken].map(name => ({ name })), named.filter(n => n === null).length);
+  let i = 0;
+  return named.map(n => n ?? fresh[i++]);
+}
+
 export default nextTableNames;
