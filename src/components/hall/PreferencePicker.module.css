@@ -1,0 +1,61 @@
+/* 159/160 — a table's seating preference, inside the table sheet. */
+.wrap {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.head {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--step--1);
+  font-weight: 800;
+  color: var(--text);
+}
+.optional { font-weight: 600; color: var(--muted); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+.chip small { font-size: var(--step--3); font-weight: 700; color: var(--muted); }
+.chip:disabled { color: var(--muted); cursor: default; border-style: dashed; }
+.on, .on:hover { background: var(--blush); border-color: var(--blush-line); }
+.on small { color: var(--text2); }
+
+.note { margin: 0; font-size: var(--step--2); color: var(--text2); line-height: 1.5; }
+.clear {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 700;
+  color: var(--text2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .chips { row-gap: 10px; }
+  .chip { min-height: 44px; }
+  .clear { position: relative; }
+  .clear::after { content: ""; position: absolute; inset: -14px -6px; }
+}

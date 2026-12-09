@@ -104,3 +104,48 @@ describe("the hall (159)", () => {
     expect(state().tables[0].name).toBe("הורי הכלה");
   });
 });
+
+describe("a table's seating preference (159/160)", () => {
+  const T = (id, name, extra = {}) => ({ id, name, capacity: 12, shape: "round", type: "regular", ...extra });
+  const army = [...Array(14)].map((_, i) => ({ id: "a" + i, name: "חייל " + i, count: 1, rsvp: "confirmed", side: "groom", group: "חברים מהצבא" }));
+  const parents = [{ id: "p1", name: "אמא", count: 2, rsvp: "confirmed", side: "bride", group: "הורים" },
+                   { id: "p2", name: "הורי החתן", count: 2, rsvp: "confirmed", side: "groom", group: "הורים" }];
+
+  it("a group and a side are chosen on the table, and the hall shows it", () => {
+    const state = mount({ brideName: "דנה", groomName: "יוסי", guests: [...army, ...parents], tables: [T("t1", "שולחן 1"), T("t2", "שולחן 2")] });
+    fireEvent.click(screen.getByRole("button", { name: /^שולחן 1, / }));
+    const sheet = screen.getByRole("dialog", { name: "שולחן 1" });
+    fireEvent.click(within(within(sheet).getByRole("group", { name: "קבוצה" })).getByRole("button", { name: /הורים/ }));
+    fireEvent.click(within(within(sheet).getByRole("group", { name: "צד" })).getByRole("button", { name: "צד דנה" }));
+    expect(state().tables[0].prefer).toEqual({ group: "הורים", side: "bride" });
+    expect(within(sheet).getByRole("status").textContent).toContain("2 מקומות בבחירה הזו");
+    expect(screen.getByText("הורים · צד דנה")).toBeTruthy();
+  });
+
+  it("a group bigger than the table says how many will sit elsewhere; 'בלי העדפה' clears it", () => {
+    const state = mount({ guests: army, tables: [T("t1", "שולחן 1")] });
+    fireEvent.click(screen.getByRole("button", { name: /^שולחן 1, / }));
+    const sheet = screen.getByRole("dialog", { name: "שולחן 1" });
+    fireEvent.click(within(sheet).getByRole("button", { name: /חברים מהצבא/ }));
+    expect(within(sheet).getByRole("status").textContent).toContain("2 ישבו בשולחן אחר");
+    fireEvent.click(within(sheet).getByRole("button", { name: "בלי העדפה" }));
+    expect("prefer" in state().tables[0]).toBe(false);
+  });
+
+  it("the ⓘ explains it is a wish, not a placement, with two examples", () => {
+    mount({ guests: army, tables: [T("t1", "שולחן 1")] });
+    fireEvent.click(screen.getByRole("button", { name: /^שולחן 1, / }));
+    fireEvent.click(screen.getByRole("button", { name: "הסבר" }));
+    const text = document.body.textContent;
+    expect(text).toContain("זו העדפה, לא שיבוץ");
+    expect(text).toContain("לא צריך לסמן בכל שולחן");
+    expect(text).toContain("בשולחן האבירים");
+    expect(text).toContain("בשולחן שליד הרחבה");
+  });
+
+  it("with no groups on the guest list, says where to add them", () => {
+    mount({ guests: [{ id: "x", name: "x", count: 1, rsvp: "confirmed", side: "bride" }], tables: [T("t1", "שולחן 1")] });
+    fireEvent.click(screen.getByRole("button", { name: /^שולחן 1, / }));
+    expect(screen.getByText(/עוד אין קבוצות ברשימת האורחים/)).toBeTruthy();
+  });
+});

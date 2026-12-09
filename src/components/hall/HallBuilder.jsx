@@ -7,6 +7,8 @@ import { uid } from "../../utils/uid.js";
 import { TABLE_KINDS, trayKinds, tablesFor, tableToRemove, kindLabel } from "../../utils/hallKinds.js";
 import { TABLE_SHAPES } from "../../data/constants.js";
 import TableSheet from "./TableSheet.jsx";
+import PreferencePicker from "./PreferencePicker.jsx";
+import { preferenceText } from "../../utils/tablePreference.js";
 import base from "../../styles/screenBase.module.css";
 import styles from "./HallBuilder.module.css";
 
@@ -125,7 +127,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
       </div>
 
       <div className={styles.hall} data-tour="tables.hall">
-        <p className={styles.hallHint}>לחצו על שולחן כדי לשנות אותו</p>
+        <p className={styles.hallHint}>לחצו על שולחן כדי לשנות אותו, או לבחור מי הייתם רוצים שישב בו</p>
         {tables.length === 0 && <p className={styles.emptyHall}>האולם ריק — הוסיפו שולחנות מהמגש למטה.</p>}
         <div className={styles.floor}>
           {tables.map((t, i) => (
@@ -134,6 +136,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
               onClick={() => setOpenId(t.id)}>
               <MapTable shape={t.shape} capacity={t.capacity} taken={seatedAt(t.id)} label={glyphLabel(t.name, i)} size={74} />
               {t.name !== `שולחן ${glyphLabel(t.name, i)}` && <span className={styles.tableName}>{t.name}</span>}
+              {preferenceText(t, ev) && <span className={styles.prefer} title="העדפה להושבה">{preferenceText(t, ev)}</span>}
             </button>
           ))}
         </div>
@@ -190,7 +193,17 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
             setOpenId(null);
           }}
           onClose={() => setOpenId(null)}
-        />
+        >
+          <PreferencePicker table={open} ev={ev} onChange={(prefer) => patchEvent(e => ({
+            ...e,
+            tables: e.tables.map(t => {
+              if (t.id !== open.id) return t;
+              const rest = { ...t };
+              delete rest.prefer;
+              return prefer ? { ...rest, prefer } : rest;
+            }),
+          }))} />
+        </TableSheet>
       )}
     </>
   );
