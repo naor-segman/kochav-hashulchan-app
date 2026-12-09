@@ -1,0 +1,82 @@
+/* 159 — one table, opened from the hall. A bottom sheet on a phone, a centred
+   card on a desktop (native <dialog>: Escape and the backdrop come free). */
+.sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: 90vh;
+  margin: auto 0 0;            /* reset.css zeroes margins; this docks it to the bottom */
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  overflow: auto;
+}
+.sheet::backdrop { background: rgba(var(--text-rgb), .5); }
+
+@media (min-width: 700px) {
+  .sheet { width: 460px; margin: auto; border: 1px solid var(--border2); box-shadow: var(--shadow-lg); }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.headText { flex: 1; min-width: 0; }
+.title { margin: 0; font-size: var(--step-1); font-weight: 900; overflow-wrap: anywhere; }
+.sub { margin: 2px 0 0; font-size: var(--step--2); color: var(--muted); font-weight: 600; }
+.close {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--step-0);
+  cursor: pointer;
+}
+
+.body { padding: 12px 16px 18px; display: flex; flex-direction: column; }
+.label { margin: 14px 0 6px; font-size: var(--step--2); font-weight: 800; color: var(--text2); }
+.label:first-child { margin-top: 0; }
+
+.stepper { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; }
+.stepper button {
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--step-1);
+  font-weight: 800;
+  cursor: pointer;
+}
+.stepper button:disabled { color: var(--border2); cursor: default; }
+.stepper .plus { background: var(--text); border-color: var(--text); color: var(--surface); }
+.stepper > span:first-of-type { min-width: 36px; text-align: center; font-size: var(--step-1); font-weight: 900; }
+.over { font-size: var(--step--2); color: var(--red); font-weight: 700; }
+
+.shapes { display: flex; flex-wrap: wrap; gap: 6px; }
+.shape {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+.shapeOn { background: var(--blush); border-color: var(--blush-line); }
+
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 20px; }
+.delete { color: var(--red); }
+
+@media (pointer: coarse) {
+  .shape { min-height: 44px; }
+}

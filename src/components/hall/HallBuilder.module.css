@@ -1,0 +1,173 @@
+/* 159 — the tables screen as a hall. */
+
+/* ── 1. An empty hall ───────────────────────────────────────────────────── */
+.quick { display: flex; flex-direction: column; gap: 12px; }
+.quickTitle {
+  margin: 0;
+  font-family: var(--font-family-serif);
+  font-size: var(--step-3);
+  font-weight: 900;
+  line-height: 1.15;
+}
+.quickLead { margin: 0; color: var(--text2); font-size: var(--step--1); line-height: 1.55; }
+
+.bigNum {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.bigNum b { font-family: var(--font-family-serif); font-size: var(--step-5); font-weight: 900; line-height: 1; }
+.bigNum span { font-size: var(--step--2); color: var(--muted); font-weight: 600; }
+
+.guess { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: var(--step--1); color: var(--text2); }
+.guess input { max-width: 160px; }
+
+.q { margin: 6px 0 0; font-weight: 800; font-size: var(--step-0); }
+
+.kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.kind {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 12px 8px 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  font-family: inherit;
+  cursor: pointer;
+}
+.kind b { font-size: var(--step--1); font-weight: 800; color: var(--text); }
+.kind small { font-size: var(--step--3); color: var(--muted); font-weight: 600; }
+.kind:hover { border-color: var(--border2); }
+.kindOn, .kindOn:hover { border-color: var(--blush-line); background: var(--blush); }
+.kindOn small { color: var(--text2); }
+
+.result {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--green-bg);
+  color: var(--green);
+  font-weight: 700;
+  font-size: var(--step--1);
+  line-height: 1.5;
+}
+.build { align-self: stretch; justify-content: center; }
+.manual {
+  align-self: center;
+  border: 0;
+  background: none;
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ── 2. The hall ────────────────────────────────────────────────────────── */
+.meter {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.meterRow { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: var(--step--1); }
+.meterRow b { font-weight: 800; color: var(--text); }
+.ok    { color: var(--green); font-weight: 800; }
+.short { color: var(--red); font-weight: 800; }
+.bar { position: relative; height: 10px; margin-top: 8px; background: var(--bg); overflow: hidden; }
+.bar i { position: absolute; inset-block: 0; inset-inline-start: 0; transition: width var(--transition); }
+.barOk    { background: var(--green); }
+.barShort { background: var(--red); }
+
+/* The floor: a soft ground, the tables the only things with weight on it. */
+.hall {
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  padding: 10px 12px 18px;
+  margin-bottom: 12px;
+}
+.hallHint { margin: 0 0 6px; font-size: var(--step--2); color: var(--muted); font-weight: 600; }
+.emptyHall { margin: 18px 0; text-align: center; color: var(--muted); font-size: var(--step--1); }
+.floor {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 14px 6px;
+  justify-items: center;
+}
+.table {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 96px;
+  padding: 6px 4px;
+  border: 1.5px dashed transparent;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color var(--transition);
+}
+.table:hover { border-color: var(--border2); }
+.table:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.tableName {
+  max-width: 120px;
+  font-size: var(--step--3);
+  font-weight: 700;
+  color: var(--text);
+  text-align: center;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+/* ── The tray ───────────────────────────────────────────────────────────── */
+.tray { background: var(--surface); border: 1px solid var(--border); padding: 12px; }
+.trayTitle { margin: 0 2px 10px; font-size: var(--step--2); font-weight: 800; color: var(--text2); }
+.trayKinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.trayKind {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  font-family: inherit;
+}
+.trayKind b { font-size: var(--step--2); font-weight: 800; color: var(--text); }
+.trayKind small { font-size: var(--step--3); color: var(--muted); font-weight: 600; }
+.addOther { justify-content: center; border-style: dashed; cursor: pointer; color: var(--text2); }
+.addOther:hover { border-color: var(--text2); }
+.otherKind { gap: 8px; }
+.otherKind select { width: 100%; }
+
+.stepper { display: flex; align-items: center; }
+.stepper button {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--step-1);
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+.stepper button:disabled { color: var(--border2); cursor: default; }
+.stepper .plus { background: var(--text); border-color: var(--text); color: var(--surface); }
+.stepper span { min-width: 34px; text-align: center; font-size: var(--step-0); font-weight: 900; font-variant-numeric: tabular-nums; }
+
+@media (pointer: coarse) {
+  .stepper button { width: 44px; height: 44px; }
+  .manual { min-height: 44px; }
+}

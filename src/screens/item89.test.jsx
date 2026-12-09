@@ -55,6 +55,8 @@ describe("table bulk-add preview and ceiling (89)", () => {
     const showToast = vi.fn();
     const ev = normalizeEvent({ id: "e1", name: "x", type: "חתונה", tables: [] });
     render(<TableBuilderScreen activeEvent={ev} patchEvent={patchEvent} go={vi.fn()} showToast={showToast} />);
+    // 159: the hall is the first tab; the batch form lives in the list.
+    fireEvent.click(screen.getByRole("button", { name: /רשימת שולחנות/ }));
     // The capacity label holds an InfoTip, so it is found by position: the
     // batch form's two number inputs are capacity, then count.
     const [cap, cnt] = document.querySelectorAll('input[type="number"]');
@@ -115,6 +117,7 @@ describe("editing a table says what is wrong on the row (136 stage D, 31.10)", (
       { id: "t2", name: "שולחן 2", capacity: 10, type: "regular" },
     ] });
     render(<TableBuilderScreen activeEvent={ev} patchEvent={patchEvent} go={vi.fn()} showToast={showToast} />);
+    fireEvent.click(screen.getByRole("button", { name: /רשימת שולחנות/ }));
     fireEvent.click(screen.getAllByRole("button", { name: /עריכ/ })[0]);
     const name = screen.getByLabelText("שם השולחן");
     const save = () => fireEvent.click(screen.getByRole("button", { name: "שמרו" }));

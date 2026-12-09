@@ -8,6 +8,7 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import Field from "../components/ui/Field.jsx";
 import InfoTip from "../components/ui/InfoTip.jsx";
 import FloorPlanEditor from "../components/floorplan/FloorPlanEditor.jsx";
+import HallBuilder from "../components/hall/HallBuilder.jsx";
 import NextStep from "../components/ui/NextStep.jsx";
 import { buildStep, nextBuildStep, BUILD_STEP_COUNT } from "../data/eventAreas.js";
 import PageHeader from "../components/ui/PageHeader.jsx";
@@ -20,9 +21,13 @@ import base from "../styles/screenBase.module.css";
 import styles from "./TableBuilderScreen.module.css";
 import { nextTableNames } from "../utils/tableNames.js";
 
+// 159: the hall first — the tables drawn, built in a tap, opened by a tap.
+// The list stays for whoever wants every field at once; the sketch is still
+// the optional third.
 const TABS = [
+  { id: "hall",      label: "האולם",          icon: "chair" },
   { id: "list",      label: "רשימת שולחנות", icon: "hexagon" },
-  { id: "floorplan", label: "מפת אולם (רשות)", icon: "building" },
+  { id: "floorplan", label: "סקיצת אולם (רשות)", icon: "building" },
 ];
 
 // The inputs' own min/max, enforced: the HTML attributes only colour the field.
@@ -35,7 +40,7 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
   const next = nextBuildStep("tables");
 
   const { confirm, prompt, dialog } = useConfirm();
-  const [tab,     setTab]     = useState("list");
+  const [tab,     setTab]     = useState("hall");
   const [batch,   setBatch]   = useState({ prefix: "", capacity: "10", count: "1", type: "regular", shape: DEFAULT_TABLE_SHAPE });
   const [editId,  setEditId]  = useState(null);
   const [editVals,setEditVals]= useState({});
@@ -165,6 +170,22 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
     showToast("השולחן עודכן ✓");
   };
 
+  // Removing a table: its seats go back to the waiting list, it leaves the
+  // sketch and the locks. One place, used by the list and the hall alike.
+  const removeTable = id => {
+    const tName = ev.tables.find(t => t.id === id)?.name ?? "";
+    patchEvent(e => {
+      const tables  = e.tables.filter(t => t.id !== id);
+      const seating = Object.fromEntries(Object.entries(e.seating).filter(([, tid]) => tid !== id));
+      const floorPlan = e.floorPlan
+        ? { ...e.floorPlan, tablePositions: Object.fromEntries(Object.entries(e.floorPlan.tablePositions ?? {}).filter(([tid]) => tid !== id)) }
+        : e.floorPlan;
+      const lockedTables = (e.lockedTables || []).filter(tid => tid !== id);
+      return Object.assign({}, e, { tables, seating, floorPlan, lockedTables });
+    });
+    showToast("השולחן \"" + tName + "\" נמחק");
+  };
+
   const delTable = async id => {
     const t     = ev.tables.find(t => t.id === id);
     const tName = t ? t.name : "";
@@ -176,15 +197,7 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
         cnt + " מקומות שובצו לשולחן זה — הרשומות יחזרו לרשימת הממתינים.\n\nפעולה זו אינה ניתנת לביטול."
       : "למחוק את השולחן \"" + tName + "\"?\n\nהשולחן ריק. פעולה זו אינה ניתנת לביטול.";
     if (!await confirm(msg, { danger: true, confirmLabel: "מחקו שולחן" })) return;
-    patchEvent(e => {
-      const tables  = e.tables.filter(t => t.id !== id);
-      const seating = Object.fromEntries(Object.entries(e.seating).filter(([, tid]) => tid !== id));
-      const floorPlan = e.floorPlan
-        ? { ...e.floorPlan, tablePositions: Object.fromEntries(Object.entries(e.floorPlan.tablePositions ?? {}).filter(([tid]) => tid !== id)) }
-        : e.floorPlan;
-      return Object.assign({}, e, { tables, seating, floorPlan });
-    });
-    showToast("השולחן \"" + tName + "\" נמחק");
+    removeTable(id);
   };
 
   return (
@@ -212,7 +225,8 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
         <span className={base.stepText}>הגדירו כמה שולחנות יש באולם ומה הקיבולת שלהם. אחר כך ממשיכים לאילוצים. כל שינוי נשמר אוטומטית.</span>
       </div>
 
-      {gap < 0 && totalGuestSeats > 0 && (
+      {/* The hall carries its own meter; these say the same for the list. */}
+      {tab !== "hall" && gap < 0 && totalGuestSeats > 0 && (
         <Banner variant="warn">
           חסרים {Math.abs(gap)} מקומות — יש יותר מקומות לאורחים ({totalGuestSeats}) ממקומות פנויים ({totalCap}).
         </Banner>
@@ -220,7 +234,7 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
       {/* This was <Banner variant="ok"> — a green success band. Spare capacity
           is a measurement, not something the host achieved; the screen already
           says so loudly in amber when there is NOT enough. Neutral. */}
-      {gap > 0 && ev.tables.length > 0 && totalGuestSeats > 0 && (
+      {tab !== "hall" && gap > 0 && ev.tables.length > 0 && totalGuestSeats > 0 && (
         <p className={styles.capNote}>{gap} מקומות פנויים מעבר לכמות מקומות האורחים ({totalGuestSeats}).</p>
       )}
 
@@ -237,6 +251,12 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
           </button>
         ))}
       </div>
+
+      {/* ── Tab: The hall (159) ── */}
+      {tab === "hall" && (
+        <HallBuilder ev={ev} patchEvent={patchEvent} showToast={showToast} confirm={confirm}
+          removeTable={removeTable} guestSeats={totalGuestSeats} />
+      )}
 
       {/* ── Tab: Table list ── */}
       {tab === "list" && (

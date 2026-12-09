@@ -234,7 +234,7 @@ try {
         // The sketch editor's own tour opens the first time it is shown.
         await p.goto(server.base + '/events/e1/tables');
         await p.waitForTimeout(900);
-        await p.getByRole('button', { name: /מפת אולם/ }).first().click();
+        await p.getByRole('button', { name: /סקיצת אולם/ }).first().click();
         await walk(p, 'floorplan(full)', w, w === 390);
         ok(await seen(p, 'floorplan'), 'floorplan: remembered');
         // Replayed from the editor's own button, and its steps are not

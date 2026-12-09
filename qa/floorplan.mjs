@@ -87,7 +87,7 @@ const openFloorPlanTab = async () => {
   // label — so /מפה/ matched it, .first() took it in DOM order, the click
   // navigated away, and this probe reported the arrange button missing. A
   // false failure that also skipped every check below it.
-  const tab = p.getByRole('button', { name: /מפת אולם/ }).first();
+  const tab = p.getByRole('button', { name: /סקיצת אולם/ }).first();
   if (!(await tab.count())) return false;
   await tab.click();
   await p.waitForTimeout(600);
@@ -237,7 +237,7 @@ if (await openFloorPlanTab()) {
   });
   await p.reload({ waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(1200);
-  const tab2 = p.getByRole('button', { name: /מפת אולם/ }).first();
+  const tab2 = p.getByRole('button', { name: /סקיצת אולם/ }).first();
   if (await tab2.count()) { await tab2.click(); await p.waitForTimeout(600); }
   await p.locator('button', { hasText: /סדרו את השולחנות/ }).first().click();
   await p.waitForTimeout(700);
