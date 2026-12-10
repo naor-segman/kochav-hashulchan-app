@@ -116,14 +116,17 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.claim_ai_event_call(text, uuid, int) FROM public;
+-- From anon by name too: Supabase's default privileges grant every new function
+-- in public to anon, and revoking from PUBLIC does not touch that grant
+-- (measured on the live project 10.12 — anon had EXECUTE until this line).
+REVOKE ALL ON FUNCTION public.claim_ai_event_call(text, uuid, int) FROM public, anon;
 GRANT EXECUTE ON FUNCTION public.claim_ai_event_call(text, uuid, int) TO authenticated;
 
 -- The manual sweep deleted every row older than a week. An event's count is
 -- for its whole life now, so a row that belongs to an event stays.
 CREATE OR REPLACE FUNCTION public.prune_ai_usage()
 RETURNS int
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
 AS $$
   WITH gone AS (
     DELETE FROM public.ai_usage
