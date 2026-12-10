@@ -109,14 +109,14 @@ describe("AccountScreen — the plan cards actually differ", () => {
     expect(lists.filter(t => /בלי תקרה/.test(t)).length).toBe(2);
   });
 
-  it("only the top package names the person on the phone, and says it is a service", () => {
-    // The equivalent of the pricing page's "בשטח" badge. A person making calls
-    // must never read as something the software does. (Until 5.10 the person
-    // was the seating manager at the door; that is by quote now.)
+  it("only the top package has the phone call rounds, and says an AI agent makes them", () => {
+    // 10.12 (owner): the calls are an AI agent's, not a person's — and named
+    // as AI (the 164 rule). No card may still promise a human on the phone.
     const lists = cardTexts();
-    const human = lists.filter(t => /נציג אנושי/.test(t));
-    expect(human.length).toBe(1);
-    expect(human[0]).toMatch(/שירות אנושי/);
+    const calls = lists.filter(t => /סבבי שיחות טלפון/.test(t));
+    expect(calls.length).toBe(1);
+    expect(calls[0]).toMatch(/נציג AI/);
+    expect(lists.some(t => /נציג אנושי/.test(t))).toBe(false);
   });
 });
 

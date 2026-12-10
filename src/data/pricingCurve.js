@@ -145,7 +145,8 @@ export const PACKAGES = [
     highlight: true,
     lines: [
       { ok: true,  t: "כל מה שב״רץ אוטומטי״" },
-      { ok: true,  t: "סבבי שיחות של נציג אנושי למי שלא ענה" },
+      // 10.12: an AI agent, not a person (owner). Not built yet (163).
+      { ok: true,  t: "סבבי שיחות של נציג AI למי שלא ענה" },
       { ok: true,  t: "כל תשובה נכנסת לרשימה שלכם לבד" },
       { ok: true,  t: "אתם לא מתקשרים לאף אחד" },
     ],
