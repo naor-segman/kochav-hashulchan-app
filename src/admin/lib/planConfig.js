@@ -132,11 +132,13 @@ export const PLAN_META = {
     color:       "var(--text)",
     bgColor:     "var(--blush-soft)",
     borderColor: "var(--blush-line)",
-    /* The ONE thing this package has that "בלי הפתעות" does not: phone call
-       rounds by a person, to whoever did not answer on WhatsApp. Display
-       metadata, not a limit — a service done by a human must never become
-       something the software claims to check. */
-    humanService: "סבבי שיחות טלפון של נציג אנושי — שירות אנושי",
+    /* The ONE thing this package has that "רץ אוטומטי" does not: phone call
+       rounds to whoever did not answer on WhatsApp. An AI agent, not a person
+       (owner, 10.12: "זה יעבור להיות נציג AI לא יהיה נציג אנושי") — and said
+       so, by the 164 rule: where people want the work done for them, the AI
+       is named. Display metadata, not a limit. NOT BUILT YET (163). The key
+       keeps its old name; AccountScreen reads it. */
+    humanService: "סבבי שיחות טלפון של נציג AI למי שלא ענה",
   },
 };
 

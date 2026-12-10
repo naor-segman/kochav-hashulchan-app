@@ -45,7 +45,11 @@ const ANCHORS = {
   //   auto  (their "דיגיטלי בוואטסאפ"): 119 239 339 429 519 599 659 719 (to 800)
   //   calls (their "ראש שקט"):          249 479 689 879 1049 1199 1399 1599
   auto:  { 100: 109, 200: 219, 300: 299, 400: 389, 500: 469, 600: 539, 700: 599, 800: 649, 900: 699, 1000: 749 },
-  calls: { 100: 219, 200: 429, 300: 619, 400: 789, 500: 939, 600: 1079, 700: 1259, 800: 1429, 900: 1599, 1000: 1769 },
+  // 10.12 (owner): "תעלה ל-1529, ותסדר את שאר המחירים בהתאם" — the whole
+  // curve × 1529/1429 (≈ +7%), each point back to a 9, so its shape is kept.
+  // Now 3.3–4.4% under DIGINET instead of ~10%: the calls are the costly part
+  // (the cost calculator, WORKPLAN 144). Was 219 429 619 789 939 1079 1259 1429 1599 1769.
+  calls: { 100: 239, 200: 459, 300: 659, 400: 849, 500: 1009, 600: 1159, 700: 1349, 800: 1529, 900: 1709, 1000: 1889 },
 };
 
 /** Clamp any typed number onto the stepper's grid. */
@@ -145,7 +149,8 @@ export const PACKAGES = [
     highlight: true,
     lines: [
       { ok: true,  t: "כל מה שב״רץ אוטומטי״" },
-      { ok: true,  t: "סבבי שיחות של נציג אנושי למי שלא ענה" },
+      // 10.12: an AI agent, not a person (owner). Not built yet (163).
+      { ok: true,  t: "סבבי שיחות של נציג AI למי שלא ענה" },
       { ok: true,  t: "כל תשובה נכנסת לרשימה שלכם לבד" },
       { ok: true,  t: "אתם לא מתקשרים לאף אחד" },
     ],
