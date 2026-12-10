@@ -1,6 +1,6 @@
 import { supportHref } from "./supportLink.js";
 
-/** The help line inside an auth card — where the floating button is not. */
+/** The help line inside an auth card. */
 export default function SupportLine({ className }) {
   const href = supportHref();
   if (!href) return null;
