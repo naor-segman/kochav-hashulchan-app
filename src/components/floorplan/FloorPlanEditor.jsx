@@ -323,7 +323,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       // The request, and the reading of its failures (rate limit, a hall too
       // big for one answer, not a hall), are shared with the hall's own
       // upload — utils/venueDetection.js.
-      const res = await requestDetection(supabase, floorPlan.image, await imageSizeOf(floorPlan.image));
+      const res = await requestDetection(supabase, floorPlan.image, await imageSizeOf(floorPlan.image), ev.cloudId);
       if (!res.ok) { showToast(res.message, res.level); return; }
       setDetResult(res.data);
     } finally {

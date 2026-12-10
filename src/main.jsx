@@ -4,7 +4,6 @@ import { BrowserRouter } from 'react-router-dom'
 import './styles/global.css'
 import App from './App.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
-import SupportButton from './components/support/SupportButton.jsx'
 import ScrollToTop from './components/layout/ScrollToTop.jsx'
 import { SampleLinkGuard } from './components/guest/SampleDemo.jsx'
 import ConsentBanner from './components/consent/ConsentBanner.jsx'
@@ -26,7 +25,10 @@ createRoot(document.getElementById('root')).render(
         <ScrollToTop />
         <SampleLinkGuard />
         <App />
-        <SupportButton />
+        {/* No floating WhatsApp button (WORKPLAN 185, owner 10.12): where people
+            want to reach us there are contact links (footer, help screen,
+            the sign-in forms' SupportLine), and help choosing a package has
+            its own path (181). */}
         <ConsentBanner />
       </ErrorBoundary>
     </BrowserRouter>

@@ -79,7 +79,7 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
       },
     }));
     setPhase("reading");
-    const res = await requestDetection(supabase, sketch.dataUrl, { width: sketch.width, height: sketch.height });
+    const res = await requestDetection(supabase, sketch.dataUrl, { width: sketch.width, height: sketch.height }, ev.cloudId);
     if (!res.ok) { setPhase("idle"); showToast(res.message, res.level); return; }
     setDet({
       ...res.data,

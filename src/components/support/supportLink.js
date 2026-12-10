@@ -1,7 +1,8 @@
 import { COMPANY } from "../../data/company.js";
 
-/* The support line, in one place: the floating button and the line under the
-   sign-in forms both read it, so the number and the greeting cannot drift.
+/* The support line, in one place: the line under the sign-in forms reads it
+   (the floating button that also did was removed — WORKPLAN 185), so the
+   number and the greeting live in one file.
 
    The number is the business phone (COMPANY.whatsapp — owner, 4.10: one number
    for the business and for support); VITE_SUPPORT_WHATSAPP, international

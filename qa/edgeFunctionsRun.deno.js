@@ -20,6 +20,7 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 
 let calls = [];
 let sent = null;          // the body of the last request to Anthropic
+let rpc = null;           // the body of the last AI claim (164)
 let route = () => null;
 globalThis.fetch = async (input, init = {}) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -27,11 +28,12 @@ globalThis.fetch = async (input, init = {}) => {
   const key = `${(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase()} ${u.host}${u.pathname}`;
   calls.push(key);
   if (key.includes("anthropic")) { try { sent = JSON.parse(init.body); } catch { sent = null; } }
+  if (key.includes("/rpc/claim_ai")) { try { rpc = JSON.parse(init.body); } catch { rpc = null; } }
   const r = await route(key, init);
   if (r instanceof Error) throw r;
   if (r) return r;
   if (key.includes("/auth/v1/user")) return json({ id: "11111111-1111-4111-8111-111111111111", email: "host@x.test", aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "2026-01-01T00:00:00Z" });
-  if (key.includes("/rpc/claim_ai_call")) return json(29);
+  if (key.includes("/rpc/claim_ai_call") || key.includes("/rpc/claim_ai_event_call")) return json(29);
   return json({});
 };
 
@@ -44,6 +46,7 @@ async function scenario(name, { method = "POST", body = "{}", origin = ORIGIN, h
   setEnv(env);
   calls = [];
   sent = null;
+  rpc = null;
   route = routes;
   const h = new Headers({ "content-type": "application/json", Authorization: "Bearer jwt", ...headers });
   if (origin) h.set("Origin", origin);
@@ -57,7 +60,7 @@ async function scenario(name, { method = "POST", body = "{}", origin = ORIGIN, h
   const text = await res.text();
   console.log(JSON.stringify({
     name, status: res.status, body: text, acao: res.headers.get("access-control-allow-origin"),
-    vary: res.headers.get("vary"), calls, leaked: text.includes(SECRET),
+    vary: res.headers.get("vary"), calls, rpc, leaked: text.includes(SECRET),
     sent: sent && { model: sent.model, max_tokens: sent.max_tokens, output_config: sent.output_config,
                     prompt: sent.messages?.[0]?.content?.find?.((b) => b.type === "text")?.text ?? null },
   }));
@@ -91,6 +94,13 @@ if (fnName === "detect-floor-plan") {
   await scenario("refusal", { body: img, routes: (k) => k.includes("anthropic")
     ? json({ content: [], stop_reason: "refusal", stop_details: { type: "refusal", category: null, explanation: SECRET }, usage: {} }) : null });
   await scenario("user-limit", { body: img, routes: (k) => k.includes("claim_ai_call") ? json({ code: "53400", message: "rate limit reached" }, 400) : null });
+  // 164 — the claim per event
+  const EV = "33333333-3333-4333-8333-333333333333";
+  const imgEv = JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg", eventId: EV });
+  await scenario("event-ok", { body: imgEv, routes: (k) => k.includes("anthropic") ? anthropicOk('{"tables":[]}') : null });
+  await scenario("event-limit", { body: imgEv, routes: (k) => k.includes("claim_ai_event_call") ? json({ code: "53400", message: "event ai limit reached" }, 400) : null });
+  await scenario("event-not-found", { body: imgEv, routes: (k) => k.includes("claim_ai_event_call") ? json({ code: "P0002", message: "event not found" }, 400) : null });
+  await scenario("event-bad-id", { body: JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg", eventId: "x'; drop" }) });
   await scenario("global-limit", { body: img, routes: (k) => k.includes("claim_ai_call") ? json({ code: "53400", message: "global ai limit reached" }, 400) : null });
   await scenario("model-garbage", { body: img, routes: (k) => k.includes("anthropic") ? anthropicOk(`not json ${SECRET}`) : null });
   await scenario("model-down", { body: img, routes: (k) => k.includes("anthropic") ? json({ error: { message: SECRET } }, 401) : null });

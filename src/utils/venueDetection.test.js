@@ -83,27 +83,49 @@ describe("detectionSummary", () => {
 describe("requestDetection", () => {
   const sb = (result) => ({ functions: { invoke: vi.fn(async () => result) } });
   const IMG = "data:image/png;base64,AAAA";
+  const EV = "33333333-3333-4333-8333-333333333333";
 
   it("sends the bare base64, the real type and the size", async () => {
     const client = sb({ data: { tables: [{}] }, error: null });
-    await requestDetection(client, IMG, { width: 10, height: 20 });
+    await requestDetection(client, IMG, { width: 10, height: 20 }, EV);
     expect(client.functions.invoke).toHaveBeenCalledWith("detect-floor-plan",
-      { body: { imageBase64: "AAAA", mimeType: "image/png", width: 10, height: 20 } });
+      { body: { imageBase64: "AAAA", mimeType: "image/png", width: 10, height: 20, eventId: EV } });
   });
 
   it("no tables: a warning with the server's own sentence when it sent one", async () => {
-    const r = await requestDetection(sb({ data: { tables: [], note: "זו לא נראית כמו מפה של אולם." }, error: null }), IMG);
+    const r = await requestDetection(sb({ data: { tables: [], note: "זו לא נראית כמו מפה של אולם." }, error: null }), IMG, null, EV);
     expect(r).toEqual({ ok: false, level: "warn", message: "זו לא נראית כמו מפה של אולם." });
   });
 
   it("the rate limit is a warning, read from the body of a 429", async () => {
     const error = { message: "non-2xx", context: { status: 429, json: async () => ({ error: "rate_limited", note: "יותר מדי" }) } };
-    expect(await requestDetection(sb({ data: null, error }), IMG)).toMatchObject({ ok: false, level: "warn", message: "יותר מדי" });
+    expect(await requestDetection(sb({ data: null, error }), IMG, null, EV)).toMatchObject({ ok: false, level: "warn", message: "יותר מדי" });
   });
 
   it("a thrown transport error becomes a message, not an exception", async () => {
     const client = { functions: { invoke: vi.fn(async () => { throw new Error("offline"); }) } };
-    expect(await requestDetection(client, IMG)).toMatchObject({ ok: false, level: "err" });
+    expect(await requestDetection(client, IMG, null, EV)).toMatchObject({ ok: false, level: "err" });
+  });
+
+  // 164 — AI use is counted per event; without the event's cloud id there is
+  // nothing to count against, so nothing goes out.
+  it("no cloud id: a warning, and no request", async () => {
+    const client = sb({ data: { tables: [] }, error: null });
+    const r = await requestDetection(client, IMG, null, undefined);
+    expect(r).toMatchObject({ ok: false, level: "warn" });
+    expect(r.message).toMatch(/לא נשמר/);
+    expect(client.functions.invoke).not.toHaveBeenCalled();
+  });
+
+  it("the event's cap: the function's note, as a warning — never a payment", async () => {
+    const error = { context: { status: 429, json: async () => ({ error: "event_limit", note: "הגעתם למספר הזיהויים לאירוע הזה. כתבו לנו ונפתח לכם עוד." }) } };
+    const r = await requestDetection(sb({ data: null, error }), IMG, null, EV);
+    expect(r).toEqual({ ok: false, level: "warn", message: "הגעתם למספר הזיהויים לאירוע הזה. כתבו לנו ונפתח לכם עוד." });
+  });
+
+  it("an event the server does not know: a warning, not an error", async () => {
+    const error = { context: { status: 404, json: async () => ({ error: "event_not_found", note: "" }) } };
+    expect(await requestDetection(sb({ data: null, error }), IMG, null, EV)).toMatchObject({ ok: false, level: "warn", message: expect.stringMatching(/לא נשמר/) });
   });
 
   it("no image: refused without a request", async () => {
