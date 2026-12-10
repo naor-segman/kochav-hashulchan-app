@@ -43,7 +43,7 @@ function run(fn) {
   if (!Object.keys(res).length) console.log((r.stdout + r.stderr).split('\n').slice(-15).join('\n'));
   return { res, log: r.stderr };
 }
-const claimed = (s) => (s?.calls ?? []).some(c => c.includes('claim_ai_call'));
+const claimed = (s) => (s?.calls ?? []).some(c => c.includes('claim_ai'));
 const note = (s) => { try { return JSON.parse(s.body).note ?? ''; } catch { return ''; } };
 
 try {
@@ -77,6 +77,17 @@ try {
   ok(d.refusal?.status === 422 && !d.refusal.leaked && /[֐-׿]/.test(note(d.refusal)),
      '158: a refusal is a 422 with a Hebrew note, nothing of the model\'s explanation', d.refusal?.body?.slice(0, 120));
   ok(d['user-limit']?.status === 429 && /בעוד שעה/.test(note(d['user-limit'])), 'the host\'s own limit: 429 "נסו שוב בעוד שעה"', note(d['user-limit']));
+  // 164 — per event, for the event's whole life
+  const ev = d['event-ok'];
+  ok(ev?.status === 200 && ev.calls.some(c => c.includes('/rpc/claim_ai_event_call')) && !ev.calls.some(c => c.includes('/rpc/claim_ai_call'))
+     && ev.rpc?.for_event === '33333333-3333-4333-8333-333333333333' && ev.rpc?.call_kind === 'detect-floor-plan',
+     '164: a request with an event claims against THAT event', JSON.stringify(ev?.rpc));
+  ok(d.ok?.calls?.some(c => c.includes('/rpc/claim_ai_call')), '164: a request without an event still gets the old claim (clients from before)');
+  ok(d['event-limit']?.status === 429 && /כתבו לנו/.test(note(d['event-limit'])) && !/שלמו|תשלום/.test(note(d['event-limit'])) && !d['event-limit'].calls.some(c => c.includes('anthropic')),
+     '164: the event\'s cap: 429 "כתבו לנו", no payment asked, no model call', note(d['event-limit']));
+  ok(d['event-not-found']?.status === 404 && /[֐-׿]/.test(note(d['event-not-found'])) && !d['event-not-found'].calls.some(c => c.includes('anthropic')),
+     '164: someone else\'s (or an unsynced) event: 404 with a Hebrew note, no model call', note(d['event-not-found']));
+  ok(d['event-bad-id']?.status === 400 && !claimed(d['event-bad-id']), '164: an event id that is not a UUID: 400, nothing claimed', d['event-bad-id']?.body);
   ok(d['global-limit']?.status === 429 && /עמוס היום/.test(note(d['global-limit'])), 'the global daily limit: 429 "עמוס היום"', note(d['global-limit']));
   // S5 — the stub plants SECRET-DETAIL-… in every upstream answer and error.
   for (const [n, st] of [['model-garbage', 502], ['model-down', 502], ['throws', 500]]) {

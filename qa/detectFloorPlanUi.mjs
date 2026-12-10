@@ -41,6 +41,8 @@ const ev = {
   tables: [{ id: 't-old', name: 'שולחן 7', capacity: 10, type: 'regular', shape: 'round' }],
   tokens: { rsvp: 'r', invite: 'i', gift: 'g', album: 'a', hostess: 'h', collab: 'c' },
   createdAt: 1, updatedAt: 1,
+  // 164 — AI use is counted per event in the cloud: no cloud id, no request.
+  cloudId: '44444444-4444-4444-8444-444444444444',
 };
 
 const { base, stop } = await startDev(5194, {
@@ -60,6 +62,10 @@ try {
       sent = JSON.parse(req.postData() || '{}');
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(ANSWER) });
     }
+    // The event carries a cloud id (164), and an empty, authoritative events
+    // list would read as "deleted elsewhere" and drop it — so the cloud read
+    // fails, and the app keeps its local view, as it does offline.
+    if (req.url().includes('/rest/v1/events') && req.method() === 'GET') return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
     return route.fulfill({ status: 200, contentType: 'application/json', body: req.url().includes('/rest/v1/') ? '[]' : '{}' });
   });
 
@@ -103,6 +109,7 @@ try {
   ok(clicked === 'clicked', 'the detect button is there and enabled', clicked);
   await p.waitForTimeout(1500);
   ok(sent?.width === 500 && sent?.height === 400, 'the sketch\'s pixel size goes with it', JSON.stringify(sent && { w: sent.width, h: sent.height }));
+  ok(sent?.eventId === '44444444-4444-4444-8444-444444444444', '164: the event\'s cloud id goes with it (the cap is per event)', String(sent?.eventId));
   ok(sent?.mimeType === 'image/jpeg' && typeof sent?.imageBase64 === 'string' && !sent.imageBase64.startsWith('data:'),
      'its real MIME type, and the bare base64', sent?.mimeType);
 

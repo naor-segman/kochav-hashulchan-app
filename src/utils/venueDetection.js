@@ -10,6 +10,8 @@ import { detectedGeometry } from "./detectedGeometry.js";
 import { TABLE_SHAPES } from "../data/constants.js";
 import { uid } from "./uid.js";
 
+const EVENT_NOT_SAVED = "האירוע עוד לא נשמר בחשבון. חכו רגע ונסו שוב.";
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /**
@@ -18,17 +20,23 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * @param {object} supabase       the client
  * @param {string} image          the sketch as a data URL
  * @param {{width:number,height:number}|null} size  its pixel size
+ * @param {string|null} eventId   the event's CLOUD id — AI use is capped per
+ *                                event, for its whole life (WORKPLAN 164)
  * @returns {Promise<{ok: true, data: object} | {ok: false, level: "warn"|"err", message: string}>}
  */
-export async function requestDetection(supabase, image, size) {
+export async function requestDetection(supabase, image, size, eventId) {
   const [head, base64] = String(image || "").split(",");
   if (!base64) return { ok: false, level: "err", message: "אין תמונה לזהות" };
+  // Detection needs an account, and a signed-in host's event gets its cloud id
+  // within seconds of being created. Until then there is nothing to count it
+  // against, so nothing is sent.
+  if (!eventId) return { ok: false, level: "warn", message: EVENT_NOT_SAVED };
   // The type the data URL says it is, and its pixel size: the model is asked
   // for positions in pixels of exactly this image (158).
   const mimeType = /^data:(image\/(?:jpeg|png|webp|gif));/.exec(head)?.[1] ?? "image/jpeg";
   try {
     const { data, error } = await supabase.functions.invoke("detect-floor-plan", {
-      body: { imageBase64: base64, mimeType, ...(size ?? {}) },
+      body: { imageBase64: base64, mimeType, ...(size ?? {}), eventId },
     });
     // NOT `if (error) throw error` — the body is the only part that says what
     // happened (utils/functionError.js).
@@ -37,6 +45,13 @@ export async function requestDetection(supabase, image, size) {
     // hall: limits with a next step, not faults of the host's.
     if (failure?.code === "rate_limited") {
       return { ok: false, level: "warn", message: failure.note || "יותר מדי בקשות זיהוי. נסו שוב בעוד שעה." };
+    }
+    // The event used its share (30, 164): stopped, never asked to pay.
+    if (failure?.code === "event_limit") {
+      return { ok: false, level: "warn", message: failure.note || "הגעתם למספר הזיהויים לאירוע הזה. כתבו לנו ונפתח לכם עוד." };
+    }
+    if (failure?.code === "event_not_found") {
+      return { ok: false, level: "warn", message: failure.note || EVENT_NOT_SAVED };
     }
     if (failure?.code === "too_many_tables") {
       return { ok: false, level: "warn", message: failure.note || "האולם גדול מכדי לזהות אותו בבת אחת. נסו לצלם אותו בחלקים." };
