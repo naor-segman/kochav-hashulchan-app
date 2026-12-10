@@ -95,7 +95,8 @@ describe("pricingCurve: the cards agree with the rest of the product", () => {
 });
 
 /* 8.12 (owner, in the walkthrough): priced per RECORD — one row of the list,
-   one phone — ~10% under DIGINET at every point, 100–1,000. */
+   one phone — under DIGINET at every point, 100–1,000: "רץ אוטומטי" ~10%,
+   "הכל עלינו" 3–4.5% since the owner raised it on 10.12. */
 describe("pricingCurve: per record (8.12)", async () => {
   const { recordsIn } = await import("./pricingCurve.js");
   it("a record is a row, whatever its count; declined rows and empty slots are not priced", () => {
@@ -104,7 +105,8 @@ describe("pricingCurve: per record (8.12)", async () => {
   });
   it("the approved points, and under DIGINET at each one they sell", () => {
     const AUTO  = { 100: 109, 200: 219, 300: 299, 400: 389, 500: 469, 600: 539, 700: 599, 800: 649, 900: 699, 1000: 749 };
-    const CALLS = { 100: 219, 200: 429, 300: 619, 400: 789, 500: 939, 600: 1079, 700: 1259, 800: 1429, 900: 1599, 1000: 1769 };
+    // 10.12: raised by the owner to 1,529 at 800, the rest in proportion.
+    const CALLS = { 100: 239, 200: 459, 300: 659, 400: 849, 500: 1009, 600: 1159, 700: 1349, 800: 1529, 900: 1709, 1000: 1889 };
     const DIGINET_DIGITAL = { 100: 119, 200: 239, 300: 339, 400: 429, 500: 519, 600: 599, 700: 659, 800: 719 };
     const DIGINET_CALLS   = { 100: 249, 200: 479, 300: 689, 400: 879, 500: 1049, 600: 1199, 700: 1399, 800: 1599 };
     for (const [n, p] of Object.entries(AUTO))  expect(priceFor("auto", +n), `auto ${n}`).toBe(p);
