@@ -191,3 +191,37 @@ describe("a fixture marked 'אחר' (192 T-10)", () => {
     expect(within(sheet).getByRole("button", { name: "אחר" }).getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+describe("the quick build cannot make thousands of tables (192 T-02)", () => {
+  const build = () => screen.getByRole("button", { name: /בנו לי את האולם/ });
+  it("'99999' is refused with a reason, and the build button is off", () => {
+    const state = mount({ guests: [] });
+    const guess = screen.getByLabelText(/כמה אורחים בערך/);
+    fireEvent.change(guess, { target: { value: "99999" } });
+    expect(screen.getByRole("alert").textContent).toBe("מספר שלם בין 1 ל-2000");
+    expect(guess.getAttribute("aria-invalid")).toBe("true");
+    expect(build().disabled).toBe(true);
+    fireEvent.click(build());
+    expect(state().tables).toEqual([]);
+  });
+  it("'2.5' is not a number of guests either", () => {
+    mount({ guests: [] });
+    fireEvent.change(screen.getByLabelText(/כמה אורחים בערך/), { target: { value: "2.5" } });
+    expect(build().disabled).toBe(true);
+  });
+  it("2000 guests still build, at the edge", () => {
+    const state = mount({ guests: [] });
+    fireEvent.change(screen.getByLabelText(/כמה אורחים בערך/), { target: { value: "2000" } });
+    fireEvent.click(screen.getByRole("button", { name: /ריבוע ל-8/ }));
+    fireEvent.click(build());
+    expect(state().tables).toHaveLength(250);
+  });
+  it("a real list too big for one build says so instead of building it", () => {
+    const state = mount({ guests: [...Array(250)].map((_, i) => ({ id: "g" + i, name: "x" + i, count: 10, rsvp: "confirmed" })) });
+    fireEvent.click(screen.getByRole("button", { name: /ריבוע ל-8/ }));
+    expect(screen.getByRole("status").textContent).toContain("313 שולחנות");
+    expect(build().disabled).toBe(true);
+    fireEvent.click(build());
+    expect(state().tables).toEqual([]);
+  });
+});

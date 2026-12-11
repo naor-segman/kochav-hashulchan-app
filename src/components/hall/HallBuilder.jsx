@@ -30,6 +30,14 @@ import styles from "./HallBuilder.module.css";
  *
  * The list view stays one tab away for whoever wants every field at once.
  */
+/* What a quick build may make (192 T-02). The guess field said max 2000 as an
+   attribute only: "99999" — one zero too many — built 8,334 tables in one tap,
+   froze a phone for ten seconds, and nothing takes tables away in bulk. The
+   guess is a whole number 1–2000; one build is at most 300 tables (2000
+   guests at tables of 8 is 250). */
+const GUESS_MAX = 2000;
+const BUILD_MAX = 300;
+
 export default function HallBuilder({ ev, patchEvent, showToast, confirm, removeTable, guestSeats }) {
   const [openId, setOpenId] = useState(null);
   const [openFixtureId, setOpenFixtureId] = useState(null);
@@ -63,8 +71,10 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const capacity = tables.reduce((s, t) => s + (t.capacity || 0), 0);
 
   const add = (kind, n = 1) => {
+    const count = Math.max(0, Math.min(BUILD_MAX, Math.floor(n) || 0));
+    if (count < 1) return;
     patchEvent(e => {
-      const names = nextTableNames(e.tables, n);
+      const names = nextTableNames(e.tables, count);
       const rows = names.map(name => ({ id: uid(), name, capacity: kind.capacity, type: kind.type || "regular", shape: kind.shape }));
       return { ...e, tables: [...e.tables, ...rows] };
     });
@@ -88,8 +98,12 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   // ── 1. An empty hall ───────────────────────────────────────────────────────
   if (tables.length === 0 && !manual) {
     const kind = TABLE_KINDS.find(k => k.key === pick);
-    const seats = guestSeats > 0 ? guestSeats : Math.max(0, parseInt(guessSeats, 10) || 0);
+    const guessText = String(guessSeats).trim();
+    const guessOk = /^\d+$/.test(guessText) && Number(guessText) >= 1 && Number(guessText) <= GUESS_MAX;
+    const guessErr = guestSeats > 0 || guessText === "" || guessOk ? null : `מספר שלם בין 1 ל-${GUESS_MAX}`;
+    const seats = guestSeats > 0 ? guestSeats : guessOk ? Number(guessText) : 0;
     const n = tablesFor(seats, kind.capacity);
+    const tooMany = seats > 0 && n > BUILD_MAX;
     return (
       <div className={[base.card, styles.quick].join(" ")} data-tour="tables.quick">
         <h2 className={styles.quickTitle}>כמה שולחנות צריך?</h2>
@@ -100,10 +114,14 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
         ) : (
           <label className={styles.guess}>
             <span>כמה אורחים בערך? הרשימה עוד ריקה</span>
-            <input className={base.input} type="number" inputMode="numeric" min="1" max="2000" value={guessSeats}
+            <input className={base.input} type="number" inputMode="numeric" min="1" max={GUESS_MAX} step="1" value={guessSeats}
+              aria-invalid={guessErr ? true : undefined}
+              aria-describedby={guessErr ? "hall-guess-err" : undefined}
               onChange={e => setGuessSeats(e.target.value)} />
           </label>
         )}
+
+        {guessErr && <p id="hall-guess-err" role="alert" className={[base.fieldError, styles.guessErr].join(" ")}>{guessErr}</p>}
 
         <p className={styles.q}>איזה שולחן יש באולם?</p>
         <div className={styles.kinds} role="group" aria-label="סוג השולחן">
@@ -118,14 +136,18 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           ))}
         </div>
 
-        {seats > 0 && (
+        {tooMany ? (
+          <p className={styles.tooMany} role="status">
+            {`זה ${n} שולחנות — יותר ממה שנבנה בבת אחת (${BUILD_MAX}). בחרו שולחן גדול יותר, או "אבנה בעצמי".`}
+          </p>
+        ) : seats > 0 && (
           <p className={styles.result} role="status">
             {n === 1 ? "שולחן אחד" : `${n} שולחנות`} {kind.label} = {n * kind.capacity} מקומות.
             {" "}{n * kind.capacity - seats > 0 ? `יש מקום לכולם, ועוד ${n * kind.capacity - seats} פנויים.` : "בדיוק לכולם."}
           </p>
         )}
 
-        <button type="button" className={[base.btnPrimary, styles.build].join(" ")} disabled={seats < 1}
+        <button type="button" className={[base.btnPrimary, styles.build].join(" ")} disabled={seats < 1 || tooMany}
           onClick={() => { add(kind, n); showToast(`האולם מוכן — ${n} שולחנות ✓`); }}>
           בנו לי את האולם ←
         </button>
