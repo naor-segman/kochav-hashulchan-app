@@ -289,7 +289,19 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     setSeatingHistory(h => [...h.slice(-(MAX_UNDO - 1)), ev.seating]);
   };
 
+  /* The run is seconds of work on a phone at 1,000 rows (192 P-04), and it
+     ran synchronously inside the click: the button stayed "חשבו מחדש", nothing
+     moved, and the confirm dialog stayed painted, frozen, for the whole
+     computation. Now the button says it is working and the page paints that
+     before the work starts. */
+  const [running, setRunning] = useState(false);
+  const nextPaint = () => new Promise(r => {
+    const later = () => setTimeout(r, 0);
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(later); else later();
+  });
+
   const runAuto = async () => {
+    if (running) return;
     if (noTables) { showToast("יש להגדיר שולחנות תחילה", "err"); return; }
     if (noGuests) { showToast("יש להוסיף אורחים תחילה", "err"); return; }
     /* THE seat ceiling, at the one entry point it belongs at. It had none.
@@ -317,6 +329,12 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
       "ניתן לבטל עד 20 פעולות אחרי ההרצה.",
       { danger: true, confirmLabel: "חשבו מחדש" }
     )) return;
+    setRunning(true);
+    await nextPaint();
+    try { await runAutoNow(); } finally { setRunning(false); }
+  };
+
+  const runAutoNow = async () => {
     pushHistory();
     // A locked TABLE has to pin its occupants too, otherwise "recompute" quietly
     // scattered them — the lock only ever reached the suggestions engine.
@@ -378,6 +396,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
         const seatsOf = (list) => list.reduce((n, g) => n + (g.count || 1), 0);
         const rows = (n) => (n === 1 ? "רשומה אחת" : `${n} רשומות`);
         const still = missed - gained.length;
+        setRunning(false);   // the question is the host's turn, not work
         const yes = await confirm(
           `${missed === 1 ? "רשומה אחת נשארה" : `${missed} רשומות נשארו`} בלי שולחן (${seatsOf(activeGuests.filter(g => !newSeating[g.id]))} מקומות). ` +
           `בשולחנות הרזרבה יש מקום ל${still === 0 ? (missed === 1 ? "ה" : "כולן") : `-${gained.length} מתוך ${missed}`} (${seatsOf(gained)} מקומות)` +
@@ -798,11 +817,11 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
             <div className={styles.runCardActions}>
               {/* ── Primary: calculate / clear / undo ── */}
               <div className={styles.runActionsMain}>
-                <button className={styles.runBtn} onClick={runAuto} disabled={noTables || noGuests}>
+                <button className={styles.runBtn} onClick={runAuto} disabled={noTables || noGuests || running} aria-busy={running || undefined}>
                   {/* "חשבו הושבה" reads as a description of the screen, not as
                       something to press. The host asked for the button to say
                       what pressing it does. */}
-                  {nAssigned > 0 ? "חשבו מחדש" : "לחצו להושבה אוטומטית"}
+                  {running ? "מחשב הושבה…" : nAssigned > 0 ? "חשבו מחדש" : "לחצו להושבה אוטומטית"}
                 </button>
                 {nAssigned > 0 && (
                   <button
@@ -890,7 +909,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                 <span className={styles.violTitle}>
                   <Icon name="alert" /> {violations.length} {violations.length === 1 ? "הפרה" : "הפרות"} בסידור הנוכחי
                 </span>
-                {rerunHelps && <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={runAuto}>חשבו מחדש</button>}
+                {rerunHelps && <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={runAuto} disabled={running}>חשבו מחדש</button>}
               </div>
               <p className={styles.violExplain}>
                 {violations.some(contradicted)

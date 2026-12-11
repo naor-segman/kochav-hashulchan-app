@@ -192,6 +192,71 @@ if (want('rows')) {
   }
 }
 
+if (want('perf')) {
+  console.log('\nאירוע של 1,000 שורות בטלפון, מעבד איטי פי 4 (SEAT-04, M-09, P-01, P-02, P-04)');
+  const ctx = await b.newContext({ ...PHONE, locale: 'he-IL' });
+  const p = await ctx.newPage();
+  p.on('pageerror', e => bad('JS error', e.message));
+  await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  await p.evaluate(([k, v, s]) => { localStorage.setItem(k, v); localStorage.setItem('kochav_tour_v1', s); localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, v: 1, at: Date.now(), necessary: true })); },
+    [STORE_KEY, JSON.stringify({ events: [big()], activeEventId: 'e1' }), JSON.stringify(seen)]);
+  const cdp = await ctx.newCDPSession(p);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  // Long tasks and interaction durations, as the page itself sees them.
+  await p.addInitScript(() => {
+    window.__lt = [];
+    new PerformanceObserver(l => l.getEntries().forEach(e => window.__lt.push(Math.round(e.duration)))).observe({ type: 'longtask', buffered: true });
+  });
+  const t0 = Date.now();
+  await p.goto(BASE + '/events/e1/seating', { waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('[data-tour="seating.tables"]', { timeout: 90000 });
+  const loadMs = Date.now() - t0;
+  const dom = await p.evaluate(() => ({ elements: document.querySelectorAll('*').length, options: document.querySelectorAll('option').length, waiting: document.querySelector('[data-tour="seating.waiting"]')?.querySelectorAll('*').length, lt: Math.max(0, ...window.__lt) }));
+  console.log(`    load ${loadMs} ms, ${JSON.stringify(dom)}`);
+  check(dom.options < 2000, 'fewer than 2,000 <option> elements on the page', String(dom.options));
+  check(dom.elements < 15000, 'fewer than 15,000 elements on the page', String(dom.elements));
+  check(loadMs < 6000, 'the screen is up in under 6 s at 4x', loadMs + ' ms');
+
+  // Seat the first waiting guest through its picker, time to the next paint.
+  await p.evaluate(() => { window.__lt = []; });
+  const before = await p.evaluate(() => document.querySelector('[class*="unassignedCount"]')?.textContent);
+  const sel = p.locator('[data-tour="seating.waiting"] select').first();
+  await sel.focus();
+  const firstOpen = await p.evaluate(() => [...document.querySelector('[data-tour="seating.waiting"] select').options].find(o => !o.disabled && o.value)?.value);
+  const t1 = Date.now();
+  await sel.selectOption(firstOpen);
+  await p.waitForFunction((b) => document.querySelector('[class*="unassignedCount"]')?.textContent !== b, before, { timeout: 30000 });
+  await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const seatMs = Date.now() - t1;
+  const seatLt = await p.evaluate(() => Math.max(0, ...window.__lt));
+  console.log(`    seat one guest: ${seatMs} ms to paint, longest task ${seatLt} ms`);
+  check(seatMs < 800, 'seating one guest paints in under 800 ms at 4x', seatMs + ' ms');
+
+  // The run: the button must say it is working before the work. The main
+  // thread is busy for seconds once the work starts, so polling from outside
+  // cannot see the window; the page records it itself — a frame that ran
+  // while the button read "מחשב…" is a frame the host saw it in.
+  await p.evaluate(() => {
+    window.__busy = { seen: false, framed: false };
+    new MutationObserver(() => {
+      const busy = [...document.querySelectorAll('button')].some(b => /מחשב/.test(b.textContent) && b.disabled);
+      if (busy && !window.__busy.seen) {
+        window.__busy.seen = true;
+        requestAnimationFrame(() => { window.__busy.framed = [...document.querySelectorAll('button')].some(b => /מחשב/.test(b.textContent)); });
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+  const t2 = Date.now();
+  await btn(p, /^חשבו מחדש$|^לחצו להושבה אוטומטית$/);
+  const confirmBtn = p.locator('[role=alertdialog] button', { hasText: 'חשבו מחדש' });
+  if (await confirmBtn.count()) await confirmBtn.click();
+  await p.waitForFunction(() => window.__busy.seen && ![...document.querySelectorAll('button')].some(b => /מחשב/.test(b.textContent)), null, { timeout: 120000 }).catch(() => {});
+  const busy = await p.evaluate(() => window.__busy);
+  check(busy.seen && busy.framed, 'the run button shows that it is working, for at least one frame', JSON.stringify(busy));
+  console.log(`    run total ${Date.now() - t2} ms`);
+  await ctx.close();
+}
+
 await b.close();
 console.log(fail ? `\n${fail} failed` : '\nall passed');
 process.exit(fail);

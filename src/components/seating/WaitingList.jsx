@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, memo, useMemo, useState } from "react";
 import SideDot from "../ui/SideDot.jsx";
 import DraggableGuestRow from "./DraggableGuestRow.jsx";
 import SeatSelect from "./SeatSelect.jsx";
@@ -26,7 +26,7 @@ export const WAITING_PAGE = 12;
  * @param {(side:string)=>string} sideLabel
  * @param {(guest:object, tableId:string, el:HTMLSelectElement)=>void} onSeat
  */
-export default function WaitingList({ unassigned, tablesShown, seatsByTable, sideLabel, onSeat, pageSize = WAITING_PAGE }) {
+function WaitingList({ unassigned, tablesShown, seatsByTable, sideLabel, onSeat, pageSize = WAITING_PAGE }) {
   const [extra, setExtra] = useState(0);
   const limit = pageSize + extra;
 
@@ -110,3 +110,8 @@ export default function WaitingList({ unassigned, tablesShown, seatsByTable, sid
     </>
   );
 }
+
+/* memo (192 P-02): the screen re-renders for a confirm dialog, a card opened,
+   a drag starting — none of which changes a waiting row. Every prop is
+   memoised or a primitive in SeatingScreen, so those renders stop here. */
+export default memo(WaitingList);

@@ -396,6 +396,21 @@ function TableCard({
                   value={table.id}
                   aria-label={"השולחן של " + g.name}
                   onPointerDown={stop}
+                  // Every other table, built when the picker is touched —
+                  // 150 options per seated guest on an open card (192 P-01).
+                  options={() => (
+                    <optgroup label="העבירו לשולחן אחר">
+                      {tables.filter(ot => ot.id !== table.id).map(ot => {
+                        const otSeats = seatsByTable.get(ot.id) || 0;
+                        const full    = otSeats + (g.count || 1) > ot.capacity;
+                        return (
+                          <option key={ot.id} value={ot.id} disabled={full}>
+                            {`${ot.name} (${otSeats} מתוך ${ot.capacity})${full ? " — מלא" : ""}`}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
                   onCommit={(val, el) => {
                     refocusAfterRemoval(el, bodyRef.current, "select[data-seat-select]", toggleRef.current);
                     if (val === "__remove__")   onAssign(g.id, null);
@@ -404,17 +419,6 @@ function TableCard({
                 >
                   <option value={table.id}>{table.name} (כאן)</option>
                   <option value="__remove__">הסירו מהשולחן</option>
-                  <optgroup label="העבירו לשולחן אחר">
-                    {tables.filter(ot => ot.id !== table.id).map(ot => {
-                      const otSeats = seatsByTable.get(ot.id) || 0;
-                      const full    = otSeats + (g.count || 1) > ot.capacity;
-                      return (
-                        <option key={ot.id} value={ot.id} disabled={full}>
-                          {ot.name} ({otSeats}/{ot.capacity}){full ? " — מלא" : ""}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
                 </SeatSelect>
               </DraggableGuestRow>
             );
@@ -427,6 +431,14 @@ function TableCard({
                 className={[base.select, base.selectInline].join(" ")}
                 value=""
                 aria-label={"הוסיפו אורח ל" + table.name}
+                options={() => unassigned.map(g => {
+                  const full = seats + (g.count || 1) > table.capacity;
+                  return (
+                    <option key={g.id} value={g.id} disabled={full}>
+                      {`${g.name} (${sideLabel(g.side)}${(g.count || 1) > 1 ? ` · ${g.count}` : ""})${full ? " — לא נכנס" : ""}`}
+                    </option>
+                  );
+                })}
                 onCommit={(v, el) => {
                   if (!v) return;
                   // The table can fill up, and then this row goes away too.
@@ -435,14 +447,6 @@ function TableCard({
                 }}
               >
                 <option value="">— בחרו מהממתינים —</option>
-                {unassigned.map(g => {
-                  const full = seats + (g.count || 1) > table.capacity;
-                  return (
-                    <option key={g.id} value={g.id} disabled={full}>
-                      {g.name} ({sideLabel(g.side)}{(g.count || 1) > 1 ? ` · ${g.count}` : ""}){full ? " — לא נכנס" : ""}
-                    </option>
-                  );
-                })}
               </SeatSelect>
             </div>
           )}

@@ -22,30 +22,33 @@ const event = (tables, cap, families, size) => ({
   seating: {}, constraints: [], lockedGuests: [], lockedTables: [],
 });
 
-function run(ev) {
+// The run paints a busy button first and computes after it (192 P-04), so
+// the message arrives a tick later.
+async function run(ev) {
   const showToast = vi.fn();
   const { container } = render(
     <MemoryRouter><SeatingScreen activeEvent={ev} patchEvent={() => {}} go={() => {}} showToast={showToast} /></MemoryRouter>,
   );
   const btn = [...container.querySelectorAll("button")].find(b => /הושבה אוטומטית/.test(b.textContent));
   expect(btn).toBeTruthy();
-  act(() => { btn.click(); });
+  await act(async () => { btn.click(); });
+  await act(async () => { await new Promise(r => setTimeout(r, 30)); });
   return showToast.mock.calls.map(c => c[0]).join(" | ");
 }
 
 describe("SeatingScreen — what the automatic run says when families are left", () => {
-  it("free seats that would hold them, scattered: says so, not 'add seats'", () => {
+  it("free seats that would hold them, scattered: says so, not 'add seats'", async () => {
     // 35 tables of 10, 82 families of 4: two per table = 70 placed, 70 seats
     // free in twos, 12 families (48 people) waiting.
-    const msg = run(event(35, 10, 82, 4));
+    const msg = await run(event(35, 10, 82, 4));
     expect(msg).toMatch(/12 לא נכנסו/);
     expect(msg).toMatch(/יש 70 מקומות פנויים, אבל מפוזרים/);
     expect(msg).not.toMatch(/חסרים/);
   });
 
-  it("a real shortage: says how many seats are missing", () => {
+  it("a real shortage: says how many seats are missing", async () => {
     // 5 × 10 for 20 families of 4: 10 placed (40), 10 seats free, 40 waiting.
-    const msg = run(event(5, 10, 20, 4));
+    const msg = await run(event(5, 10, 20, 4));
     expect(msg).toMatch(/חסרים עוד 30 מקומות/);
     expect(msg).not.toMatch(/מפוזרים/);
   });
@@ -62,7 +65,7 @@ describe("SeatingScreen — reserve tables (188)", () => {
     ev.tables.push({ id: "r1", name: "רזרבה 1", capacity: 10, reserve: true });
     return ev;
   };
-  const tick = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
+  const tick = () => act(async () => { await new Promise(r => setTimeout(r, 30)); });
 
   async function start(ev) {
     let state = ev;

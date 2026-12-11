@@ -13,7 +13,7 @@ vi.mock("../hooks/useAuth.js", () => ({
 }));
 const SeatingScreen = (await import("./SeatingScreen.jsx")).default;
 
-const tick = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
+const tick = () => act(async () => { await new Promise(r => setTimeout(r, 30)); });
 const button = (re) => [...document.body.querySelectorAll("button")].find(b => re.test(b.textContent));
 
 // 2 tables of 10 and a reserve of 10; five families of 10 → 2 seated, 3
