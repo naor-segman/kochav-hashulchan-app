@@ -408,8 +408,11 @@
 .swOver { background: var(--red); }
 
 .bigChart { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
-.bigRow { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; align-items: center; }
-.bigLabel { font-size: var(--step--1); font-weight: 600; color: var(--text2); white-space: nowrap; }
+/* 128px, not 96: "נרשמו בדף המתנה" is ~105px at this size and ran past its
+   column into the bar's gap on a desktop too (192 DP-20). It may wrap rather
+   than overflow if a font renders it wider. */
+.bigRow { display: grid; grid-template-columns: 128px 1fr auto; gap: 10px; align-items: center; }
+.bigLabel { font-size: var(--step--1); font-weight: 600; color: var(--text2); line-height: 1.25; }
 /* Money in vs money out. Green already carries "in" semantically; "out" is the
    neutral ink bar, not a second brand colour — the pair reads as one scale. */
 .bigTrack { height: 14px; background: var(--bg); border-radius: 0; overflow: hidden; }
@@ -434,7 +437,7 @@
     row-gap: 4px;
     column-gap: 8px;
   }
-  .bigLabel { grid-area: label; white-space: normal; }
+  .bigLabel { grid-area: label; }
   .bigVal   { grid-area: val; }
   .bigTrack { grid-area: track; }
 }
