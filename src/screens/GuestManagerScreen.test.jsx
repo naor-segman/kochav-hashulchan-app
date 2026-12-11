@@ -551,3 +551,23 @@ describe("GuestManagerScreen — importing a list that is partly in already (192
     expect(names()).toEqual(["דנה כהן"]);
   });
 });
+
+/* 192 — G-06. "220 סה״כ" when 476 people were invited: every pill counted
+ * rows, and a family of five counted as one. */
+describe("GuestManagerScreen — the header counts people (192)", () => {
+  it("leads with the people invited, gives the rows apart, and counts answers and seats in people", () => {
+    const guests = [
+      { id: "a", name: "משפחת כהן", side: "bride", group: "משפחה", count: 5, rsvp: "confirmed" },
+      { id: "b", name: "דנה", side: "groom", group: "חברים", count: 1, rsvp: "declined" },
+      { id: "c", name: "יוסי", side: "groom", group: "חברים", count: 2, rsvp: "pending" },
+    ];
+    renderGuests({ guests, seating: { a: "t1" }, tables: [{ id: "t1", name: "שולחן 1", capacity: 10 }] });
+    const pills = [...document.querySelector("[data-tour='guests.counts']").children].map(p => p.textContent.replace(/\s+/g, " ").trim());
+    expect(pills).toEqual(["8מוזמנים", "3רשומות", "5אישרו", "1סירבו", "5משובצים"]);
+    const strip = [...document.querySelectorAll("[class*=statChip]")]
+      .filter(el => el.className.split(/\s+/).some(c => /statChip$/.test(c)))
+      .map(el => el.textContent.replace(/\s+/g, " ").trim());
+    expect(strip[0]).toMatch(/^5 /);    // the bride's side: five people in one row
+    expect(strip[1]).toMatch(/^3 /);
+  });
+});

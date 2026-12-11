@@ -582,11 +582,17 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   };
 
   const groups     = Array.from(new Set(ev.guests.map(g => g.group))).sort();
-  const nBride     = ev.guests.filter(g => g.side === "bride").length;
-  const nGroom     = ev.guests.filter(g => g.side === "groom").length;
-  const nSeated    = ev.guests.filter(g => ev.seating[g.id]).length;
-  const nConfirmed = ev.guests.filter(g => g.rsvp === "confirmed").length;
-  const nDeclined  = ev.guests.filter(g => g.rsvp === "declined").length;
+  /* PEOPLE, not rows (192, G-06): a family of five is one row and five
+     people. The pills counted rows — "220 סה״כ" for 476 invited — and 476
+     appeared nowhere on the screen. The same rule as the hub's "מוזמנים" /
+     "אישרו הגעה" and the seating screen's seat count. */
+  const people     = (list) => list.reduce((s, g) => s + Math.max(1, Number(g.count) || 1), 0);
+  const nInvited   = people(ev.guests);
+  const nBride     = people(ev.guests.filter(g => g.side === "bride"));
+  const nGroom     = people(ev.guests.filter(g => g.side === "groom"));
+  const nSeated    = people(ev.guests.filter(g => ev.seating[g.id]));
+  const nConfirmed = people(ev.guests.filter(g => g.rsvp === "confirmed"));
+  const nDeclined  = people(ev.guests.filter(g => g.rsvp === "declined"));
   // MEALS, not rows: a row is a party, and a vegetarian family of four is four
   // vegetarian meals. And a guest who declined eats nothing. The chips counted
   // rows including declined ones, which is not a number a kitchen can use
@@ -671,7 +677,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
              breakdown moved to the quiet strip below the header: eleven equal
              boxes in five ink colours gave the eye nowhere to land. */
           <div className={base.pills} data-tour="guests.counts" data-tour-fit>
-            <StatPill n={ev.guests.length} label="סה״כ" primary />
+            <StatPill n={nInvited} label="מוזמנים" primary />
+            {nInvited !== ev.guests.length && <StatPill n={ev.guests.length} label="רשומות" />}
             {nConfirmed > 0 && <StatPill n={nConfirmed} label="אישרו" color="var(--green)" />}
             {nDeclined > 0 && <StatPill n={nDeclined} label="סירבו" color="var(--red)" />}
             {nSeated > 0 && <StatPill n={nSeated} label="משובצים" color="var(--green)" />}
