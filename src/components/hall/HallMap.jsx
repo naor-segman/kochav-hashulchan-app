@@ -26,8 +26,14 @@ import { isReserve } from "../../utils/tableOrder.js";
  */
 const MIN_TABLE_PX = 46;
 
-export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, flagged, fitHeight, canExpand = false, overview = false }) {
+export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, flagged, fitHeight, canExpand = false, overview = false }) {
   const frameRef = useRef(null);
+  const roomRef = useRef(null);
+  // 192 T-06: a table the map does not place yet (added from the tray, or on
+  // another device) is put on the map here — "מקמו", then a tap where it
+  // stands. It waited under the room with no way onto it but re-uploading the
+  // sketch, which lives only on the device that uploaded it.
+  const [placing, setPlacing] = useState(null);
   // 189 (owner 11.12): a tap on an empty spot of the room opens the whole hall
   // in one window, "כמו בחלון קובץ", and ✕ goes back to editing.
   const [whole, setWhole] = useState(false);
@@ -59,10 +65,14 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, flagged, 
     ...el, label: el.label || venueElement(el.kind)?.label || "אחר", icon: venueElement(el.kind)?.icon,
   })), tableBoxes, roomW, roomH);
 
-  const tableButton = (t, i, size, angle) => (
-    <button key={t.id} type="button" className={[styles.table, flagged?.has(t.id) ? styles.flag : ""].filter(Boolean).join(" ")}
-      aria-label={`${t.name}${isReserve(t) ? ", רזרבה" : ""}, ${seatedAt(t.id)} מתוך ${t.capacity}${flagged?.has(t.id) ? " — כדאי לבדוק" : ""} — לחצו לעריכה`}
-      onClick={() => onOpen(t.id)}>
+  // Without onOpen (the sketch tab's view of the hall) a table is a picture,
+  // not a button that promises "לחצו לעריכה" and does nothing.
+  const tableButton = (t, i, size, angle) => {
+    const name = `${t.name}${isReserve(t) ? ", רזרבה" : ""}, ${seatedAt(t.id)} מתוך ${t.capacity}${flagged?.has(t.id) ? " — כדאי לבדוק" : ""}`;
+    const Tag = onOpen ? "button" : "span";
+    return (
+    <Tag key={t.id} {...(onOpen ? { type: "button", onClick: () => onOpen(t.id), "aria-label": `${name} — לחצו לעריכה` } : { role: "img", "aria-label": name })}
+      className={[styles.table, flagged?.has(t.id) ? styles.flag : "", onOpen ? "" : styles.still].filter(Boolean).join(" ")}>
       <MapTable shape={t.shape} capacity={t.capacity} taken={seatedAt(t.id)} label={glyphLabel(t.name, i)}
         size={size} angle={angle} reserve={isReserve(t)} shortCount
         // The whole-hall window draws a dense room small: the "0/10" under each
@@ -70,14 +80,35 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, flagged, 
         // table's colour; a tap opens the table with its numbers.
         showCount={!overview} />
       {preferenceText(t, ev) && <span className={styles.prefer} title="העדפה להושבה">{preferenceText(t, ev)}</span>}
-    </button>
-  );
+    </Tag>
+    );
+  };
+
+  const placingTable = placing ? tables.find(t => t.id === placing) : null;
+  // While a table is being placed, a tap anywhere on the room puts it there —
+  // over a fixture too (captured before the fixture opens).
+  const placeAt = (e) => {
+    if (!placingTable || !roomRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = roomRef.current.getBoundingClientRect();
+    const clamp = (v) => Math.min(0.96, Math.max(0.04, v));
+    onPlace(placingTable.id, clamp((e.clientX - r.left) / r.width), clamp((e.clientY - r.top) / r.height));
+    setPlacing(null);
+  };
 
   return (
     <>
+      {placingTable && (
+        <p className={styles.placeHint} role="status">
+          <span>{`לחצו במפה איפה לשים את "${placingTable.name}"`}</span>
+          <button type="button" className={styles.placeCancel} onClick={() => setPlacing(null)}>ביטול</button>
+        </p>
+      )}
       <div className={styles.frame} ref={frameRef}>
-        <div className={[styles.room, canExpand ? styles.expandable : ""].filter(Boolean).join(" ")} role="group" aria-label="מפת האולם"
+        <div ref={roomRef} className={[styles.room, canExpand && !placingTable ? styles.expandable : "", placingTable ? styles.placingRoom : ""].filter(Boolean).join(" ")} role="group" aria-label="מפת האולם"
           style={{ width: roomW, aspectRatio: String(aspect) }}
+          onClickCapture={placingTable ? placeAt : undefined}
           // Only the floor itself — a table or a fixture keeps its own tap.
           onClick={canExpand ? (e => { if (e.target === e.currentTarget) setWhole(true); }) : undefined}>
           {elements.map((el, n) => <Fixture key={el.id} el={el} place={fixturePlaces[n]} onOpen={onOpenFixture} />)}
@@ -108,7 +139,14 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, flagged, 
         <div className={styles.waiting}>
           <p className={styles.waitingTitle}>עוד לא על המפה</p>
           <div className={styles.waitingRow}>
-            {unplaced.map(({ t, i }) => tableButton(t, i, 60, 0))}
+            {unplaced.map(({ t, i }) => onPlace ? (
+              <div key={t.id} className={styles.waitingItem}>
+                {tableButton(t, i, 60, 0)}
+                <button type="button" className={styles.placeBtn} aria-pressed={placing === t.id}
+                  aria-label={`מקמו את ${t.name} במפה`}
+                  onClick={() => setPlacing(p => (p === t.id ? null : t.id))}>מקמו</button>
+              </div>
+            ) : tableButton(t, i, 60, 0))}
           </div>
         </div>
       )}

@@ -25,6 +25,7 @@ import { VENUE_ELEMENTS, venueElement } from "../../data/constants.js";
 import MapTable from "./MapTable.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
 import VenueCanvas from "./VenueCanvas.jsx";
+import HallMap from "../hall/HallMap.jsx";
 import { arrangeGrid } from "./arrangeGrid.js";
 import { hallLayout } from "../hall/hallLayout.js";
 import { clampSize, sketchFit, SIZE_STEP } from "./chipSize.js";
@@ -640,6 +641,11 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
 
   // ── No image: show upload zone ────────────────────────────────────────────
 
+  const hallPlaced = aspectOf(floorPlan.aspect) !== null
+    && ev.tables.some(t => Number.isFinite(positions[t.id]?.x) && Number.isFinite(positions[t.id]?.y));
+  const placeTable = (id, x, y) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}),
+    tablePositions: { ...(e.floorPlan?.tablePositions || {}), [id]: { x, y } } } }));
+
   if (!hasImage) {
     return (
       <>
@@ -655,7 +661,20 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
             saw an empty feature. The tables, their shapes and their occupancy
             are already known; the room can be drawn from them. Uploading a real
             sketch still replaces this with the real thing. */}
-        <VenueCanvas tables={ev.tables} guests={ev.guests} seating={ev.seating} />
+        {/* 192 T-06: a hall that has its places (read off the venue's map, or
+            placed on a sketch on another device) is drawn as that hall — the
+            hall tab's own drawing. The invented grid drew a different room
+            (table 1 top-right instead of top-left, a "כניסה" that is not in
+            the data, no dance floor) beside a hall tab showing the real one.
+            The photo itself never leaves the device it was uploaded on. */}
+        {hallPlaced ? (
+          <>
+            <p className={styles.mapNote}>
+              זה האולם כפי שנשמר — כל שולחן במקומו. תמונת הסקיצה עצמה שמורה רק במכשיר שבו הועלתה; העלו אותה כאן כדי לערוך עליה.
+            </p>
+            <div className={styles.savedHall}><HallMap ev={ev} seatedAt={seatedAt} onPlace={placeTable} /></div>
+          </>
+        ) : <VenueCanvas tables={ev.tables} guests={ev.guests} seating={ev.seating} />}
         <UploadZone
           onClick={() => fileInputRef.current?.click()}
           onDrop={handleFile}

@@ -221,6 +221,43 @@ try {
       await ctx.close();
     });
   }
+  // ── T-06: no photo on this device — the sketch tab shows the saved hall;
+  //    a table added later is placed from the hall tab ──────────────────────
+  if (want("place")) for (const view of ["iphone", "desk"]) await section(`[${view}] place`, async () => {
+    const { ctx, p } = await open(b, base, view, { mutate: (s) => {
+      s.events[0].tables.push({ id: "e1-new", name: "שולחן 31", capacity: 10, shape: "round", type: "regular" });
+    } });
+    const placeBtn = p.getByRole("button", { name: "מקמו את שולחן 31 במפה" });
+    const hb = await hitBox(placeBtn);
+    check(`[${view}] place: 'מקמו' is a ≥44 target`, hb.h >= 44 && hb.w >= 44, hb);
+    await placeBtn.click();
+    const room = p.getByRole("group", { name: "מפת האולם" }).first();
+    await room.scrollIntoViewIfNeeded();
+    // A free spot on the floor, a little left of the middle of the third row.
+    const spot = await room.evaluate((r) => {
+      const q = r.getBoundingClientRect();
+      for (let fy = 0.62; fy < 0.8; fy += 0.02) for (let fx = 0.3; fx < 0.7; fx += 0.02) {
+        const x = q.left + q.width * fx, y = q.top + q.height * fy;
+        if (x > 0 && x < innerWidth && document.elementFromPoint(x, y) === r) return { x, y, fx, fy };
+      }
+      return null;
+    });
+    await p.mouse.click(spot.x, spot.y);
+    await p.waitForTimeout(700);
+    const pos = (await stored(p)).floorPlan.tablePositions["e1-new"];
+    check(`[${view}] place: the table is written where the room was tapped`, !!pos && Math.abs(pos.x - spot.fx) < 0.02 && Math.abs(pos.y - spot.fy) < 0.02, { pos, spot });
+    const drawn = await p.getByRole("button", { name: /^שולחן 31, / }).count();
+    check(`[${view}] place: it is drawn on the map, not under it`, drawn === 1 && (await p.getByText("עוד לא על המפה").count()) === 0, { drawn });
+    await tab(p, "סקיצת אולם");
+    const sk = await p.evaluate(() => ({ invented: document.body.innerText.includes("פריסה משוערת"),
+      room: !!document.querySelector('[role=group][aria-label="מפת האולם"]'),
+      note: document.body.innerText.includes("שמורה רק במכשיר שבו הועלתה") }));
+    check(`[${view}] place: the sketch tab draws the saved hall, with where its photo is`, !sk.invented && sk.room && sk.note, sk);
+    check(`[${view}] place: page does not scroll sideways`, (await sideways(p)) === 0, {});
+    await p.screenshot({ path: `${OUT}/saved-hall-${view}.png` });
+    check(`[${view}] place: no page errors`, p.errs.length === 0, p.errs);
+    await ctx.close();
+  });
 } finally {
   await b.close();
   await stop();

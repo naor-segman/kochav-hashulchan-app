@@ -255,3 +255,44 @@ describe("the list's edit row (192 T-14, T-01)", () => {
     expect(screen.queryByRole("form")).toBeNull();
   });
 });
+
+describe("a hall with its places and no photo on this device (192 T-06)", () => {
+  const mapped = () => ({
+    guests: guests(3),
+    tables: [T("t1", "שולחן 1"), T("t2", "שולחן 2"), T("t3", "שולחן 3")],
+    floorPlan: { aspect: 1.5, image: null,
+      tablePositions: { t1: { x: 0.2, y: 0.2, len: 0.08 }, t2: { x: 0.6, y: 0.2, len: 0.08 } },
+      elements: [{ id: "f1", kind: "dancefloor", x: 0.5, y: 0.7, len: 0.3, wid: 0.2 }] },
+  });
+  it("the sketch tab draws that hall, not an invented one, and says where the photo is", () => {
+    mount(mapped());
+    fireEvent.click(screen.getByRole("button", { name: /סקיצת אולם/ }));
+    expect(screen.queryByText(/פריסה משוערת/)).toBeNull();
+    const room = screen.getByRole("group", { name: "מפת האולם" });
+    expect(within(room).getByRole("img", { name: /^שולחן 1, / })).toBeTruthy();
+    expect(within(room).queryByText("כניסה")).toBeNull();
+    expect(screen.getByText(/שמורה רק במכשיר שבו הועלתה/)).toBeTruthy();
+    // A table here is a picture — it does not promise an edit it cannot open.
+    expect(screen.queryByRole("button", { name: /^שולחן 1, .*לחצו לעריכה/ })).toBeNull();
+  });
+  it("a table the map does not place yet is put on it from the hall tab: מקמו, then a tap", () => {
+    const state = mount(mapped());
+    const room = screen.getByRole("group", { name: "מפת האולם" });
+    room.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 200, right: 300, bottom: 200 });
+    fireEvent.click(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" }));
+    expect(screen.getByText(/לחצו במפה איפה לשים את "שולחן 3"/)).toBeTruthy();
+    fireEvent.click(room, { clientX: 150, clientY: 100 });
+    expect(state().floorPlan.tablePositions.t3).toEqual({ x: 0.5, y: 0.5 });
+    expect(screen.queryByText(/לחצו במפה איפה לשים/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "מקמו את שולחן 3 במפה" })).toBeNull();
+  });
+  it("a tap on a fixture while placing places the table, it does not open the fixture", () => {
+    const state = mount(mapped());
+    const room = screen.getByRole("group", { name: "מפת האולם" });
+    room.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 200, right: 300, bottom: 200 });
+    fireEvent.click(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" }));
+    fireEvent.click(screen.getByRole("button", { name: /רחבת ריקודים — לחצו לעריכה/ }), { clientX: 150, clientY: 140 });
+    expect(state().floorPlan.tablePositions.t3).toEqual({ x: 0.5, y: 0.7 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

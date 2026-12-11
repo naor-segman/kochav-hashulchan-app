@@ -33,6 +33,10 @@
   line-height: 1.5;
 }
 
+/* With no photo on this device, above the hall as it was saved (192 T-06). */
+.mapNote { margin: 0 0 10px; font-size: var(--step--2); color: var(--text2); line-height: 1.5; }
+.savedHall { margin-bottom: 12px; }
+
 /* ── Toolbar ─────────────────────────────────────────────────────────────── */
 .toolbar {
   display: flex;

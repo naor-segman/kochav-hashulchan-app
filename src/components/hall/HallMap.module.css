@@ -181,3 +181,47 @@
 .waiting { margin-top: 12px; }
 .waitingTitle { margin: 0 0 6px; font-size: var(--step--2); color: var(--muted); font-weight: 700; }
 .waitingRow { display: flex; flex-wrap: wrap; gap: 10px 8px; }
+
+/* ── 192 T-06: putting a waiting table on the map ─────────────────────── */
+.still { cursor: default; }
+.still:hover { border-color: transparent; }
+.waitingItem { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.placeBtn {
+  min-height: 44px;
+  min-width: 64px;
+  padding: 0 12px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--step--2);
+  font-weight: 800;
+  cursor: pointer;
+}
+.placeBtn[aria-pressed="true"] { background: var(--blush); border-color: var(--blush-line); }
+.placeBtn:focus-visible, .placeCancel:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.placeHint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  background: var(--blush);
+  border: 1px solid var(--blush-line);
+  color: var(--text);
+  font-size: var(--step--1);
+  font-weight: 700;
+}
+.placeCancel {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.placingRoom { cursor: crosshair; outline: 3px solid var(--accent-bg); }

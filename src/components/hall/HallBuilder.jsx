@@ -164,6 +164,10 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const open = tables.find(t => t.id === openId);
   // 187d — the hall's fixtures (dance floor, stage, an unnamed circle) open too.
   const openFixture = (ev.floorPlan?.elements || []).find(el => el.id === openFixtureId);
+  // A waiting table put on the map (192 T-06) — the same write the sketch's
+  // "click to place" makes.
+  const placeTable = (id, x, y) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}),
+    tablePositions: { ...(e.floorPlan?.tablePositions || {}), [id]: { x, y } } } }));
   const patchFixtures = (fn) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}), elements: fn(e.floorPlan?.elements || []) } }));
   // 158: once the venue's map gave the hall its proportions and at least one
   // table its place, the hall is drawn as that map — not as a grid.
@@ -193,7 +197,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           <HallDetect ev={ev} patchEvent={patchEvent} showToast={showToast} />
         </div>
         {tables.length === 0 && <p className={styles.emptyHall}>האולם ריק — הוסיפו שולחנות מהמגש למטה.</p>}
-        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} onOpenFixture={setOpenFixtureId} canExpand /> : (
+        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} onOpenFixture={setOpenFixtureId} onPlace={placeTable} canExpand /> : (
         <div className={styles.floor}>
           {tables.map((t, i) => (
             <button key={t.id} type="button" className={styles.table}
