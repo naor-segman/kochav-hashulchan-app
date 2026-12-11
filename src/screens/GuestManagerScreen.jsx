@@ -146,6 +146,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const [addWay, setAddWay]         = useState("manual"); // "manual" | "list" | "contacts"
   const showList                    = addWay === "list";
   const showContacts                = addWay === "contacts";   // 152
+  const contactsRef                 = useRef(null);
   const [listText, setListText]     = useState("");
   // null = still pasting. An array = the host is looking at what we understood.
   // Nothing reaches ev.guests while this is set.
@@ -810,13 +811,21 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                 existingGuests={ev.guests}
                 onChange={setReviewRows}
                 onConfirm={addFromList}
-                onCancel={() => setReviewRows(null)}
+                onCancel={() => {
+                  setReviewRows(null);
+                  // Back to the contacts picker — where they were (152).
+                  if (showContacts) setTimeout(() => contactsRef.current?.scrollIntoView?.({ block: "start" }), 0);
+                }}
                 disabled={atCap}
                 sideLabel={sideLabel}
                 note={reviewNote}
               />
-            ) : showContacts ? (
-              <>
+            ) : null}
+            {/* The picker stays MOUNTED under the review, only hidden: going
+                back from the review returns to the same card and the same
+                picks (owner 11.12 — "כשחזרתי הוא מחק את כל מה שעשיתי"). */}
+            {showContacts ? (
+              <div hidden={!!reviewRows} ref={contactsRef}>
                 {listAssign}
                 <ContactsPicker
                   existingGuests={ev.guests}
@@ -827,8 +836,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                     setReviewRows(buildImportRows(rows, ev.guests));
                   }}
                 />
-              </>
-            ) : (
+              </div>
+            ) : !reviewRows && (
             <>
             {/* 153 — a spreadsheet they already have, or our template. */}
             <div className={styles.sheetRow}>

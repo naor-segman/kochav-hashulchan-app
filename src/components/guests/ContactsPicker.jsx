@@ -278,7 +278,7 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
           <div
             key={current.id}
             ref={cardRef}
-            className={styles.card}
+            className={[styles.card, dx > 30 ? styles.cardYes : dx < -30 ? styles.cardNo : ""].filter(Boolean).join(" ")}
             style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 24}deg)` : undefined }}
             tabIndex={0}
             aria-label={`${current.name}. חץ ימינה — מוזמן, חץ שמאלה — לדלג`}
@@ -292,8 +292,10 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
             onPointerUp={onUp}
             onPointerCancel={onUp}
           >
-            {dx > 40 && <span className={[styles.stamp, styles.stampYes].join(" ")}>מוזמן</span>}
-            {dx < -40 && <span className={[styles.stamp, styles.stampNo].join(" ")}>דילוג</span>}
+            {/* The owner (11.12): the green and red have to stand out ON the
+                name — the whole card takes the colour, not a small tag. */}
+            {dx > 30 && <span className={[styles.stamp, styles.stampYes].join(" ")}>✓ מוזמן</span>}
+            {dx < -30 && <span className={[styles.stamp, styles.stampNo].join(" ")}>✕ דילוג</span>}
             <span className={styles.cardName}>{current.name}</span>
             {current.phones[0] && <bdi dir="ltr" className={styles.phone}>{current.phones[0]}</bdi>}
             {known(current) && <span className={styles.known}>כבר ברשימה</span>}

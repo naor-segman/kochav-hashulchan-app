@@ -107,10 +107,32 @@ try {
     const box = await card.boundingBox();
     await p.mouse.move(box.x + box.width / 2, box.y + 20);
     await p.mouse.down();
-    for (let i = 1; i <= 10; i++) await p.mouse.move(box.x + box.width / 2 + i * 14, box.y + 20);
+    // Mid-drag (owner 11.12: the colour has to stand out on the name).
+    const look = () => card.evaluate(el => ({
+      bg: getComputedStyle(el).backgroundColor,
+      name: getComputedStyle(el.querySelector('[class*="cardName"]')).color,
+      stamp: [...el.querySelectorAll('span')].find(s => /מוזמן|דילוג/.test(s.textContent))?.textContent || '',
+    }));
+    for (let i = 1; i <= 5; i++) await p.mouse.move(box.x + box.width / 2 + i * 14, box.y + 20);
+    const yes = await look();
+    ok(yes.bg === 'rgb(227, 244, 237)' && yes.name === 'rgb(11, 91, 63)' && yes.stamp === '✓ מוזמן',
+      'dragging right: the card goes green, the name green, "✓ מוזמן"', JSON.stringify(yes));
+    for (let i = 6; i <= 10; i++) await p.mouse.move(box.x + box.width / 2 + i * 14, box.y + 20);
     await p.mouse.up();
     await hasText(p, /2 מתוך 40/);
     ok(true, 'a drag to the right invites and moves on', first.split('.')[0]);
+    // Left a little and back: red while there, and no decision on release.
+    const box2 = await card.boundingBox();
+    await p.mouse.move(box2.x + box2.width / 2, box2.y + 20);
+    await p.mouse.down();
+    for (let i = 1; i <= 5; i++) await p.mouse.move(box2.x + box2.width / 2 - i * 14, box2.y + 20);
+    const no = await look();
+    ok(no.bg === 'rgb(252, 230, 214)' && no.name === 'rgb(173, 43, 39)' && no.stamp === '✕ דילוג',
+      'dragging left: the card goes red, the name red, "✕ דילוג"', JSON.stringify(no));
+    for (let i = 4; i >= 0; i--) await p.mouse.move(box2.x + box2.width / 2 - i * 14, box2.y + 20);
+    await p.mouse.up();
+    await p.waitForTimeout(200);
+    ok(/2 מתוך 40/.test(await p.evaluate(() => document.body.innerText)), 'let go near the middle: no decision');
     await card.focus();
     await p.keyboard.press('ArrowLeft');
     await hasText(p, /3 מתוך 40/);
@@ -123,6 +145,16 @@ try {
     await p.screenshot({ path: '/tmp/claude-0/s/094327049041/scratchpad/contacts-swipe.png' }).catch(() => {});
     const counter = await p.evaluate(() => [...document.querySelectorAll('span')].find(s => /^נבחרו/.test(s.textContent))?.textContent);
     ok(/^נבחרו 3 · 5 מקומות$/.test(counter || ''), 'the footer counts picks and seats', counter);
+
+    // To the review and back (owner 11.12: "כשחזרתי הוא מחק את כל מה שעשיתי").
+    await click(p, /המשך לבדיקה/);
+    await hasText(p, /הוסיפו \d+ אורחים/);
+    await click(p, /^חזרה לרשימה$/);
+    await hasText(p, /4 מתוך 40/);
+    const back = await p.evaluate(() => [...document.querySelectorAll('span')].find(s => /^נבחרו/.test(s.textContent))?.textContent);
+    ok(/^נבחרו 3 · 5 מקומות$/.test(back || ''), 'back from the review: the same card (4 of 40) and the same picks', back);
+    ok(await card.evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }),
+      'back from the review: the card is on screen');
 
     await click(p, /המשך לבדיקה/);
     await hasText(p, /הוסיפו \d+ אורחים/);
