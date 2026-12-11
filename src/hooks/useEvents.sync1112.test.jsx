@@ -18,6 +18,7 @@ vi.mock("../utils/cloudSync.js", async (orig) => {
   const actual = await orig();
   return { ...actual,
     fetchCloudEvents: vi.fn(async () => server.map(e => ({ ...e }))),
+    fetchCloudEvent: vi.fn(async (cloudId) => { const r = server.find(e => e.cloudId === cloudId); return r ? { ...r } : null; }),
     createCloudEvent: vi.fn(async (ev) => { server.push({ ...ev, cloudId: "c-" + ev.id, version: 1, syncedVersion: 1 }); return { cloudId: "c-" + ev.id, version: 1 }; }),
     updateCloudEvent: vi.fn(async (ev) => ev.syncedVersion + 1),
     deleteCloudEvent: vi.fn(async () => {}),
@@ -115,6 +116,44 @@ describe("failures are retried on their own (audit PWA-02, SY-03, SY-07)", () =>
     expect(cloud.updateCloudEvent).toHaveBeenCalledTimes(1);
     await act(async () => { window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(50); });
     expect(cloud.updateCloudEvent).toHaveBeenCalledTimes(2);
+    h.unmount();
+    vi.useRealTimers();
+  });
+});
+
+describe("a conflict reads one row, not the account (audit G1-09)", () => {
+  it("re-reads only the event that conflicted, merges, and pushes", async () => {
+    server = [{ ...ev("A", { venue: "v0" }), cloudId: "c-A", version: 1, syncedVersion: 1 },
+              { ...ev("B"), cloudId: "c-B", version: 1, syncedVersion: 1 }];
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    const before = cloud.fetchCloudEvents.mock.calls.length;
+    // The other device renamed A meanwhile.
+    server[0] = { ...server[0], name: "שם מהמחשב", version: 2, syncedVersion: 2, updatedAt: 5000 };
+    cloud.updateCloudEvent.mockRejectedValueOnce(new cloud.CloudConflictError("c-A"));
+    act(() => { h.result.current.patchEventById("A", { venue: "אולם" }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+    await settle();
+    expect(cloud.fetchCloudEvent).toHaveBeenCalledWith("c-A");
+    expect(cloud.fetchCloudEvents.mock.calls.length).toBe(before);
+    const a = h.result.current.events.find(e => e.id === "A");
+    expect([a.name, a.venue]).toEqual(["שם מהמחשב", "אולם"]);
+    expect(h.result.current.events.map(e => e.id).sort()).toEqual(["A", "B"]);
+    h.unmount();
+    vi.useRealTimers();
+  });
+});
+
+describe("the host is told what the merge did behind their back (audit SY-09, G1-08)", () => {
+  it("an event deleted on the other device: a sentence, not a silent jump to the start form", async () => {
+    server = [{ ...ev("A", { name: "החתונה של דנה" }), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    expect(h.result.current.syncNotice).toBeNull();
+    server = [];   // deleted on the computer
+    await act(async () => { await vi.advanceTimersByTimeAsync(25000); window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(50); });
+    expect(h.result.current.events).toEqual([]);
+    expect(h.result.current.syncNotice.text).toBe('האירוע "החתונה של דנה" נמחק במכשיר אחר.');
     h.unmount();
     vi.useRealTimers();
   });

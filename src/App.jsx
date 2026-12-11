@@ -248,7 +248,7 @@ export default function App() {
 
 function AppRoutes() {
   const { user, loading: authLoading }                                  = useAuth();
-  const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, eventsReady, cloudCapped,
+  const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncNotice, eventsReady, cloudCapped,
           loadFailed, retryLoad,
           guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user);
   // A signed-in device whose session is still being restored, or whose list
@@ -287,6 +287,12 @@ function AppRoutes() {
     }
     prevSyncRef.current = syncStatus;
   }, [syncStatus, syncNote, showToast]);
+
+  // What the merge did that the host would not otherwise see — an event or a
+  // guest deleted on another device (audit SY-09, G1-08).
+  useEffect(() => {
+    if (syncNotice?.text) showToast(syncNotice.text, "err");
+  }, [syncNotice, showToast]);
 
   // Full browser storage: nothing saved, or everything but the floor-plan
   // sketches (33b). See useStorageWarnings.
