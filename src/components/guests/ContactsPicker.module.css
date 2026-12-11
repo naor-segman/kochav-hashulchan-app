@@ -14,7 +14,8 @@
 
 .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .total { font-weight: 800; }
-.modeBtn { white-space: nowrap; }
+.modes { inline-size: 100%; }
+.modeBtn { white-space: nowrap; min-block-size: 44px; }
 
 /* ── list ─────────────────────────────────────────────────────────────── */
 .list {
@@ -70,6 +71,9 @@
 }
 .stepBtn:disabled { color: var(--muted); cursor: default; }
 .stepBtn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: -3px; }
+.stepWrap { display: inline-grid; justify-items: center; gap: 2px; }
+.stepCaption { font-size: var(--step--2); font-weight: 700; color: var(--text2); }
+.cardYes .stepCaption, .cardNo .stepCaption { color: var(--on-accent); }
 .stepVal { min-inline-size: 28px; text-align: center; font-weight: 800; }
 .companions { flex: 1 1 220px; min-inline-size: 0; }
 
@@ -88,8 +92,10 @@
   box-shadow: var(--shadow-md);
   touch-action: pan-y;
   user-select: none;
-  transition: transform 0.12s ease-out;
+  transition: transform 0.18s ease-out;
 }
+/* Under the finger: no transition, so the card does not lag behind it. */
+.dragging { transition: none; }
 .card:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 .cardName { font-size: var(--step-1); font-weight: 800; text-align: center; overflow-wrap: anywhere; }
 .card .companions { inline-size: 100%; flex: none; }
@@ -100,15 +106,16 @@
   font-weight: 800;
   padding: 4px 12px;
 }
-.stampYes { inset-inline-start: 10px; color: var(--on-accent); background: var(--green); }
-.stampNo { inset-inline-end: 10px; color: var(--on-accent); background: var(--red); }
+.stampYes { inset-inline-start: 10px; color: var(--green); background: var(--surface); }
+.stampNo { inset-inline-end: 10px; color: var(--red); background: var(--surface); }
 
 /* While dragged: the whole card, and the name on it, take the colour. */
-/* An inset ring rather than a thicker border, so the card does not jump. */
-.cardYes { border-color: var(--green); box-shadow: inset 0 0 0 2px var(--green), var(--shadow-md); background: var(--green-bg); }
-.cardYes .cardName { color: var(--green-dark); }
-.cardNo { border-color: var(--red); box-shadow: inset 0 0 0 2px var(--red), var(--shadow-md); background: var(--red-bg); }
-.cardNo .cardName { color: var(--red-text); }
+/* A solid fill from the first 24px of the drag, white text on it (owner 11.12:
+   the pale tint read as an unclear orange, seen only at the end). */
+.cardYes { border-color: var(--green-dark); background: var(--green); }
+.cardNo { border-color: var(--red); background: var(--red); }
+.cardYes .cardName, .cardYes .phone,
+.cardNo .cardName, .cardNo .phone { color: var(--on-accent); }
 .decide { display: flex; gap: 10px; }
 .skip { color: var(--text); }
 .hint { margin: 0; font-size: var(--step--1); color: var(--text2); text-align: center; }
@@ -147,3 +154,4 @@
 }
 /* The count on its own line, the two buttons together under it. */
 .count { flex: 1 1 100%; font-weight: 800; }
+.saved { flex: 1 1 100%; font-size: var(--step--1); color: var(--text2); }

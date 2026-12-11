@@ -19,7 +19,7 @@ async function upload(container, text = VCF) {
 }
 const btn = (re) => screen.getAllByRole("button").find(b => re.test(b.textContent));
 
-afterEach(() => { delete globalThis.navigator.contacts; });
+afterEach(() => { delete globalThis.navigator.contacts; localStorage.clear(); });
 
 describe("ContactsPicker", () => {
   it("before a file: upload is offered, the Android picker only where it exists", () => {
@@ -67,7 +67,7 @@ describe("ContactsPicker", () => {
     const onPicked = vi.fn();
     const { container } = render(<ContactsPicker onPicked={onPicked} onCancel={() => {}} />);
     await upload(container);
-    act(() => { btn(/^אחד-אחד$/).click(); });
+    act(() => { btn(/^לבחור בהחלקה$/).click(); });
     expect(screen.getByText("1 מתוך 3")).toBeTruthy();
     // אבי: 2 people, invite.
     act(() => { screen.getByRole("button", { name: "יותר" }).click(); });
@@ -106,5 +106,47 @@ describe("ContactsPicker", () => {
     const { container } = render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} />);
     await upload(container, "שם,טלפון\nדנה,050");
     expect(screen.getByRole("alert").textContent).toMatch(/לא מצאנו אנשי קשר/);
+  });
+
+  // Owner 11.12: "חשוב שזה ישמור את מה שהם עושים, כי למחוק את מה שעשו תמיד
+  // יש להם אופציה".
+  it("what was picked survives leaving and coming back — same card, same picks", async () => {
+    const first = render(<ContactsPicker draftKey="contactsDraft:event:e1" onPicked={() => {}} onCancel={() => {}} />);
+    await upload(first.container);
+    act(() => { btn(/^לבחור בהחלקה$/).click(); });
+    act(() => { screen.getByRole("button", { name: "יותר" }).click(); });
+    act(() => { btn(/^\s*מוזמן$/).click(); });
+    act(() => { btn(/לדלג/).click(); });
+    expect(screen.getByText("3 מתוך 3")).toBeTruthy();
+    first.unmount();
+
+    render(<ContactsPicker draftKey="contactsDraft:event:e1" onPicked={() => {}} onCancel={() => {}} />);
+    expect(screen.getByText("3 אנשי קשר")).toBeTruthy();
+    expect(screen.getByText("3 מתוך 3")).toBeTruthy();
+    expect(screen.getByText(/נבחרו 1 · 2 מקומות/)).toBeTruthy();
+    expect(screen.getByText(/הבחירה נשמרת במכשיר/)).toBeTruthy();
+  });
+
+  it("'להתחיל מחדש' asks first, then clears the saved picks", async () => {
+    const { container } = render(<ContactsPicker draftKey="contactsDraft:event:e1" onPicked={() => {}} onCancel={() => {}} />);
+    await upload(container);
+    act(() => { container.querySelectorAll('ul input[type="checkbox"]')[0].click(); });
+    expect(localStorage.getItem("contactsDraft:event:e1")).toMatch(/"picks":\{"c0"/);
+    await act(async () => { btn(/^להתחיל מחדש$/).click(); });
+    await act(async () => { btn(/^למחוק ולהתחיל מחדש$/).click(); });
+    expect(btn(/העלו קובץ אנשי קשר/)).toBeTruthy();
+    expect(localStorage.getItem("contactsDraft:event:e1")).toBeNull();
+  });
+
+  it("the count says what it counts: 'כמות מוזמנים', then 'סך הכל N אנשים'", async () => {
+    const { container } = render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} />);
+    await upload(container);
+    act(() => { container.querySelectorAll('ul input[type="checkbox"]')[0].click(); });
+    expect(screen.getByText("כמות מוזמנים")).toBeTruthy();
+    expect(screen.getByRole("group", { name: /^כמות מוזמנים — / })).toBeTruthy();
+    act(() => { screen.getByRole("button", { name: "יותר" }).click(); });
+    act(() => { screen.getByRole("button", { name: "יותר" }).click(); });
+    expect(screen.getByText("סך הכל 3 אנשים")).toBeTruthy();
+    expect(screen.queryByText("כמות מוזמנים")).toBeNull();
   });
 });

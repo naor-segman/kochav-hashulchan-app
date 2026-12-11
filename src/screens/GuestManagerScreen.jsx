@@ -14,6 +14,7 @@ import { buildImportRows, readyImportRows } from "../utils/importReview.js";
 import ImportReview from "../components/guests/ImportReview.jsx";
 import DuplicatesCard from "../components/guests/DuplicatesCard.jsx";
 import ContactsPicker from "../components/guests/ContactsPicker.jsx";
+import { hostDraftKey, clearContactsDraft } from "../utils/contactsDraft.js";
 import {
   emptyGuestForm, guestToForm, applyGuestForm, newGuestFromForm,
   companionsForCount, setCompanionAt, companionSlots,
@@ -457,6 +458,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     );
     setListText("");
     setReviewRows(null);
+    // Added — the contacts picks kept on the device are done with (152).
+    if (showContacts) clearContactsDraft(hostDraftKey(ev.id));
     setAddWay("manual");
     setTimeout(() => nameRef.current && nameRef.current.focus(), 50);
   };
@@ -828,6 +831,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               <div hidden={!!reviewRows} ref={contactsRef}>
                 {listAssign}
                 <ContactsPicker
+                  draftKey={hostDraftKey(ev.id)}
                   existingGuests={ev.guests}
                   onCancel={() => setAddWay("manual")}
                   onPicked={rows => {

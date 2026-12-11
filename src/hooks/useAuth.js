@@ -5,6 +5,7 @@ import {
 import { supabase } from "../lib/supabase.js";
 import { resetAnalytics } from "../lib/analytics.js";
 import { pruneCloudBackedEvents, userStorageKey } from "../utils/storage.js";
+import { clearHostContactsDrafts } from "../utils/contactsDraft.js";
 
 /** The service-worker cache that holds Supabase reads — see vite.config.js. */
 const SUPABASE_CACHE = "supabase-api";
@@ -143,6 +144,9 @@ export function AuthProvider({ children }) {
         try {
           pruneCloudBackedEvents(userStorageKey(prevUserIdRef.current));
         } catch { /* storage blocked — the session still ends */ }
+        // Contacts picked and not yet added (152) — a shared computer must
+        // not keep someone's address book after they sign out.
+        clearHostContactsDrafts();
         // The service worker keeps the account's Supabase reads for up to five
         // minutes (vite.config.js, cache "supabase-api"). On a shared or
         // borrowed device the next person could be served them — guest lists

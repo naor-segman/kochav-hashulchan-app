@@ -96,7 +96,7 @@ try {
     ok(await noHScroll(p), 'no sideways scroll at 390 (list, a row open)');
     await p.fill('input[aria-label="חיפוש באנשי הקשר"]', '');
 
-    await click(p, /^אחד-אחד$/);
+    await click(p, /^לבחור בהחלקה$/);
     await hasText(p, /1 מתוך 40/);
     // Card 1 (Latin-free Hebrew order): drag it right with a real pointer.
     const card = p.locator('[tabindex="0"][aria-label*="חץ ימינה"]');
@@ -110,13 +110,18 @@ try {
     // Mid-drag (owner 11.12: the colour has to stand out on the name).
     const look = () => card.evaluate(el => ({
       bg: getComputedStyle(el).backgroundColor,
+      // Owner 11.12 "די מקרטע" / blurred text: nothing animating under the
+      // finger, and a plain sideways move — no rotation.
+      transition: getComputedStyle(el).transitionDuration,
+      flat: (() => { const m = getComputedStyle(el).transform; if (m === 'none') return true; const v = m.match(/matrix\(([^)]+)\)/)?.[1].split(',').map(Number); return !!v && v[1] === 0 && v[2] === 0 && Number.isInteger(v[4]); })(),
       name: getComputedStyle(el.querySelector('[class*="cardName"]')).color,
       stamp: [...el.querySelectorAll('span')].find(s => /מוזמן|דילוג/.test(s.textContent))?.textContent || '',
     }));
     for (let i = 1; i <= 5; i++) await p.mouse.move(box.x + box.width / 2 + i * 14, box.y + 20);
     const yes = await look();
-    ok(yes.bg === 'rgb(227, 244, 237)' && yes.name === 'rgb(11, 91, 63)' && yes.stamp === '✓ מוזמן',
-      'dragging right: the card goes green, the name green, "✓ מוזמן"', JSON.stringify(yes));
+    ok(yes.bg === 'rgb(15, 115, 80)' && yes.name === 'rgb(255, 255, 255)' && yes.stamp === '✓ מוזמן',
+      'dragging right: the card fills green, the name white, "✓ מוזמן"', JSON.stringify(yes));
+    ok(yes.transition === '0s' && yes.flat, 'under the finger: no transition, no rotation, whole pixels', JSON.stringify(yes));
     for (let i = 6; i <= 10; i++) await p.mouse.move(box.x + box.width / 2 + i * 14, box.y + 20);
     await p.mouse.up();
     await hasText(p, /2 מתוך 40/);
@@ -125,11 +130,12 @@ try {
     const box2 = await card.boundingBox();
     await p.mouse.move(box2.x + box2.width / 2, box2.y + 20);
     await p.mouse.down();
-    for (let i = 1; i <= 5; i++) await p.mouse.move(box2.x + box2.width / 2 - i * 14, box2.y + 20);
+    // Only 28px: the colour shows from the start of the drag, not at the end.
+    for (let i = 1; i <= 2; i++) await p.mouse.move(box2.x + box2.width / 2 - i * 14, box2.y + 20);
     const no = await look();
-    ok(no.bg === 'rgb(252, 230, 214)' && no.name === 'rgb(173, 43, 39)' && no.stamp === '✕ דילוג',
-      'dragging left: the card goes red, the name red, "✕ דילוג"', JSON.stringify(no));
-    for (let i = 4; i >= 0; i--) await p.mouse.move(box2.x + box2.width / 2 - i * 14, box2.y + 20);
+    ok(no.bg === 'rgb(188, 47, 42)' && no.name === 'rgb(255, 255, 255)' && no.stamp === '✕ דילוג',
+      'dragging left 28px: the card already fills red, the name white, "✕ דילוג"', JSON.stringify(no));
+    for (let i = 1; i >= 0; i--) await p.mouse.move(box2.x + box2.width / 2 - i * 14, box2.y + 20);
     await p.mouse.up();
     await p.waitForTimeout(200);
     ok(/2 מתוך 40/.test(await p.evaluate(() => document.body.innerText)), 'let go near the middle: no decision');
@@ -156,6 +162,24 @@ try {
     ok(await card.evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }),
       'back from the review: the card is on screen');
 
+    // Saved on the device (owner 11.12: "חשוב שזה ישמור את מה שהם עושים").
+    const picksNow = () => p.evaluate(() => [...document.querySelectorAll('span')].find(s => /^נבחרו/.test(s.textContent))?.textContent);
+    await click(p, /פשוט להקליד בעצמכם/);
+    await click(p, /לבחור מאנשי הקשר בטלפון/);
+    await hasText(p, /4 מתוך 40/);
+    ok(/^נבחרו 3 · 5 מקומות$/.test(await picksNow() || ''), 'another way and back: the same card and picks');
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await hasText(p, /לבחור מאנשי הקשר בטלפון/, 30000);
+    await p.keyboard.press('Escape');
+    await click(p, /לבחור מאנשי הקשר בטלפון/);
+    await hasText(p, /4 מתוך 40/);
+    ok(/^נבחרו 3 · 5 מקומות$/.test(await picksNow() || ''), 'after a reload: the same card and picks');
+    await click(p, /^לבחור מרשימה$/);
+    await p.fill('input[aria-label="חיפוש באנשי הקשר"]', 'ישראל');
+    const caps = await p.evaluate(() => [...document.querySelectorAll('ul span')].map(s => s.textContent).filter(t => /סך הכל|כמות מוזמנים/.test(t)));
+    ok(caps.join('|') === 'סך הכל 3 אנשים', 'under ישראל\'s count (3): "סך הכל 3 אנשים"', caps.join('|'));
+    await p.fill('input[aria-label="חיפוש באנשי הקשר"]', '');
+
     await click(p, /המשך לבדיקה/);
     await hasText(p, /הוסיפו \d+ אורחים/);
     await click(p, /הוסיפו \d+ אורחים/);
@@ -167,6 +191,7 @@ try {
       'stored: count 3, the preferred phone, both companion names', JSON.stringify(isr));
     ok(isr && /035551234/.test(isr.notes || ''), 'stored: the second phone in the notes', isr?.notes);
     ok(st.guests.filter(g => g.id !== 'g0').every(g => g.side === 'bride' && g.rsvp === 'pending'), 'stored: the panel\'s side on every new guest');
+    ok(await p.evaluate(() => localStorage.getItem('contactsDraft:event:e1')) === null, 'added: the saved picks are cleared from the device');
 
     console.log('── host: the Android Contact Picker (simulated)');
     await p.addInitScript(() => {

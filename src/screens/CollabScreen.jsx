@@ -17,6 +17,7 @@ import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitl
 import { collabGroupOptions } from "../utils/guestRoutes.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 import ContactsPicker from "../components/guests/ContactsPicker.jsx";
+import { collabDraftKey, clearContactsDraft } from "../utils/contactsDraft.js";
 
 // DEV mock so the page can be designed without a live token.
 const MOCK = { cloudId: null, name: "חתונת נועה וטל", type: "חתונה", brideName: "נועה", groomName: "טל", coupleType: "bride-groom", sideLabels: null };
@@ -307,6 +308,7 @@ export default function CollabScreen() {
     }));
     fresh.forEach(r => editing.current.add(r.id));
     setRows(prev => [...fresh, ...prev]);
+    clearContactsDraft(collabDraftKey(token));
     setContactsOpen(false);
     if (!ev.cloudId) return;
     for (const row of fresh) {
@@ -400,6 +402,7 @@ export default function CollabScreen() {
                 </select>
               </div>
               <ContactsPicker
+                draftKey={collabDraftKey(token)}
                 existingGuests={rows.map(r => ({ name: (r.name || "").trim(), phone: r.phone }))}
                 continueLabel="הוסיפו לטבלה"
                 blocked={!mySide ? "בחרו למעלה מאיזה צד אתם." : !myGroup ? "בחרו למעלה קבוצה." : null}
