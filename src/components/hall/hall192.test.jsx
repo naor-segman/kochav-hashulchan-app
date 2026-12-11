@@ -57,3 +57,51 @@ describe("tray '−' and the venue's reserve (192 T-07)", () => {
     expect(within(sheet).getByRole("button", { name: "מלבן" }).getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+describe("the table's sheet (192 T-08, T-09)", () => {
+  const open = (name) => {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp("^" + name + ", ") }));
+    return screen.getByRole("dialog", { name });
+  };
+  it("'מלבן' makes it a knights' table, and back to 'עגול' makes it a regular one again", () => {
+    const state = mount({ guests: guests(3), tables: [T("t5", "שולחן 5")] });
+    const sheet = open("שולחן 5");
+    fireEvent.click(within(sheet).getByRole("button", { name: "מלבן" }));
+    expect(state().tables[0]).toMatchObject({ shape: "rect", type: "knight" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "עגול" }));
+    expect(state().tables[0]).toMatchObject({ shape: "round", type: "regular" });
+  });
+  it("a VIP table keeps its type when its shape changes", () => {
+    const state = mount({ guests: guests(3), tables: [T("t5", "שולחן 5", { type: "vip" })] });
+    const sheet = open("שולחן 5");
+    fireEvent.click(within(sheet).getByRole("button", { name: "מלבן" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "ריבוע" }));
+    expect(state().tables[0]).toMatchObject({ shape: "square", type: "vip" });
+  });
+  for (const how of ["סיימתי", "סגירה", "Escape"]) {
+    it(`a taken name does not close the sheet on ${how} — the error stays and the field has focus`, () => {
+      const state = mount({ guests: guests(3), tables: [T("t5", "שולחן 5"), T("t6", "שולחן 6")] });
+      const sheet = open("שולחן 5");
+      const name = within(sheet).getByLabelText("שם השולחן");
+      fireEvent.change(name, { target: { value: "שולחן 6" } });
+      if (how === "Escape") fireEvent(sheet, new Event("cancel", { cancelable: true }));
+      else fireEvent.click(within(sheet).getByRole("button", { name: how }));
+      expect(screen.getByRole("dialog", { name: "שולחן 5" })).toBeTruthy();
+      expect(within(sheet).getByRole("alert").textContent).toContain("כבר יש שולחן בשם \"שולחן 6\"");
+      expect(document.activeElement).toBe(name);
+      expect(state().tables[0].name).toBe("שולחן 5");
+      // Fixed, it closes and the name is saved.
+      fireEvent.change(name, { target: { value: "הורי החתן" } });
+      fireEvent.click(within(sheet).getByRole("button", { name: "סיימתי" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(state().tables[0].name).toBe("הורי החתן");
+    });
+  }
+  it("an emptied name does not close on ✕ either", () => {
+    mount({ guests: guests(3), tables: [T("t5", "שולחן 5")] });
+    const sheet = open("שולחן 5");
+    fireEvent.change(within(sheet).getByLabelText("שם השולחן"), { target: { value: "  " } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "סגירה" }));
+    expect(within(sheet).getByRole("alert").textContent).toContain("לא יכול להיות ריק");
+  });
+});
