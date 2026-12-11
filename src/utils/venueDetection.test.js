@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from "vitest";
-import { applyDetection, requestDetection, detectionSummary } from "./venueDetection.js";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { applyDetection, requestDetection, detectionSummary,
+  DETECT_OFFLINE, DETECT_FAILED, DETECT_SIGNED_OUT, DETECT_TOO_LARGE, DETECT_BAD_TYPE } from "./venueDetection.js";
 
 /* 158 — one way to turn a venue map's detection into tables, shared by the
  * hall's upload and the sketch editor. */
@@ -100,6 +101,39 @@ describe("requestDetection", () => {
   it("the rate limit is a warning, read from the body of a 429", async () => {
     const error = { message: "non-2xx", context: { status: 429, json: async () => ({ error: "rate_limited", note: "יותר מדי" }) } };
     expect(await requestDetection(sb({ data: null, error }), IMG, null, EV)).toMatchObject({ ok: false, level: "warn", message: "יותר מדי" });
+  });
+
+  // 192 T-11 — the host never reads the transport's English or the server's raw
+  // error string; the function's own Hebrew note still comes through.
+  describe("failures are said in Hebrew (192 T-11)", () => {
+    const quiet = () => vi.spyOn(console, "warn").mockImplementation(() => {});
+    afterEach(() => vi.restoreAllMocks());
+    it("the function could not be reached: 'no connection', not 'Failed to send a request'", async () => {
+      quiet();
+      const error = Object.assign(new Error("Failed to send a request to the Edge Function"), { name: "FunctionsFetchError", context: {} });
+      const r = await requestDetection(sb({ data: null, error }), IMG, null, EV);
+      expect(r).toEqual({ ok: false, level: "err", message: DETECT_OFFLINE });
+      const thrown = { functions: { invoke: vi.fn(async () => { throw new TypeError("Failed to fetch"); }) } };
+      expect((await requestDetection(thrown, IMG, null, EV)).message).toBe(DETECT_OFFLINE);
+    });
+    it("a 500 with a bare English error: a Hebrew 'try again later', never 'boom'", async () => {
+      quiet();
+      const error = { message: "Edge Function returned a non-2xx status code", context: { status: 500, json: async () => ({ error: "boom" }) } };
+      const r = await requestDetection(sb({ data: null, error }), IMG, null, EV);
+      expect(r).toEqual({ ok: false, level: "err", message: DETECT_FAILED });
+      expect(r.message).not.toMatch(/[A-Za-z]/);
+    });
+    it("401, 413 and an unsupported type each say what to do", async () => {
+      quiet();
+      const at = (status, body) => requestDetection(sb({ data: null, error: { message: "x", context: { status, json: async () => body } } }), IMG, null, EV);
+      expect((await at(401, { error: "Unauthorized" })).message).toBe(DETECT_SIGNED_OUT);
+      expect((await at(413, { error: "image too large" })).message).toBe(DETECT_TOO_LARGE);
+      expect((await at(400, { error: "Unsupported MIME type: image/heic" })).message).toBe(DETECT_BAD_TYPE);
+    });
+    it("the function's own Hebrew note is kept as it is", async () => {
+      const error = { message: "x", context: { status: 502, json: async () => ({ error: "model_unavailable", note: "הזיהוי האוטומטי לא זמין כרגע. נסו שוב בעוד כמה דקות." }) } };
+      expect((await requestDetection(sb({ data: null, error }), IMG, null, EV)).message).toBe("הזיהוי האוטומטי לא זמין כרגע. נסו שוב בעוד כמה דקות.");
+    });
   });
 
   it("a thrown transport error becomes a message, not an exception", async () => {
