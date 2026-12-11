@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect, useRef, useMemo, useCallback, memo, Fragment } from "react";
+import { useState, useLayoutEffect, useRef, useMemo, useCallback, useDeferredValue, memo, Fragment } from "react";
 import { messageSignature } from "../data/company.js";
 import { renderTemplate, whatsappLink, linkForStage } from "../data/messageSequence.js";
 import { useShareGate } from "../components/share/useShareGate.jsx";
@@ -246,7 +246,9 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
      opened the keyboard — before the host had chosen anything. The field is
      focused when the host picks "פשוט להקליד בעצמכם", and after each save. */
 
-  const sideLabel = s => getSideLabel(ev, s);
+  // Stable per event, so the memoised duplicates card is not redrawn by a
+  // keystroke in the search box (192, P-05).
+  const sideLabel = useCallback(s => getSideLabel(ev, s), [ev]);
 
   // The two places a host can type a guest — the add card at the top, and the
   // edit form under a row — both validate in GuestForm and land here.
@@ -547,26 +549,35 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     }));
   });
 
-  const searchHit = guestSearch(filter.search);
-  const matchesFilter = (g) => {
-    if (filter.side !== "all" && g.side !== filter.side) return false;
-    if (filter.group !== "all" && g.group !== filter.group) return false;
-    if (filter.rsvp !== "all" && (g.rsvp || "pending") !== filter.rsvp) return false;
-    if (searchHit && !searchHit(g)) return false;
-    return true;
-  };
-  // What the filter picked — the bulk actions act on exactly these.
-  const matching = ev.guests.filter(matchesFilter);
-  // What is drawn: the same, plus the guest being edited even when the edit
-  // takes them out of the filter — the form is under their row — in the
-  // order the host picked.
-  const shownRows = editId && !matching.some(g => g.id === editId)
-    ? ev.guests.filter(g => g.id === editId || matchesFilter(g))
-    : matching;
-  const visible = sort === "added" ? shownRows
-    : sort === "newest" ? shownRows.slice().reverse()
-    : sort === "name" ? shownRows.slice().sort(byName)
-    : shownRows.filter(g => !ev.seating[g.id]).concat(shownRows.filter(g => ev.seating[g.id]));
+  /* The filtered, sorted list — computed once per change, not on every
+     render (192, P-05), and the search read a beat behind the typing: with
+     1,000 guests at 4x CPU a keystroke in the box took 250–900ms, because
+     each letter refiltered and redrew the list before the next could land. */
+  const search = useDeferredValue(filter.search);
+  const { matchesFilter, matching, visible } = useMemo(() => {
+    const hit = guestSearch(search);
+    const matchesFilter = (g) => {
+      if (filter.side !== "all" && g.side !== filter.side) return false;
+      if (filter.group !== "all" && g.group !== filter.group) return false;
+      if (filter.rsvp !== "all" && (g.rsvp || "pending") !== filter.rsvp) return false;
+      if (hit && !hit(g)) return false;
+      return true;
+    };
+    // What the filter picked — the bulk actions act on exactly these.
+    const matching = ev.guests.filter(matchesFilter);
+    // What is drawn: the same, plus the guest being edited even when the edit
+    // takes them out of the filter — the form is under their row — in the
+    // order the host picked.
+    const shownRows = editId && !matching.some(g => g.id === editId)
+      ? ev.guests.filter(g => g.id === editId || matchesFilter(g))
+      : matching;
+    const seated = ev.seating || {};
+    const visible = sort === "added" ? shownRows
+      : sort === "newest" ? shownRows.slice().reverse()
+      : sort === "name" ? shownRows.slice().sort(byName)
+      : shownRows.filter(g => !seated[g.id]).concat(shownRows.filter(g => seated[g.id]));
+    return { matchesFilter, matching, visible };
+  }, [ev.guests, ev.seating, filter.side, filter.group, filter.rsvp, search, sort, editId]);
   const filtersSet = (filter.side !== "all") + (filter.group !== "all") + (filter.rsvp !== "all") + (sort !== "added");
 
   const bulkSetRsvp = async (rsvpValue) => {
@@ -690,7 +701,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const onRowWa     = useCallback((g) => rowActions.current.wa(g), []);
   const onRowEdit   = useCallback((g) => rowActions.current.edit(g), []);
   const onRowDelete = useCallback((id, name) => rowActions.current.del(id, name), []);
-  const isFiltered = filter.side !== "all" || filter.group !== "all" || filter.rsvp !== "all" || !!searchHit;
+  const isFiltered = filter.side !== "all" || filter.group !== "all" || filter.rsvp !== "all" || filter.search.trim() !== "";
 
   // The side and group every pasted / picked name gets — shared by the paste
   // panel and the contacts panel (152).

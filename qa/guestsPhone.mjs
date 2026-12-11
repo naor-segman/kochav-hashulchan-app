@@ -330,6 +330,25 @@ async function longNames(browser, base) {
   await p.context().close();
 }
 
+// A folded duplicates card draws nothing (P-05): with 1,000 guests it held
+// all 692 pairs, 9,255 elements, redrawn on every keystroke.
+async function dupsFolded(browser, base) {
+  console.log('[phone] a folded duplicates card');
+  const ev = JSON.parse(STATE);
+  const g = ev.events[0].guests;
+  for (let i = 0; i < 120; i++) g.push({ ...g[i], id: 'dup' + i });   // 120 pairs by name
+  const p = await open(browser, 'phone', base, JSON.stringify(ev));
+  const r = await p.evaluate(() => {
+    const d = document.querySelector('[data-tour="guests.dups"]');
+    return { text: d.querySelector('summary').textContent, folded: d.querySelectorAll('*').length };
+  });
+  ok(/\(120\)/.test(r.text) && r.folded <= 10, 'folded, it holds only its summary', `${r.folded} elements for ${r.text.trim()}`);
+  await p.locator('[data-tour="guests.dups"] summary').click();
+  const opened = await p.evaluate(() => document.querySelectorAll('[data-tour="guests.dups"] li').length);
+  ok(opened === 30, 'opened, it shows the first 30 pairs', `${opened}`);
+  await p.context().close();
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
@@ -351,6 +370,7 @@ try {
     await p.context().close();
   }
   await longNames(browser, base);
+  await dupsFolded(browser, base);
 } finally {
   await browser.close();
   await stop();
