@@ -182,8 +182,7 @@ try {
       const hit = await hitBox(p, 'main [role="status"] button');
       check(`[${view}] door: un-mark shows 'בוטלה ההגעה … החזירו'`, !!strip, strip);
       check(`[${view}] door: 'החזירו' is at least 44x44`, hit && hit.w >= 44 && hit.h >= 44, hit);
-      await p.locator('main [role="status"] button').click();
-      await sleep(300);
+      if (strip) { await p.locator('main [role="status"] button').click(); await sleep(300); }
       const pressed = await btn.getAttribute("aria-pressed");
       check(`[${view}] door: 'החזירו' puts the row back`, pressed === "true", pressed);
       await c.close();
@@ -209,6 +208,53 @@ try {
         });
         check(`[${view}] walk-in: 'הוסיפו וסמנו כהגיעו' fully on screen at height ${h}`, m.bottom <= m.vh && m.top >= 0 && m.hits, m);
       }
+      await c.close();
+    }
+
+    // ── Messages (DP-04, DP-05) ──
+    {
+      const c = await ctxFor(browser, view);
+      const p = await c.newPage();
+      await p.goto(base + "/events/e1/messages");
+      await p.waitForSelector('[data-tour="messages.guests"]');
+      // Two guests whose WhatsApp was "opened": their rows ask "נשלח? כן / לא".
+      await p.evaluate(() => {
+        const ids = [...JSON.parse(localStorage.getItem("kochav_hashulchan_v1")).events.find(e => e.id === "e1").guests]
+          .filter(g => g.phone && g.rsvp !== "declined").slice(0, 2).map(g => g.id);
+        sessionStorage.setItem("kh_msg_opened:e1", JSON.stringify({ invitation: Object.fromEntries(ids.map(id => [id, Date.now()])) }));
+      });
+      await p.reload();
+      await p.waitForSelector("[data-ask-sent]");
+      await sleep(300);
+      const yes = await hitBox(p, "[data-ask-sent]");
+      const geo = await p.evaluate(() => {
+        const y = document.querySelector("[data-ask-sent]");
+        const n = y.nextElementSibling;
+        const a = y.getBoundingClientRect(), b = n.getBoundingClientRect();
+        return { gap: Math.round(Math.max(a.left - b.right, b.left - a.right)) };
+      });
+      const no = await p.evaluate(() => {
+        const n = document.querySelector("[data-ask-sent]").nextElementSibling;
+        n.setAttribute("data-probe-no", "");
+        return true;
+      }) && await hitBox(p, "[data-probe-no]");
+      if (view === "phone") {
+        check(`[${view}] messages: 'כן' is at least 44x44`, yes.w >= 44 && yes.h >= 44, yes);
+        check(`[${view}] messages: 'לא' is at least 44x44`, no.w >= 44 && no.h >= 44, no);
+        check(`[${view}] messages: 'כן' and 'לא' are at least 10px apart`, geo.gap >= 10, geo);
+      }
+      const list = await p.evaluate(() => {
+        const l = document.querySelector('[data-tour="messages.guests"]');
+        const cs = getComputedStyle(l);
+        return { overflowY: cs.overflowY, maxHeight: cs.maxHeight, inner: l.scrollHeight > l.clientHeight + 1 };
+      });
+      check(`[${view}] messages: the guest list is not a scroll box of its own`, list.overflowY === "visible" && list.maxHeight === "none" && !list.inner, list);
+      const tools = await p.evaluate(() => ({
+        search: !!document.querySelector('input[aria-label="חיפוש אורח ברשימת השליחה"]'),
+        phone: !!document.querySelector('[data-tour="messages.guests"] [dir="ltr"]'),
+      }));
+      check(`[${view}] messages: a long stage has a search box and shows phones`, tools.search && tools.phone, tools);
+      check(`[${view}] messages: no sideways scroll`, (await sideways(p)) === 0);
       await c.close();
     }
 
@@ -260,12 +306,13 @@ try {
       });
       check(`[${view}] costs: amount placeholder ≥ 4.5:1 on its ground`, ph.ratio >= 4.5, ph);
 
-      await p.getByRole("button", { name: "הסירו את אולם" }).click();
+      const del = p.getByRole("button", { name: "הסירו את אולם" });
+      if (await del.count()) await del.click();
+      else await p.getByRole("button", { name: "הסירו" }).first().click();   // the name it had before 192 AV-04
       await sleep(200);
       const dlg = await p.evaluate(() => document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent || null);
       check(`[${view}] costs: removing a row with money asks first`, !!dlg && dlg.includes("אולם"), dlg);
-      await p.getByRole("button", { name: "ביטול" }).click();
-      await sleep(300);
+      if (dlg) { await p.getByRole("button", { name: "ביטול" }).click(); await sleep(300); }
       const stored = await p.evaluate(() => JSON.parse(localStorage.getItem("kochav_hashulchan_v1")).events.find(e => e.id === "e1").costs.categories.map(c => c.name));
       check(`[${view}] costs: cancel keeps the row`, stored.includes("אולם"), stored);
       check(`[${view}] costs: no sideways scroll`, (await sideways(p)) === 0);
