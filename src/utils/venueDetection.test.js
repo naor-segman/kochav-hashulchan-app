@@ -134,3 +134,18 @@ describe("requestDetection", () => {
     expect(client.functions.invoke).not.toHaveBeenCalled();
   });
 });
+
+// Owner 11.12 — tables in number order, reserve tables flagged (187a).
+describe("applyDetection — order and reserve", () => {
+  it("the new tables come out in number order, the venue's (R) flagged as reserve", () => {
+    const det = { tables: ["7", "6", "(R)2", "(R)1", "3", "10", "28(R)"].map((label, i) => ({ label, seats: 12, shape: "rect", x: 10 + i, y: 10 })) };
+    const out = applyDetection({ tables: [], floorPlan: {} }, det, { replace: true });
+    expect(out.tables.map(t => t.name)).toEqual(["רזרבה 1", "רזרבה 2", "שולחן 3", "שולחן 6", "שולחן 7", "שולחן 10", "רזרבה 28"]);
+    expect(out.tables.filter(t => t.reserve).map(t => t.name)).toEqual(["רזרבה 1", "רזרבה 2", "רזרבה 28"]);
+  });
+  it("the host's switch wins over the label", () => {
+    const det = { tables: [{ label: "(R)1", reserve: false, seats: 8, x: 1, y: 1 }, { label: "5", reserve: true, seats: 8, x: 2, y: 2 }] };
+    const out = applyDetection({ tables: [], floorPlan: {} }, det, { replace: true });
+    expect(out.tables.map(t => [t.name, !!t.reserve])).toEqual([["רזרבה 1", false], ["שולחן 5", true]]);
+  });
+});

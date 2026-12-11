@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import MapTable from "../floorplan/MapTable.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
 import { TABLE_SHAPES } from "../../data/constants.js";
+import { isReserve } from "../../utils/tableOrder.js";
 import base from "../../styles/screenBase.module.css";
 import styles from "./TableSheet.module.css";
 
@@ -42,7 +43,7 @@ export default function TableSheet({ table, index, ev, seated, patchEvent, onDel
       onCancel={e => { e.preventDefault(); close(); }}
       onClick={e => { if (e.target === ref.current) close(); }}>
       <div className={styles.head}>
-        <MapTable shape={table.shape} capacity={table.capacity} taken={seated} label={glyphLabel(table.name, index)} size={64} />
+        <MapTable shape={table.shape} capacity={table.capacity} taken={seated} label={glyphLabel(table.name, index)} size={64} reserve={isReserve(table)} />
         <div className={styles.headText}>
           <h2 className={styles.title}>{table.name}</h2>
           <p className={styles.sub}>{seated > 0 ? `יושבים בו ${seated} מתוך ${table.capacity}` : `${table.capacity} מקומות, עוד אף אחד לא יושב`}</p>
@@ -79,6 +80,12 @@ export default function TableSheet({ table, index, ev, seated, patchEvent, onDel
             </button>
           ))}
         </div>
+
+        {/* 187a — the venue's spare table, kept for whoever is added late. */}
+        <label className={styles.reserveRow}>
+          <input type="checkbox" checked={isReserve(table)} onChange={e => set({ reserve: e.target.checked })} />
+          <span>שולחן רזרבה<small> — האולם שומר אותו בצד למי שמתווסף ברגע האחרון</small></span>
+        </label>
 
         {children}
 

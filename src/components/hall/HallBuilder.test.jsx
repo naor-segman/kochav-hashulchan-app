@@ -166,7 +166,7 @@ describe("the hall drawn as the venue's map (158)", () => {
   it("draws the placed tables and the fixtures in the room, the rest under it", () => {
     mount({ tables, floorPlan });
     const room = screen.getByRole("group", { name: "מפת האולם" });
-    const inRoom = within(room).getAllByRole("button").map(b => b.getAttribute("aria-label"));
+    const inRoom = within(room).getAllByRole("button", { name: /מתוך/ }).map(b => b.getAttribute("aria-label"));
     expect(inRoom.length).toBe(2);
     expect(inRoom[0]).toMatch(/^שולחן 7,/);
     expect(within(room).getByText("רחבת ריקודים")).toBeTruthy();
@@ -179,8 +179,20 @@ describe("the hall drawn as the venue's map (158)", () => {
 
   it("a table on the map opens its sheet like any other", () => {
     mount({ tables, floorPlan });
-    fireEvent.click(within(screen.getByRole("group", { name: "מפת האולם" })).getAllByRole("button")[1]);
+    fireEvent.click(within(screen.getByRole("group", { name: "מפת האולם" })).getAllByRole("button", { name: /מתוך/ })[1]);
     expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  // 187d (owner 11.12) — a fixture opens like a table: its name, what it is,
+  // and deleting it, written to the hall's own elements.
+  it("a fixture on the map opens, and its name and kind are written to the hall", () => {
+    const get = mount({ tables, floorPlan });
+    fireEvent.click(screen.getByRole("button", { name: /^פסנתר — לחצו לעריכה/ }));
+    const dlg = screen.getByRole("dialog", { name: "פסנתר" });
+    fireEvent.click(within(dlg).getByRole("button", { name: "בר" }));
+    expect(get().floorPlan.elements.find(el => el.id === "el2")).toMatchObject({ kind: "bar", label: "פסנתר" });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "פסנתר" })).getByRole("button", { name: "מחקו מהמפה" }));
+    expect(get().floorPlan.elements.map(el => el.id)).toEqual(["el1"]);
   });
 
   it("without the map's proportions it stays the grid it was", () => {
@@ -191,7 +203,7 @@ describe("the hall drawn as the venue's map (158)", () => {
 
   it("the long table is drawn turned, its number upright", () => {
     mount({ tables, floorPlan });
-    const btn = within(screen.getByRole("group", { name: "מפת האולם" })).getAllByRole("button")[0];
+    const btn = within(screen.getByRole("group", { name: "מפת האולם" })).getAllByRole("button", { name: /^שולחן 7/ })[0];
     expect(btn.querySelector("svg g")?.getAttribute("transform")).toBe("rotate(90 60 60)");
     expect(btn.querySelector("svg text").closest("g")).toBeNull();
   });

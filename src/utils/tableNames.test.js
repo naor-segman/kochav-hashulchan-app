@@ -85,8 +85,14 @@ describe("nextTableNames — a new prefix on a busy event", () => {
 
 describe("detectedTableNames (158 — the venue's own numbering)", () => {
   it("a printed number becomes 'שולחן N'; any other label is kept as written", () => {
-    expect(detectedTableNames([], ["7", "12", "רזרבה 2", "(R)1"]))
-      .toEqual(["שולחן 7", "שולחן 12", "רזרבה 2", "(R)1"]);
+    expect(detectedTableNames([], ["7", "12", "רזרבה 2", "אבירים"]))
+      .toEqual(["שולחן 7", "שולחן 12", "רזרבה 2", "אבירים"]);
+  });
+  // 187a (owner 11.12): the venue's "(R)" is a reserve table — said in Hebrew,
+  // with its number, whichever side of the number the R was printed on.
+  it("the venue's reserve mark becomes 'רזרבה N'", () => {
+    expect(detectedTableNames([], ["(R)1", "2(R)", "R3", "28R", "R"]))
+      .toEqual(["רזרבה 1", "רזרבה 2", "רזרבה 3", "רזרבה 28", "רזרבה"]);
   });
   it("tables with no label are numbered after the map's own numbers", () => {
     expect(detectedTableNames([], ["3", null, "5", null])).toEqual(["שולחן 3", "שולחן 6", "שולחן 5", "שולחן 7"]);

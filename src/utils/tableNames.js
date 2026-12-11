@@ -1,3 +1,5 @@
+import { isReserveLabel, tableNumber } from "./tableOrder.js";
+
 /**
  * Fresh table names that cannot collide with the ones already in the event.
  *
@@ -56,6 +58,8 @@ export function nextTableNames(existing, count, prefix = "שולחן") {
  * "table 7" (owner 9.12: "המספור… זהה למפה של האולם").
  *
  *   "7"        → "שולחן 7"      a bare number is a table number
+ *   "(R)2", "2R", "R2" → "רזרבה 2"   the venue's reserve mark, in Hebrew (187a);
+ *                                    the table is flagged `reserve` by applyDetection
  *   "רזרבה 2"  → "רזרבה 2"      anything else is the venue's own name for it
  *   null       → the next free "שולחן N"
  *
@@ -73,7 +77,10 @@ export function detectedTableNames(existing, labels) {
   const named = list.map(l => {
     const t = typeof l === "string" ? l.trim() : "";
     if (!t) return null;
-    const name = /^\d+$/.test(t) ? `שולחן ${Number(t)}` : t;
+    const num = tableNumber(t);
+    const name = /^\d+$/.test(t) ? `שולחן ${Number(t)}`
+      : isReserveLabel(t) ? (num !== null ? `רזרבה ${num}` : "רזרבה")
+      : t;
     if (taken.has(name)) return null;
     taken.add(name);
     return name;

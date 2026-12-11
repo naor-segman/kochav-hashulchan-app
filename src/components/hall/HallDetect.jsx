@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../ui/Icon.jsx";
 import HallMap from "./HallMap.jsx";
 import TableSheet from "./TableSheet.jsx";
+import FixtureSheet from "./FixtureSheet.jsx";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase.js";
 import { usePlan } from "../../hooks/usePlan.js";
 import { canUseAI } from "../../utils/featureGates.js";
@@ -32,6 +33,7 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
   const [det, setDet] = useState(null);
   const [replace, setReplace] = useState(true);
   const [openId, setOpenId] = useState(null);
+  const [openFixtureId, setOpenFixtureId] = useState(null);
 
   const hadTables = (ev.tables || []).length > 0;
   // The whole hall at a glance, with the answer buttons still on screen.
@@ -90,7 +92,7 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
     setPhase("review");
   };
 
-  const close = () => { setPhase("idle"); setDet(null); setOpenId(null); };
+  const close = () => { setPhase("idle"); setDet(null); setOpenId(null); setOpenFixtureId(null); };
 
   const confirmHall = () => {
     const n = det.tables.length;
@@ -108,7 +110,7 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
     setDet(d => ({
       ...d,
       tables: d.tables.map(x => x.id === openId
-        ? { ...x, label: t.name, seats: t.capacity, shape: t.shape, confidence: "high", seatsEstimated: false }
+        ? { ...x, label: t.name, seats: t.capacity, shape: t.shape, reserve: t.reserve === true, confidence: "high", seatsEstimated: false }
         : x),
     }));
   };
@@ -121,6 +123,10 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
   const fixtureNames = [...new Set((det?.elements || [])
     .map(el => venueElement(el.kind)?.label || el.label).filter(Boolean))].slice(0, 6);
   const open = draft?.tables.find(t => t.id === openId);
+  // 187d — a fixture is fixed on the detection, like a table.
+  const openFixture = det?.elements?.find(el => el.id === openFixtureId);
+  const patchFixture = (patch) => setDet(d => ({ ...d, elements: d.elements.map(el => el.id === openFixtureId ? { ...el, ...patch } : el) }));
+  const removeFixture = () => { setDet(d => ({ ...d, elements: d.elements.filter(el => el.id !== openFixtureId) })); setOpenFixtureId(null); };
 
   return (
     <>
@@ -167,9 +173,9 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
 
             <div className={styles.preview}>
               <HallMap ev={draft} seatedAt={tid => (draft.guests || []).reduce((n, g) => n + (draft.seating?.[g.id] === tid ? (g.count || 1) : 0), 0)}
-                onOpen={setOpenId} flagged={flagged} fitHeight={previewH} />
+                onOpen={setOpenId} onOpenFixture={setOpenFixtureId} flagged={flagged} fitHeight={previewH} />
             </div>
-            <p className={styles.hint}>מספר, מקומות או צורה לא נכונים? לחצו על השולחן ותקנו.</p>
+            <p className={styles.hint}>מספר, מקומות או צורה לא נכונים? לחצו על השולחן ותקנו. גם רחבה, במה או כל סימון אחר — לוחצים ומתקנים.</p>
 
             {hadTables && (
               <fieldset className={styles.mode}>
@@ -199,6 +205,10 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
       {open && (
         <TableSheet key={open.id} table={open} index={draft.tables.indexOf(open)} ev={draft} seated={0}
           patchEvent={patchDraft} onDelete={removeDraft} onClose={() => setOpenId(null)} />
+      )}
+      {openFixture && (
+        <FixtureSheet key={openFixture.id} el={openFixture} onChange={patchFixture} onDelete={removeFixture}
+          onClose={() => setOpenFixtureId(null)} />
       )}
     </>
   );

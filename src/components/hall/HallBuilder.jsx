@@ -7,6 +7,7 @@ import { uid } from "../../utils/uid.js";
 import { TABLE_KINDS, trayKinds, tablesFor, tableToRemove, kindLabel } from "../../utils/hallKinds.js";
 import { TABLE_SHAPES } from "../../data/constants.js";
 import TableSheet from "./TableSheet.jsx";
+import FixtureSheet from "./FixtureSheet.jsx";
 import PreferencePicker from "./PreferencePicker.jsx";
 import { preferenceText } from "../../utils/tablePreference.js";
 import { aspectOf } from "../../utils/eventHelpers.js";
@@ -30,6 +31,7 @@ import styles from "./HallBuilder.module.css";
  */
 export default function HallBuilder({ ev, patchEvent, showToast, confirm, removeTable, guestSeats }) {
   const [openId, setOpenId] = useState(null);
+  const [openFixtureId, setOpenFixtureId] = useState(null);
   const [manual, setManual] = useState(false);
   const [pick, setPick]     = useState(TABLE_KINDS[0].key);
   const [guessSeats, setGuessSeats] = useState("100");
@@ -114,6 +116,9 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const short = guestSeats - capacity;
   const tray = trayKinds(tables);
   const open = tables.find(t => t.id === openId);
+  // 187d — the hall's fixtures (dance floor, stage, an unnamed circle) open too.
+  const openFixture = (ev.floorPlan?.elements || []).find(el => el.id === openFixtureId);
+  const patchFixtures = (fn) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}), elements: fn(e.floorPlan?.elements || []) } }));
   // 158: once the venue's map gave the hall its proportions and at least one
   // table its place, the hall is drawn as that map — not as a grid.
   const positions = ev.floorPlan?.tablePositions || {};
@@ -142,7 +147,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           <HallDetect ev={ev} patchEvent={patchEvent} showToast={showToast} />
         </div>
         {tables.length === 0 && <p className={styles.emptyHall}>האולם ריק — הוסיפו שולחנות מהמגש למטה.</p>}
-        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} /> : (
+        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} onOpenFixture={setOpenFixtureId} /> : (
         <div className={styles.floor}>
           {tables.map((t, i) => (
             <button key={t.id} type="button" className={styles.table}
@@ -219,6 +224,12 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
             }),
           }))} />
         </TableSheet>
+      )}
+      {openFixture && (
+        <FixtureSheet key={openFixture.id} el={openFixture}
+          onChange={patch => patchFixtures(els => els.map(el => el.id === openFixture.id ? { ...el, ...patch } : el))}
+          onDelete={() => { patchFixtures(els => els.filter(el => el.id !== openFixture.id)); setOpenFixtureId(null); }}
+          onClose={() => setOpenFixtureId(null)} />
       )}
     </>
   );

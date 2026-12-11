@@ -7,6 +7,7 @@ import Icon from "../ui/Icon.jsx";
 import SideDot from "../ui/SideDot.jsx";
 import TableGlyph from "../ui/TableGlyph.jsx";
 import TypeTag from "../ui/TypeTag.jsx";
+import { isReserve } from "../../utils/tableOrder.js";
 import DraggableGuestRow from "./DraggableGuestRow.jsx";
 import SeatSelect from "./SeatSelect.jsx";
 import { refocusAfterRemoval } from "./useDeferredSelect.js";
@@ -258,6 +259,7 @@ function TableCard({
                 <span className={styles.tCardStar} title="שולחן מלא">✦</span>
               )}
               {table.type !== "regular" && <TypeTag type={table.type} />}
+              {isReserve(table) && <TypeTag type="reserve" />}
               {locked                 && <span className={styles.tCardBadgeLock}><Icon name="lock" size={13} /></span>}
               {isCapOver              && <span className={styles.tCardBadgeRed}>חריגה!</span>}
               {hasViolation && !isCapOver && <span className={styles.tCardBadgeViol}>הפרה</span>}
