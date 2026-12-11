@@ -18,29 +18,34 @@ function buildClusters(guests, constraints) {
   return Object.values(clusterMap);
 }
 
-function buildApartSet(constraints) {
-  const s = new Set();
+/* Who may not sit with whom: guest id → Set of ids. It was a Set of
+   "a___b" keys, and every check built, sorted and joined a fresh string per
+   seated guest — the engine's second-hottest line on a 1,000-row event
+   (192 P-04). Same answers: a pair is a pair whichever way round. */
+function buildApartMap(constraints) {
+  const m = new Map();
+  const add = (a, b) => { if (!m.has(a)) m.set(a, new Set()); m.get(a).add(b); };
   constraints.filter(c => c && c.type === "apart").forEach(c => {
-    s.add([c.guestA, c.guestB].sort().join("___"));
+    add(c.guestA, c.guestB);
+    add(c.guestB, c.guestA);
   });
-  return s;
+  return m;
 }
 
-function apartConflict(apartSet, guestId, tableGuestIds) {
-  return tableGuestIds.some(existing =>
-    apartSet.has([guestId, existing].sort().join("___"))
-  );
+function apartConflict(apartMap, guestId, tableGuestIds) {
+  const partners = apartMap.get(guestId);
+  return !!partners && tableGuestIds.some(existing => partners.has(existing));
 }
 
-function affinityScore(guest, tableGuestIds, guestMap) {
-  let score = 0;
-  tableGuestIds.forEach(id => {
-    const other = guestMap[id];
-    if (!other) return;
-    if (other.side === guest.side && other.group === guest.group) score += 3;
-    else if (other.side === guest.side) score += 1;
-  });
-  return score;
+/* +3 for each guest at the table from the same side AND group, +1 for each
+   from the same side only. Read off running counts kept by `sit` (192 P-04):
+   it used to walk every seated guest of every candidate table for every
+   family — 1 s of a 4.5 s run at 1,000 rows on a phone. */
+function affinityScore(guest, t) {
+  const side = t.sides.get(guest.side);
+  if (!side) return 0;
+  const same = side.groups.get(guest.group) || 0;
+  return 3 * same + (side.n - same);
 }
 
 function guestSeats(g) { return g.count || 1; }
@@ -72,7 +77,7 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
   // place, in the file where that would be least recoverable.
   if (!guests.length || !tables.length) return { ...lockedSeating };
   const guestMap = Object.fromEntries(guests.map(g => [g.id, g]));
-  const apartSet = buildApartSet(constraints);
+  const apartMap = buildApartMap(constraints);
 
   // Distance between two tables on the sketch, or null when either is unplaced
   // (a half-placed map must not silently reorder anything).
@@ -96,9 +101,19 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
   // this, סב9) split exactly those pairs and sent the assistant in a circle:
   // "הפעילו חשבו מחדש", which split them again (third review 30.9, סב48).
   const closed = new Set(closedTableIds);
-  const tState    = tables.map(t => ({ id:t.id, capacity:t.capacity, seated:[], used:0 }));
-  // The ONLY way anyone joins a table, so `used` cannot drift from `seated`.
-  const sit = (t, id) => { t.seated.push(id); t.used += guestSeats(guestMap[id] || {}); };
+  const tState    = tables.map(t => ({ id:t.id, capacity:t.capacity, seated:[], used:0, sides:new Map() }));
+  // The ONLY way anyone joins a table, so `used` and the affinity counts
+  // cannot drift from `seated`.
+  const sit = (t, id) => {
+    t.seated.push(id);
+    const g = guestMap[id];
+    t.used += guestSeats(g || {});
+    if (!g) return;
+    if (!t.sides.has(g.side)) t.sides.set(g.side, { n: 0, groups: new Map() });
+    const side = t.sides.get(g.side);
+    side.n++;
+    side.groups.set(g.group, (side.groups.get(g.group) || 0) + 1);
+  };
   guests.forEach(g => {
     if (lockedIds.has(g.id)) {
       const t = tState.find(t => t.id === lockedSeating[g.id]);
@@ -148,7 +163,7 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
         (b.capacity - seatedCount(b, guestMap)) - (a.capacity - seatedCount(a, guestMap)));
     for (const t of candidates) {
       if (seatedCount(t, guestMap) + guestSeats(g) > t.capacity) continue;
-      if (apartConflict(apartSet, unlockedId, t.seated)) continue;
+      if (apartConflict(apartMap, unlockedId, t.seated)) continue;
       sit(t, unlockedId);
       seating[unlockedId] = t.id;
       break;
@@ -204,7 +219,7 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
       : tState.filter(t => !closed.has(t.id))
           .map(t => ({
             t,
-            aff: opts.fitOnly ? 0 : affinityScore(guestMap[pending[0]], t.seated, guestMap),
+            aff: opts.fitOnly ? 0 : affinityScore(guestMap[pending[0]], t),
             free: opts.legacyOrder ? 0 : t.capacity - seatedCount(t, guestMap),
           }))
           .sort((a, b) => (b.aff - a.aff) || (a.free - b.free))
@@ -216,7 +231,7 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
       let ok = true;
       const combined = [...t.seated];
       for (const id of pending) {
-        if (apartConflict(apartSet, id, combined)) { ok = false; break; }
+        if (apartConflict(apartMap, id, combined)) { ok = false; break; }
         combined.push(id);
       }
       if (!ok) continue;
@@ -270,7 +285,7 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
       const still = [];
       for (const id of remaining) {
         if (seatedCount(next, guestMap) + guestSeats(guestMap[id]) <= next.capacity
-            && !apartConflict(apartSet, id, next.seated)) {
+            && !apartConflict(apartMap, id, next.seated)) {
           sit(next, id);
           seating[id] = next.id;
         } else {
@@ -304,7 +319,7 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
         const combined = [...t.seated];
         let ok = true;
         for (const id of c) {
-          if (apartConflict(apartSet, id, combined)) { ok = false; break; }
+          if (apartConflict(apartMap, id, combined)) { ok = false; break; }
           combined.push(id);
         }
         if (!ok) continue;
