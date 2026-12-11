@@ -97,7 +97,7 @@ function cleanName(s) {
     // Emoji a host decorates a list with ("👰 נועה כהן") — on a name tag they
     // print as boxes (192, G-09). Skin tones, joiners and the emoji selector go
     // with them.
-    .replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u200D\uFE0F]/gu, " ")
+    .replace(/\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}]|\u200D|\uFE0F/gu, " ")
     .replace(/^[~•*·\s]+/, "")
     .replace(/^\d{1,2}[.)]\s*/, "")
     .replace(/^[-–—\s]+/, "")
