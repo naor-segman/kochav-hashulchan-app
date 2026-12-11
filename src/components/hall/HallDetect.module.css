@@ -136,3 +136,33 @@
 .mode input { accent-color: var(--accent); }
 
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+
+/* ── 192 T-03: reading a map needs an account ─────────────────────────── */
+/* A bottom sheet on a phone, a centred card on a desktop, like a table's. */
+.gate {
+  width: 100%;
+  max-width: 100%;
+  max-height: 90dvh;
+  margin: auto 0 0;
+  padding: 0;
+  border: 0;
+  background: var(--surface);
+  color: var(--text);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.gate::backdrop { background: rgba(var(--text-rgb), .5); }
+@media (min-width: 700px) {
+  .gate { width: 480px; margin: auto; border: 1px solid var(--border2); box-shadow: var(--shadow-lg); }
+}
+.gateHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.gateBody { padding: 12px 16px 18px; font-size: var(--step--1); line-height: 1.6; color: var(--text2); }
+.gateBody p { margin: 0 0 10px; }
+.gateStrong { color: var(--text); font-weight: 800; }
+.gateAlt { font-size: var(--step--2); color: var(--muted); }

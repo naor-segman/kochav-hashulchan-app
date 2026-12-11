@@ -2,6 +2,8 @@ import { useState, useRef, useMemo, useCallback } from "react";
 import Icon from "../ui/Icon.jsx";
 import { canUseAI } from "../../utils/featureGates.js";
 import { usePlan } from "../../hooks/usePlan.js";
+import { useAuth } from "../../hooks/useAuth.js";
+import MapNeedsAccount from "../hall/MapNeedsAccount.jsx";
 import {
   DndContext, DragOverlay,
   useDraggable,
@@ -225,6 +227,8 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   // This event's package. Sketch detection is sold in the ₪690 package, and
   // that package is bought per event.
   const { plan } = usePlan(ev);
+  const { user } = useAuth();
+  const [needsAccount, setNeedsAccount] = useState(false);
   const [placingId,  setPlacingId]  = useState(null);
   // Kind of venue fixture waiting to be dropped on the sketch (null = none).
   const [placingKind, setPlacingKind] = useState(null);
@@ -316,6 +320,9 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       showToast("זיהוי אוטומטי דורש חיבור לענן", "err");
       return;
     }
+    // Signed out, the event has no cloud row to count the reading against —
+    // "wait and try again" could never come true (192 T-03).
+    if (!user) { setNeedsAccount(true); return; }
     // The one call in the product that spends the project's Anthropic key, and
     // it had no plan check at all — `canUseAI` existed, was tested, and had
     // zero call sites, so flipping PLAN_GATES_ENFORCED would have enforced
@@ -789,6 +796,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
         )}
       </DragOverlay>
 
+      {needsAccount && <MapNeedsAccount onClose={() => setNeedsAccount(false)} />}
       {sketchTour.open && <GuidedTour key="floorplan" steps={TOURS.floorplan} onClose={sketchTour.close} />}
     </DndContext>
   );
