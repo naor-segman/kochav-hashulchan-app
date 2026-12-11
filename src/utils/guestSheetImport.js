@@ -115,6 +115,7 @@ export function readCount(v) {
 
 const isSmallInt = (v) => { const n = readCount(v); return n !== null && n <= 20 && String(v ?? "").trim().length <= 12; };
 const hasHebrewWord = (v) => /[א-ת]{2}/.test(String(v ?? ""));
+const hasWord = (v) => /[א-תA-Za-z]{2}/.test(String(v ?? ""));
 
 /** Side words beyond the event's own labels. */
 const SIDE_WORDS = {
@@ -158,6 +159,21 @@ function mapFromHeaders(aoa) {
   return best;
 }
 
+/** The first row, among the first 15, that looks like a header the reader did
+ *  not recognise: two or more cells, all words — no number, no phone — and a
+ *  row with a number or a phone under it. -1 if there is none. */
+function unreadHeaderRow(sheet) {
+  const lim = Math.min(sheet.length - 1, 15);
+  const numeric = (v) => /^\s*[\d+().\-\s]+\s*$/.test(String(v ?? "")) && /\d/.test(String(v ?? ""));
+  for (let r = 0; r < lim; r++) {
+    const cells = sheet[r].map(cellText).filter(Boolean);
+    if (cells.length < 2 || cells.some(c => numeric(c) || isPhoneish(c))) continue;
+    const below = sheet.slice(r + 1, r + 4).find(x => x.some(c => cellText(c)));
+    if (below && below.some(c => numeric(c) || isPhoneish(c))) return r;
+  }
+  return -1;
+}
+
 /** Columns worked out from their contents, for a sheet with no usable header. */
 function mapFromContents(aoa, start) {
   const rows = aoa.slice(start, start + 60).filter(r => (r || []).some(c => String(c ?? "").trim()));
@@ -168,11 +184,20 @@ function mapFromContents(aoa, start) {
   const cols = [...Array(width).keys()];
   const phone = cols.map(c => [c, share(c, isPhoneish)]).sort((a, b) => b[1] - a[1])[0];
   if (phone && phone[1] >= 0.4) map.phone = phone[0];
+  // Names are words (Hebrew or Latin) and nearly all different; a group or a
+  // side repeats ("משפחה", "חברים"…). Measured 11.12 on a list with English
+  // names: by words alone the GROUP column won, and every guest was "משפחה".
+  const distinct = (c) => {
+    const vals = rows.map(r => cellText(r[c]).toLowerCase()).filter(Boolean);
+    return vals.length ? new Set(vals).size / vals.length : 0;
+  };
   const name = cols.filter(c => c !== map.phone)
-    .map(c => [c, share(c, v => hasHebrewWord(v) && !isPhoneish(v)) - share(c, v => readSide(v) !== null) * 0.8])
+    .map(c => [c, (share(c, v => hasWord(v) && !isPhoneish(v)) - share(c, v => readSide(v) !== null) * 0.8) * distinct(c)])
     .sort((a, b) => b[1] - a[1])[0];
-  if (name && name[1] >= 0.5) map.name = name[0];
-  const count = cols.filter(c => c !== map.phone && c !== map.name)
+  if (name && name[1] >= 0.4) map.name = name[0];
+  // A running number 1, 2, 3… is the row's number, not its party size.
+  const running = (c) => rows.length > 2 && rows.every((r, i) => i === 0 || Number(r[c]) === Number(rows[i - 1][c]) + 1);
+  const count = cols.filter(c => c !== map.phone && c !== map.name && !running(c))
     .map(c => [c, share(c, isSmallInt)]).sort((a, b) => b[1] - a[1])[0];
   if (count && count[1] >= 0.5) map.count = count[0];
   const side = cols.filter(c => !Object.values(map).includes(c))
@@ -204,11 +229,18 @@ export function readGuestSheet(aoa, ctx = {}, given = null) {
     : mapFromHeaders(sheet);
   let columns = byHeader?.map ?? null;
   let start = byHeader ? byHeader.row + 1 : 0;
+  // A header row the reader could not read: words, no numbers, right above the
+  // data. The code can only guess there (11.12: it guessed wrong on a list
+  // with English names), and AI reads it right for a fraction of an agora —
+  // so it asks for AI, and keeps its own guess for when AI is not available.
+  let guessed = false;
   if (!given?.columns && (!columns || (columns.name === undefined && columns.first === undefined))) {
+    const h = byHeader ? -1 : unreadHeaderRow(sheet);
+    if (h >= 0) start = h + 1;
     const fromContents = mapFromContents(sheet, start);
-    if (fromContents) columns = { ...(columns || {}), ...fromContents };
+    if (fromContents) { columns = { ...(columns || {}), ...fromContents }; guessed = h >= 0; }
     else if (!columns || (columns.name === undefined && columns.first === undefined)) {
-      return { rows: [], columns, headerRow: byHeader ? byHeader.row : -1, needsAI: true, skipped: 0 };
+      return { rows: [], columns, headerRow: byHeader ? byHeader.row : h, needsAI: true, skipped: 0 };
     }
   }
   const get = (row, f) => (columns[f] === undefined ? "" : row[columns[f]]);
@@ -272,7 +304,44 @@ export function readGuestSheet(aoa, ctx = {}, given = null) {
     if (notes) out.notes = notes.slice(0, 300);
     rows.push(out);
   }
-  return { rows, columns, headerRow: byHeader ? byHeader.row : -1, needsAI: false, skipped };
+  // `guessed`: read from contents under a header row nobody recognised — the
+  // screen asks AI first and falls back to these rows (153).
+  return { rows, columns, headerRow: byHeader ? byHeader.row : (guessed ? start - 1 : -1), needsAI: guessed, guessed, skipped };
+}
+
+/**
+ * A group written in the file → the event's own group when it is the same one
+ * written a little differently ("חברים מהצבא " / "חברים מצבא" / "חברים מה צבא"),
+ * else the file's own words, which become a new group in the list.
+ */
+export function matchGroup(group, options = []) {
+  const g = cellText(group);
+  if (!g) return "";
+  const key = (s) => norm(s).replace(/\s+/g, "").replace(/^ה/, "").replace(/מה/g, "מ");
+  const k = key(g);
+  const hit = options.find(o => key(o) === k) || options.find(o => key(o).length >= 4 && nearly(key(o), k));
+  return hit || g;
+}
+
+/** The template's second sheet: what to write in each column, with this
+ *  event's two sides and its groups (owner 11.12: the template downloaded
+ *  without them, so a host could not know what the reader understands). */
+export function templateHelpRows(labels = {}, groups = []) {
+  const bride = labels.bride || "צד הכלה", groom = labels.groom || "צד החתן";
+  return [
+    ["עמודה", "מה לכתוב"],
+    ["שם מלא", "שם האורח או המשפחה. מי שמגיע איתו — בסוגריים: ישראל ישראלי (מיכל, אורי)"],
+    ["טלפון", "מספר נייד אחד. אפשר בכל צורה: 052-1234567, 0521234567, +972521234567"],
+    ["כמה אנשים", "כמה מקומות לשמור — מספר (2), או זוג / שלושה"],
+    ["צד", `אחד מהשניים: "${bride}" או "${groom}". אפשר גם בקיצור — כלה / חתן${labels.bride ? ` / ${bride.replace(/^צד /, "")} / ${groom.replace(/^צד /, "")}` : ""}`],
+    ["קבוצה", "אחת מהקבוצות כאן למטה, או כל קבוצה חדשה — היא תתווסף לרשימה"],
+    ["הערות", "כל מה שתרצו"],
+    [],
+    ["קבוצות שכבר יש באירוע"],
+    ...groups.filter(g => g && g !== "אחר").map(g => [g]),
+    [],
+    ["שתי שורות הדוגמה בגיליון הראשון לא ייכנסו לרשימה, גם אם תשאירו אותן."],
+  ];
 }
 
 /** The template a host downloads: the header, the two examples, and the widths. */

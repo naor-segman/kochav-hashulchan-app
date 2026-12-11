@@ -81,12 +81,66 @@ describe("the pieces", () => {
     expect(res.rows.map(r => r.name)).toEqual(["דנה כהן"]);
   });
 
+  // Owner 11.12: "לא להגדיר את ה-2 הראשונים כי זה יהיה טעות אם הם ימחקו!
+  // להגדיר משהו מאד ספציפי ומדויק" — a row is an example only when BOTH its
+  // name and its phone are the example's, wherever it sits in the sheet.
+  it("an example row is skipped by its exact name AND phone, wherever it is — never by position", () => {
+    const [head, ex1, ex2] = templateSheetRows(FIXTURE_CTX.labels);
+    const real1 = ["דנה כהן", "050-1111111", 2, "צד דנה", "חברים", ""];
+    const real2 = ["יוסי לוי", "052-2222222", 1, "צד יוסי", "עבודה", ""];
+    const names = (rows) => readGuestSheet([head, ...rows], FIXTURE_CTX).rows.map(r => r.name);
+    // examples deleted: the first two rows are real guests, and both come in
+    expect(names([real1, real2])).toEqual(["דנה כהן", "יוסי לוי"]);
+    // examples left at the bottom, or in between
+    expect(names([real1, ex2, real2, ex1])).toEqual(["דנה כהן", "יוסי לוי"]);
+    // an example row the host typed over (another phone, or another name) is a guest
+    expect(names([["ישראל ישראלי (מיכל, אורי, תמר)", "050-9999999", 4], ["ציון ציוני", "", 2]])).toEqual(["ישראל ישראלי", "ציון ציוני"]);
+    expect(names([["משה כהן", "052-1234567", 1]])).toEqual(["משה כהן"]);
+  });
+
+  it("a group written a little differently is the event's own; a new one stays as written", async () => {
+    const { matchGroup } = await import("./guestSheetImport.js");
+    const opts = ["חברים מהצבא", "משפחה קרובה", "חברים"];
+    expect(["חברים מצבא", "  משפחה קרובה ", "משפחה קרובע", "חברים", "שכנים מהבניין"].map(g => matchGroup(g, opts)))
+      .toEqual(["חברים מהצבא", "משפחה קרובה", "משפחה קרובה", "חברים", "שכנים מהבניין"]);
+  });
+
+  it("the template's second sheet names this event's sides and groups", async () => {
+    const { templateHelpRows } = await import("./guestSheetImport.js");
+    const text = templateHelpRows(FIXTURE_CTX.labels, ["חברים", "אחר"]).flat().join(" | ");
+    expect(text).toContain("צד דנה");
+    expect(text).toContain("צד יוסי");
+    expect(text).toContain("חברים");
+    expect(text).toMatch(/לא ייכנסו/);
+  });
+
   it("the template's example rows are skipped if the host leaves them in", () => {
     const rows = templateSheetRows({ bride: "צד דנה", groom: "צד יוסי" });
     expect(rows[0]).toEqual(TEMPLATE_HEADER);
     const res = readGuestSheet([...rows, ["דנה כהן", "050-1234567", 2, "צד דנה", "חברים", ""]], FIXTURE_CTX);
     expect(res.rows.map(r => r.name)).toEqual(["דנה כהן"]);
     expect(res.skipped).toBe(2);
+  });
+
+  // 11.12 — the file built to try the AI step was read by the code alone, and
+  // wrong: its group column ("משפחה") became the names, the row numbers the
+  // party size, the header row a guest.
+  it("a header row nobody recognises → AI is asked; the code's own guess is right and kept for when AI is not there", () => {
+    const sheet = [
+      ["Guest list — Dana & Yossi"], [],
+      // the group column BEFORE the names: words alone would take it
+      ["#", "Circle", "Invitee", "Contact", "Party", "Who invited"],
+      [1, "משפחה", "David Cohen", "052-3456789", 2, "כלה"],
+      [2, "חברים", "Sarah Levi", "054-7654321", 1, "כלה"],
+      [3, "משפחה", "The Goldstein family", "053-9998877", 5, "חתן"],
+      [4, "משפחה", "Avi Biton", "054-2223344", 3, "כלה"],
+    ];
+    const res = readGuestSheet(sheet, FIXTURE_CTX);
+    expect(res.needsAI).toBe(true);
+    expect(res.guessed).toBe(true);
+    expect(res.rows.map(r => [r.name, r.count || 1, r.side])).toEqual([
+      ["David Cohen", 2, "bride"], ["Sarah Levi", 1, "bride"], ["The Goldstein family", 5, "groom"], ["Avi Biton", 3, "bride"],
+    ]);
   });
 
   it("no column of names at all → AI is needed (and only then)", () => {

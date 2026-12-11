@@ -104,6 +104,10 @@ try {
   ok(dl.suggestedFilename() === 'תבנית-רשימת-אורחים.xlsx' && rows[0].join('|') === 'שם מלא|טלפון|כמה אנשים|צד|קבוצה|הערות',
      'downloads with our six columns', `${dl.suggestedFilename()} ${rows[0].join('|')}`);
   ok(rows[1][3] === 'צד דנה' && rows[2][3] === 'צד יוסי', 'the examples use this event\'s sides', `${rows[1][3]} / ${rows[2][3]}`);
+  const wbBack = XLSX.read(readFileSync(path), { type: 'buffer' });
+  const help = XLSX.utils.sheet_to_json(wbBack.Sheets['מה לכתוב'] || {}, { header: 1 }).flat().join(' ');
+  ok(wbBack.SheetNames.includes('מה לכתוב') && help.includes('צד דנה') && help.includes('צד יוסי') && /לא ייכנסו/.test(help),
+     'a second sheet says what to write — this event\'s sides, its groups', wbBack.SheetNames.join(', '));
   const back = readGuestSheet(rows);
   ok(back.rows.length === 0 && back.skipped === 2, 'uploaded back untouched, the two examples are not guests', JSON.stringify(back.rows));
 

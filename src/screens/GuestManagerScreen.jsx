@@ -6,7 +6,7 @@ import { useShareGate } from "../components/share/useShareGate.jsx";
 import Icon from "../components/ui/Icon.jsx";
 import { GROUP_OPTIONS, BUSINESS_GROUP_OPTIONS, MEAL_OPTIONS, MEAL_DEFAULT, GROUP_NAME_MAX } from "../data/constants.js";
 import { getSideLabel, getSideLabels, guestCompanionNames } from "../utils/eventHelpers.js";
-import { readGuestSheet, sheetRowsFromBuffer, templateSheetRows, TEMPLATE_COLS } from "../utils/guestSheetImport.js";
+import { readGuestSheet, sheetRowsFromBuffer, templateSheetRows, templateHelpRows, matchGroup, TEMPLATE_COLS } from "../utils/guestSheetImport.js";
 import { uid } from "../utils/uid.js";
 import { guestListSheetRows, GUEST_SHEET_COLS } from "../utils/guestListSheet.js";
 import { parseGuestList, countWithPhone, countSeats } from "../utils/parseGuestList.js";
@@ -369,21 +369,32 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       let viaAI = false;
       // Only when the code found no column of names: ✦ AI reads which column
       // is which from the first rows, phones masked (153 / 164).
+      // A header the code could not read still leaves it a guess (`guessed`):
+      // shown only when AI is not there to read it.
+      let guessNote = null;
       if (res.needsAI && isSupabaseConfigured && supabase) {
         setReadingSheet("ai");
         const m = await requestSheetMapping(supabase, aoa, ev.cloudId);
-        if (!m.ok) { showToast(m.message, m.level); return; }
-        res = readGuestSheet(aoa, ctx, { columns: m.columns, headerRow: m.headerRow });
-        viaAI = true;
+        if (m.ok) {
+          res = readGuestSheet(aoa, ctx, { columns: m.columns, headerRow: m.headerRow });
+          viaAI = true;
+        } else if (!(res.guessed && res.rows.length)) {
+          showToast(m.message, m.level); return;
+        } else guessNote = "לא זיהינו את הכותרות בקובץ — זה מה שהבנו לבד. בדקו כל עמודה לפני ההוספה.";
+      } else if (res.guessed && res.rows.length) {
+        guessNote = "לא זיהינו את הכותרות בקובץ — זה מה שהבנו לבד. בדקו כל עמודה לפני ההוספה.";
       }
-      if (res.needsAI || res.rows.length === 0) {
+      if ((res.needsAI && !res.guessed && !viaAI) || res.rows.length === 0) {
         showToast(res.needsAI
           ? "לא מצאנו בקובץ עמודה של שמות. נסו את התבנית שלנו, או העתיקו את השמות מהקובץ והדביקו כאן."
           : "לא מצאנו אורחים בקובץ.", "warn");
         return;
       }
-      setReviewNote(viaAI ? "✦ AI זיהה את העמודות בקובץ — עברו על השורות לפני ההוספה." : null);
-      setReviewRows(buildImportRows(res.rows, ev.guests));
+      setReviewNote(viaAI ? "✦ AI זיהה את העמודות בקובץ — עברו על השורות לפני ההוספה." : guessNote);
+      // A group written a little differently from one the event has is that
+      // group; any other becomes a new group in the list (owner 11.12).
+      const rows = res.rows.map(r => (r.group ? { ...r, group: matchGroup(r.group, allGroupOptions) } : r));
+      setReviewRows(buildImportRows(rows, ev.guests));
     } catch {
       showToast("לא הצלחנו לקרוא את הקובץ. שמרו אותו כ-Excel (xlsx) ונסו שוב.", "err");
     } finally {
@@ -398,6 +409,10 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] };
     XLSX.utils.book_append_sheet(wb, ws, "רשימת אורחים");
+    // What to write in each column — this event's two sides and its groups.
+    const help = XLSX.utils.aoa_to_sheet(templateHelpRows(getSideLabels(ev), allGroupOptions));
+    help["!cols"] = [{ wch: 26 }, { wch: 80 }];
+    XLSX.utils.book_append_sheet(wb, help, "מה לכתוב");
     XLSX.writeFile(wb, "תבנית-רשימת-אורחים.xlsx");
   };
 
