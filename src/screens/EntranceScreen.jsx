@@ -909,7 +909,7 @@ export default function EntranceScreen({
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder={isToken ? "שם האורח או שם מלווה" : "שם האורח, שם מלווה או טלפון"}
-              autoComplete="off" inputMode="text" type="search"
+              autoComplete="off" inputMode="text" type="search" data-large-field
               aria-label="חיפוש אורח"
             />
             {search && (
@@ -1001,7 +1001,7 @@ export default function EntranceScreen({
               value={tableSearch}
               onChange={e => setTableSearch(e.target.value)}
               placeholder="מספר שולחן או שם אורח"
-              autoComplete="off" inputMode="text" type="search"
+              autoComplete="off" inputMode="text" type="search" data-large-field
               aria-label="חיפוש שולחן"
             />
             {tableSearch && (

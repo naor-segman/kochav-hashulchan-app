@@ -126,6 +126,9 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, meal
   );
 });
 
+// A touch screen (152 / 11.12). Read once: it does not change while the page is open.
+const COARSE_POINTER = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
+
 export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, showToast }) {
   // Position in the build order, from src/data/eventAreas.js — never a literal.
   const step = buildStep("guests");
@@ -866,7 +869,10 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               onChange={e => setListText(e.target.value)}
               placeholder={"ישראל ישראלי (מיכל, אורי, תמר) 052-1234567\nשרה כהן, 054-7654321\nדוד לוי\nציון ציוני+1 (מיכל ציוני)\n..."}
               rows={6}
-              autoFocus
+              /* Not on a phone (owner 11.12): the keyboard came up over the
+                 upload buttons and the page jumped to the box. There the
+                 host taps the box when they are ready to paste. */
+              autoFocus={!COARSE_POINTER}
               aria-label="הדביקו כאן את רשימת השמות"
             />
             {listAssign}
