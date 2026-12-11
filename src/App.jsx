@@ -134,7 +134,10 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
 
   // Keep the shared collaborative table and this event's guest list in sync,
   // both ways, while the event is open. No-op unless collab is enabled + synced.
-  useCollabSync(activeEvent, patchEvent, showToast);
+  // Not while the account's session is lost (resync check): its writes went
+  // out without a session. It re-reads the table once the host is back.
+  const { cloudPaused } = useAuth();
+  useCollabSync(cloudPaused ? null : activeEvent, patchEvent, showToast);
 
   // Unknown event ID → wait for cloud sync before bouncing to dashboard.
   // Without this guard, a bookmarked URL on a fresh device would immediately
@@ -247,10 +250,10 @@ export default function App() {
 }
 
 function AppRoutes() {
-  const { user, loading: authLoading, sessionLost }                     = useAuth();
+  const { user, loading: authLoading, cloudPaused }                     = useAuth();
   const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncNotice, eventsReady, cloudCapped,
           loadFailed, retryLoad,
-          guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user, { paused: sessionLost });
+          guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user, { paused: cloudPaused });
   // A signed-in device whose session is still being restored, or whose list
   // is still on its way from the cloud with nothing local yet. The signed-out
   // start form drawn in that window took the host's new event into the

@@ -284,7 +284,8 @@ describe("useAuth — signing out, and a session that ends on its own (11.12)", 
     first.unmount();
     sessionResult = null;
     render(<AuthProvider><LostProbe /></AuthProvider>);
-    await waitFor(() => expect(text()).toBe("anon"));
+    // After a reload too: the account is still the one on screen.
+    await waitFor(() => expect(text()).toBe("u1"));
     expect(lost()).toBe("lost");
     // Signing back in clears it.
     act(() => { authCallback("SIGNED_IN", { user: { id: "u1" } }); });
@@ -304,4 +305,29 @@ describe("useAuth — signing out, and a session that ends on its own (11.12)", 
     expect(lost()).toBe("ok");
     expect(pruneSpy.mock.calls.map(c => c[0])).toEqual([expect.stringContaining("u_u1")]);
   });
+
+  it("a reload while lost keeps the account on screen, and the cloud stays paused even with the banner hidden", async () => {
+    sessionResult = { user: { id: "u1", email: "a@x.co" } };
+    function PausedProbe() {
+      const { user, sessionLost, cloudPaused, dismissSessionLost } = useAuth();
+      return (<>
+        <div data-testid="probe">{user ? user.id : "anon"}</div>
+        <div data-testid="lost">{sessionLost ? "lost" : "ok"}</div>
+        <div data-testid="paused">{cloudPaused ? "paused" : "live"}</div>
+        <button onClick={dismissSessionLost}>hide</button>
+      </>);
+    }
+    const first = render(<AuthProvider><PausedProbe /></AuthProvider>);
+    await waitFor(() => expect(text()).toBe("u1"));
+    act(() => { authCallback("SIGNED_OUT", null); });
+    first.unmount();
+    sessionResult = null;                     // reload: no session any more
+    render(<AuthProvider><PausedProbe /></AuthProvider>);
+    await waitFor(() => expect(text()).toBe("u1"));
+    expect(screen.getByTestId("paused").textContent).toBe("paused");
+    act(() => { screen.getByText("hide").click(); });
+    expect(lost()).toBe("ok");
+    expect(screen.getByTestId("paused").textContent).toBe("paused");
+  });
 });
+

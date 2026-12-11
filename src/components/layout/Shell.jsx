@@ -35,7 +35,7 @@ import { useScreenTour } from "../../hooks/useScreenTour.js";
 // than throwing — other people are renaming routes in parallel.
 
 export default function Shell({ screen, tourKey = screen, activeEvent, go, children, syncStatus, showToast }) {
-  const { user, loading: authLoading, sessionLost, dismissSessionLost } = useAuth();
+  const { user, loading: authLoading, sessionLost, dismissSessionLost, cloudPaused } = useAuth();
   const isHub   = screen === "hub";
   const inEvent = !!activeEvent && screen !== "dashboard";
   const area    = areaOfScreen(screen);
@@ -183,9 +183,10 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
           <span className={[
             styles.autoSave,
             syncStatus === SYNC_STATUS.SYNCING ? styles.autoSaving  : null,
-            syncStatus === SYNC_STATUS.ERROR   ? styles.autoSaveErr : null,
+            syncStatus === SYNC_STATUS.ERROR || cloudPaused ? styles.autoSaveErr : null,
           ].filter(Boolean).join(" ")}>
-            {syncStatus === SYNC_STATUS.SYNCING ? "שומר..." :
+            {cloudPaused ? "לא מחובר — נשמר רק כאן" :
+             syncStatus === SYNC_STATUS.SYNCING ? "שומר..." :
              syncStatus === SYNC_STATUS.ERROR   ? "שגיאה בשמירה" :
              syncStatus === SYNC_STATUS.SYNCED  ? <><Icon name="check" size={12} /> נשמר בענן</> :
              <><Icon name="check" size={12} /> נשמר</>}

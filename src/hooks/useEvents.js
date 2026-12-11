@@ -1230,7 +1230,9 @@ export function useEvents(user, { paused = false } = {}) {
     setHydration({ for: userId, drafts: carry ? [] : offered });
 
     // No cloud configured → auth never yields a user, so this path is unreachable.
-    if (!isSupabaseConfigured) return;
+    // Paused (the account kept on screen without a session): the local view
+    // only — the read would come back empty and look like a deletion.
+    if (!isSupabaseConfigured || pausedRef.current) return;
 
     // Reconcile with the cloud in an async flow (keeps setState out of the
     // synchronous effect body). Merge base = the seeded per-user view.
@@ -1417,7 +1419,8 @@ export function useEvents(user, { paused = false } = {}) {
     setEvents(prev => [normalized, ...prev]);
 
     const currentUser = userRef.current;
-    if (!currentUser || !isSupabaseConfigured) return;
+    // Paused: kept here, uploaded by pushUnpushed once the account is back.
+    if (!currentUser || !isSupabaseConfigured || pausedRef.current) return;
 
     setSyncStatus(SYNC_STATUS.SYNCING);
     creatingRef.current.add(normalized.id);

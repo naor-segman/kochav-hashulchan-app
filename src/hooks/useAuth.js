@@ -73,7 +73,17 @@ const isNetworkFailure = (error) =>
 // was saved only there, and the two devices showed different events). Kept in
 // storage so a reload still says so, until a sign-in or an explicit sign-out.
 const SESSION_LOST_KEY = "unica_session_lost";
-const readSessionLost = () => { try { return localStorage.getItem(SESSION_LOST_KEY) === "1"; } catch { return false; } };
+// "1" (the first version), or the account kept on screen as {id, email}.
+const readLostRecord = () => {
+  try {
+    const v = localStorage.getItem(SESSION_LOST_KEY);
+    if (!v) return null;
+    if (v === "1") return {};
+    const o = JSON.parse(v);
+    return o && typeof o === "object" ? o : {};
+  } catch { return null; }
+};
+const readSessionLost = () => readLostRecord() !== null;
 // Set by signOut() for the length of the call: a SIGNED_OUT it causes is the
 // user's own choice, every other one ended the session under them. Module
 // scope — there is one AuthProvider, and a ref read inside the context value
@@ -91,7 +101,12 @@ const markChosenSignOut = () => { try { localStorage.setItem(SIGNOUT_AT_KEY, Str
 const chosenSignOutJustNow = () => {
   try { return Date.now() - Number(localStorage.getItem(SIGNOUT_AT_KEY) || 0) < 15000; } catch { return false; }
 };
-const writeSessionLost = (on) => { try { if (on) localStorage.setItem(SESSION_LOST_KEY, "1"); else localStorage.removeItem(SESSION_LOST_KEY); } catch { /* blocked */ } };
+const writeSessionLost = (on, who = null) => {
+  try {
+    if (on) localStorage.setItem(SESSION_LOST_KEY, who?.id ? JSON.stringify({ id: who.id, email: who.email || "" }) : "1");
+    else localStorage.removeItem(SESSION_LOST_KEY);
+  } catch { /* blocked */ }
+};
 
 /* What leaving an account removes from this device. Shared by a sign-out and
  * by another account signing in over this one. */
@@ -119,10 +134,16 @@ export function AuthProvider({ children }) {
   const [user,    setUser]    = useState(null);
   const [loading, setLoading] = useState(!!supabase);
   const [sessionLost, setSessionLost] = useState(() => !!supabase && readSessionLost());
+  // The banner can be hidden; the lost session itself — and the pause of the
+  // cloud that goes with it (useEvents) — cannot: a read without a session
+  // returns nothing, which a merge would take as "every event was deleted".
+  const [lostBannerHidden, setLostBannerHidden] = useState(false);
 
   // The id of whoever was signed in a moment ago. Needed because the SIGNED_OUT
   // event arrives with session === null and no hint of who just left.
   const prevUserIdRef = useRef(null);
+  const userEmailRef  = useRef("");
+  useEffect(() => { if (user?.email) userEmailRef.current = user.email; }, [user]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -146,6 +167,17 @@ export function AuthProvider({ children }) {
         settled = true;
         clearTimeout(slow);
         if (!session && isNetworkFailure(error) && adoptStoredUser()) return;
+        // A reload while the session is lost (resync check, 11.12): the
+        // account stays on screen, as it did before the reload, instead of the
+        // signed-out view — which filed new events in the logged-out bucket.
+        const kept = !session ? readLostRecord() : null;
+        if (kept?.id) {
+          lostUserId = kept.id;
+          prevUserIdRef.current = kept.id;
+          setUser({ id: kept.id, email: kept.email || "" });
+          setLoading(false);
+          return;
+        }
         prevUserIdRef.current = session?.user?.id ?? null;
         setUser(session?.user ?? null);
         setLoading(false);
@@ -204,7 +236,8 @@ export function AuthProvider({ children }) {
         if (!endingByUser && !chosenSignOutJustNow()) {
           lostUserId = prevUserIdRef.current;
           setSessionLost(true);
-          writeSessionLost(true);
+          setLostBannerHidden(false);
+          writeSessionLost(true, { id: prevUserIdRef.current, email: userEmailRef.current });
           return;
         }
         setSessionLost(false);
@@ -300,11 +333,21 @@ export function AuthProvider({ children }) {
       endingByUser = false;
     }
   }, []);
-  const dismissSessionLost = useCallback(() => { setSessionLost(false); writeSessionLost(false); }, []);
+  // Hides the banner only (see lostBannerHidden). Without a kept account
+  // (the old record, or nothing to keep) there is nothing paused, so the lost
+  // state itself can go.
+  const dismissSessionLost = useCallback(() => {
+    setLostBannerHidden(true);
+    if (!lostUserId) { setSessionLost(false); writeSessionLost(false); }
+  }, []);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, signUp, signOut, sessionLost, dismissSessionLost }),
-    [user, loading, signIn, signUp, signOut, sessionLost, dismissSessionLost],
+    () => ({ user, loading, signIn, signUp, signOut, dismissSessionLost,
+             sessionLost: sessionLost && !lostBannerHidden,
+             // The account is on screen without a session: nothing may go to
+             // or come from the cloud until it signs back in.
+             cloudPaused: sessionLost && !!user }),
+    [user, loading, signIn, signUp, signOut, sessionLost, lostBannerHidden, dismissSessionLost],
   );
 
   return createElement(AuthContext.Provider, { value }, children);

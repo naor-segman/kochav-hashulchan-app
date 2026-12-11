@@ -11,7 +11,7 @@ import { COMPANY } from "../data/company.js";
 import { authErrorMessage, isAuthInputError } from "../utils/authErrors.js";
 
 export default function LoginScreen() {
-  const { user, loading, signIn } = useAuth();
+  const { user, loading, signIn, cloudPaused } = useAuth();
   const navigate  = useNavigate();
   const location  = useLocation();
   const from      = location.state?.from || "/app";
@@ -46,8 +46,11 @@ export default function LoginScreen() {
 
   // Already logged in → redirect
   useEffect(() => {
-    if (!loading && user) navigate(from, { replace: true });
-  }, [loading, user, navigate, from]);
+    // Not while the session is lost: the account is kept on screen, so `user`
+    // is set — and "התחברו שוב" brought the host here only to be sent straight
+    // back, with no way to sign in short of a reload (resync check, 11.12).
+    if (!loading && user && !cloudPaused) navigate(from, { replace: true });
+  }, [loading, user, cloudPaused, navigate, from]);
 
   // While a request is in flight the fields are readOnly and the button
   // aria-disabled — NOT `disabled`. Disabling the control that has the focus
