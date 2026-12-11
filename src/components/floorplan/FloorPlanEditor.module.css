@@ -163,6 +163,15 @@
 }
 
 /* ── Image container ─────────────────────────────────────────────────────── */
+/* The sketch scrolls inside this frame when it is drawn wider than the screen
+   (a measured hall on a phone, 192 T-05) — the page never scrolls sideways. */
+.sketchFrame {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.scrollHint { margin: 6px 0 0; font-size: var(--step--3); color: var(--muted); font-weight: 600; }
+
 .imageContainer {
   position: relative;
   width: 100%;
@@ -221,9 +230,14 @@
 
 .chipDragging { opacity: 0.35; }
 
-/* The whole drawing is the drag handle — there is nothing else on it to hit. */
+/* The whole drawing is the drag handle — there is nothing else on it to hit.
+   `manipulation`, not `none` (192 T-04): a finger swiping across the sketch
+   scrolls the page; one that rests on a table for 220ms picks it up, and the
+   TouchSensor then holds the page still itself. With `none` the page could
+   not be scrolled through a sketch the tables cover. */
 .chipBody {
-  touch-action: none;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
   cursor: grab;
   outline: 1.5px dashed transparent;
   outline-offset: 3px;
@@ -385,7 +399,8 @@
   color: var(--text2);
   white-space: nowrap;
   cursor: grab;
-  touch-action: none;
+  touch-action: manipulation;   /* a swipe scrolls; a held finger drags (192 T-04) */
+  -webkit-touch-callout: none;
   user-select: none;
   z-index: 8; /* under the table chips (z-index 10) — tables stay primary */
   transition: border-color var(--transition), box-shadow var(--transition);

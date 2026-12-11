@@ -150,6 +150,77 @@ try {
     check(`[${view}] no page errors`, p.errs.length === 0, p.errs);
     await ctx.close();
   });
+  // ── T-05 / T-04: the sketch with the venue map's own sizes; a swipe scrolls ─
+  if (want("sketch")) {
+    const image = await png(b);
+    for (const view of ["iphone", "desk"]) await section(`[${view}] sketch`, async () => {
+      const { ctx, p } = await open(b, base, view);
+      await tab(p, "סקיצת אולם");
+      await p.locator('input[type=file][accept="image/*"]').first().setInputFiles({ name: "hall.png", mimeType: "image/png", buffer: image });
+      await p.waitForTimeout(1200);
+      const geo = await p.evaluate(() => {
+        const s = document.querySelector('[data-tour="tables.sketch"]');
+        const chips = [...document.querySelectorAll("[data-table-chip]")].map(c => c.getBoundingClientRect());
+        let overlaps = 0;
+        for (let i = 0; i < chips.length; i++) for (let j = i + 1; j < chips.length; j++) {
+          const a = chips[i], c = chips[j];
+          if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) overlaps++;
+        }
+        const r = s.getBoundingClientRect();
+        return { w: Math.round(r.width), chips: chips.length, chipW: Math.round(chips[0]?.width), chipH: Math.round(chips[0]?.height), overlaps };
+      });
+      check(`[${view}] sketch: 30 tables at the map's sizes, none overlapping`, geo.chips === 30 && geo.overlaps === 0, geo);
+      check(`[${view}] sketch: page does not scroll sideways`, (await sideways(p)) === 0, {});
+      await p.screenshot({ path: `${OUT}/sketch-${view}.png`, fullPage: false });
+      if (view === "iphone") {
+        // A quick swipe up that starts on a table scrolls the page and moves
+        // nothing; a held finger moves the table.
+        const cdp = await ctx.newCDPSession(p);
+        await p.evaluate(() => document.querySelector('[data-tour="tables.sketch"]').scrollIntoView({ block: "center", behavior: "instant" }));
+        await p.waitForTimeout(300);
+        const pt = await p.evaluate(() => {
+          const s = document.querySelector('[data-tour="tables.sketch"]').getBoundingClientRect();
+          for (const c of document.querySelectorAll("[data-table-chip]")) {
+            const r = c.querySelector("svg").getBoundingClientRect();
+            const x = r.left + r.width / 2, y = r.top + r.height / 2;
+            if (x > 0 && x < innerWidth && y > s.top + s.height * 0.4 && y < s.top + s.height * 0.8) {
+              const h = document.elementFromPoint(x, y);
+              if (h && c.contains(h)) return { x, y, name: c.querySelector("[aria-label]").getAttribute("aria-label") };
+            }
+          }
+          return null;
+        });
+        const before = JSON.stringify((await stored(p)).floorPlan.tablePositions);
+        const y0 = await p.evaluate(() => scrollY);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pt.x, y: pt.y }] });
+        for (let i = 1; i <= 8; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: pt.x, y: pt.y - i * 15 }] }); await p.waitForTimeout(12); }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await p.waitForTimeout(900);
+        const after = JSON.stringify((await stored(p)).floorPlan.tablePositions);
+        const y1 = await p.evaluate(() => scrollY);
+        check(`[iphone] sketch: a quick swipe on a table scrolls the page and moves no table`, before === after && y1 !== y0, { table: pt?.name, scrollY: [y0, y1], moved: before !== after });
+        // Held, then moved: the table moves, the page stays.
+        await p.evaluate(() => document.querySelector('[data-tour="tables.sketch"]').scrollIntoView({ block: "center", behavior: "instant" }));
+        await p.waitForTimeout(300);
+        const pt2 = await p.evaluate((name) => {
+          const c = [...document.querySelectorAll("[data-table-chip]")].find(c => c.querySelector("[aria-label]").getAttribute("aria-label") === name);
+          const r = c.querySelector("svg").getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }, pt.name);
+        const y2 = await p.evaluate(() => scrollY);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pt2.x, y: pt2.y }] });
+        await p.waitForTimeout(400);
+        for (let i = 1; i <= 8; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: pt2.x, y: pt2.y - i * 6 }] }); await p.waitForTimeout(20); }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await p.waitForTimeout(900);
+        const moved = JSON.stringify((await stored(p)).floorPlan.tablePositions) !== after;
+        const y3 = await p.evaluate(() => scrollY);
+        check(`[iphone] sketch: a held finger moves the table and not the page`, moved && Math.abs(y3 - y2) < 2, { moved, scrollY: [y2, y3] });
+      }
+      check(`[${view}] sketch: no page errors`, p.errs.length === 0, p.errs);
+      await ctx.close();
+    });
+  }
 } finally {
   await b.close();
   await stop();

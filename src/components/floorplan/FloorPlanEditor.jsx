@@ -7,7 +7,7 @@ import MapNeedsAccount from "../hall/MapNeedsAccount.jsx";
 import {
   DndContext, DragOverlay,
   useDraggable,
-  PointerSensor, TouchSensor,
+  MouseSensor, TouchSensor,
   useSensor, useSensors,
   MeasuringStrategy,
 } from "@dnd-kit/core";
@@ -26,6 +26,7 @@ import MapTable from "./MapTable.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
 import VenueCanvas from "./VenueCanvas.jsx";
 import { arrangeGrid } from "./arrangeGrid.js";
+import { hallLayout } from "../hall/hallLayout.js";
 import { clampSize, sketchFit, SIZE_STEP } from "./chipSize.js";
 import { floorPlanAnnouncements, FLOOR_PLAN_SCREEN_READER_INSTRUCTIONS } from "./floorPlanAnnouncements.js";
 import { RowKeyboardSensor } from "../seating/rowSensors.js";
@@ -76,6 +77,13 @@ function measureArrangeBox(container) {
 
 // ── DnD sub-components ───────────────────────────────────────────────────────
 
+// How long a finger rests on a table or a landmark before it is picked up,
+// and how far it may wander meanwhile — past that it is a scroll (192 T-04).
+const TOUCH_HOLD_MS = 220, TOUCH_TOLERANCE = 6;
+// The size a typical table is never drawn under on the sketch — the hall
+// tab's own floor (HallMap MIN_TABLE_PX).
+const MIN_TABLE_PX = 46;
+
 /**
  * A table on the sketch: its number and how full it is — nothing else (157,
  * owner 7.12: "שישאר רק המספר שולחן וכמה מתוך כמה"). The names of the people
@@ -86,7 +94,7 @@ function measureArrangeBox(container) {
  * "8 מתוך 10", not "8/10": two numbers joined by a bare slash paint reversed
  * in an RTL line (CLAUDE.md, bug class 7) — the chip showed "10/4" for 4.
  */
-function TableChipOnImage({ table, index, seated, size = 1, fit = 1, selected, onSelect, onRemove, onResize }) {
+function TableChipOnImage({ table, index, seated, size = 1, fit = 1, px = null, selected, onSelect, onRemove, onResize }) {
   const { attributes, listeners, setNodeRef, isDragging } =
     useDraggable({ id: "chip-" + table.id, data: { type: "chip", tableId: table.id } });
 
@@ -113,7 +121,9 @@ function TableChipOnImage({ table, index, seated, size = 1, fit = 1, selected, o
       ref={setNodeRef}
       data-table-chip=""
       className={[styles.tableChip, isDragging ? styles.chipDragging : "", selected ? styles.chipSelected : ""].filter(Boolean).join(" ")}
-      style={{ transform: `translate(-50%, -50%) scale(${size * fit})` }}
+      // `px`: drawn at the size the venue's map measured (192 T-05), times the
+      // host's own resize. Without one, the old marker scaled to the sketch.
+      style={{ transform: `translate(-50%, -50%) scale(${px ? 1 : size * fit})` }}
       onClick={e => { e.stopPropagation(); onSelect(); }}
     >
       <div
@@ -123,7 +133,8 @@ function TableChipOnImage({ table, index, seated, size = 1, fit = 1, selected, o
         title={`${table.name} — גררו כדי להזיז`}
         aria-label={`${table.name}, ${seated} מתוך ${table.capacity} — גררו כדי להזיז`}
       >
-        <MapTable shape={table.shape} capacity={table.capacity} taken={seated} label={glyphLabel(table.name, index)}>
+        <MapTable shape={table.shape} capacity={table.capacity} taken={seated} label={glyphLabel(table.name, index)}
+          size={px ? Math.round(px * size) : undefined}>
           <button
             className={styles.chipRemove}
             onClick={(e) => { e.stopPropagation(); onRemove(); }}
@@ -183,23 +194,51 @@ function VenueMarker({ element, containerRef, onMove, onRemove }) {
   const known = venueElement(element.kind);
   const meta = { label: element.label || known?.label || "אחר", icon: known?.icon || "pin" };
 
+  const moveTo = (clientX, clientY) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    onMove(
+      Math.min(0.96, Math.max(0.04, (clientX - rect.left) / rect.width)),
+      Math.min(0.96, Math.max(0.04, (clientY - rect.top)  / rect.height)),
+    );
+  };
+
+  // A mouse drags at once. A finger has to rest on the marker first, as on a
+  // table (192 T-04): a swipe that starts on a landmark scrolls the page.
   const startDrag = (e) => {
-    e.preventDefault();
     e.stopPropagation();
-    const move = (evt) => {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      onMove(
-        Math.min(0.96, Math.max(0.04, (evt.clientX - rect.left) / rect.width)),
-        Math.min(0.96, Math.max(0.04, (evt.clientY - rect.top)  / rect.height)),
-      );
-    };
+    if (e.pointerType === "touch") { startTouchHold(e); return; }
+    e.preventDefault();
+    const move = (evt) => moveTo(evt.clientX, evt.clientY);
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+  };
+
+  const startTouchHold = (e) => {
+    const x0 = e.clientX, y0 = e.clientY;
+    let dragging = false;
+    const timer = setTimeout(() => { dragging = true; }, TOUCH_HOLD_MS);
+    // Non-passive, so a drag that has started can keep the page still.
+    const touchMove = (evt) => {
+      if (dragging) { evt.preventDefault(); const t = evt.touches[0]; if (t) moveTo(t.clientX, t.clientY); }
+      else {
+        const t = evt.touches[0];
+        if (t && Math.hypot(t.clientX - x0, t.clientY - y0) > TOUCH_TOLERANCE) end();
+      }
+    };
+    const end = () => {
+      clearTimeout(timer);
+      window.removeEventListener("touchmove", touchMove);
+      window.removeEventListener("touchend", end);
+      window.removeEventListener("touchcancel", end);
+    };
+    window.addEventListener("touchmove", touchMove, { passive: false });
+    window.addEventListener("touchend", end);
+    window.addEventListener("touchcancel", end);
   };
 
   return (
@@ -244,20 +283,34 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   // tables, thirty sets of handles is clutter; they belong to the one you
   // are working on (and to whichever the mouse is over).
   const [selectedId, setSelectedId] = useState(null);
+  // The frame the sketch sits in is measured, not the sketch: a hall read off
+  // a venue map draws the sketch wider than a phone and scrolls it in this
+  // frame (192 T-05), as the hall tab does.
+  const [frameW, setFrameW] = useState(0);
   const observer = useRef(null);
-  const sketchRef = useCallback((node) => {
-    containerRef.current = node;
+  const frameRef = useCallback((node) => {
     observer.current?.disconnect();
     observer.current = null;
     if (!node || typeof ResizeObserver === "undefined") return;
-    observer.current = new ResizeObserver(([entry]) => setFit(sketchFit(entry.contentRect.width)));
+    observer.current = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width);
+      setFrameW(w);
+      setFit(sketchFit(w));
+    });
     observer.current.observe(node);
   }, []);
+  const sketchRef = useCallback((node) => { containerRef.current = node; }, []);
   const fileInputRef = useRef(null);
 
+  // A finger that swipes across the sketch scrolls the page; a finger that
+  // rests on a table for 220ms picks it up (192 T-04). This was a
+  // PointerSensor beside the TouchSensor — and pointer events fire for touch
+  // too, so the PointerSensor's 6px rule won every time: a quick swipe up
+  // over a table dragged it to the top edge and the page did not move. A
+  // MouseSensor answers the mouse only; touch is the TouchSensor's alone.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor,   { activationConstraint: { delay: 220, tolerance: 6 } }),
+    useSensor(MouseSensor,   { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor,   { activationConstraint: { delay: TOUCH_HOLD_MS, tolerance: TOUCH_TOLERANCE } }),
     // The chip handles and guest pills are focusable buttons (dnd-kit's
     // attributes), and dnd-kit's default instructions promised "press space
     // to pick up" with no sensor behind it — a keyboard user tabbed onto a
@@ -281,6 +334,17 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   const placedIds  = new Set(Object.keys(positions));
   const seatedAt   = (tid) => ev.guests.reduce((n, g) => n + (ev.seating[g.id] === tid ? (g.count || 1) : 0), 0);
   const unplaced   = ev.tables.filter(t => !placedIds.has(t.id));
+  // 192 T-05: tables the venue's map measured (`len`) are drawn at that size,
+  // the way the hall tab draws them (hallLayout) — they were all drawn at one
+  // default size, so a real hall of 30 became a pile of 23–127 overlapping
+  // chips. A table placed by hand takes the hall's typical size. A sketch too
+  // narrow to keep a typical table readable grows past the screen and scrolls
+  // inside its frame.
+  const measured = ev.tables.some(t => Number.isFinite(positions[t.id]?.len) && positions[t.id].len > 0);
+  const sized = measured ? hallLayout(ev.tables, positions, frameW || 800, MIN_TABLE_PX) : null;
+  // Only then does the frame scroll: a scrolling box clips, and a sketch that
+  // fits keeps chips at its edges unclipped on a wide screen.
+  const wide = !!sized && frameW > 0 && sized.roomW > frameW + 4;
 
   // ── Upload ────────────────────────────────────────────────────────────────
 
@@ -690,9 +754,11 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       )}
 
       {/* Floor plan image with table chips */}
+      <div className={wide ? styles.sketchFrame : undefined} ref={frameRef}>
       <div data-tour="tables.sketch"
         className={[styles.imageContainer, (placingId || placingKind) ? styles.placingMode : ""].filter(Boolean).join(" ")}
         ref={sketchRef}
+        style={sized ? { width: sized.roomW } : undefined}
         onClick={handleImageClick}
       >
         <img
@@ -728,6 +794,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
                   seated={seatedAt(table.id)}
                   size={pos.size ?? 1}
                   fit={fit}
+                  px={sized ? sized.sizeOf(table, pos) : null}
                   selected={selectedId === table.id}
                   onSelect={() => setSelectedId(table.id)}
                   onRemove={() => removeFromSketch(table.id)}
@@ -737,6 +804,10 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
             );
           })}
       </div>
+      </div>
+      {wide && (
+        <p className={styles.scrollHint}>הסקיצה רחבה מהמסך — גוללים אותה הצידה.</p>
+      )}
 
       {/* Venue fixtures — chuppah, stage, bar… */}
       <div data-tour="tables.fixtures" className={styles.unplacedStrip}>
