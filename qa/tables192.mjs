@@ -1,0 +1,158 @@
+/* 192 — the tables screen on a phone, measured in a real browser.
+ *
+ * The owner, on his own iPhone: "כל הממשק בטלפון לא כזה נוח". The audit's
+ * findings in the tables area that only layout can show are measured here —
+ * jsdom has no layout. Each check prints PASS/FAIL with the numbers; the exit
+ * code is the number of failures.
+ *
+ *   node qa/tables192.mjs [--outDir <built dist>] [--port 5331] [--only list,sketch,…]
+ *
+ * Build first (npx vite build --outDir <dir>). Seeds its own events; no
+ * network, no account.
+ *
+ * Rules this file keeps (CLAUDE.md): tap targets by elementFromPoint, never by
+ * the box; sideways overflow by scrollTo({left:-1e5}) then scrollX !== 0,
+ * never scrollWidth; Chromium from the /opt/pw-browsers/chromium symlink with
+ * --no-proxy-server.
+ */
+import { createRequire } from "module";
+import { startPreview } from "./lib/preview.mjs";
+import { outDir } from "./lib/outDir.mjs";
+
+const { chromium, devices } = createRequire(import.meta.url)("playwright");
+const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+const DIST = arg("--outDir", null);
+const PORT = Number(arg("--port", 5331));
+const ONLY = (arg("--only", "") || "").split(",").filter(Boolean);
+const OUT = outDir("tables192");
+const want = (k) => ONLY.length === 0 || ONLY.includes(k);
+
+// ── A hall like a real one: 30 tables on a venue map, a dance floor, a bar
+//    beside table 28, a reserve table, 220 guests seated round them. ────────
+function seed() {
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const guests = Array.from({ length: 220 }, (_, i) => ({ id: `g${i}`, name: `אורח ${i}`, count: 1 + (i % 3 === 0 ? 1 : 0),
+    side: i % 2 ? "bride" : "groom", rsvp: i % 9 === 0 ? "declined" : "confirmed" }));
+  const tables = Array.from({ length: 30 }, (_, i) => ({ id: `e1-t${i}`, name: i === 29 ? "רזרבה 1" : `שולחן ${i + 1}`,
+    capacity: i % 7 === 0 ? 12 : 10, shape: i % 7 === 0 ? "rect" : "round", reserve: i === 29, type: i % 7 === 0 ? "knight" : "regular" }));
+  const seating = {};
+  guests.forEach((g, i) => { if (g.rsvp !== "declined" && i % 3 !== 0) seating[g.id] = tables[i % 29].id; });
+  const cols = 7;
+  const floorPlan = { aspect: 1.6,
+    tablePositions: Object.fromEntries(tables.map((t, i) => [t.id, { x: 0.06 + (i % cols) * (0.88 / (cols - 1)), y: 0.1 + Math.floor(i / cols) * 0.12, len: 0.05 }])),
+    elements: [{ id: "el1", kind: "dancefloor", label: "רחבת ריקודים", x: 0.5, y: 0.9, len: 0.3, wid: 0.1 },
+               { id: "el2", kind: "bar", label: "בר", x: 0.95, y: 0.5, len: 0.05, wid: 0.15 }] };
+  void rnd;
+  const e1 = { id: "e1", name: "החתונה של דנה ויוסי", type: "חתונה", date: "2027-06-10", guests, tables, seating, constraints: [], floorPlan, createdAt: 1, updatedAt: 1 };
+  const e2 = { id: "e2", name: "בר המצווה", type: "בר מצווה", date: "2027-03-01", guests: [], tables: [], seating: {}, constraints: [], createdAt: 2, updatedAt: 2 };
+  return { events: [e1, e2], activeEventId: "e1" };
+}
+
+// A drawn PNG to upload as a sketch.
+async function png(b) {
+  const pg = await b.newPage({ viewport: { width: 800, height: 500 } });
+  await pg.setContent('<body style="margin:0;background:#eee"><div style="position:absolute;inset:40px;border:6px solid #333"></div></body>');
+  const buf = await pg.screenshot({ type: "png" });
+  await pg.close();
+  return buf;
+}
+
+let fails = 0;
+const check = (name, ok, detail) => { if (!ok) fails++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ${JSON.stringify(detail)}`); };
+
+const VIEWS = { iphone: () => ({ ...devices["iPhone 13"] }), desk: () => ({ viewport: { width: 1440, height: 900 } }) };
+
+async function open(b, base, view, { path = "/events/e1/tables", mutate } = {}) {
+  const ctx = await b.newContext({ ...VIEWS[view](), locale: "he-IL" });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(5000);
+  p.errs = [];
+  p.on("pageerror", e => p.errs.push(e.message.slice(0, 200)));
+  await p.goto(base + "/app");
+  const s = seed(); if (mutate) mutate(s);
+  await p.evaluate((s) => {
+    localStorage.setItem("kochav_hashulchan_v1", JSON.stringify(s));
+    localStorage.setItem("kochav_consent_v1", JSON.stringify({ analytics: false, at: new Date().toISOString() }));
+    localStorage.setItem("kochav_tour_v1", JSON.stringify({ tables: 1, floorplan: 1, dashboard: 1, hub: 1, seating: 1, guests: 1 }));
+  }, s);
+  await p.goto(base + path, { waitUntil: "domcontentloaded" });
+  await p.waitForTimeout(1000);
+  return { ctx, p };
+}
+const stored = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("kochav_hashulchan_v1")).events.find(e => e.id === "e1"));
+const tab = async (p, name) => { await p.getByRole("button", { name }).first().click(); await p.waitForTimeout(400); };
+const sideways = (p) => p.evaluate(() => { window.scrollTo({ left: -1e5, behavior: "instant" }); const x = window.scrollX; window.scrollTo({ left: 0, behavior: "instant" }); return x; });
+
+/** The real hit box of an element: from its centre outward, how far does
+ *  elementFromPoint still land on it (or inside it)? Scrolled into view first. */
+async function hitBox(loc) {
+  await loc.scrollIntoViewIfNeeded();
+  return loc.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const own = (x, y) => { const h = document.elementFromPoint(x, y); return !!h && (h === el || el.contains(h)); };
+    if (!own(cx, cy)) return { w: 0, h: 0, centre: false, box: [Math.round(r.width), Math.round(r.height)] };
+    let l = 0, rr = 0, t = 0, bb = 0;
+    while (l < 80 && own(cx - l - 1, cy)) l++;
+    while (rr < 80 && own(cx + rr + 1, cy)) rr++;
+    while (t < 80 && own(cx, cy - t - 1)) t++;
+    while (bb < 80 && own(cx, cy + bb + 1)) bb++;
+    return { w: l + rr + 1, h: t + bb + 1, centre: true, box: [Math.round(r.width), Math.round(r.height)] };
+  });
+}
+
+/** One section on one view; a section that throws is a failure, not a crash. */
+async function section(name, fn) {
+  try { await fn(); } catch (e) { check(`${name} ran to the end`, false, String(e.message || e).split("\n")[0].slice(0, 200)); }
+}
+
+const { base, stop } = await startPreview(PORT, process.cwd(), DIST ? ["--outDir", DIST] : []);
+const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args: ["--no-proxy-server"] });
+console.log("out:", OUT);
+try {
+  // ── T-01: the list tab ────────────────────────────────────────────────────
+  if (want("list")) for (const view of ["iphone", "desk"]) await section(`[${view}] list`, async () => {
+    const { ctx, p } = await open(b, base, view);
+    await tab(p, "רשימת שולחנות");
+    const vw = await p.evaluate(() => innerWidth);
+    const rows = await p.evaluate((vw) => {
+      const btns = [...document.querySelectorAll("button")].filter(x => ["עריכה", "מחקו"].includes(x.innerText.trim()));
+      const off = btns.filter(x => { const q = x.getBoundingClientRect(); return q.left < 0 || q.right > vw; }).length;
+      return { buttons: btns.length, offScreen: off };
+    }, vw);
+    check(`[${view}] list: every עריכה / מחקו is on screen`, rows.buttons === 60 && rows.offScreen === 0, rows);
+    const e = await hitBox(p.getByRole("button", { name: "עריכה", exact: true }).nth(1));
+    const d = await hitBox(p.getByRole("button", { name: "מחקו", exact: true }).nth(1));
+    if (view === "iphone") check(`[${view}] list: עריכה / מחקו hit ≥44 tall`, e.h >= 44 && d.h >= 44 && e.w >= 44 && d.w >= 44, { e, d });
+    check(`[${view}] list: page does not scroll sideways`, (await sideways(p)) === 0, {});
+    await p.screenshot({ path: `${OUT}/list-${view}.png` });
+    // Editing שולחן 2: every field and both buttons on screen.
+    // The list is in number order — "רזרבה 1" is the second row — so by name.
+    await p.locator("div[class*=tRowNamed]").filter({ has: p.getByText("שולחן 2", { exact: true }) })
+      .getByRole("button", { name: "עריכה", exact: true }).click();
+    await p.waitForTimeout(300);
+    const ed = await p.evaluate((vw) => {
+      const f = document.querySelector("form[aria-label^='עריכת']");
+      if (!f) return null;
+      return [...f.querySelectorAll("input,select,button")].map(x => { const q = x.getBoundingClientRect(); return { t: x.getAttribute("aria-label") || x.innerText.trim(), l: Math.round(q.left), r: Math.round(q.right), h: Math.round(q.height), in: q.left >= 0 && q.right <= vw }; });
+    }, vw);
+    check(`[${view}] list edit: every field and שמרו / ביטול on screen`, !!ed && ed.length === 6 && ed.every(x => x.in), ed);
+    await p.screenshot({ path: `${OUT}/list-edit-${view}.png` });
+    const save = p.getByRole("button", { name: "שמרו" });
+    if (view === "iphone") { const h = await hitBox(save); check(`[${view}] list edit: שמרו hit ≥44`, h.h >= 44 && h.w >= 44, h); }
+    const seats = p.locator("form[aria-label^='עריכת'] input[type=number]");
+    await seats.fill("14");
+    await seats.press("Enter");
+    await p.waitForTimeout(900);
+    const t2 = (await stored(p)).tables.find(t => t.name === "שולחן 2");
+    const formsLeft = await p.locator("form[aria-label^='עריכת']").count();
+    check(`[${view}] list edit: Enter in seats saves`, t2.capacity === 14 && formsLeft === 0, { capacity: t2.capacity, formsLeft });
+    check(`[${view}] no page errors`, p.errs.length === 0, p.errs);
+    await ctx.close();
+  });
+} finally {
+  await b.close();
+  await stop();
+}
+console.log(fails ? `${fails} FAILED` : "all passed");
+process.exit(fails);

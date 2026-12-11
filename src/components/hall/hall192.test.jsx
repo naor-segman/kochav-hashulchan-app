@@ -225,3 +225,33 @@ describe("the quick build cannot make thousands of tables (192 T-02)", () => {
     expect(state().tables).toEqual([]);
   });
 });
+
+describe("the list's edit row (192 T-14, T-01)", () => {
+  const editT2 = () => {
+    fireEvent.click(screen.getByRole("button", { name: /רשימת שולחנות/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: "עריכה" })[1]);
+    return screen.getByRole("form", { name: "עריכת שולחן 2" });
+  };
+  it("refuses 500 seats with the batch form's own rule", () => {
+    const state = mount({ guests: guests(3), tables: [T("t1", "שולחן 1"), T("t2", "שולחן 2")] });
+    const row = editT2();
+    const cap = within(row).getByLabelText("מקומות לשולחן");
+    expect(cap.getAttribute("max")).toBe("100");
+    fireEvent.change(cap, { target: { value: "500" } });
+    fireEvent.click(within(row).getByRole("button", { name: "שמרו" }));
+    expect(screen.getByRole("alert").textContent).toBe("מספר מקומות בין 1 ל-100");
+    expect(state().tables[1].capacity).toBe(10);
+    fireEvent.change(cap, { target: { value: "2.5" } });
+    fireEvent.click(within(row).getByRole("button", { name: "שמרו" }));
+    expect(state().tables[1].capacity).toBe(10);
+  });
+  it("Enter in the seats field saves (it was the name field only)", () => {
+    const state = mount({ guests: guests(3), tables: [T("t1", "שולחן 1"), T("t2", "שולחן 2")] });
+    const row = editT2();
+    const cap = within(row).getByLabelText("מקומות לשולחן");
+    fireEvent.change(cap, { target: { value: "14" } });
+    fireEvent.submit(row);
+    expect(state().tables[1].capacity).toBe(14);
+    expect(screen.queryByRole("form")).toBeNull();
+  });
+});

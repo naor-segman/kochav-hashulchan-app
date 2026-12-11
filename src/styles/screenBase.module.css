@@ -809,17 +809,8 @@
   background: var(--bg);
 }
 
-/* The 5-column tRow grid exceeds ~375px viewport. Switch tableGrid to an
-   internal horizontal scroll so all columns and buttons stay reachable. */
-@media (max-width: 600px) {
-  .tableGrid {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-  .tRow {
-    min-width: 520px;
-  }
-}
+/* Below 600px the table builder lays each row out as a card
+   (TableBuilderScreen.module.css, 192 T-01) — no sideways scroll here. */
 
 .tHead {
   background: var(--bg);

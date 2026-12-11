@@ -18,10 +18,14 @@ describe("TableBuilder table names (38c)", () => {
     expect(r).toMatch(/overflow-wrap:\s*anywhere/);
   });
 
-  it("and get a column floor where the row scrolls inside its card", () => {
+  // 192 T-01 replaced 38c's column floor: the row no longer scrolls sideways
+  // inside its card on a phone (its actions were off-screen) — it is a card.
+  it("on a phone each row is a card in three columns, and nothing gives it a scrolling minimum width", () => {
     const mq = css.match(/@media \(max-width: 600px\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
-    expect(mq).toMatch(/\.tRowNamed\s*\{\s*grid-template-columns:\s*minmax\(140px, 1fr\)/);
+    expect(mq).toMatch(/\.list \.tRowNamed\s*\{\s*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+    const base = readFileSync("src/styles/screenBase.module.css", "utf8");
+    expect(base).not.toMatch(/\.tRow\s*\{\s*min-width:\s*520px/);
     const jsx = readFileSync("src/screens/TableBuilderScreen.jsx", "utf8");
-    expect(jsx.match(/styles\.tRowNamed/g)).toHaveLength(2); // header row and body rows
+    expect(jsx.match(/styles\.tRowNamed/g)).toHaveLength(3); // header, a row, a row being edited
   });
 });
