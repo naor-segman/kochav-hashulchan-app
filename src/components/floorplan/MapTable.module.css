@@ -25,8 +25,12 @@
   filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--text) 28%, transparent));
 }
 
+/* An empty table is not bare paper either: the lightest blush, so a hall read
+   off a map before anyone is seated already looks like the product (the owner
+   saw it at exactly that moment, 11.12). Only the top: the chairs keep their
+   grey edge, which a blush edge (1.5:1 on white) would make disappear. */
 .top {
-  fill: var(--surface);
+  fill: var(--accent-light);
   stroke: var(--text);
   stroke-width: 1.6;
 }
@@ -60,6 +64,30 @@
   text-shadow:
     0 0 2px var(--surface), 0 0 2px var(--surface),
     0 0 4px var(--surface);
+}
+
+/* 187c (owner 11.12: "טיפה יותר צבעוני וחי… לא משהו מוגזם"). The tabletop
+   takes a light tint from how full it is — empty stays paper, some seated is
+   the brand's blush, full is green, over is red — and a seated chair is filled
+   in the brand colour instead of black. Tints only: the number on top stays
+   --text on a light ground. */
+.partial .top { fill: var(--accent-bg); }
+.partial .chairOn { fill: var(--accent); stroke: var(--accent-text); }
+.state_full .top { fill: var(--green-bg); }
+.state_full .chairOn { fill: var(--green); stroke: var(--green); }
+.state_over .top { fill: var(--red-bg); }
+
+/* 187a — a reserve table: a dashed edge and its word under it. */
+.reserve .top { stroke-dasharray: 4 3; }
+.reserveTag {
+  font-size: var(--step--3);
+  font-weight: 700;
+  line-height: 1.1;
+  padding: 0 4px;
+  color: var(--warn);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  white-space: nowrap;
 }
 
 /* Exactly full is a finished table; over capacity is the one thing on the

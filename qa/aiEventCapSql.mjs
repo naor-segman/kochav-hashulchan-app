@@ -40,9 +40,13 @@ const base = applyAll(DB, allMigs().filter(f => f < NEW), { log: false });
 if (base.some(r => !r.ok)) { console.log(base.filter(r => !r.ok)); process.exit(1); }
 q(`insert into auth.users (id, email) values ('${A}', 'a@x.test'), ('${B}', 'b@x.test')`);
 q(`insert into public.events (id, user_id, name, payload) values ('${EA}', '${A}', 'a', '{}'), ('${EA2}', '${A}', 'a2', '{}'), ('${EB}', '${B}', 'b', '{}')`);
+// This migration and the ones after it (20261211: rows go with the event).
+const LATER = allMigs().filter(f => f >= NEW);
 for (let i = 0; i < 2; i++) {
-  const r = runScript(DB, mig(NEW));
-  pass(`the migration applies (run ${i + 1})`, r.ok, r.ok ? '' : r.err.split('\n')[0]);
+  for (const f of LATER) {
+    const r = runScript(DB, mig(f));
+    pass(`${f} applies (run ${i + 1})`, r.ok, r.ok ? '' : r.err.split('\n')[0]);
+  }
 }
 
 // 1. thirty claims for one event and one kind, then a refusal
@@ -93,6 +97,16 @@ pass('the old one-argument claim still resolves (no ambiguity)', legacy.ok, lega
 // 9. a host cannot write usage directly
 pass('a host cannot insert usage rows', !sh(`insert into public.ai_usage (user_id, kind, event_id) values ('${A}', 'x', '${EA}')`, A).ok);
 pass('nor delete his own', sh(`delete from public.ai_usage where user_id = '${A}' returning 1`, A).out === '');
+
+// 10. an event's rows go with it (20261211) — the privacy page says so
+q(`delete from public.ai_usage; delete from public.ai_event_bonus`);
+claim(A, EA); claim(A, EA); claim(B, EB);
+q(`insert into public.ai_event_bonus (event_id, extra) values ('${EA}', 3)`);
+const del = sh(`delete from public.events where id = '${EA}' returning 1`, A);
+pass('the host deletes the event', del.ok && del.out === '1', del.err ?? del.out);
+pass('— its AI rows and its bonus go with it', +q(`select count(*) from public.ai_usage where event_id = '${EA}'`) === 0
+  && +q(`select count(*) from public.ai_event_bonus where event_id = '${EA}'`) === 0);
+pass('— another event\'s rows stay', +q(`select count(*) from public.ai_usage where event_id = '${EB}'`) === 1);
 
 const failed = checks.filter(c => !c).length;
 console.log(failed ? `\n${failed} FAILED` : `\nall ${checks.length} passed`);

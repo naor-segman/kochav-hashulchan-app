@@ -80,3 +80,16 @@
 @media (pointer: coarse) {
   .shape { min-height: 44px; }
 }
+
+/* 187a — the reserve switch. */
+.reserveRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding-block: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.reserveRow input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent-text); }
+.reserveRow small { font-weight: 400; color: var(--text2); }

@@ -37,3 +37,8 @@ verify_jwt = true
 # PURGE_SECRET is unset rather than accepting every request.
 [functions.purge-event-photos]
 verify_jwt = false
+
+# 153 — the guest-list spreadsheet's columns, read by AI only when the app's
+# own reader cannot. Signed-in only, like detect-floor-plan.
+[functions.read-guest-sheet]
+verify_jwt = true

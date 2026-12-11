@@ -152,6 +152,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* What the spreadsheet gave the row (153): side · group · notes. */
+.meta {
+  margin: 0;
+  padding-inline-start: 30px;
+  font-size: var(--step--1);
+  color: var(--text2);
+  line-height: 1.4;
+}
+
 .flags {
   display: flex;
   flex-wrap: wrap;
@@ -176,10 +185,19 @@
   /* The number column earns its place on a wide screen and costs 30px of a
      390px one, where the fields need every pixel. */
   .rowFields,
+  .meta,
   .flags {
     padding-inline-start: 0;
   }
   .field {
     flex: 1 1 100%;
   }
+}
+
+/* 153 — the columns were read with AI (164: say so where it does the work). */
+.aiNote {
+  margin: 6px 0 0;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--accent-text);
 }

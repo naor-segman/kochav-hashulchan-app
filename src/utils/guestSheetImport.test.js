@@ -1,0 +1,111 @@
+import { describe, it, expect } from "vitest";
+import * as XLSX from "xlsx";
+import { readGuestSheet, headerField, readCount, readSide, sheetRowsFromBuffer, templateSheetRows, TEMPLATE_HEADER } from "./guestSheetImport.js";
+import { makeSheet, STYLES, FIXTURE_CTX } from "./guestSheetFixtures.js";
+
+/* WORKPLAN 153 — the Excel import reads the file on its own, and calls AI only
+ * when it cannot (owner, 10.12). Measured here against nine kinds of messy
+ * sheet (guestSheetFixtures.js) at the sizes the owner named, each written to a
+ * real .xlsx and read back the way the app reads a file. */
+
+const SIZES = [100, 200, 300, 400, 500, 600, 700, 800, 1000, 1300, 1600];
+const viaXlsx = (aoa) => {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "גיליון1");
+  return sheetRowsFromBuffer(XLSX.write(wb, { type: "array", bookType: "xlsx" }), XLSX);
+};
+
+describe("nine messy styles × eleven sizes, through a real .xlsx", () => {
+  for (const style of STYLES) {
+    it(`${style}: every record — name, phone, party size, side`, () => {
+      const wrong = [];
+      let records = 0;
+      for (const n of SIZES) {
+        const { aoa, truth } = makeSheet(n, style, n);
+        const res = readGuestSheet(viaXlsx(aoa), FIXTURE_CTX);
+        expect(res.needsAI).toBe(false);
+        expect(res.rows).toHaveLength(truth.length);
+        const byName = new Map(res.rows.map(r => [r.name, r]));
+        for (const t of truth) {
+          records++;
+          const g = byName.get(t.name);
+          const got = g && { phone: g.phone || "", count: g.count || 1, side: "side" in t ? g.side : undefined };
+          const want = { phone: t.phone, count: t.count, side: "side" in t ? t.side : undefined };
+          if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${n} ${t.name}: ${JSON.stringify(got)} ≠ ${JSON.stringify(want)}`);
+          if (t.notes) expect(g?.notes).toContain(t.notes);
+        }
+        // The party sizes add up to the guests the sheet was built for.
+        expect(res.rows.reduce((s, r) => s + (r.count || 1), 0)).toBe(n);
+      }
+      expect(wrong.slice(0, 5)).toEqual([]);
+      expect(records).toBeGreaterThan(3000);
+    });
+  }
+});
+
+describe("the pieces", () => {
+  it("headers — other words, typos, English; an unknown column is left alone", () => {
+    expect(["שם מלא", "שם האורח", "מוזמן", "Full name"].map(headerField)).toEqual(["name", "name", "name", "name"]);
+    expect(["טלפו", "נייד", "פלאפון", "Phone"].map(headerField)).toEqual(["phone", "phone", "phone", "phone"]);
+    expect(["מס' אנשים", "כמה", "כמות"].map(headerField)).toEqual(["count", "count", "count"]);
+    expect(["שם פרטי", "שם משפחה"].map(headerField)).toEqual(["first", "last"]);
+    expect(["כתובת", "סטטוס", "אימייל"].map(headerField)).toEqual([null, null, null]);
+  });
+
+  it("party sizes — digits, words, sums", () => {
+    expect(["3", "3 אנשים", "זוג", "שלושה", "2+2", "זוג + 2 ילדים", "2 (זוג)"].map(readCount)).toEqual([3, 3, 2, 3, 4, 4, 2]);
+    expect(["", "abc", 0].map(readCount)).toEqual([null, null, null]);
+  });
+
+  it("sides — the event's labels, the couple's names, the usual words", () => {
+    expect(["כלה", "צד הכלה", "דנה", "חתן.", "של יוסי"].map(s => readSide(s, FIXTURE_CTX)))
+      .toEqual(["bride", "bride", "bride", "groom", "groom"]);
+    expect(readSide("משפחה", FIXTURE_CTX)).toBe(null);
+  });
+
+  it("a group that merely CONTAINS a side word stays a group (\"עבודה של אבא\")", () => {
+    const res = readGuestSheet([["שם", "צד", "קבוצה"], ["דנה כהן", "כלה", "עבודה של אבא"], ["יוסי לוי", "", "חתן"], ["רון לוי", "", "עבודה של אבא"]], FIXTURE_CTX);
+    expect(res.rows[0]).toMatchObject({ side: "bride", group: "עבודה של אבא" });
+    // the side cell empty and the group only CONTAINS "אבא": still a group, no side
+    expect(res.rows[2]).toMatchObject({ group: "עבודה של אבא" });
+    expect(res.rows[2].side).toBeUndefined();
+    expect(res.rows[1].side).toBe("groom");     // the side typed into the group column
+    expect(res.rows[1].group).toBeUndefined();
+    const noSideCol = readGuestSheet([["שם", "קבוצה"], ["דנה כהן", "חתן"]], FIXTURE_CTX);
+    expect(noSideCol.rows[0]).toMatchObject({ group: "חתן" });
+    expect(noSideCol.rows[0].side).toBeUndefined();
+  });
+
+  it("a total row is not a guest (it came in as one with 50 seats)", () => {
+    const res = readGuestSheet([["שם", "כמות"], ["דנה כהן", 2], ["סה\"כ", 2]]);
+    expect(res.rows.map(r => r.name)).toEqual(["דנה כהן"]);
+  });
+
+  it("the template's example rows are skipped if the host leaves them in", () => {
+    const rows = templateSheetRows({ bride: "צד דנה", groom: "צד יוסי" });
+    expect(rows[0]).toEqual(TEMPLATE_HEADER);
+    const res = readGuestSheet([...rows, ["דנה כהן", "050-1234567", 2, "צד דנה", "חברים", ""]], FIXTURE_CTX);
+    expect(res.rows.map(r => r.name)).toEqual(["דנה כהן"]);
+    expect(res.skipped).toBe(2);
+  });
+
+  it("no column of names at all → AI is needed (and only then)", () => {
+    expect(readGuestSheet([["a", "b"], [1, 2], [3, 4]]).needsAI).toBe(true);
+    expect(readGuestSheet([["דנה כהן", "050-1234567"], ["יוסי לוי", "052-7654321"]]).needsAI).toBe(false);
+  });
+});
+
+describe("a Hebrew CSV, however Excel saved it", () => {
+  const text = "שם,טלפון,כמות\nדנה כהן,050-1234567,2\n";
+  const cp1255 = Uint8Array.from([...text].map(ch => { const c = ch.codePointAt(0); return c >= 0x5d0 && c <= 0x5ea ? 0xe0 + (c - 0x5d0) : c; }));
+  for (const [what, bytes] of [
+    ["UTF-8 with a BOM", new TextEncoder().encode("﻿" + text)],
+    ["UTF-8 without a BOM", new TextEncoder().encode(text)],
+    ["windows-1255", cp1255],
+  ]) {
+    it(what, () => {
+      const res = readGuestSheet(sheetRowsFromBuffer(bytes, XLSX));
+      expect(res.rows).toEqual([{ name: "דנה כהן", phone: "0501234567", count: 2, companions: [] }]);
+    });
+  }
+});

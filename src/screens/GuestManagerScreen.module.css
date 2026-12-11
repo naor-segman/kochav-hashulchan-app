@@ -210,6 +210,27 @@
   min-height: 120px;
 }
 
+/* 153 — "העלו קובץ אקסל" and the template, above the paste box. */
+.sheetRow {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+}
+
+.sheetTemplate {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--step--1);
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 .listAddRow {
   display: flex;
   align-items: center;

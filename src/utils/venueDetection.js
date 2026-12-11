@@ -9,6 +9,7 @@ import { readFunctionFailure, functionFailureMessage } from "./functionError.js"
 import { detectedGeometry } from "./detectedGeometry.js";
 import { TABLE_SHAPES } from "../data/constants.js";
 import { uid } from "./uid.js";
+import { isReserveLabel, tablesInOrder } from "./tableOrder.js";
 
 const EVENT_NOT_SAVED = "האירוע עוד לא נשמר בחשבון. חכו רגע ונסו שוב.";
 
@@ -100,6 +101,8 @@ export function applyDetection(e, det, { replace = false, newId = uid } = {}) {
       // The same pairing HallBuilder's "שולחן אחר" uses: a long table is a knight's.
       type: shape === "rect" ? "knight" : "regular",
       ...(shape ? { shape } : {}),
+      // The venue's "(R)" (187a), or the host's own switch on the confirm screen.
+      ...((t.reserve ?? isReserveLabel(t.label)) ? { reserve: true } : {}),
     };
   });
 
@@ -126,7 +129,8 @@ export function applyDetection(e, det, { replace = false, newId = uid } = {}) {
   const aspect = aspectOf(det?.aspect);
   const next = {
     ...e,
-    tables: [...kept, ...added],
+    // In number order, not the model's reading order (owner 11.12).
+    tables: [...kept, ...tablesInOrder(added)],
     floorPlan: {
       image: null, ...(e.floorPlan || {}),
       tablePositions,

@@ -125,14 +125,18 @@ try {
   const fresh = st.tables.filter(t => t.id !== 't-old');
   ok(fresh.length === 3, 'three tables added', String(fresh.length));
   const names = fresh.map(t => t.name);
-  ok(names[1] === 'רזרבה 2' && names[0] !== 'שולחן 7' && new Set(st.tables.map(t => t.name)).size === st.tables.length,
+  // Found by shape, not by position: the new tables are stored in number order
+  // (owner 11.12), not in the order the map was read.
+  const rect = fresh.find(t => t.shape === 'rect'), round = fresh.find(t => t.shape === 'round');
+  ok(names.includes('רזרבה 2') && !names.includes('שולחן 7') && new Set(st.tables.map(t => t.name)).size === st.tables.length,
      'the venue\'s own names, never a duplicate of one already in the hall', names.join(' | '));
-  ok(fresh.map(t => t.shape).join() === 'rect,round,square' && fresh[0].type === 'knight' && fresh[0].capacity === 12,
+  ok(names.join(' | ') === 'רזרבה 2 | שולחן 8 | שולחן 9', 'and in number order', names.join(' | '));
+  ok([...fresh.map(t => t.shape)].sort().join() === 'rect,round,square' && rect?.type === 'knight' && rect?.capacity === 12,
      'our shapes; a long table is a knight\'s; its seats', fresh.map(t => `${t.shape}/${t.type}/${t.capacity}`).join(' '));
-  const pos = st.floorPlan.tablePositions[fresh[0].id];
+  const pos = rect && st.floorPlan.tablePositions[rect.id];
   ok(pos && pos.x === 0.25 && pos.y === 0.25 && pos.angle === 90 && pos.len === 0.1 && pos.wid === 0.04,
      'position, angle and size stored', JSON.stringify(pos));
-  ok(!!fresh[1] && !('angle' in st.floorPlan.tablePositions[fresh[1].id]), 'a round table stores no angle');
+  ok(!!round && !('angle' in st.floorPlan.tablePositions[round.id]), 'a round table stores no angle');
   ok(JSON.stringify(st.floorPlan.tablePositions['t-old']) === JSON.stringify({ x: 0.1, y: 0.9 }), 'the table already placed is untouched');
   const els = st.floorPlan.elements;
   ok(els.length === 2 && els[0].kind === 'dancefloor' && els[1].kind === 'other' && els[1].label === 'פסנתר' && els[0].len === 0.3,
@@ -198,11 +202,22 @@ try {
     ok(sent?.width === 800 && sent?.height === 640, 'the map went for reading with its size', JSON.stringify(sent && [sent.width, sent.height]));
     const review = await p.evaluate(() => {
       const d = document.querySelector('dialog[open]');
-      return d && { text: d.innerText.replace(/\s+/g, ' '), tables: d.querySelectorAll('[aria-label="מפת האולם"] button').length };
+      return d && { text: d.innerText.replace(/\s+/g, ' '), tables: [...d.querySelectorAll('[aria-label="מפת האולם"] button')].filter(b => /מתוך/.test(b.getAttribute('aria-label') || '')).length,
+        reserve: [...d.querySelectorAll('[aria-label="מפת האולם"] button')].some(b => /^רזרבה 2, רזרבה,/.test(b.getAttribute('aria-label') || '') && /רזרבה/.test(b.innerText)) };
     });
     ok(review && /3 שולחנות · 30 מקומות/.test(review.text) && /רחבת ריקודים/.test(review.text),
        'the summary: 3 tables, 30 seats, the dance floor', review?.text.slice(0, 120));
     ok(review?.tables === 3 && /שולחן אחד מסומן/.test(review?.text), 'drawn in our symbols; the unsure table is flagged', String(review?.tables));
+    ok(review?.reserve, '187a: the venue\'s reserve table says "רזרבה" on the plan');
+
+    // 187d — a fixture is fixed in place too: the piano becomes a bar.
+    await p.evaluate(() => [...document.querySelectorAll('dialog[open] [aria-label="מפת האולם"] button')].find(x => /^פסנתר — לחצו לעריכה/.test(x.getAttribute('aria-label') || ''))?.click());
+    await p.waitForTimeout(300);
+    const fxOpen = await p.evaluate(() => !!document.querySelector('dialog[open][aria-label="פסנתר"]'));
+    await p.evaluate(() => [...document.querySelectorAll('dialog[open][aria-label="פסנתר"] button')].find(x => x.textContent.trim() === 'בר')?.click());
+    await p.evaluate(() => [...document.querySelectorAll('dialog[open][aria-label="פסנתר"] button')].find(x => x.textContent.trim() === 'סיימתי')?.click());
+    await p.waitForTimeout(300);
+    ok(fxOpen, '187d: a fixture on the confirm screen opens for editing');
     await p.screenshot({ path: `/tmp/qa-hallDetect-${label}.png` });
     ok(await p.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); return window.scrollX === 0; }), 'no sideways page scroll');
 
@@ -220,10 +235,28 @@ try {
     await p.evaluate(() => [...document.querySelectorAll('dialog[open] button')].find(x => /נכון — בנו את האולם/.test(x.textContent))?.click());
     await p.waitForTimeout(800);
     const done = await p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1::u_u-host')).events.find(e => e.id === 'e3'));
-    ok(done.tables.length === 3 && done.tables.map(t => t.capacity).join() === '12,10,9' && done.floorPlan.elements.length === 2,
-       'after "נכון": three tables with the fix, the fixtures', done.tables.map(t => `${t.name}/${t.capacity}`).join(' '));
-    const drawn = await p.evaluate(() => !document.querySelector('dialog[open]') && document.querySelectorAll('[aria-label="מפת האולם"] button').length);
+    // In number order (owner 11.12): רזרבה 2, שולחן 7, שולחן 8 — not the order the map was read in.
+    ok(done.tables.length === 3 && done.tables.map(t => `${t.name}/${t.capacity}`).join() === 'רזרבה 2/10,שולחן 7/12,שולחן 8/9' && done.floorPlan.elements.length === 2,
+       'after "נכון": three tables with the fix, in number order, the fixtures', done.tables.map(t => `${t.name}/${t.capacity}`).join(' '));
+    ok(done.tables[0].reserve === true && !done.tables[1].reserve, '187a: the reserve table is stored as reserve');
+    ok(done.floorPlan.elements.find(el => el.label === 'פסנתר')?.kind === 'bar', '187d: the fixture\'s fix is stored', JSON.stringify(done.floorPlan.elements.map(el => el.kind)));
+    const drawn = await p.evaluate(() => !document.querySelector('dialog[open]') && [...document.querySelectorAll('[aria-label="מפת האולם"] button')].filter(b => /מתוך/.test(b.getAttribute('aria-label') || '')).length);
     ok(drawn === 3, 'the hall is now drawn as the map', String(drawn));
+    // 187b — every table carries its count; a small one in the short form,
+    // whose numbers must PAINT in reading order (bug class 7: measure the
+    // visual order with Range rects, not the DOM).
+    const counts = await p.evaluate(() => [...document.querySelectorAll('[aria-label="מפת האולם"] button')]
+      .filter(b => /מתוך/.test(b.getAttribute('aria-label') || '')).map(b => {
+        const short = [...b.querySelectorAll('bdi')].find(x => /^\d+\/\d+$/.test(x.textContent));
+        if (!short) return { long: /\d+ מתוך \d+/.test(b.innerText) };
+        // React writes {full}/{cap} as three text nodes: measure each.
+        const nodes = [...short.childNodes].filter(n => n.nodeType === 3 && n.textContent);
+        const left = (n) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().left; };
+        const xs = nodes.map(left);
+        return { short: short.textContent, inOrder: xs.every((x, i) => i === 0 || x > xs[i - 1]) };
+      }));
+    ok(counts.length === 3 && counts.every(c => c.long || (c.short && c.inOrder)), '187b: every table shows its count, the short form painted in order',
+       JSON.stringify(counts));
     await p.screenshot({ path: `/tmp/qa-hallDetect-built-${label}.png` });
   }
 

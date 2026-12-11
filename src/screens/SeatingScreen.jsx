@@ -41,6 +41,7 @@ import { buildStep, BUILD_STEP_COUNT } from "../data/eventAreas.js";
 import base from "../styles/screenBase.module.css";
 import styles from "./SeatingScreen.module.css";
 import { dndAnnouncements, DND_SCREEN_READER_INSTRUCTIONS } from "../utils/dndAnnouncements.js";
+import { tablesInOrder } from "../utils/tableOrder.js";
 
 function DroppableWrapper({ id, children }) {
   const { setNodeRef, isOver } = useDroppable({ id });
@@ -358,7 +359,9 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   // store — nothing in the app mints it), and keyed on the id those two cards
   // shared one entry in this Set and opened and closed as one. See
   // tableCardKeys().
-  const cardKeys = useMemo(() => tableCardKeys(ev.tables), [ev.tables]);
+  // Shown by number (owner 11.12), whatever order they were made in.
+  const tablesShown = useMemo(() => tablesInOrder(ev.tables), [ev.tables]);
+  const cardKeys = useMemo(() => tableCardKeys(tablesShown), [tablesShown]);
   const toggleTable = useCallback((cardKey) => {
     setExpandedIds(prev => {
       const next = new Set(prev);
@@ -940,7 +943,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                                     }}
                                   >
                                     <option value="">שבצו לשולחן...</option>
-                                    {ev.tables.map(t => {
+                                    {tablesShown.map(t => {
                                       const seats = tableSeats(t.id);
                                       const full  = seats + (g.count || 1) > t.capacity;
                                       return (
@@ -1000,7 +1003,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
               data-tour="seating.tables"
               className={[styles.tableCards, activeId ? styles.tableCardsDragging : ""].filter(Boolean).join(" ")}
             >
-              {ev.tables.map((t, i) => (
+              {tablesShown.map((t, i) => (
                 <TableCard
                   key={cardKeys[i]}
                   cardKey={cardKeys[i]}
@@ -1081,7 +1084,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
 
           {ev.tables.length > 0 ? (
             <div className={styles.pvGrid}>
-              {ev.tables.map(t => {
+              {tablesShown.map(t => {
                 const tg      = printGuests(t.id);
                 const tgSeats = tableSeats(t.id);
                 const capOver = tgSeats > t.capacity;
@@ -1140,7 +1143,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
         {/* ── Compact mode (3-col name-only grid for venue staff) ── */}
         <div className={styles.pvCompactOnly}>
           <div className={styles.pvCompactGrid}>
-            {ev.tables.map(t => {
+            {tablesShown.map(t => {
               const tg    = printGuests(t.id);
               const seats = tableSeats(t.id);
               return (

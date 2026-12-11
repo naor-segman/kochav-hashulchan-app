@@ -255,3 +255,19 @@ describe("a second phone survives the import (סב91)", () => {
     expect(__read("src/screens/GuestManagerScreen.jsx", "utf8")).toMatch(/notes: r\.notes \|\| ""/);
   });
 });
+
+// 153 — a spreadsheet row carries its own side and group through the review;
+// a pasted row has neither and takes the panel's.
+describe("buildImportRows — side and group from a spreadsheet", () => {
+  it("keeps a row's own side and group, and adds none to a pasted row", () => {
+    const rows = buildImportRows([
+      { name: "דנה כהן", phone: "", side: "bride", group: "צבא" },
+      { name: "יוסי לוי", phone: "" },
+      { name: "רון", phone: "", side: "nonsense", group: "" },
+    ]);
+    expect(rows[0]).toMatchObject({ side: "bride", group: "צבא" });
+    expect("side" in rows[1] || "group" in rows[1]).toBe(false);
+    expect("side" in rows[2] || "group" in rows[2]).toBe(false);
+    expect(readyImportRows(rows)[0]).toMatchObject({ side: "bride", group: "צבא" });
+  });
+});

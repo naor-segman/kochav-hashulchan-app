@@ -15,7 +15,7 @@ import styles from "./MapTable.module.css";
     about 0.85 × size wide, a banquet table wider and shorter. */
 /** `angle` (158) turns the table as the venue's map draws it — the tabletop and
     its chairs, never the number, which stays upright to be read. */
-export default function MapTable({ shape = "round", capacity = 10, taken = 0, label, size = 100, angle = 0, showCount = true, countClassName = "", children }) {
+export default function MapTable({ shape = "round", capacity = 10, taken = 0, label, size = 100, angle = 0, showCount = true, countClassName = "", reserve = false, shortCount = false, children }) {
   const cap = Math.max(1, Math.round(capacity) || 1);
   const full = Math.max(0, Math.round(taken) || 0);
   const state = fullness(full, cap);
@@ -34,7 +34,7 @@ export default function MapTable({ shape = "round", capacity = 10, taken = 0, la
   const fs = Math.min(fsMax, Math.max(base, (11 * 100) / Math.max(1, size)));
 
   return (
-    <span className={[styles.wrap, styles["state_" + state]].join(" ")}>
+    <span className={[styles.wrap, styles["state_" + state], full > 0 && state === "open" ? styles.partial : "", reserve ? styles.reserve : ""].filter(Boolean).join(" ")}>
       {/* `children` sit over the drawing itself (an editor's handles go on
           the table's corners, not beside the words under it). */}
       <span className={styles.drawing}>
@@ -61,11 +61,21 @@ export default function MapTable({ shape = "round", capacity = 10, taken = 0, la
       </svg>
       {children}
       </span>
-      {showCount && (
+      {/* 187a — a table the venue keeps in reserve says so on the plan. */}
+      {reserve && <span className={styles.reserveTag}>רזרבה</span>}
+      {showCount && (shortCount ? (
+        // 187b — the venue's map, where most tables are too small for words
+        // (owner 11.12: "למה הוא ציין כמה מתוך כמה רק על השולחנות של ה-24?"
+        // — only tables drawn 72px and wider showed it). Every table there
+        // carries the short form, isolated left-to-right so the slash cannot
+        // reverse it (bug class 7, measured with Range rects in
+        // qa/detectFloorPlanUi.mjs).
+        <bdi dir="ltr" className={[styles.count, countClassName].filter(Boolean).join(" ")}>{full}/{cap}</bdi>
+      ) : (
         // "8 מתוך 10", never "8/10" — a bare slash between numbers paints
         // reversed in an RTL line (CLAUDE.md, bug class 7).
         <span className={[styles.count, countClassName].filter(Boolean).join(" ")}>{full} מתוך {cap}</span>
-      )}
+      ))}
     </span>
   );
 }

@@ -5,7 +5,8 @@ import { renderTemplate, whatsappLink, linkForStage } from "../data/messageSeque
 import { useShareGate } from "../components/share/useShareGate.jsx";
 import Icon from "../components/ui/Icon.jsx";
 import { GROUP_OPTIONS, BUSINESS_GROUP_OPTIONS, MEAL_OPTIONS, MEAL_DEFAULT, GROUP_NAME_MAX } from "../data/constants.js";
-import { getSideLabel, guestCompanionNames } from "../utils/eventHelpers.js";
+import { getSideLabel, getSideLabels, guestCompanionNames } from "../utils/eventHelpers.js";
+import { readGuestSheet, sheetRowsFromBuffer, templateSheetRows, TEMPLATE_COLS } from "../utils/guestSheetImport.js";
 import { uid } from "../utils/uid.js";
 import { guestListSheetRows, GUEST_SHEET_COLS } from "../utils/guestListSheet.js";
 import { parseGuestList, countWithPhone, countSeats } from "../utils/parseGuestList.js";
@@ -30,6 +31,8 @@ import { useConfirm } from "../components/ui/useConfirm.jsx";
 import base from "../styles/screenBase.module.css";
 import Divider from "../components/ui/Divider.jsx";
 import styles from "./GuestManagerScreen.module.css";
+import { requestSheetMapping } from "../utils/guestSheetAI.js";
+import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 
 
 /* One row of the guest list (סב58).
@@ -340,7 +343,62 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       showToast(`הגעתם למגבלת ${capLabel} בתוכנית הנוכחית — שדרגו להוספת אורחים נוספים`, "err");
       return;
     }
+    setReviewNote(null);
     setReviewRows(buildImportRows(parsed, ev.guests));
+  };
+
+  // ── A spreadsheet (153) ────────────────────────────────────────────────────
+  // Read by the code alone — the owner's rule is that AI comes in only when the
+  // code truly cannot (164) — and shown on the same review screen as a paste.
+  const sheetInputRef = useRef(null);
+  const [readingSheet, setReadingSheet] = useState(false);   // false | true | "ai"
+  const [reviewNote, setReviewNote] = useState(null);
+  const onSheetFile = async (file) => {
+    if (!file) return;
+    if (file.size > 5_000_000) { showToast("הקובץ גדול מדי (עד 5MB). שמרו רק את גיליון האורחים ונסו שוב.", "err"); return; }
+    if (atCap) {
+      showToast(`הגעתם למגבלת ${capLabel} בתוכנית הנוכחית — שדרגו להוספת אורחים נוספים`, "err");
+      return;
+    }
+    setReadingSheet(true);
+    try {
+      const XLSX = await import("xlsx");
+      const aoa = sheetRowsFromBuffer(await file.arrayBuffer(), XLSX);
+      const ctx = { labels: getSideLabels(ev), names: { bride: ev.brideName, groom: ev.groomName } };
+      let res = readGuestSheet(aoa, ctx);
+      let viaAI = false;
+      // Only when the code found no column of names: ✦ AI reads which column
+      // is which from the first rows, phones masked (153 / 164).
+      if (res.needsAI && isSupabaseConfigured && supabase) {
+        setReadingSheet("ai");
+        const m = await requestSheetMapping(supabase, aoa, ev.cloudId);
+        if (!m.ok) { showToast(m.message, m.level); return; }
+        res = readGuestSheet(aoa, ctx, { columns: m.columns, headerRow: m.headerRow });
+        viaAI = true;
+      }
+      if (res.needsAI || res.rows.length === 0) {
+        showToast(res.needsAI
+          ? "לא מצאנו בקובץ עמודה של שמות. נסו את התבנית שלנו, או העתיקו את השמות מהקובץ והדביקו כאן."
+          : "לא מצאנו אורחים בקובץ.", "warn");
+        return;
+      }
+      setReviewNote(viaAI ? "✦ AI זיהה את העמודות בקובץ — עברו על השורות לפני ההוספה." : null);
+      setReviewRows(buildImportRows(res.rows, ev.guests));
+    } catch {
+      showToast("לא הצלחנו לקרוא את הקובץ. שמרו אותו כ-Excel (xlsx) ונסו שוב.", "err");
+    } finally {
+      setReadingSheet(false);
+      if (sheetInputRef.current) sheetInputRef.current.value = "";
+    }
+  };
+  const downloadTemplate = async () => {
+    const XLSX = await import("xlsx");
+    const ws = XLSX.utils.aoa_to_sheet(templateSheetRows(getSideLabels(ev)));
+    ws["!cols"] = TEMPLATE_COLS;
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] };
+    XLSX.utils.book_append_sheet(wb, ws, "רשימת אורחים");
+    XLSX.writeFile(wb, "תבנית-רשימת-אורחים.xlsx");
   };
 
   const addFromList = () => {
@@ -362,7 +420,9 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       // and companions the other names, exactly as the edit form stores them.
       // Hard-coding count: 1 here is what threw every "+1" in a pasted list
       // away, silently, along with the companion's name.
-      id: uid(), name: r.name, count: r.count || 1, side: listSide, group: listGroup,
+      // A spreadsheet row carries its own side and group (153); a pasted
+      // line takes the panel's.
+      id: uid(), name: r.name, count: r.count || 1, side: r.side || listSide, group: r.group || listGroup,
       phone: r.phone, notes: r.notes || "", rsvp: "pending", meal: MEAL_DEFAULT,
       companions: r.companions || [],
     }));
@@ -653,7 +713,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               <dt>להקליד</dt>
               <dd>אתם ממלאים שם, טלפון וכמה מקומות לשמור. הצד והקבוצה נשארים כפי שבחרתם, כך שאפשר להזין משפחה שלמה ברצף.</dd>
               <dt>להדביק רשימה</dt>
-              <dd>שמות בהודעת וואטסאפ, בפתק או בגיליון — מדביקים הכל בבת אחת, שם אחד בכל שורה. טלפון שנמצא באותה שורה נקלט לבד. כולם נכנסים לאותו צד ולאותה קבוצה.</dd>
+              <dd>שמות בהודעת וואטסאפ, בפתק או בגיליון — מדביקים הכל בבת אחת, שם אחד בכל שורה. טלפון שנמצא באותה שורה נקלט לבד. כולם נכנסים לאותו צד ולאותה קבוצה. יש לכם כבר קובץ אקסל? מעלים אותו כמו שהוא — הצד והקבוצה של כל אחד נלקחים מהקובץ.</dd>
               <dt>לשלוח קישור</dt>
               <dd>שולחים קישור אחד בוואטסאפ. כל מי שפותח אותו מוסיף את המוזמנים שלו לאותה טבלה, בלי הרשמה ובלי סיסמה. כל שורה שהושלמה מופיעה כאן מיד.</dd>
             </dl>
@@ -693,9 +753,28 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                 onConfirm={addFromList}
                 onCancel={() => setReviewRows(null)}
                 disabled={atCap}
+                sideLabel={sideLabel}
+                note={reviewNote}
               />
             ) : (
             <>
+            {/* 153 — a spreadsheet they already have, or our template. */}
+            <div className={styles.sheetRow}>
+              <button type="button" className={base.btnSecondary} onClick={() => sheetInputRef.current?.click()} disabled={readingSheet}>
+                <Icon name="list" size={16} /> {readingSheet === "ai" ? "✦ AI מזהה את העמודות…" : readingSheet ? "קוראים את הקובץ…" : "העלו קובץ אקסל"}
+              </button>
+              <button type="button" className={styles.sheetTemplate} onClick={downloadTemplate}>
+                או הורידו את התבנית שלנו
+              </button>
+              <input
+                ref={sheetInputRef}
+                type="file"
+                hidden
+                accept=".xlsx,.xls,.csv,.ods,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+                aria-label="קובץ אקסל של רשימת האורחים"
+                onChange={e => onSheetFile(e.target.files?.[0])}
+              />
+            </div>
             <textarea
               className={[base.input, styles.listAddTextarea].join(" ")}
               value={listText}

@@ -10,6 +10,8 @@ const TYPE_MAP = {
   bar:     ["בר",    "var(--warn)"],
   small:   ["קטן",   "var(--green)"],
   head:    ["ראשי",  "var(--groom)"], // legacy — kept so old events still render
+  // Not a type: a table the venue keeps in reserve (187a). Shown beside the type.
+  reserve: ["רזרבה", "var(--warn)"],
 };
 
 export default function TypeTag({ type }) {

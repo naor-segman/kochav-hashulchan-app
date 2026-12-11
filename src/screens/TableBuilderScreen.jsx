@@ -20,6 +20,7 @@ import TypeTag from "../components/ui/TypeTag.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./TableBuilderScreen.module.css";
 import { nextTableNames } from "../utils/tableNames.js";
+import { tablesInOrder, isReserve } from "../utils/tableOrder.js";
 
 // 159: the hall first — the tables drawn, built in a tap, opened by a tap.
 // The list stays for whoever wants every field at once; the sketch is still
@@ -351,7 +352,7 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
                   <span style={{ textAlign: "center" }}>מושבצים</span>
                   <span />
                 </div>
-                {ev.tables.map(t => {
+                {tablesInOrder(ev.tables).map(t => {
                   const seated = ev.guests
                     .filter(g => ev.seating[g.id] === t.id)
                     .reduce((s, g) => s + (g.count || 1), 0);
@@ -421,7 +422,7 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
                             <span className={styles.rowNameText} title={t.name}>{t.name}</span>
                           </span>
                           <span style={{ textAlign: "center" }}>{t.capacity}</span>
-                          <span style={{ textAlign: "center" }}><TypeTag type={t.type} /></span>
+                          <span style={{ textAlign: "center" }}><TypeTag type={t.type} />{isReserve(t) && <> <TypeTag type="reserve" /></>}</span>
                           {/* Every occupied table used to print its count in
                               --green, so "3/12" — a table two-thirds empty —
                               was drawn in the colour this system reserves for

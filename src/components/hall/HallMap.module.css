@@ -86,6 +86,21 @@
 /* The dance floor and the stage are what a guest asks to sit near or far
    from — drawn with a solid edge, the rest dashed. */
 .solid { border-style: solid; }
+/* 187d — a fixture that opens for editing. Its own font (a <button> does not
+   inherit it), and it takes clicks — the tables are drawn after it, so a
+   table on top of an area still gets its own click. */
+.editable { pointer-events: auto; cursor: pointer; font: inherit; color: var(--text2); }
+.editable:hover { border-color: var(--text2); }
+.editable:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* 187c — each kind of fixture in its own light tint, from the palette the app
+   already uses (no new colours): the dance floor in the brand blush, the stage
+   and the chuppah in the two side tints, food and drink in the warm one. */
+.kDance   { background: var(--accent-light); border-color: var(--accent-border); }
+.kStage   { background: var(--bride-bg); }
+.kChuppah { background: var(--green-bg); border-color: var(--green-border); }
+.kFood    { background: var(--warn-bg); border-color: var(--warn-border); }
+.kMusic   { background: var(--groom-bg); }
 /* An area's name moved off a table to its top or bottom edge. */
 .labelTop    { align-items: flex-start; }
 .labelBottom { align-items: flex-end; }
