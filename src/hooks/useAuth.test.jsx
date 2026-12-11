@@ -148,8 +148,11 @@ describe("useAuth — what signing out is allowed to delete", () => {
     await waitFor(() => expect(text()).toBe("u1"));
     await act(async () => { authCallback("SIGNED_IN", { user: { id: "u2" } }); });
     await waitFor(() => expect(text()).toBe("u2"));
+    // Another account signing in over u1 leaves u1 the way a sign-out would
+    // (audit ACC-06, 11.12) — then a later sign-out prunes u2.
+    expect(pruneSpy.mock.calls.map(c => c[0])).toEqual([expect.stringContaining("u_u1")]);
     await act(async () => { authCallback("SIGNED_OUT", null); });
-    expect(pruneSpy.mock.calls[0][0]).toContain("u_u2");
+    expect(pruneSpy.mock.calls.map(c => c[0])).toEqual([expect.stringContaining("u_u1"), expect.stringContaining("u_u2")]);
   });
 });
 

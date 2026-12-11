@@ -12,6 +12,12 @@ export const MIGRATION_STATUS = {
   FAILED:    "failed",
 };
 
+// Best effort, like tourState.js (audit CD-07, 11.12): a full or blocked
+// storage threw out of an effect, and after a SUCCESSFUL upload turned the
+// result into "failed" with a raw English DOMException on screen.
+const readFlag  = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const writeFlag = (k) => { try { localStorage.setItem(k, "1"); } catch { /* blocked: the prompt may return */ } };
+
 function getDismissedKey(userId) {
   return `kochav_migration_dismissed_${userId}`;
 }
@@ -61,7 +67,7 @@ export function useMigration(events, patchEventById, user, drafts = {}) {
     checkedForRef.current = user.id;
 
     // User explicitly dismissed migration for this account
-    if (localStorage.getItem(getDismissedKey(user.id)) === "1") return;
+    if (readFlag(getDismissedKey(user.id)) === "1") return;
 
     // No unsynced events — nothing to migrate
     const unsynced = events.filter(e => !e.cloudId);
@@ -84,7 +90,7 @@ export function useMigration(events, patchEventById, user, drafts = {}) {
 
   const dismiss = useCallback(() => {
     if (guestDrafts.length && declineGuestDrafts) declineGuestDrafts();
-    if (user && shouldPrompt) localStorage.setItem(getDismissedKey(user.id), "1");
+    if (user && shouldPrompt) writeFlag(getDismissedKey(user.id));
     setShouldPrompt(false);
     setStatus(MIGRATION_STATUS.IDLE);
     setError(null);
@@ -126,11 +132,12 @@ export function useMigration(events, patchEventById, user, drafts = {}) {
       }
 
       // Mark dismissed so the prompt won't reappear for this user
-      localStorage.setItem(getDismissedKey(user.id), "1");
+      writeFlag(getDismissedKey(user.id));
       setShouldPrompt(false);
       setStatus(MIGRATION_STATUS.SUCCESS);
-    } catch (err) {
-      setError(err?.message ?? "שגיאה בייבוא האירועים");
+    } catch {
+      // A sentence, not err.message (a raw English network or storage error).
+      setError("לא הצלחנו להעלות את האירועים לחשבון כרגע. בדקו את החיבור לאינטרנט ונסו שוב — שום דבר לא נמחק מהמכשיר.");
       setStatus(MIGRATION_STATUS.FAILED);
     }
   }, [user, events, patchEventById, guestDrafts.length, adoptGuestDrafts]);

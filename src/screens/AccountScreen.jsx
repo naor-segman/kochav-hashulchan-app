@@ -15,6 +15,7 @@ import PageHeader from "../components/ui/PageHeader.jsx";
 import Loading from "../components/feedback/Loading.jsx";
 import Icon from "../components/ui/Icon.jsx";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
+import { clearAllEventSideKeys } from "../utils/accountLeftovers.js";
 import {
   userStorageKey, loadState, clearState, isCloudBacked, cloudHoldsEventData, holdsLocalOnlySketch,
 } from "../utils/storage.js";
@@ -144,6 +145,19 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
   // keyboard focus is still on it when the error is announced.
   const handleSignOut = async () => {
     if (signingOut) return;
+    // An event the cloud does not hold yet stays on this device only — the
+    // other devices will not show it (audit ACC-05: the host left believing
+    // everything was backed up). Named, and asked, before signing out.
+    const pending = (loadState(userStorageKey(user?.id)).events || []).filter(ev => !isCloudBacked(ev));
+    if (pending.length > 0) {
+      const names = pending.map(ev => ev.name?.trim() || "אירוע ללא שם").join(" · ");
+      const ok = await confirm([
+        pending.length === 1 ? "אירוע אחד עוד לא נשמר בענן:" : `${pending.length} אירועים עוד לא נשמרו בענן:`,
+        names,
+        "אחרי ההתנתקות הם יישארו רק במכשיר הזה ולא יופיעו במכשירים האחרים שלכם. כדאי לחכות רגע עם חיבור לאינטרנט ולנסות שוב.",
+      ].join("\n"), { confirmLabel: "התנתקו בכל זאת", cancelLabel: "ביטול" });
+      if (!ok) return;
+    }
     setSigningOut(true);
     setSignOutError("");
     try {
@@ -212,6 +226,9 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
     });
     if (!ok) return;
     if (clearState(userKey) && clearState(guestKey)) {
+      // The family table's rows and applied RSVPs, kept beside the buckets
+      // (audit G1-07): "deleted from this device" has to mean all of it.
+      clearAllEventSideKeys();
       showToast?.("הנתונים המקומיים נמחקו מהמכשיר ✓");
       // Reload so nothing in memory writes the data straight back.
       setTimeout(() => window.location.reload(), 400);

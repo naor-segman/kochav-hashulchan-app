@@ -35,7 +35,7 @@ const renderScreen = () =>
     </MemoryRouter>,
   );
 
-beforeEach(() => signOut.mockReset());
+beforeEach(() => { signOut.mockReset(); localStorage.clear(); });
 
 describe("AccountScreen — signing out (37a)", () => {
   it("stays on the screen and says so when the sign-out failed", async () => {
@@ -81,3 +81,32 @@ describe("AccountScreen — clearing the local copy names what would be lost (au
     localStorage.clear();
   });
 });
+
+describe("AccountScreen — signing out with events the cloud does not hold (audit ACC-05)", () => {
+  it("names them and asks first; cancelling keeps the session", async () => {
+    localStorage.setItem("kochav_hashulchan_v1::u_u1", JSON.stringify({ events: [
+      { id: "a", name: "החתונה של דנה", cloudId: null, version: 2 },
+      { id: "b", name: "בר המצווה", cloudId: "c-b", version: 3, syncedVersion: 3 },
+    ] }));
+    renderScreen();
+    fireEvent.click(screen.getByRole("button", { name: "התנתקות" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/אירוע אחד עוד לא נשמר בענן/);
+    expect(dialog.textContent).toMatch(/החתונה של דנה/);
+    expect(dialog.textContent).not.toMatch(/בר המצווה/);
+    fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("everything in the cloud: no question", async () => {
+    localStorage.setItem("kochav_hashulchan_v1::u_u1", JSON.stringify({ events: [
+      { id: "b", name: "בר המצווה", cloudId: "c-b", version: 3, syncedVersion: 3 },
+    ] }));
+    signOut.mockResolvedValueOnce(undefined);
+    renderScreen();
+    fireEvent.click(screen.getByRole("button", { name: "התנתקות" }));
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+  });
+});
+

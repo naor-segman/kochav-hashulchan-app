@@ -186,7 +186,9 @@ describe("useMigration — failure", () => {
     await act(async () => { await result.current.migrate(); });
 
     expect(result.current.status).toBe(MIGRATION_STATUS.FAILED);
-    expect(result.current.error).toBe("row-level security");
+    // A Hebrew sentence, never the raw server/storage text (audit CD-07).
+    expect(result.current.error).toMatch(/^לא הצלחנו להעלות את האירועים/);
+    expect(result.current.error).not.toMatch(/[A-Za-z]/);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
@@ -209,7 +211,20 @@ describe("useMigration — failure", () => {
     createCloudEvent.mockRejectedValue({});
     const { result } = mount([ev("a")]);
     await act(async () => { await result.current.migrate(); });
-    expect(result.current.error).toBe("שגיאה בייבוא האירועים");
+    expect(result.current.error).toMatch(/^לא הצלחנו להעלות את האירועים/);
+  });
+
+  it("a storage that refuses the 'done' mark does not turn a successful upload into a failure (audit CD-07)", async () => {
+    createCloudEvent.mockResolvedValue({ cloudId: "c-a", version: 1 });
+    const { result } = mount([ev("a")]);
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Failed to execute 'setItem' on 'Storage'", "QuotaExceededError");
+    });
+    try {
+      await act(async () => { await result.current.migrate(); });
+    } finally { set.mockRestore(); }
+    expect(result.current.status).toBe(MIGRATION_STATUS.SUCCESS);
+    expect(result.current.error).toBeNull();
   });
 
   it("retries cleanly after a failure", async () => {

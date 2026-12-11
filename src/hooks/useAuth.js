@@ -4,7 +4,8 @@ import {
 } from "react";
 import { supabase } from "../lib/supabase.js";
 import { resetAnalytics } from "../lib/analytics.js";
-import { pruneCloudBackedEvents, userStorageKey } from "../utils/storage.js";
+import { userStorageKey } from "../utils/storage.js";
+import { pruneAccountFromDevice } from "../utils/accountLeftovers.js";
 import { clearHostContactsDrafts } from "../utils/contactsDraft.js";
 
 /** The service-worker cache that holds Supabase reads — see vite.config.js. */
@@ -155,15 +156,13 @@ export function AuthProvider({ children }) {
       // This lives on the auth event rather than inside signOut() so it also
       // covers the admin screens (they call supabase.auth.signOut() directly),
       // a sign-out performed in another tab, and a refresh token that expired.
-      if (event === "SIGNED_OUT" && prevUserIdRef.current) {
-        // Not the user's choice (an expired or revoked refresh token, a
-        // sign-out in another tab): say so on every screen until they sign
-        // back in — what they do meanwhile stays on this device only.
-        const lost = !endingByUser;
-        setSessionLost(lost);
-        writeSessionLost(lost);
+      // What leaving an account removes from this device. Shared by a
+      // sign-out and by another account signing in over this one.
+      const leaveAccount = (id) => {
         try {
-          pruneCloudBackedEvents(userStorageKey(prevUserIdRef.current));
+          // The sign-out prune, plus the family table / RSVP side keys of the
+          // events it removed (audit G1-07).
+          pruneAccountFromDevice(userStorageKey(id));
         } catch { /* storage blocked — the session still ends */ }
         // Contacts picked and not yet added (152) — a shared computer must
         // not keep someone's address book after they sign out.
@@ -177,14 +176,26 @@ export function AuthProvider({ children }) {
         // this, whoever uses the device next was recorded as the account that
         // just left (second review, סב11 — nothing called it).
         resetAnalytics();
+      };
+      if (event === "SIGNED_OUT" && prevUserIdRef.current) {
+        // Not the user's choice (an expired or revoked refresh token, a
+        // sign-out in another tab): say so on every screen until they sign
+        // back in — what they do meanwhile stays on this device only.
+        const lost = !endingByUser;
+        setSessionLost(lost);
+        writeSessionLost(lost);
+        leaveAccount(prevUserIdRef.current);
       }
 
-      // And again when a DIFFERENT account signs in (ב11, 1.10): a read the
-      // previous account had in flight when it signed out lands after the
-      // delete above and re-creates the cache — the service worker writes it
-      // back. The next account's first slow request could then be served it.
+      // A DIFFERENT account signing in over this one — an email link for
+      // account B opened while A is signed in (audit ACC-06). No SIGNED_OUT
+      // fires for A, so A's synced events, side keys and analytics id stayed.
+      // Leaving A is the same as signing A out. And the cache again (ב11,
+      // 1.10): a read the previous account had in flight when it signed out
+      // lands after the delete above and re-creates it.
       if (event === "SIGNED_IN" && session?.user?.id && session.user.id !== prevUserIdRef.current) {
-        clearSupabaseCache();
+        if (prevUserIdRef.current) leaveAccount(prevUserIdRef.current);
+        else clearSupabaseCache();
       }
       if (event === "SIGNED_IN" && session?.user?.id) { setSessionLost(false); writeSessionLost(false); }
 

@@ -274,7 +274,18 @@ function AppRoutes() {
 
   // Pageviews (token-scrubbed path) and identify — two separate effects, so a
   // session restoring after first paint is not a second pageview (37c).
-  usePageAnalytics(useLocation().pathname, user?.id);
+  const pathname = useLocation().pathname;
+  usePageAnalytics(pathname, user?.id);
+
+  // The offer to bring a logged-out draft into the account lives on /app
+  // only (audit SY-10): a host who signs in and goes straight to an event was
+  // never told it exists. Once per session, wherever they are.
+  useEffect(() => {
+    if (!guestDrafts.length || pathname === "/app") return;
+    let told = false;
+    try { told = sessionStorage.getItem("unica_drafts_told") === "1"; sessionStorage.setItem("unica_drafts_told", "1"); } catch { /* blocked */ }
+    if (!told) showToast("במכשיר הזה יש אירוע שנוצר בלי חשבון. בעמוד \"האירועים שלי\" אפשר לצרף אותו לחשבון.");
+  }, [guestDrafts.length, pathname, showToast]);
 
 
   // Show a one-time toast whenever a cloud sync error occurs. A server ceiling
