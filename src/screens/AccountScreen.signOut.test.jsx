@@ -110,3 +110,17 @@ describe("AccountScreen — signing out with events the cloud does not hold (aud
   });
 });
 
+describe("AccountScreen — an event in the cloud whose hall sketch is only here (resync check)", () => {
+  it("is not described as missing from the other devices", async () => {
+    localStorage.setItem("kochav_hashulchan_v1::u_u1", JSON.stringify({ events: [
+      { id: "s", name: "החתונה עם השרטוט", cloudId: "c-s", version: 3, syncedVersion: 3, floorPlan: { image: "data:image/png;base64,AAAA" } },
+    ] }));
+    renderScreen();
+    fireEvent.click(screen.getByRole("button", { name: "התנתקות" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/שרטוט האולם של האירוע הזה שמור רק במכשיר הזה/);
+    expect(dialog.textContent).toMatch(/יופיע גם במכשירים האחרים — בלי השרטוט/);
+    expect(dialog.textContent).not.toMatch(/לא יופיעו במכשירים האחרים/);
+  });
+});
+

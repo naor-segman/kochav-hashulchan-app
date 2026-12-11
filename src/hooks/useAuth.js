@@ -79,7 +79,41 @@ const readSessionLost = () => { try { return localStorage.getItem(SESSION_LOST_K
 // scope — there is one AuthProvider, and a ref read inside the context value
 // trips the React Compiler's refs rule.
 let endingByUser = false;
+// The same, across tabs: signOut() stamps the moment, so a tab that receives
+// SIGNED_OUT because ANOTHER tab of this browser signed out deliberately does
+// not take it for a lost session. Only an end the user did not choose keeps
+// the account on screen (below).
+const SIGNOUT_AT_KEY = "unica_signout_at";
+// The account kept on screen after its session ended under the user — module
+// scope for the same reason as endingByUser.
+let lostUserId = null;
+const markChosenSignOut = () => { try { localStorage.setItem(SIGNOUT_AT_KEY, String(Date.now())); } catch { /* blocked */ } };
+const chosenSignOutJustNow = () => {
+  try { return Date.now() - Number(localStorage.getItem(SIGNOUT_AT_KEY) || 0) < 15000; } catch { return false; }
+};
 const writeSessionLost = (on) => { try { if (on) localStorage.setItem(SESSION_LOST_KEY, "1"); else localStorage.removeItem(SESSION_LOST_KEY); } catch { /* blocked */ } };
+
+/* What leaving an account removes from this device. Shared by a sign-out and
+ * by another account signing in over this one. */
+function leaveAccount(id) {
+  try {
+    // The sign-out prune, plus the family table / RSVP side keys of the
+    // events it removed (audit G1-07).
+    pruneAccountFromDevice(userStorageKey(id));
+  } catch { /* storage blocked — the session still ends */ }
+  // Contacts picked and not yet added (152) — a shared computer must not keep
+  // someone's address book after they sign out.
+  clearHostContactsDrafts();
+  // The service worker keeps the account's Supabase reads for up to five
+  // minutes (vite.config.js, cache "supabase-api"). On a shared or borrowed
+  // device the next person could be served them — guest lists with phone
+  // numbers — while the network is slow (102, 28.9).
+  clearSupabaseCache();
+  // The analytics keep the account id until told otherwise: without this,
+  // whoever uses the device next was recorded as the account that just left
+  // (second review, סב11 — nothing called it).
+  resetAnalytics();
+}
 
 export function AuthProvider({ children }) {
   const [user,    setUser]    = useState(null);
@@ -156,34 +190,25 @@ export function AuthProvider({ children }) {
       // This lives on the auth event rather than inside signOut() so it also
       // covers the admin screens (they call supabase.auth.signOut() directly),
       // a sign-out performed in another tab, and a refresh token that expired.
-      // What leaving an account removes from this device. Shared by a
-      // sign-out and by another account signing in over this one.
-      const leaveAccount = (id) => {
-        try {
-          // The sign-out prune, plus the family table / RSVP side keys of the
-          // events it removed (audit G1-07).
-          pruneAccountFromDevice(userStorageKey(id));
-        } catch { /* storage blocked — the session still ends */ }
-        // Contacts picked and not yet added (152) — a shared computer must
-        // not keep someone's address book after they sign out.
-        clearHostContactsDrafts();
-        // The service worker keeps the account's Supabase reads for up to five
-        // minutes (vite.config.js, cache "supabase-api"). On a shared or
-        // borrowed device the next person could be served them — guest lists
-        // with phone numbers — while the network is slow (102, 28.9).
-        clearSupabaseCache();
-        // The analytics keep the account id until told otherwise: without
-        // this, whoever uses the device next was recorded as the account that
-        // just left (second review, סב11 — nothing called it).
-        resetAnalytics();
-      };
       if (event === "SIGNED_OUT" && prevUserIdRef.current) {
-        // Not the user's choice (an expired or revoked refresh token, a
-        // sign-out in another tab): say so on every screen until they sign
-        // back in — what they do meanwhile stays on this device only.
-        const lost = !endingByUser;
-        setSessionLost(lost);
-        writeSessionLost(lost);
+        // Not the user's choice — an expired or revoked refresh token (owner
+        // 11.12: the phone's sign-out revoked the computer's). The account
+        // STAYS on screen (audit ACC-01): the host was thrown from the guest
+        // list to an empty signed-out app, an edit half-typed was lost, and
+        // what they did next went into the logged-out bucket — the computer
+        // and the phone then showed different events. Now the screen, the
+        // open form and the account's own bucket stay; nothing is pruned (it
+        // is the same person's device); the cloud is paused (useEvents) and a
+        // banner on every screen asks to sign in again. Signing back in as
+        // the same account sends what was done meanwhile.
+        if (!endingByUser && !chosenSignOutJustNow()) {
+          lostUserId = prevUserIdRef.current;
+          setSessionLost(true);
+          writeSessionLost(true);
+          return;
+        }
+        setSessionLost(false);
+        writeSessionLost(false);
         leaveAccount(prevUserIdRef.current);
       }
 
@@ -193,11 +218,13 @@ export function AuthProvider({ children }) {
       // Leaving A is the same as signing A out. And the cache again (ב11,
       // 1.10): a read the previous account had in flight when it signed out
       // lands after the delete above and re-creates it.
-      if (event === "SIGNED_IN" && session?.user?.id && session.user.id !== prevUserIdRef.current) {
+      // PASSWORD_RECOVERY too: a reset link for another account signs THAT
+      // account in with this event, not SIGNED_IN (resync check, 11.12).
+      if ((event === "SIGNED_IN" || event === "PASSWORD_RECOVERY") && session?.user?.id && session.user.id !== prevUserIdRef.current) {
         if (prevUserIdRef.current) leaveAccount(prevUserIdRef.current);
         else clearSupabaseCache();
       }
-      if (event === "SIGNED_IN" && session?.user?.id) { setSessionLost(false); writeSessionLost(false); }
+      if ((event === "SIGNED_IN" || event === "PASSWORD_RECOVERY") && session?.user?.id) { lostUserId = null; setSessionLost(false); writeSessionLost(false); }
 
       // The first event after a failed offline refresh is INITIAL_SESSION with
       // no session — while the session is still in storage, to be refreshed
@@ -248,7 +275,22 @@ export function AuthProvider({ children }) {
   // phone ended the computer's session too, silently, on its next refresh.
   const signOut = useCallback(async () => {
     if (!supabase) return;
+    // The session already ended under them (the account is still on screen,
+    // see SIGNED_OUT above): there is nothing to end on the server, so leave
+    // the account on this device directly.
+    if (lostUserId) {
+      const id = lostUserId;
+      lostUserId = null;
+      markChosenSignOut();
+      leaveAccount(id);
+      setUser(null);
+      setSessionLost(false);
+      writeSessionLost(false);
+      try { await supabase.auth.signOut({ scope: "local" }); } catch { /* no session to end */ }
+      return;
+    }
     endingByUser = true;
+    markChosenSignOut();
     try {
       const { error } = await supabase.auth.signOut({ scope: "local" });
       if (error) throw error;
@@ -261,7 +303,7 @@ export function AuthProvider({ children }) {
   const dismissSessionLost = useCallback(() => { setSessionLost(false); writeSessionLost(false); }, []);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, signUp, signOut, sessionLost: sessionLost && !user, dismissSessionLost }),
+    () => ({ user, loading, signIn, signUp, signOut, sessionLost, dismissSessionLost }),
     [user, loading, signIn, signUp, signOut, sessionLost, dismissSessionLost],
   );
 

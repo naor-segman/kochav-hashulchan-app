@@ -159,3 +159,76 @@ describe("the host is told what the merge did behind their back (audit SY-09, G1
   });
 });
 
+describe("retries back off, and an open app keeps reading (resync check, 11.12)", () => {
+  it("a server that keeps refusing is asked at 5 s, 15 s, 60 s… — not every 5 s for ever", async () => {
+    server = [{ ...ev("A"), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    // Refused after a round trip, as a real server does — so the app renders
+    // "syncing" in between, which is what restarted the old count.
+    cloud.updateCloudEvent.mockImplementation(() => new Promise((_, rej) => setTimeout(() => rej(new Error("500")), 300)));
+    act(() => { h.result.current.patchEventById("A", { venue: "אולם" }); });
+    // Second by second, so React runs its effects between the attempts as a
+    // browser would.
+    for (let i = 0; i < 100; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    // The edit's own push, then retries 5 s, 15 s and 60 s apart — four in
+    // 100 s. The bug sent one every 5 s: twenty.
+    expect(cloud.updateCloudEvent.mock.calls.length).toBe(4);
+    cloud.updateCloudEvent.mockReset();
+    cloud.updateCloudEvent.mockImplementation(async (e) => e.syncedVersion + 1);
+    h.unmount();
+    vi.useRealTimers();
+  });
+
+  it("an app left open in front reads the cloud again every two minutes", async () => {
+    server = [{ ...ev("A"), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    const n = cloud.fetchCloudEvents.mock.calls.length;
+    server[0] = { ...server[0], name: "שם מהטלפון", version: 2, syncedVersion: 2, updatedAt: 9000 };
+    await act(async () => { await vi.advanceTimersByTimeAsync(121000); });
+    expect(cloud.fetchCloudEvents.mock.calls.length).toBe(n + 1);
+    expect(h.result.current.events[0].name).toBe("שם מהטלפון");
+    h.unmount();
+    vi.useRealTimers();
+  });
+});
+
+describe("the session ended under the user (audit ACC-01)", () => {
+  it("nothing is read or sent while paused — an unauthenticated read returns nothing and would look like 'all deleted'", async () => {
+    server = [{ ...ev("A"), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    const h = renderHook(({ paused }) => useEvents({ id: "u1" }, { paused }), { initialProps: { paused: false } });
+    await settle();
+    const reads = cloud.fetchCloudEvents.mock.calls.length;
+    h.rerender({ paused: true });
+    server = [];   // what RLS answers without a session
+    act(() => { h.result.current.patchEventById("A", { venue: "אולם" }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(25000); window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(130000); });
+    expect(cloud.fetchCloudEvents.mock.calls.length).toBe(reads);
+    expect(cloud.updateCloudEvent).not.toHaveBeenCalled();
+    expect(h.result.current.events.map(e => e.venue)).toEqual(["אולם"]);
+    // Signed back in: what was done meanwhile is sent.
+    server = [{ ...ev("A"), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    h.rerender({ paused: false });
+    await settle(); await settle();
+    expect(cloud.updateCloudEvent).toHaveBeenCalledTimes(1);
+    expect(cloud.updateCloudEvent.mock.calls[0][0].venue).toBe("אולם");
+    h.unmount();
+    vi.useRealTimers();
+  });
+});
+
+describe("a first read that never answers (resync check)", () => {
+  it("counts as failed after 20 s, so the host is told instead of waiting minutes", async () => {
+    cloud.fetchCloudEvents.mockImplementationOnce(() => new Promise(() => {}));
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    expect(h.result.current.loadFailed).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20100); });
+    expect(h.result.current.loadFailed).toBe(true);
+    h.unmount();
+    vi.useRealTimers();
+  });
+});
+

@@ -148,14 +148,27 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
     // An event the cloud does not hold yet stays on this device only — the
     // other devices will not show it (audit ACC-05: the host left believing
     // everything was backed up). Named, and asked, before signing out.
-    const pending = (loadState(userStorageKey(user?.id)).events || []).filter(ev => !isCloudBacked(ev));
-    if (pending.length > 0) {
-      const names = pending.map(ev => ev.name?.trim() || "אירוע ללא שם").join(" · ");
-      const ok = await confirm([
-        pending.length === 1 ? "אירוע אחד עוד לא נשמר בענן:" : `${pending.length} אירועים עוד לא נשמרו בענן:`,
-        names,
-        "אחרי ההתנתקות הם יישארו רק במכשיר הזה ולא יופיעו במכשירים האחרים שלכם. כדאי לחכות רגע עם חיבור לאינטרנט ולנסות שוב.",
-      ].join("\n"), { confirmLabel: "התנתקו בכל זאת", cancelLabel: "ביטול" });
+    // Two kinds, as in the local wipe below: an event whose DATA the cloud
+    // does not hold, and one whose data it holds but whose hall sketch lives
+    // only here (the sketch never syncs). Saying the second "won't appear on
+    // your other devices" was untrue — it will, without the sketch.
+    const notBacked  = (loadState(userStorageKey(user?.id)).events || []).filter(ev => !isCloudBacked(ev));
+    const sketchOnly = notBacked.filter(ev => cloudHoldsEventData(ev) && holdsLocalOnlySketch(ev));
+    const pending    = notBacked.filter(ev => !sketchOnly.includes(ev));
+    const named = (list) => list.map(ev => ev.name?.trim() || "אירוע ללא שם").join(" · ");
+    if (pending.length > 0 || sketchOnly.length > 0) {
+      const lines = [];
+      if (pending.length > 0) {
+        lines.push(pending.length === 1 ? "אירוע אחד עוד לא נשמר בענן:" : `${pending.length} אירועים עוד לא נשמרו בענן:`,
+          named(pending),
+          "אחרי ההתנתקות הם יישארו רק במכשיר הזה ולא יופיעו במכשירים האחרים שלכם. כדאי לחכות רגע עם חיבור לאינטרנט ולנסות שוב.");
+      }
+      if (sketchOnly.length > 0) {
+        lines.push(sketchOnly.length === 1 ? "שרטוט האולם של האירוע הזה שמור רק במכשיר הזה:" : "שרטוטי האולם של האירועים האלה שמורים רק במכשיר הזה:",
+          named(sketchOnly),
+          "האירוע עצמו יופיע גם במכשירים האחרים — בלי השרטוט.");
+      }
+      const ok = await confirm(lines.join("\n"), { confirmLabel: "התנתקו בכל זאת", cancelLabel: "ביטול" });
       if (!ok) return;
     }
     setSigningOut(true);

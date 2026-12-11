@@ -247,10 +247,10 @@ export default function App() {
 }
 
 function AppRoutes() {
-  const { user, loading: authLoading }                                  = useAuth();
+  const { user, loading: authLoading, sessionLost }                     = useAuth();
   const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncNotice, eventsReady, cloudCapped,
           loadFailed, retryLoad,
-          guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user);
+          guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user, { paused: sessionLost });
   // A signed-in device whose session is still being restored, or whose list
   // is still on its way from the cloud with nothing local yet. The signed-out
   // start form drawn in that window took the host's new event into the
@@ -451,7 +451,11 @@ function AppRoutes() {
         element={
           <Suspense fallback={<Loading />}>
           <Shell screen="dashboard" tourKey={restoringAccount ? null : "start"} activeEvent={null} go={dashGo}>
-            {restoringAccount ? <Loading label="טוענים את האירועים שלכם…" /> : <StartScreen
+            {restoringAccount ? <Loading label="טוענים את האירועים שלכם…" />
+              /* The account's events could not be read: not the start form
+                 here either (resync check — the duplicate-wedding path). */
+              : (user && loadFailed && events.length === 0) ? <DashboardScreen events={[]} signedIn loadFailed onRetryLoad={retryLoad} onStartEvent={startEvent} />
+              : <StartScreen
               onStart={startEvent}
               signedIn={!!user}
               hasEvents={events.length > 0}

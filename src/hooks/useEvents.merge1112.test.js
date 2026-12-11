@@ -48,6 +48,21 @@ describe("locks (audit G1-01)", () => {
   });
 });
 
+describe("a locked guest keeps the seat they were locked in (resync check)", () => {
+  it("the computer seats and locks; the phone's automatic seating moved her — the lock's seat stands", () => {
+    // מאיה (g3) sits at t2 in the base. Computer: moves her to t1 and locks her.
+    // Phone: its automatic seating moved her to a new table t3.
+    const tables = [...base.tables, { id: "t3", name: "שולחן 3", capacity: 10 }];
+    const { aNewer, cNewer } = both(
+      { seating: { g3: "t1" }, lockedGuests: ["g3"], tables },
+      { seating: { g3: "t3" }, tables });
+    for (const m of [aNewer, cNewer]) {
+      expect(m.lockedGuests).toEqual(["g3"]);
+      expect(m.seating.g3).toBe("t1");
+    }
+  });
+});
+
 describe("'שני אנשים שונים' (audit G1-02)", () => {
   it("is kept when the other device saves anything later", () => {
     const { aNewer, cNewer } = both({ dismissedDuplicates: ["g1|g2"] }, note);

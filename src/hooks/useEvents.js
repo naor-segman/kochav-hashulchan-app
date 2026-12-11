@@ -497,6 +497,18 @@ function afterMergeFixups(ev, local, cloud) {
                : (!cSeat && rsvpOf(cloud, g.id) === "declined" && lSeat) ? lSeat : null;
     if (seat && tableIds.has(seat)) out = { ...out, seating: { ...(out.seating || {}), [g.id]: seat } };
   }
+  // A locked guest sits where the device that LOCKED them put them (resync
+  // check, 11.12): the computer seated and locked מאיה at table 4, the phone's
+  // automatic seating moved her to 17, and the newer copy took the seat while
+  // the lock survived — a lock that no longer held anything.
+  for (const gid of out.lockedGuests || []) {
+    const lLocked = (local.lockedGuests || []).includes(gid), cLocked = (cloud.lockedGuests || []).includes(gid);
+    if (lLocked === cLocked) continue;
+    const seat = lLocked ? local.seating?.[gid] : cloud.seating?.[gid];
+    if (seat && tableIds.has(seat) && (out.seating || {})[gid] !== seat) {
+      out = { ...out, seating: { ...(out.seating || {}), [gid]: seat } };
+    }
+  }
   const cloudTableIds = new Set((cloud.tables || []).map(t => t?.id));
   const seen = new Map();
   let tables = out.tables || [];
@@ -939,6 +951,13 @@ export function mergeCloudWithLocal(
   return merged;
 }
 
+/** Rejects when `p` has not settled within `ms`. */
+function withTimeout(p, ms) {
+  let t;
+  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error("timeout")), ms); })])
+    .finally(() => clearTimeout(t));
+}
+
 /* Events this device holds that an authoritative read says were deleted on
  * another device (the same rule as the drop loop at the bottom of
  * mergeCloudWithLocal). Said to the host (audit SY-09, 11.12): the open event
@@ -1041,7 +1060,7 @@ function takeGuestDrafts(ids, userId) {
 //   • localStorage always stays in sync as the offline cache / fallback.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function useEvents(user) {
+export function useEvents(user, { paused = false } = {}) {
   // Initial (pre-auth) view = guest bucket, drafts only. A cloudId-bearing event
   // in the shared bucket is stale data from a previous logged-in session (older
   // builds used one global key) and must never surface to a guest.
@@ -1092,6 +1111,13 @@ export function useEvents(user) {
   // Refs let callbacks read the latest values without stale-closure issues.
   const eventsRef    = useRef(events);
   const userRef      = useRef(user);
+  // The session ended under the user and the account is kept on screen
+  // (useAuth, audit ACC-01): nothing goes to or comes from the cloud — a read
+  // without a session returns NOTHING under RLS, which an authoritative merge
+  // would take as "every event was deleted". Edits stay on the device and
+  // are sent once the same account signs back in.
+  const pausedRef    = useRef(paused);
+  useEffect(() => { pausedRef.current = paused; }, [paused]);
   const loadedForRef = useRef(null);
   // Which account the in-memory `events` belong to → the localStorage key to
   // persist under. null = guest. Prevents writing one user's events under
@@ -1221,7 +1247,10 @@ export function useEvents(user) {
         // moment is newer than the answer coming back.
         const fetchedAt = Date.now();
         lastFetchRef.current = fetchedAt;
-        const fetched = await fetchCloudEvents(userId);
+        // A read that never answers (resync check: over 200 s of "loading" on
+        // a phone with nothing local) counts as failed after 20 s — the
+        // dashboard then says so and offers to try again.
+        const fetched = await withTimeout(fetchCloudEvents(userId), 20000);
         if (cancelled || ownerRef.current !== userId) return;
         // The fetch resolved, so it did not error, and it came back short of
         // the page limit, so nothing was cut off the end. Both have to hold
@@ -1454,7 +1483,7 @@ export function useEvents(user) {
   const pushNow = useCallback((id) => {
     const ev          = eventsRef.current.find(e => e.id === id);
     const currentUser = userRef.current;
-    if (!ev || !currentUser || !isSupabaseConfigured) return;
+    if (!ev || !currentUser || !isSupabaseConfigured || pausedRef.current) return;
 
     // No cloudId means the initial create failed — offline on the train, say.
     // Without a retry the event stayed local-only for good: every later edit
@@ -1550,7 +1579,7 @@ export function useEvents(user) {
   // than every 20 seconds, and not while this device's own pushes are out.
   const refreshFromCloud = useCallback(async (force = false) => {
     const uid = userRef.current?.id;
-    if (!uid || !isSupabaseConfigured || loadedForRef.current !== uid) return false;
+    if (!uid || !isSupabaseConfigured || loadedForRef.current !== uid || pausedRef.current) return false;
     if (!force && Date.now() - lastFetchRef.current < 20000) return false;
     if (inFlightRef.current.size || creatingRef.current.size || Object.keys(syncTimers.current).length) return false;
     lastFetchRef.current = Date.now();
@@ -1594,20 +1623,50 @@ export function useEvents(user) {
   const failing = (syncStatus === SYNC_STATUS.ERROR && !syncNote) || loadFailed;
   const syncStatusRef = useRef(syncStatus);
   useEffect(() => { syncStatusRef.current = syncStatus; }, [syncStatus]);
+  // The attempt count lives OUTSIDE the effect (resync check, 11.12): each
+  // retry passes through SYNCING, which ends the effect, and a count kept
+  // inside it restarted at the 5 s step every time — 720 requests an hour per
+  // device against a server that kept refusing. Only a success resets it.
+  const retryCountRef = useRef(0);
   useEffect(() => {
-    if (!failing) return;
-    const BACKOFF = [5000, 15000, 60000];
-    let n = 0, timer;
+    if (syncStatus === SYNC_STATUS.SYNCED && !loadFailed) retryCountRef.current = 0;
+  }, [syncStatus, loadFailed]);
+  useEffect(() => {
+    if (!failing || paused) return;
+    const BACKOFF = [5000, 15000, 60000, 120000, 300000];
+    let timer;
     const tick = () => {
       if (syncStatusRef.current !== SYNC_STATUS.ERROR && !loadFailedRef.current) return;
+      retryCountRef.current += 1;
       if (loadFailedRef.current) refreshFromCloud(true);
       else pushUnpushed();
-      n += 1;
-      timer = setTimeout(tick, BACKOFF[Math.min(n, BACKOFF.length - 1)]);
+      timer = setTimeout(tick, BACKOFF[Math.min(retryCountRef.current, BACKOFF.length - 1)]);
     };
-    timer = setTimeout(tick, BACKOFF[0]);
+    timer = setTimeout(tick, BACKOFF[Math.min(retryCountRef.current, BACKOFF.length - 1)]);
     return () => clearTimeout(timer);
-  }, [failing, refreshFromCloud, pushUnpushed]);
+  }, [failing, paused, refreshFromCloud, pushUnpushed]);
+
+  // Signed back in after the session was lost: read, and send what was done
+  // meanwhile.
+  const wasPaused = useRef(paused);
+  useEffect(() => {
+    if (wasPaused.current && !paused) {
+      refreshFromCloud(true).then(read => { if (!read) pushUnpushed(); });
+    }
+    wasPaused.current = paused;
+  }, [paused, refreshFromCloud, pushUnpushed]);
+
+  // While the app stays in front, read again every two minutes (resync check:
+  // a computer left open on the guest list never saw the phone's change until
+  // it was switched away and back). Same throttle and same skip-while-pushing
+  // as the return to the foreground.
+  useEffect(() => {
+    if (!userId || !isSupabaseConfigured) return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") refreshFromCloud();
+    }, 120000);
+    return () => clearInterval(id);
+  }, [userId, refreshFromCloud]);
 
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === "hidden") flushPending(); };

@@ -57,6 +57,8 @@ beforeEach(() => {
   unsubscribe.mockReset(); pruneSpy.mockReset();
 });
 
+const signedOutElsewhere = () => { localStorage.setItem("unica_signout_at", String(Date.now())); authCallback("SIGNED_OUT", null); };
+
 describe("useAuth — restoring the session", () => {
   it("reports the signed-in user once the session resolves", async () => {
     sessionResult = { user: { id: "u1", email: "a@b.c" } };
@@ -90,6 +92,9 @@ describe("useAuth — restoring the session", () => {
 });
 
 describe("useAuth — what signing out is allowed to delete", () => {
+  // A sign-out the user CHOSE — here, in another tab of this browser, which
+  // stamps the moment (useAuth). A session that ends on its own keeps the
+  // account on screen and prunes nothing: see the 11.12 block below.
   // The bucket is keyed per user, and by the time SIGNED_OUT arrives the
   // session is already gone — so the id has to come from what was remembered
   // BEFORE. Pruning the wrong key either deletes nothing (leaving a stranger's
@@ -98,7 +103,7 @@ describe("useAuth — what signing out is allowed to delete", () => {
     sessionResult = { user: { id: "u1" } };
     show();
     await waitFor(() => expect(text()).toBe("u1"));
-    await act(async () => { authCallback("SIGNED_OUT", null); });
+    await act(async () => { signedOutElsewhere(); });
     expect(pruneSpy).toHaveBeenCalledTimes(1);
     expect(pruneSpy.mock.calls[0][0]).toContain("u_u1");
   });
@@ -108,7 +113,7 @@ describe("useAuth — what signing out is allowed to delete", () => {
     resetSpy.mockClear();
     show();
     await waitFor(() => expect(text()).toBe("u1"));
-    await act(async () => { authCallback("SIGNED_OUT", null); });
+    await act(async () => { signedOutElsewhere(); });
     expect(resetSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -116,7 +121,7 @@ describe("useAuth — what signing out is allowed to delete", () => {
     sessionResult = null;
     show();
     await waitFor(() => expect(text()).toBe("anon"));
-    await act(async () => { authCallback("SIGNED_OUT", null); });
+    await act(async () => { signedOutElsewhere(); });
     expect(pruneSpy).not.toHaveBeenCalled();
   });
 
@@ -137,7 +142,7 @@ describe("useAuth — what signing out is allowed to delete", () => {
     sessionResult = { user: { id: "u1" } };
     show();
     await waitFor(() => expect(text()).toBe("u1"));
-    await act(async () => { authCallback("SIGNED_OUT", null); });
+    await act(async () => { signedOutElsewhere(); });
     await waitFor(() => expect(text()).toBe("anon"));
   });
 
@@ -151,8 +156,19 @@ describe("useAuth — what signing out is allowed to delete", () => {
     // Another account signing in over u1 leaves u1 the way a sign-out would
     // (audit ACC-06, 11.12) — then a later sign-out prunes u2.
     expect(pruneSpy.mock.calls.map(c => c[0])).toEqual([expect.stringContaining("u_u1")]);
-    await act(async () => { authCallback("SIGNED_OUT", null); });
+    await act(async () => { signedOutElsewhere(); });
     expect(pruneSpy.mock.calls.map(c => c[0])).toEqual([expect.stringContaining("u_u1"), expect.stringContaining("u_u2")]);
+  });
+});
+
+describe("useAuth — a reset link for another account (resync check, ACC-06)", () => {
+  it("PASSWORD_RECOVERY as a different account leaves the previous one like a sign-out", async () => {
+    sessionResult = { user: { id: "bob" } };
+    show();
+    await waitFor(() => expect(text()).toBe("bob"));
+    await act(async () => { authCallback("PASSWORD_RECOVERY", { user: { id: "alice" } }); });
+    await waitFor(() => expect(text()).toBe("alice"));
+    expect(pruneSpy.mock.calls.map(c => c[0])).toEqual([expect.stringContaining("u_bob")]);
   });
 });
 
@@ -174,7 +190,7 @@ describe("useAuth — signing out clears the service worker's Supabase cache (10
       sessionResult = { user: { id: "u1" } };
       show();
       await waitFor(() => expect(text()).toBe("u1"));
-      await act(async () => { authCallback("SIGNED_OUT", null); });
+      await act(async () => { signedOutElsewhere(); });
       expect(del).toHaveBeenCalledWith("supabase-api");
     } finally { delete globalThis.caches; }
   });
@@ -256,11 +272,15 @@ describe("useAuth — signing out, and a session that ends on its own (11.12)", 
 
   it("a session that ends without the user (revoked / expired refresh) shows as lost — also after a reload", async () => {
     sessionResult = { user: { id: "u1" } };
+    pruneSpy.mockClear();
     const first = render(<AuthProvider><LostProbe /></AuthProvider>);
     await waitFor(() => expect(text()).toBe("u1"));
     act(() => { authCallback("SIGNED_OUT", null); });
-    expect(text()).toBe("anon");
+    // The account stays on screen and nothing is pruned (audit ACC-01): the
+    // host is not thrown out of the screen they were working on.
+    expect(text()).toBe("u1");
     expect(lost()).toBe("lost");
+    expect(pruneSpy).not.toHaveBeenCalled();
     first.unmount();
     sessionResult = null;
     render(<AuthProvider><LostProbe /></AuthProvider>);
@@ -270,5 +290,18 @@ describe("useAuth — signing out, and a session that ends on its own (11.12)", 
     act(() => { authCallback("SIGNED_IN", { user: { id: "u1" } }); });
     expect(lost()).toBe("ok");
     expect(localStorage.getItem("unica_session_lost")).toBeNull();
+  });
+
+  it("signing out while the session is lost leaves the account on this device for real", async () => {
+    sessionResult = { user: { id: "u1" } };
+    pruneSpy.mockClear();
+    render(<AuthProvider><LostProbe /></AuthProvider>);
+    await waitFor(() => expect(text()).toBe("u1"));
+    act(() => { authCallback("SIGNED_OUT", null); });
+    expect(lost()).toBe("lost");
+    await act(async () => { screen.getByText("out").click(); });
+    expect(text()).toBe("anon");
+    expect(lost()).toBe("ok");
+    expect(pruneSpy.mock.calls.map(c => c[0])).toEqual([expect.stringContaining("u_u1")]);
   });
 });
