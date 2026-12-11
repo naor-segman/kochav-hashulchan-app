@@ -66,7 +66,7 @@ import { useScreenTour } from "../hooks/useScreenTour.js";
 //
 // memo: with `ui` now stable between keystrokes (סב35e), typing in the search
 // box re-renders the rows that changed, not all of them.
-const GuestRow = memo(function GuestRow({ g, matchLabel, compact, declined, ui }) {
+const GuestRow = memo(function GuestRow({ g, matchLabel, compact, declined, pending, ui }) {
   const { canWrite, expanded, isToken, lastChecked, markCount, markRow, markSeat, setExpanded, sideLabel, tableOf } = ui;
   const seats   = seatsOf(g);
   const here    = arrivedCountOf(g);
@@ -100,6 +100,11 @@ const GuestRow = memo(function GuestRow({ g, matchLabel, compact, declined, ui }
             </span>
           )}
           {declined && <span className={styles.rowDeclined}>סימנ/ה שלא מגיע/ה</span>}
+          {/* The greeter's tap in a dead spot: the row stays marked, because it
+              IS queued and will be re-sent — it used to spring back to "not
+              arrived" under a banner promising a retry, and the greeter sent
+              the family back or tapped again (192 DP-11). */}
+          {pending && <span className={styles.rowPending}>ממתין לשליחה — יישלח כשהחיבור יחזור</span>}
           {!compact && (
             <span className={styles.rowMeta}>
               {[
@@ -207,6 +212,14 @@ function pendingWrites() {
   };
 }
 
+const VIEWS = [
+  { id: "name",  label: "לפי שם",    icon: "search" },
+  { id: "table", label: "לפי שולחן", icon: "hexagon" },
+];
+
+/** Ids in the outbox whose mark is queued for re-sending (not refused by the link). */
+const queuedIn = (outbox) => new Set([...outbox].filter(([, f]) => !f.refused).map(([id]) => id));
+
 const sameSeats = (a, b) => a.length === b.length && a.every(x => b.includes(x));
 
 export default function EntranceScreen({
@@ -281,7 +294,10 @@ export default function EntranceScreen({
   // Names whose marks can never be sent on this link — it was replaced while
   // they waited. Shown on the "link not valid" screen (RG4).
   const [lostMarks, setLostMarks] = useState("");
+  // Rows whose mark is queued (not refused): shown as marked, with a tag.
+  const [pendingIds, setPendingIds] = useState(() => queuedIn(restoredOutbox));
   const showFailed = useCallback(() => {
+    setPendingIds(queuedIn(failed.current));
     try {
       if (failed.current.size) sessionStorage.setItem(outboxKey, JSON.stringify([...failed.current]));
       else sessionStorage.removeItem(outboxKey);
@@ -311,6 +327,18 @@ export default function EntranceScreen({
 
   // Re-send what failed, now that the server answers. A row the server already
   // shows as asked (the other greeter did it) is simply done.
+  // A saved mark goes into the tab's cached copy too. The cache was written
+  // only when the list was fetched, so a reload with no signal showed marks
+  // that were already on the server as not arrived (192 DP-11).
+  const cacheRow = useCallback((guestId, seats) => {
+    try {
+      const c = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+      if (!c?.data?.guests) return;
+      c.data.guests = c.data.guests.map(g => (g.id === guestId ? withArrivedSeats(g, seats, undefined, GREETER_ARRIVED_BY) : g));
+      sessionStorage.setItem(cacheKey, JSON.stringify(c));
+    } catch { /* full or blocked: the next fetch writes it */ }
+  }, [cacheKey]);
+
   const retryFailed = useCallback((data) => {
     if (!data?.writesOpen) { showFailed(); return; }
     for (const [guestId, f] of failed.current) {
@@ -323,6 +351,7 @@ export default function EntranceScreen({
         .then(() => {
           inFlight.current.delete(guestId);
           markSaved(guestId);
+          cacheRow(guestId, f.seats);
           if (failed.current.get(guestId) === f) failed.current.delete(guestId);
           showFailed();
           const put = prev => prev && ({ ...prev, guests: prev.guests.map(g =>
@@ -333,7 +362,7 @@ export default function EntranceScreen({
         .catch(() => { inFlight.current.delete(guestId); });
     }
     showFailed();
-  }, [token, showFailed]);
+  }, [token, showFailed, cacheRow]);
 
   const loadRemote = useCallback(async () => {
     const startedAt = saveTick.current;
@@ -347,7 +376,10 @@ export default function EntranceScreen({
       writesClosed.current = data.writesOpen === false;
       try { sessionStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), data })); } catch { /* full or blocked */ }
       setStaleAt(null);
-      const ours = id => inFlight.current.has(id) || (savedAt.current.get(id) ?? 0) > startedAt;
+      // A queued mark is ours too: the refresh must not un-mark it on screen
+      // before retryFailed below re-sends it.
+      const queued = id => { const f = failed.current.get(id); return !!f && !f.refused; };
+      const ours = id => inFlight.current.has(id) || queued(id) || (savedAt.current.get(id) ?? 0) > startedAt;
       setRemote(prev => {
         if (!prev || !data.guests.some(g => ours(g.id))) return data;
         // Keep OUR copy of a row we are still writing, or saved after this
@@ -370,8 +402,14 @@ export default function EntranceScreen({
       if (!remoteRef.current) {
         const cached = readCache();
         if (cached?.data) {
-          remoteRef.current = cached.data;
-          setRemote(cached.data);
+          // The marks still queued from before the reload are laid over the
+          // cached list, so they show as marked (and pending), not undone.
+          const data = { ...cached.data, guests: cached.data.guests.map(g => {
+            const f = failed.current.get(g.id);
+            return f && !f.refused ? withArrivedSeats(g, f.seats, undefined, GREETER_ARRIVED_BY) : g;
+          }) };
+          remoteRef.current = data;
+          setRemote(data);
           setRemoteState("ready");
           setStaleAt(cached.at);
           return null;
@@ -390,15 +428,45 @@ export default function EntranceScreen({
     // Two greeters can work the same door. A slow refresh is enough to stop
     // them double-marking each other's guests; anything faster burns battery
     // on a phone that has to last the whole evening.
-    const iv = setInterval(() => { if (alive) loadRemote(); }, 25000);
+    // And only while the page is in front of the greeter — the host's door
+    // below already paused when hidden; this link pulled the whole event every
+    // 25 seconds with the phone locked in a pocket (192 P-10). Back: pull at
+    // once, then resume.
+    let iv = null;
+    const start = () => { if (iv === null) iv = setInterval(() => { if (alive) loadRemote(); }, 25000); };
+    const pause = () => { if (iv !== null) { clearInterval(iv); iv = null; } };
+    const onVisibility = () => {
+      if (document.hidden) { pause(); return; }
+      if (alive) loadRemote();
+      start();
+    };
+    if (!document.hidden) start();
+    document.addEventListener("visibilitychange", onVisibility);
     // The signal is back: refresh now (and re-send what failed) instead of
     // waiting out the rest of the 25 seconds.
     const online = () => { if (alive) loadRemote(); };
     window.addEventListener("online", online);
-    return () => { alive = false; clearInterval(iv); window.removeEventListener("online", online); };
+    return () => {
+      alive = false;
+      pause();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", online);
+    };
   }, [isToken, loadRemote]);
 
   const localEvent = isToken ? null : events.find(e => e.id === eventId);
+
+  // The host's own door with no signal (a hall basement): it works, and the
+  // marks are kept on this device — but nothing said so, while the greeter's
+  // view of the same screen did (192 PWA-08).
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
+  useEffect(() => {
+    if (isToken) return undefined;
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, [isToken]);
 
   useEffect(() => {
     if (isToken) return;
@@ -513,6 +581,24 @@ export default function EntranceScreen({
       if (o && o.isConnected && document.activeElement === document.body) o.focus();
     };
   }, [walkInOpen]);
+  // The sheet sits on the VISIBLE part of the screen: on a phone the keyboard
+  // covers the bottom of the layout viewport, and a sheet anchored there had
+  // its buttons under the keyboard (192 M-15).
+  const walkInOverlay = useRef(null);
+  useEffect(() => {
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!walkInOpen || !vv) return undefined;
+    const fit = () => {
+      const o = walkInOverlay.current;
+      if (!o) return;
+      o.style.top = `${vv.offsetTop}px`;
+      o.style.height = `${vv.height}px`;
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
+  }, [walkInOpen]);
   const [walkInName, setWalkInName]   = useState("");
   const [walkInCount, setWalkInCount] = useState(1);
   const [walkInSide, setWalkInSide]   = useState("bride");
@@ -523,9 +609,28 @@ export default function EntranceScreen({
   const { confirm, dialog } = useConfirm();
   const searchRef = useRef(null);
 
+  // The bar's height, for the search box that sticks under it while a name is
+  // typed. Measured, not assumed: the bar grows with a long event name.
+  const barObserver = useRef(null);
+  const barRef = useCallback((bar) => {
+    barObserver.current?.disconnect();
+    barObserver.current = null;
+    if (!bar || typeof ResizeObserver === "undefined") return;
+    const set = () => bar.parentElement?.style.setProperty("--door-bar-h", `${bar.offsetHeight}px`);
+    set();
+    barObserver.current = new ResizeObserver(set);
+    barObserver.current.observe(bar);
+  }, []);
+  // A tab chosen with the arrow keys keeps focus on the tab; one chosen by a
+  // tap on "לפי שם" puts it in the search box, as before.
+  const tabKeyNav = useRef(false);
+
   // Only the by-name tab. Focusing on the by-table tab raised the phone keyboard
   // over the very list the greeter switched tabs in order to browse.
-  useEffect(() => { if (viewMode === "name") searchRef.current?.focus(); }, [viewMode]);
+  useEffect(() => {
+    if (tabKeyNav.current) { tabKeyNav.current = false; return; }
+    if (viewMode === "name") searchRef.current?.focus();
+  }, [viewMode]);
 
   // ── The single write path ──────────────────────────────────────────────────
   //
@@ -563,15 +668,16 @@ export default function EntranceScreen({
         .then(() => {
           inFlight.current.delete(guestId);
           markSaved(guestId);
+          cacheRow(guestId, nextSeats);
           showFailed();
         })
         .catch((err) => {
           inFlight.current.delete(guestId);
-          failed.current.set(guestId, { name: row.name, seats: nextSeats, base: baseSeats });
           // The server answers "invalid token" both for a link whose marking
           // the host closed and for one the host replaced — neither comes
           // back with the signal, so the scan line must not promise that.
           const linkRefused = /invalid token/i.test(err?.message || "");
+          failed.current.set(guestId, { name: row.name, seats: nextSeats, base: baseSeats, refused: linkRefused || undefined });
           // A scan's "סומנו כהגיעו" under the camera must not outlive the save
           // it announced (סב23).
           setScanMsg(m => (m.startsWith(`${row.name} — `)
@@ -579,11 +685,17 @@ export default function EntranceScreen({
                 ? `${row.name} — לא נשמר: הסימון בקישור נסגר או שהקישור הוחלף`
                 : `${row.name} — לא נשמר, ננסה שוב כשהחיבור יחזור`)
             : m));
-          // Put the row back as it was, unless a later tap has changed it
-          // since — offline, the refresh below fails too and nothing else
-          // would undo the optimistic mark.
+          // The link REFUSED the mark: put the row back as it was, unless a
+          // later tap has changed it since. A network failure keeps the row
+          // as tapped — the mark is queued and re-sent, and the row says so
+          // (192 DP-11). It used to spring back to "not arrived" while the
+          // banner promised a retry.
           // `null`: who marked the restored seats is not known here — not "מארח".
-          setRemote(put(g => (sameSeats(arrivedSeatsOf(g), nextSeats) ? withArrivedSeats(g, baseSeats, undefined, null) : g)));
+          if (linkRefused) {
+            const back = put(g => (sameSeats(arrivedSeatsOf(g), nextSeats) ? withArrivedSeats(g, baseSeats, undefined, null) : g));
+            remoteRef.current = back(remoteRef.current);
+            setRemote(back);
+          }
           showFailed();
           loadRemote();
         });
@@ -596,7 +708,7 @@ export default function EntranceScreen({
         return { ...e, guests: e.guests.map(g => (g.id === guestId ? transform(shown(g, base)) : g)) };
       });
     }
-  }, [canWrite, isToken, token, eventId, patchEventById, loadRemote, showFailed]);
+  }, [canWrite, isToken, token, eventId, patchEventById, loadRemote, showFailed, cacheRow]);
 
   // A second tap on the same big button within a moment is a double tap, not
   // a change of mind: two taps 180 ms apart on "כולם הגיעו" sent [0,1,2] and
@@ -617,11 +729,33 @@ export default function EntranceScreen({
 
   const writer = isToken ? GREETER_ARRIVED_BY : HOST_ARRIVED_BY;
 
+  // Un-marking a row is rare at the door and a stray second tap on a checked-in
+  // family did it silently — the whole family out of the counter, no undo
+  // (192 DP-13). It still happens on one tap (a real correction must stay
+  // quick), and a strip offers to put the seats back for a few seconds.
+  const [undo, setUndo] = useState(null);   // { id, name, seats }
+  useEffect(() => {
+    if (!undo) return undefined;
+    const t = setTimeout(() => setUndo(null), 8000);
+    return () => clearTimeout(t);
+  }, [undo]);
+
   const markRow = useCallback((g, on) => {
     if (isDoubleTap("row:" + g.id)) return;
+    const before = arrivedSeatsOf(g);
     applyArrival(g.id, row => setRowArrived(row, on, writer));
     if (on) setLastChecked(g.id);
+    if (!on && before.length) setUndo({ id: g.id, name: g.name, seats: before });
+    else if (on) setUndo(u => (u?.id === g.id ? null : u));
   }, [applyArrival, isDoubleTap, writer]);
+
+  const undoUnmark = () => {
+    if (!undo) return;
+    const { id, seats } = undo;
+    applyArrival(id, row => withArrivedSeats(row, seats, undefined, writer));
+    setLastChecked(id);
+    setUndo(null);
+  };
 
   const markSeat = useCallback((g, seat) => {
     applyArrival(g.id, row => toggleSeat(row, seat, writer));
@@ -830,14 +964,36 @@ export default function EntranceScreen({
 
   const unassigned = (ev.guests || []).filter(g => g.rsvp !== "declined" && !ev.seating?.[g.id]);
 
+  const searching = viewMode === "name" && !!search;
+
+  // Arrows move between the two view tabs (and activate them), Home/End jump.
+  // RTL: the next tab is to the LEFT.
+  const onTabKey = (e) => {
+    const i = VIEWS.findIndex(v => v.id === viewMode);
+    const step = { ArrowLeft: 1, ArrowRight: -1, Home: -i, End: VIEWS.length - 1 - i }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    const next = VIEWS[(i + step + VIEWS.length) % VIEWS.length];
+    tabKeyNav.current = next.id !== viewMode;
+    setViewMode(next.id);
+    document.getElementById(`door-tab-${next.id}`)?.focus();
+  };
+
   return (
-    <main className={styles.root}>
+    /* data-tour-hold: the door's tour never opens by itself (192 DP-02). It
+       opened 1.2s in, took focus from the search box and swallowed the
+       typing — with a queue waiting. It runs from the "?" only. */
+    <main className={[styles.root, searching ? styles.searching : ""].filter(Boolean).join(" ")} data-tour-hold="">
       {dialog}
       {tour.open && <GuidedTour key="entrance" steps={TOURS.entrance} onClose={tour.close} />}
       {/* ── Bar ── */}
-      <header className={styles.bar}>
+      <header className={styles.bar} ref={barRef}>
         {!isToken && (
-          <button className={styles.backBtn} onClick={() => navigate(`/events/${eventId}/seating`)}>
+          /* Back to wherever the host came from — the door is reached from the
+             "יום האירוע" area, the hub and bookmarks, not only from seating,
+             which is where this always went (192 DP-14). Opened cold, the
+             event's hub. */
+          <button className={styles.backBtn} onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate(`/events/${eventId}`))}>
             <Icon name="arrowRight" size={14} /> חזרו
           </button>
         )}
@@ -852,8 +1008,13 @@ export default function EntranceScreen({
         )}
       </header>
 
-      {/* ── The number. Seats, not rows. ── */}
-      <div className={styles.counter}>
+      {/* ── The number. Seats, not rows. ──
+          While a name is being typed, the counter, the bar under it and the
+          two view buttons step aside, so the results start right under the
+          search box — above a phone's keyboard. They were 160px of the 330
+          the keyboard leaves, and no result was visible while typing: the
+          host closed the keyboard for every guest (192 M-07, DP-03). */}
+      {!searching && <div className={styles.counter}>
         <div className={styles.counterNums} data-tour="entrance.counter">
           <span className={styles.counterBig}>{totals.arrivedSeats}</span>
           <span className={styles.counterOf}>מתוך {totals.totalSeats} אורחים</span>
@@ -869,10 +1030,10 @@ export default function EntranceScreen({
             <Icon name="question" size={15} />
           </button>
         )}
-      </div>
-      <div className={styles.progress}>
+      </div>}
+      {!searching && <div className={styles.progress}>
         <div className={styles.progressFill} style={{ width: totals.pct + "%" }} />
-      </div>
+      </div>}
 
       {isToken && !canWrite && (
         <p className={styles.readOnly} role="status">
@@ -884,23 +1045,40 @@ export default function EntranceScreen({
           <Icon name="alert" size={14} /> אין חיבור כרגע — הרשימה מעודכנת לשעה {new Date(staleAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
         </p>
       )}
+      {!isToken && !online && (
+        <p className={styles.readOnly} role="status">
+          <Icon name="alert" size={14} />
+          {ev.cloudId
+            ? "אין חיבור — הסימונים נשמרים במכשיר הזה ויישלחו כשהחיבור יחזור. הדיילת ומכשירים אחרים יראו אותם רק אז."
+            : "אין חיבור — הסימונים נשמרים במכשיר הזה."}
+        </p>
+      )}
       {saveError && <p className={styles.saveError} role="alert">{saveError}</p>}
 
-      {/* ── Tabs ── */}
-      <div data-tour="entrance.tabs" className={styles.tabs} role="tablist">
-        <button
-          className={[styles.tab, viewMode === "name" ? styles.tabOn : ""].filter(Boolean).join(" ")}
-          onClick={() => setViewMode("name")} role="tab" aria-selected={viewMode === "name"}
-        ><Icon name="search" size={15} /> לפי שם</button>
-        <button
-          className={[styles.tab, viewMode === "table" ? styles.tabOn : ""].filter(Boolean).join(" ")}
-          onClick={() => setViewMode("table")} role="tab" aria-selected={viewMode === "table"}
-        ><Icon name="hexagon" size={15} /> לפי שולחן</button>
-      </div>
+      {/* ── Tabs ── The full tabs pattern (192 AV-16): a named tablist, each tab
+          controls its panel, one tab in the tab order, arrows move between
+          them. It announced tabs that did not behave as tabs. */}
+      {!searching && (
+        <div data-tour="entrance.tabs" className={styles.tabs} role="tablist" aria-label="תצוגה" onKeyDown={onTabKey}>
+          {VIEWS.map(v => (
+            <button
+              key={v.id}
+              id={`door-tab-${v.id}`}
+              className={[styles.tab, viewMode === v.id ? styles.tabOn : ""].filter(Boolean).join(" ")}
+              onClick={() => setViewMode(v.id)}
+              role="tab"
+              aria-selected={viewMode === v.id}
+              aria-controls={`door-panel-${v.id}`}
+              tabIndex={viewMode === v.id ? 0 : -1}
+            ><Icon name={v.icon} size={15} /> {v.label}</button>
+          ))}
+        </div>
+      )}
 
       {/* ═══ BY NAME ═══ */}
       {viewMode === "name" && (
-        <>
+        <div role="tabpanel" id="door-panel-name" aria-labelledby={searching ? undefined : "door-tab-name"} aria-label={searching ? "לפי שם" : undefined}>
+          <div className={styles.searchDock}>
           <div data-tour="entrance.search" className={styles.searchWrap}>
             <span className={styles.searchIcon} aria-hidden="true"><Icon name="search" size={18} /></span>
             <input
@@ -918,10 +1096,11 @@ export default function EntranceScreen({
               </button>
             )}
           </div>
+          </div>
 
           {scanning && canWrite && <QrScanner onScan={handleScan} onClose={() => { setScanning(false); setScanMsg(""); }} />}
           {scanMsg && <p className={styles.scanMsg} role="status">{scanMsg}</p>}
-          {!scanning && isScanSupported() && canWrite && (
+          {!scanning && !search && isScanSupported() && canWrite && (
             <button data-tour="entrance.scan" className={styles.scanBtn} onClick={() => { setScanning(true); setScanMsg(""); }}>
               <Icon name="camera" size={15} /> סרקו קוד מההזמנה
             </button>
@@ -965,6 +1144,7 @@ export default function EntranceScreen({
                   key={guest.id}
                   g={guest}
                   declined={declined}
+                  pending={pendingIds.has(guest.id)}
                   matchLabel={match.via === "companion" ? match.label : null}
                 />
               ))}
@@ -983,16 +1163,17 @@ export default function EntranceScreen({
               <p className={styles.emptyHint}>
                 {totals.arrivedSeats > 0
                   ? (totals.arrivedSeats === 1 ? "אורח אחד כבר בפנים" : `${totals.arrivedSeats} אורחים כבר בפנים`)
-                  : "שם של אורח, של מי שהגיע איתו, או מספר טלפון"}
+                  // The greeter's link carries no phone numbers (192 DP-10).
+                  : (isToken ? "שם של אורח או של מי שהגיע איתו" : "שם של אורח, של מי שהגיע איתו, או מספר טלפון")}
               </p>
             </div>
           )}
-        </>
+        </div>
       )}
 
       {/* ═══ BY TABLE ═══ */}
       {viewMode === "table" && (
-        <>
+        <div role="tabpanel" id="door-panel-table" aria-labelledby="door-tab-table">
           <div className={styles.searchWrap}>
             <span className={styles.searchIcon} aria-hidden="true"><Icon name="search" size={18} /></span>
             <input
@@ -1060,7 +1241,7 @@ export default function EntranceScreen({
                   <div className={styles.tableGuests}>
                     {rows.length === 0
                       ? <span className={styles.tableEmpty}>שולחן ריק</span>
-                      : rows.map(g => <GuestRow key={g.id} g={g} compact ui={rowUi} />)}
+                      : rows.map(g => <GuestRow key={g.id} g={g} compact pending={pendingIds.has(g.id)} ui={rowUi} />)}
                   </div>
                 </div>
               );
@@ -1075,12 +1256,19 @@ export default function EntranceScreen({
                   </span>
                 </div>
                 <div className={styles.tableGuests}>
-                  {unassigned.map(g => <GuestRow key={g.id} g={g} compact ui={rowUi} />)}
+                  {unassigned.map(g => <GuestRow key={g.id} g={g} compact pending={pendingIds.has(g.id)} ui={rowUi} />)}
                 </div>
               </div>
             )}
           </div>
-        </>
+        </div>
+      )}
+
+      {undo && (
+        <div className={styles.undo} role="status">
+          <span className={styles.undoText}>בוטלה ההגעה של {undo.name}</span>
+          <button type="button" className={styles.undoBtn} onClick={undoUnmark}>החזירו</button>
+        </div>
       )}
 
       {/* ── The door link, and its switch ── */}
@@ -1149,8 +1337,12 @@ export default function EntranceScreen({
 
       {/* ── Walk-in ── */}
       {walkInOpen && canManage && (
-        <div className={styles.sheetOverlay} onClick={e => { if (e.target === e.currentTarget) setWalkInOpen(false); }}>
+        <div ref={walkInOverlay} className={styles.sheetOverlay} onClick={e => { if (e.target === e.currentTarget) setWalkInOpen(false); }}>
           <div ref={walkInSheet} className={styles.sheet} role="dialog" aria-modal="true" aria-label="אורח שהגיע ביום האירוע">
+            {/* The body scrolls; the two buttons stay at the bottom of the sheet.
+                "הוסיפו וסמנו כהגיעו" sat below the fold of a 611px sheet on a
+                phone, and under the keyboard while the name was typed (192 M-15). */}
+            <div className={styles.sheetBody}>
             <div className={styles.sheetTitle}>אורח שהגיע ולא ברשימה</div>
             <input
               className={styles.sheetInput}
@@ -1216,6 +1408,7 @@ export default function EntranceScreen({
                 )}
               </div>
             )}
+            </div>
 
             <div className={styles.sheetActions}>
               <button className={styles.sheetSave} onClick={addWalkIn} disabled={!walkInName.trim()}>
