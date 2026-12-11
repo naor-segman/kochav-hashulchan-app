@@ -962,6 +962,13 @@ export function useEvents(user) {
   // every SYNC_STATUS.ERROR, null when the failure was anything else, so the
   // toast never shows an old ceiling for a new network error.
   const [syncNote, setSyncNote] = useState(null);
+  // The account's events could not be read from the cloud (audit SY-07). On a
+  // fresh device that left an empty list that looked like "no events yet", so
+  // the host re-created the wedding as a duplicate. Retried below until it
+  // works; the dashboard says so instead of offering the start form.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadFailedRef = useRef(false);
+  useEffect(() => { loadFailedRef.current = loadFailed; }, [loadFailed]);
 
   // Refs let callbacks read the latest values without stale-closure issues.
   const eventsRef    = useRef(events);
@@ -1109,6 +1116,7 @@ export function useEvents(user) {
           fetchedAt,
         }));
         setSyncStatus(SYNC_STATUS.SYNCED);
+        setLoadFailed(false);
         // Then send what this device holds and the cloud does not — an edit
         // made before the tab closed, or offline. The load never pushed, so it
         // waited for the next edit (סב46). After the render that applies the
@@ -1118,6 +1126,7 @@ export function useEvents(user) {
         if (cancelled) return;
         setSyncNote(null);
         setSyncStatus(SYNC_STATUS.ERROR); // keep the seeded local view on failure
+        setLoadFailed(true);
       }
     })();
     return () => { cancelled = true; };
@@ -1411,37 +1420,71 @@ export function useEvents(user) {
   // an event added on the computer never appeared (owner 11.12). Same merge
   // as the load (newest wins, this device's unpushed work kept); not more
   // than every 20 seconds, and not while this device's own pushes are out.
-  const refreshFromCloud = useCallback(async () => {
+  const refreshFromCloud = useCallback(async (force = false) => {
     const uid = userRef.current?.id;
-    if (!uid || !isSupabaseConfigured || loadedForRef.current !== uid) return;
-    if (Date.now() - lastFetchRef.current < 20000) return;
-    if (inFlightRef.current.size || creatingRef.current.size || Object.keys(syncTimers.current).length) return;
+    if (!uid || !isSupabaseConfigured || loadedForRef.current !== uid) return false;
+    if (!force && Date.now() - lastFetchRef.current < 20000) return false;
+    if (inFlightRef.current.size || creatingRef.current.size || Object.keys(syncTimers.current).length) return false;
     lastFetchRef.current = Date.now();
     try {
       const fetchedAt = Date.now();
       const fetched = await fetchCloudEvents(uid);
-      if (ownerRef.current !== uid) return;
+      if (ownerRef.current !== uid) return true;
       const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
+      setCloudCapped(!authoritative);
       const cloudEvents = withoutPendingDeletes(uid, fetched,
         { authoritative, retry: (id) => sendCloudDelete(id, uid) });
       setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }));
+      if (loadFailedRef.current) { setLoadFailed(false); setSyncStatus(SYNC_STATUS.SYNCED); }
       setLoadedTick(t => t + 1);
-    } catch { /* offline — the next return to the foreground tries again */ }
+    } catch { /* offline — the retry below, or the next return to the foreground, tries again */ }
+    return true;
   }, []);
   useEffect(() => {
-    const onShow = () => { if (document.visibilityState === "visible") refreshFromCloud(); };
+    // Back in front: read the cloud, and send what is owed. When the read is
+    // throttled or skipped, still send (audit PWA-02: a push that failed on
+    // broken wifi waited for the next edit; the phone showed nothing).
+    const onShow = () => {
+      if (document.visibilityState !== "visible") return;
+      refreshFromCloud().then(read => { if (!read) pushUnpushed(); });
+    };
+    const onFocus = () => { refreshFromCloud().then(read => { if (!read) pushUnpushed(); }); };
     document.addEventListener("visibilitychange", onShow);
-    window.addEventListener("focus", refreshFromCloud);
+    window.addEventListener("focus", onFocus);
     return () => {
       document.removeEventListener("visibilitychange", onShow);
-      window.removeEventListener("focus", refreshFromCloud);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [refreshFromCloud]);
+  }, [refreshFromCloud, pushUnpushed]);
+
+  /* Failed writes and a failed load are retried on their own (audit PWA-02,
+   * SY-03, SY-07): 5 s, 15 s, then every minute while it keeps failing. Before,
+   * a failure waited for the next edit, the next reload or a real "online"
+   * event — none of which comes while the phone sits on venue wifi that is up
+   * but broken. A server ceiling (syncNote) is not retried: it cannot pass. */
+  const failing = (syncStatus === SYNC_STATUS.ERROR && !syncNote) || loadFailed;
+  const syncStatusRef = useRef(syncStatus);
+  useEffect(() => { syncStatusRef.current = syncStatus; }, [syncStatus]);
+  useEffect(() => {
+    if (!failing) return;
+    const BACKOFF = [5000, 15000, 60000];
+    let n = 0, timer;
+    const tick = () => {
+      if (syncStatusRef.current !== SYNC_STATUS.ERROR && !loadFailedRef.current) return;
+      if (loadFailedRef.current) refreshFromCloud(true);
+      else pushUnpushed();
+      n += 1;
+      timer = setTimeout(tick, BACKOFF[Math.min(n, BACKOFF.length - 1)]);
+    };
+    timer = setTimeout(tick, BACKOFF[0]);
+    return () => clearTimeout(timer);
+  }, [failing, refreshFromCloud, pushUnpushed]);
 
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === "hidden") flushPending(); };
     const onOnline = () => {
       flushPending(); pushUnpushed();
+      if (loadFailedRef.current) refreshFromCloud(true);
       const uid = userRef.current?.id;
       if (uid && isSupabaseConfigured) readPendingDeletes(uid).forEach(id => sendCloudDelete(id, uid));
     };
@@ -1453,7 +1496,7 @@ export function useEvents(user) {
       window.removeEventListener("pagehide", flushPending);
       window.removeEventListener("online", onOnline);
     };
-  }, [flushPending, pushUnpushed]);
+  }, [flushPending, pushUnpushed, refreshFromCloud]);
 
   const patchEventById = useCallback((id, patch) => {
     // Internal cloudId-only patches must not bump updatedAt/version or trigger
@@ -1525,6 +1568,8 @@ export function useEvents(user) {
    */
   const eventsReady = userId ? hydratedFor === userId : true;
 
-  return { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, eventsReady, cloudCapped,
+  const retryLoad = useCallback(() => { refreshFromCloud(true); }, [refreshFromCloud]);
+
+  return { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, eventsReady, cloudCapped, loadFailed, retryLoad,
            guestDrafts: hydration.drafts, adoptGuestDrafts, declineGuestDrafts };
 }

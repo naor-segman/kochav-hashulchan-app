@@ -19,7 +19,7 @@ import { COMPANY } from "../data/company.js";
    for. Defaulting to 0 rather than events.length keeps the gate open when the
    prop is missing: a screen that hides the "new event" button because a prop
    did not arrive is worse than one that lets a free user try. */
-export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent }) {
+export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, loadFailed = false, onRetryLoad, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent }) {
   const { confirm, dialog } = useConfirm();
 
   const hasEvents     = events.length > 0;
@@ -59,6 +59,20 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
   // state bolted on. Rendered inline rather than redirected to, because on a
   // logged-in first paint `events` is briefly [] while the cloud pull runs and
   // a redirect would fire against a list that is about to arrive.
+  // …unless the account's events could not be read (audit SY-07). An empty
+  // list there is not "no events yet": the start form made the host re-create
+  // their wedding, and the cloud then held it twice.
+  if (!hasEvents && signedIn && loadFailed) {
+    return (
+      <div className={base.pageWide}>
+        <div className={styles.loadFailed} role="alert">
+          <h1 className={styles.loadFailedTitle}>לא הצלחנו לטעון את האירועים שלכם</h1>
+          <p>החיבור לאינטרנט חלש או לא זמין כרגע. מה ששמור בחשבון לא נמחק — ננסה שוב לבד בעוד רגע.</p>
+          <button type="button" className={styles.heroCta} onClick={onRetryLoad}>נסו שוב עכשיו</button>
+        </div>
+      </div>
+    );
+  }
   if (!hasEvents) {
     return <StartScreen onStart={onStartEvent} signedIn={signedIn} />;
   }

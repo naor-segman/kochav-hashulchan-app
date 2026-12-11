@@ -70,3 +70,53 @@ describe("one account, two devices (11.12)", () => {
     vi.useRealTimers();
   });
 });
+
+describe("failures are retried on their own (audit PWA-02, SY-03, SY-07)", () => {
+  it("a push that failed on broken wifi is sent again a few seconds later, with no new edit", async () => {
+    server = [{ ...ev("A"), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    cloud.updateCloudEvent.mockRejectedValueOnce(new Error("Failed to fetch"));
+    act(() => { h.result.current.patchEventById("A", { venue: "אולם" }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+    expect(h.result.current.syncStatus).toBe("error");
+    expect(cloud.updateCloudEvent).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    expect(cloud.updateCloudEvent).toHaveBeenCalledTimes(2);
+    expect(h.result.current.syncStatus).toBe("synced");
+    const a = h.result.current.events.find(e => e.id === "A");
+    expect(a.version).toBe(a.syncedVersion);
+    h.unmount();
+    vi.useRealTimers();
+  });
+
+  it("a first load that failed is retried, and says so meanwhile instead of looking empty", async () => {
+    server = [{ ...ev("A", { name: "החתונה של דנה ויוסי" }), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    cloud.fetchCloudEvents.mockRejectedValueOnce(new Error("Failed to fetch"));
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    expect(h.result.current.loadFailed).toBe(true);
+    expect(h.result.current.events).toEqual([]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    expect(h.result.current.loadFailed).toBe(false);
+    expect(h.result.current.events.map(e => e.name)).toEqual(["החתונה של דנה ויוסי"]);
+    h.unmount();
+    vi.useRealTimers();
+  });
+
+  it("back in front within the 20 s window, what is owed is still sent", async () => {
+    server = [{ ...ev("A"), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    // An edit that is owed (version ahead) but has no debounce running.
+    cloud.updateCloudEvent.mockRejectedValueOnce(new Error("Failed to fetch"));
+    act(() => { h.result.current.patchEventById("A", { venue: "אולם" }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+    expect(cloud.updateCloudEvent).toHaveBeenCalledTimes(1);
+    await act(async () => { window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(50); });
+    expect(cloud.updateCloudEvent).toHaveBeenCalledTimes(2);
+    h.unmount();
+    vi.useRealTimers();
+  });
+});
+

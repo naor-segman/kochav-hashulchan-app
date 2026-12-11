@@ -1229,3 +1229,18 @@
 
 /* The logo (owner, 6.10). */
 .logoArt { display: block; height: 56px; width: auto; }
+
+/* The account's events could not be read (audit SY-07) — said in place of the
+   start form, so an empty list is not mistaken for "no events yet". */
+.loadFailed {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding-block: 24px;
+  color: var(--text);
+}
+.loadFailedTitle {
+  font-family: var(--font-family-display);
+  font-size: var(--step-1);
+  margin: 0;
+}

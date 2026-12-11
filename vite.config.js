@@ -199,6 +199,16 @@ export default defineConfig({
         // installed app fell back to a system font and a blank hero offline.
         runtimeCaching: [
           {
+            // The host's own events are NEVER answered from the cache (audit
+            // SY-11, 11.12). Hydration, the foreground re-read and conflict
+            // recovery all read them; a 5-minute-old copy served after a 5 s
+            // timeout made a slow phone show — and merge against — the event
+            // as it was before the other device's edit. Offline, the app
+            // already has everything in localStorage, so the cache adds nothing.
+            urlPattern: /^https:\/\/[^/]+\.supabase\.co\/rest\/v1\/events(\?|$)/i,
+            handler: 'NetworkOnly',
+          },
+          {
             // Supabase GETs were cached for 24 HOURS behind a 5-second network
             // timeout. On any connection slower than that — venue wifi, the
             // case this product keeps designing around — hydration was served a

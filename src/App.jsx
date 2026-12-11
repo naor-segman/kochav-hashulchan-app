@@ -8,7 +8,7 @@ import {
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { uid } from "./utils/uid.js";
 import { duplicateEvent } from "./utils/eventHelpers.js";
-import { AuthProvider, useAuth } from "./hooks/useAuth.js";
+import { AuthProvider, useAuth, storedSessionUser } from "./hooks/useAuth.js";
 import RootGate from "./components/layout/RootGate.jsx";
 import { useEvents }        from "./hooks/useEvents.js";
 import { track, EVENTS } from "./lib/analytics.js";
@@ -249,7 +249,14 @@ export default function App() {
 function AppRoutes() {
   const { user, loading: authLoading }                                  = useAuth();
   const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, eventsReady, cloudCapped,
+          loadFailed, retryLoad,
           guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user);
+  // A signed-in device whose session is still being restored, or whose list
+  // is still on its way from the cloud with nothing local yet. The signed-out
+  // start form drawn in that window took the host's new event into the
+  // logged-out bucket (audit SY-06), and on a fresh device invited a duplicate.
+  const restoringAccount = (authLoading && !!storedSessionUser())
+    || (!!user && events.length === 0 && (!eventsReady || syncStatus === SYNC_STATUS.SYNCING));
   const { toast, showToast }                                            = useToast();
   // No event in scope here — AppRoutes sits above /events/:eventId — so this is
   // the account-level form, used for nothing but the event allowance below.
@@ -392,14 +399,16 @@ function AppRoutes() {
              before the account's events have loaded: a logged-in host's list
              is briefly [] and would get the start tour first. */
           <Suspense fallback={<Loading />}>
-          <Shell screen="dashboard" tourKey={!eventsReady ? null : events.length ? "dashboard" : "start"} activeEvent={null} go={dashGo}>
+          <Shell screen="dashboard" tourKey={!eventsReady || restoringAccount ? null : events.length ? "dashboard" : (user && loadFailed) ? null : "start"} activeEvent={null} go={dashGo}>
             {(migration.shouldPrompt || migration.status !== MIGRATION_STATUS.IDLE) && (
               <MigrationBanner migration={migration} />
             )}
-            <DashboardScreen
+            {restoringAccount ? <Loading label="טוענים את האירועים שלכם…" /> : <DashboardScreen
               events={events}
               signedIn={!!user}
               cloudCapped={cloudCapped}
+              loadFailed={loadFailed}
+              onRetryLoad={retryLoad}
               /* The unpaid count, not a plan. There is no account-level plan any
                  more — three events can sit on three different packages — and
                  the only thing this screen gated on it was the event
@@ -411,7 +420,7 @@ function AppRoutes() {
               onOpenEvent={id => { navigate(`/events/${id}`); window.scrollTo(0, 0); }}
               onDeleteEvent={deleteEvent}
               onDuplicateEvent={handleDuplicateEvent}
-            />
+            />}
             <Toast msg={toast?.msg} variant={toast?.variant} />
           </Shell>
           </Suspense>
@@ -424,13 +433,13 @@ function AppRoutes() {
         path="/start"
         element={
           <Suspense fallback={<Loading />}>
-          <Shell screen="dashboard" tourKey="start" activeEvent={null} go={dashGo}>
-            <StartScreen
+          <Shell screen="dashboard" tourKey={restoringAccount ? null : "start"} activeEvent={null} go={dashGo}>
+            {restoringAccount ? <Loading label="טוענים את האירועים שלכם…" /> : <StartScreen
               onStart={startEvent}
               signedIn={!!user}
               hasEvents={events.length > 0}
               onCancel={() => navigate("/app")}
-            />
+            />}
             <Toast msg={toast?.msg} variant={toast?.variant} />
           </Shell>
           </Suspense>
