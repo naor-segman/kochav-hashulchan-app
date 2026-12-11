@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import { useState } from "react";
-import { render, screen, fireEvent, within } from "../../test/dom.js";
+import { render, screen, fireEvent } from "../../test/dom.js";
 
 // A build with no cloud (dist-local), whatever the environment says.
 vi.mock("../../lib/supabase.js", () => ({ supabase: null, isSupabaseConfigured: false }));
