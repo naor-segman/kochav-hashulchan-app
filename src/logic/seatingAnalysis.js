@@ -407,7 +407,7 @@ export function generateSuggestions(
       whyMatters:        "הוגדר שהם לא יכולים לשבת יחד — ישיבה משותפת עלולה לגרום לאי-נוחות או מתח",
       impact:            `שניהם שובצו ל${tableMap[ta]?.name || "אותו שולחן"}`,
       recommendedAction: canUnassign
-        ? `החזר את ${gb.name} לרשימת הממתינים ושבצו לשולחן אחר`
+        ? `החזירו את ${gb.name} לרשימת הממתינים ושבצו לשולחן אחר`
         : 'העבירו אחד מהם ידנית לשולחן אחר',
       canApply:    canUnassign,
       applyAction: canUnassign ? {
@@ -483,7 +483,7 @@ export function generateSuggestions(
       whyMatters:        "שולחן עמוס מדי פוגע בנוחות האורחים ועלול לגרום לבעיות עם סדרני האולם",
       impact:            `חריגה של ${excess} ${excess === 1 ? "מושב" : "מושבים"}`,
       recommendedAction: safeGuest
-        ? `החזר את ${safeGuest.name} לרשימת הממתינים ושבצו לשולחן עם מקום פנוי`
+        ? `החזירו את ${safeGuest.name} לרשימת הממתינים ושבצו לשולחן עם מקום פנוי`
         : "העבירו אורחים ידנית לשולחן עם מקום פנוי",
       canApply:    !!safeGuest,
       applyAction: safeGuest ? {
@@ -746,7 +746,9 @@ export function generateSuggestions(
           severity:          "info",
           section:           "fixes",
           explanation:       `החליפו בין ${gA.name} (${tableMap[tidA]?.name}) ל${gB.name} (${tableMap[tidB]?.name}) לשיפור לכידות קבוצתית`,
-          whyMatters:        `${gA.name} מ${gA.group} יהיה קרוב יותר לחבריו, ו${gB.name} מ${gB.group} ישב עם מכריו`,
+          // Plural, so it reads right whoever the two are (192 SEAT-15: it
+          // said "מיכל … יהיה קרוב יותר לחבריו").
+          whyMatters:        `כך גם ${gA.name} מ${gA.group} וגם ${gB.name} מ${gB.group} יישבו ליד יותר מכרים`,
           impact:            `שני האורחים יעברו לשולחן שבו יש יותר מחבריהם`,
           recommendedAction: `החליפו בין ${gA.name} ל${gB.name}`,
           canApply:          true,

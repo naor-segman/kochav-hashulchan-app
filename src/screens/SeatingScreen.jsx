@@ -12,7 +12,7 @@ import {
 } from "@dnd-kit/core";
 import { RowMouseSensor, RowTouchSensor } from "../components/seating/rowSensors.js";
 import { pointerThenOverlap } from "../components/seating/collision.js";
-import { autoRunMessage } from "../logic/autoRunMessage.js";
+import { autoRunMessage, waitingReason, waitingShortfall } from "../logic/autoRunMessage.js";
 import { autoAssign, computeViolations } from "../logic/seating.js";
 import { canSeatMore } from "../utils/featureGates.js";
 import { usePlan } from "../hooks/usePlan.js";
@@ -156,6 +156,11 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   // nAssigned counts every seated row (declined included) — it drives the
   // "recompute / clear" confirmations, which really do act on all of them.
   const nAssigned      = ev.guests.filter(g => ev.seating[g.id]).length;
+  // A shortage the waiting list keeps saying while it lasts (192 SEAT-06) —
+  // the run's toast was gone in six seconds.
+  const shortfall      = useMemo(() => waitingShortfall({
+    waiting: unassigned, allGuests: ev.guests, tables: ev.tables, seating: ev.seating,
+  }), [unassigned, ev.guests, ev.tables, ev.seating]);
   // Displayed counters are active-only on BOTH sides, so a declined-but-seated
   // guest can't inflate the numerator into "6/5" records or "19/17" seats.
   const {
@@ -325,21 +330,37 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     // בלי אישור מפורש"); "wait" leaves them on the waiting list while the host
     // talks to the venue about more regular tables.
     if (missed > 0 && reserveIds.length) {
-      const seatsAt = (tid, seating) => ev.guests.reduce((n, g) => n + (seating[g.id] === tid ? (g.count || 1) : 0), 0);
-      const free = ev.tables.filter(t => reserveIds.includes(t.id) && !(ev.lockedTables || []).includes(t.id))
-        .reduce((n, t) => n + Math.max(0, (t.capacity || 0) - seatsAt(t.id, newSeating)), 0);
-      const standing = activeGuests.filter(g => !newSeating[g.id]).reduce((n, g) => n + (g.count || 1), 0);
-      if (free > 0) {
+      // Work out who the reserve would take BEFORE asking (192 SEAT-06). The
+      // question used to say "45 places are missing, the reserve has 10 free —
+      // seat THEM there?", which promised all 45; it took 9 records, said
+      // "✓", and the 35 still standing were mentioned nowhere.
+      const withReserve = autoAssign([...activeGuests, ...seatedDeclined], ev.tables, ev.constraints, newSeating,
+        ev.floorPlan?.tablePositions, ev.lockedTables || []);
+      const gained = activeGuests.filter(g => withReserve[g.id] && !newSeating[g.id]);
+      if (gained.length > 0) {
+        const seatsOf = (list) => list.reduce((n, g) => n + (g.count || 1), 0);
+        const rows = (n) => (n === 1 ? "רשומה אחת" : `${n} רשומות`);
+        const still = missed - gained.length;
         const yes = await confirm(
-          `${standing === 1 ? "נשאר מקום אחד" : `נשארו ${standing} מקומות`} לאורחים בלי שולחן, ובשולחנות הרזרבה יש ${free} מקומות פנויים.\n\n` +
-          "להושיב אותם בשולחנות הרזרבה — או לחכות, למשל עד שתדברו עם האולם על שולחנות נוספים?",
+          `${missed === 1 ? "רשומה אחת נשארה" : `${missed} רשומות נשארו`} בלי שולחן (${seatsOf(activeGuests.filter(g => !newSeating[g.id]))} מקומות). ` +
+          `בשולחנות הרזרבה יש מקום ל${still === 0 ? (missed === 1 ? "ה" : "כולן") : `-${gained.length} מתוך ${missed}`} (${seatsOf(gained)} מקומות)` +
+          (still > 0 ? `, ועוד ${rows(still)} יישארו ממתינות גם אז.` : ".") + "\n\n" +
+          "להושיב אותן בשולחנות הרזרבה — או לחכות, למשל עד שתדברו עם האולם על שולחנות נוספים?",
           { confirmLabel: "להושיב בשולחנות הרזרבה", cancelLabel: "לחכות — אדבר עם האולם" });
         if (yes) {
-          const withReserve = autoAssign([...activeGuests, ...seatedDeclined], ev.tables, ev.constraints, newSeating,
-            ev.floorPlan?.tablePositions, ev.lockedTables || []);
+          // Its own step in the undo history (192 SEAT-13): one "בטלו" takes
+          // back the reserve, a second one the run.
+          setSeatingHistory(h => [...h.slice(-(MAX_UNDO - 1)), newSeating]);
           patchEvent(e => Object.assign({}, e, { seating: withReserve }));
-          const more = activeGuests.filter(g => withReserve[g.id] && !newSeating[g.id]).length;
-          showToast(more > 0 ? `${more === 1 ? "רשומה אחת הושבה" : `${more} רשומות הושבו`} בשולחנות הרזרבה ✓` : "לא נמצא מקום מתאים גם ברזרבה", more > 0 ? undefined : "warn");
+          const seated = `${gained.length === 1 ? "רשומה אחת הושבה" : `${gained.length} רשומות הושבו`} בשולחנות הרזרבה`;
+          if (still > 0) {
+            const waiting = activeGuests.filter(g => !withReserve[g.id]);
+            showToast(`${seated}. ${still === 1 ? "אחת עדיין ממתינה" : `${still} עדיין ממתינות`} — ` + waitingReason({
+              waiting, allGuests: ev.guests, tables: ev.tables, seating: withReserve,
+              lockedTables: ev.lockedTables || [], constraints: ev.constraints }), "warn");
+          } else {
+            showToast(`${seated} ✓`);
+          }
         } else {
           showToast("ההושבה ממתינה — מי שלא נכנס נשאר ברשימת הממתינים. כשיתווספו שולחנות, הריצו שוב.", "warn");
         }
@@ -363,7 +384,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   const clearAll = async () => {
     if (!await confirm(
       "לנקות את כל ההושבה?\n\n" +
-      "כל " + nAssigned + " הרשומות השובצות יחזרו לרשימת הממתינים.\n" +
+      "כל " + nAssigned + " הרשומות המשובצות יחזרו לרשימת הממתינים.\n" +
       "ניתן לשחזר בלחיצה על \"בטלו\" — אך לא לאחר יציאה מהמסך.",
       { danger: true, confirmLabel: "נקו הכל" }
     )) return;
@@ -488,7 +509,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
         delete s[applyAction.guestId];
         return Object.assign({}, e, { seating: s });
       });
-      showToast(applyAction.guestName + " הוחזר לרשימת הממתינים ✓");
+      showToast(applyAction.guestName + " חזר/ה לרשימת הממתינים ✓");
     } else if (applyAction.type === "moveGuest") {
       patchEvent(e => {
         const s = Object.assign({}, e.seating, { [applyAction.guestId]: applyAction.toTableId });
@@ -515,10 +536,16 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
       // after a full run seats anyone there.
       const newSeating = autoAssign(guestsForFill, ev.tables, ev.constraints, ev.seating,
                                     ev.floorPlan?.tablePositions, [...(ev.lockedTables || []), ...ev.tables.filter(isReserve).map(t => t.id)]);
-      const added = Object.keys(newSeating).length - Object.keys(ev.seating).length;
       patchEvent(e => Object.assign({}, e, { seating: newSeating }));
-      if (added > 0) showToast(added + " רשומות שובצו אוטומטית ✓");
-      else showToast("לא נמצא מקום פנוי מתאים — הוסיפו שולחנות או מקומות", "err");
+      // Report the remainder too (192 SEAT-06): "37 רשומות שובצו ✓" while 23
+      // of the 60 were still waiting.
+      const added = unassigned.filter(g => newSeating[g.id]).length;
+      const left  = unassigned.filter(g => !newSeating[g.id]);
+      const why   = () => waitingReason({ waiting: left, allGuests: ev.guests, tables: ev.tables, seating: newSeating,
+        lockedTables: ev.lockedTables || [], reserveTables: ev.tables.filter(isReserve).map(t => t.id), constraints: ev.constraints });
+      if (added > 0 && !left.length) showToast((added === 1 ? "רשומה אחת שובצה" : `כל ${added} הרשומות שובצו`) + " ✓");
+      else if (added > 0) showToast(`שובצו ${added} מתוך ${unassigned.length} — ${left.length === 1 ? "אחת עדיין ממתינה" : `${left.length} עדיין ממתינות`}. ` + why(), "warn");
+      else showToast("לא שובצה אף רשומה — " + why(), "err");
     }
   };
 
@@ -741,7 +768,8 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                   className={[base.btnSm, base.btnGhost, styles.undoBtn].join(" ")}
                   onClick={undo}
                   disabled={seatingHistory.length === 0}
-                  title={seatingHistory.length > 0 ? "בטלו שינוי הושבה אחרון (" + seatingHistory.length + " זמינים)" : "אין שינויים לביטול"}
+                  title={seatingHistory.length === 0 ? "אין שינויים לביטול"
+                    : "בטלו את השינוי האחרון" + (seatingHistory.length > 1 ? ` (אפשר לבטל עוד ${seatingHistory.length - 1} אחריו)` : "")}
                 >
                   <Icon name="undo" size={14} /> בטלו
                 </button>
@@ -922,6 +950,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                     </div>
                   ) : (
                     <>
+                      {shortfall && <p className={styles.unassignedShort}>{shortfall}</p>}
                       <p className={styles.unassignedHint}>
                         גררו אורח לשולחן, או בחרו שולחן מהרשימה. לסידור חדש — &quot;חשבו מחדש&quot; למעלה.
                       </p>

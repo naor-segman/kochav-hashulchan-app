@@ -47,7 +47,16 @@ export function autoRunMessage({ active, allGuests, tables, seating, lockedTable
 
   const head = (placed === 1 ? "שובצה רשומה אחת. " : `שובצו ${placed} רשומות. `) +
     (waiting.length === 1 ? "אחת לא נכנסה — " : `${waiting.length} לא נכנסו — `);
+  return { variant: "err", text: head + waitingReason({ waiting, allGuests, tables, seating, lockedTables, reserveTables, constraints }) };
+}
 
+/**
+ * Why `waiting` (rows with no table) cannot be seated, and the fix — the
+ * second half of autoRunMessage, also used after the reserve question and the
+ * assistant's "seat the rest" (192 SEAT-06), which used to report only what
+ * they DID seat, with a ✓, while people were still standing.
+ */
+export function waitingReason({ waiting, allGuests, tables, seating, lockedTables = [], reserveTables = [], constraints = [] }) {
   const byId = new Map(allGuests.map(g => [g.id, g]));
   const used = new Map();
   for (const [gid, tid] of Object.entries(seating)) {
@@ -91,5 +100,35 @@ export function autoRunMessage({ active, allGuests, tables, seating, lockedTable
     else if (families) why = `${free}, אבל מפוזרים, ומשפחה לא מתפצלת בין שולחנות. הוסיפו שולחנות או הגדילו כמה מהם.`;
     else why = `${free}, אבל האילוצים לא מאפשרים להושיב שם את מי שנשאר. בדקו את האילוצים, או הוסיפו שולחן.`;
   }
-  return { variant: "err", text: head + why };
+  return why;
+}
+
+/**
+ * A shortage the waiting list should keep saying while it lasts (192 SEAT-06):
+ * the run's toast explained it and was gone in six seconds. Only the reasons
+ * that hold whatever the host does on this screen — fewer chairs in the whole
+ * hall than people waiting, or a row bigger than every table — so it is never
+ * wrong before a run or after a manual edit. Every chair counts as free here,
+ * reserve and locked ones included: if even those are not enough, seats are
+ * missing. null when there is no such shortage.
+ */
+export function waitingShortfall({ waiting, allGuests, tables, seating }) {
+  if (!waiting.length || !tables.length) return null;
+  const byId = new Map(allGuests.map(g => [g.id, g]));
+  const used = new Map();
+  for (const [gid, tid] of Object.entries(seating)) {
+    const g = byId.get(gid);
+    if (g && g.rsvp !== "declined") used.set(tid, (used.get(tid) || 0) + size(g));
+  }
+  const free = tables.reduce((n, t) => n + Math.max(0, (Number(t.capacity) || 0) - (used.get(t.id) || 0)), 0);
+  const need = waiting.reduce((n, g) => n + size(g), 0);
+  if (need > free) {
+    const short = need - free;
+    return (short === 1 ? "חסר מקום אחד" : `חסרים ${short} מקומות`) + " בשולחנות לכל הממתינים — הוסיפו שולחן, או הגדילו את מספר המקומות בשולחנות.";
+  }
+  const maxCap = tables.reduce((m, t) => Math.max(m, Number(t.capacity) || 0), 0);
+  const big = waiting.filter(g => size(g) > maxCap);
+  if (big.length === 1) return `"${big[0].name}" (${size(big[0])} מקומות) גדולים מכל שולחן — הגדילו שולחן, או פצלו את השורה.`;
+  if (big.length > 1) return `${big.length} רשומות גדולות מכל שולחן — הגדילו שולחנות, או פצלו אותן.`;
+  return null;
 }

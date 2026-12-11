@@ -156,7 +156,7 @@ export default function SuggestionsPanel({ suggestions = [], qualityScore = null
                               )}
                               {s.violationDelta < 0 && (
                                 <span className={styles.violDeltaChip}>
-                                  {Math.abs(s.violationDelta)} הפרות פחות
+                                  {Math.abs(s.violationDelta) === 1 ? "הפרה אחת פחות" : `${Math.abs(s.violationDelta)} הפרות פחות`}
                                 </span>
                               )}
                               {s.confidence === "high" && (
