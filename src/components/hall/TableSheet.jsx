@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
 import MapTable from "../floorplan/MapTable.jsx";
 import SeatStepper from "./SeatStepper.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
@@ -19,6 +20,11 @@ export default function TableSheet({ table, index, ev, seated, patchEvent, onDel
   const [name, setName] = useState(table.name);
   const [nameErr, setNameErr] = useState(null);
 
+  // The sheet is unmounted, never close()d, so the browser's own return of
+  // focus never ran: every close left focus on <body> and the next Tab
+  // started at the top of the page (192 AV-05, G4-03). Before showModal, so
+  // the opener is read while it still has focus.
+  useRestoreFocus();
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }

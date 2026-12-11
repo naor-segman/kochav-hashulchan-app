@@ -14,7 +14,11 @@ const TableBuilderScreen = (await import("../../screens/TableBuilderScreen.jsx")
    the findings of the audit, each pinned. */
 
 beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  // As a browser does: showModal moves focus into the dialog.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute("open", "");
+    this.querySelector("button, input, select, [tabindex]")?.focus();
+  };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
 
@@ -136,3 +140,43 @@ describe("a table's seats can be typed (192 T-15)", () => {
     expect(state().tables.at(-1).capacity).toBe(24);
   });
 });
+
+describe("focus after a sheet closes (192 AV-05, G4-03)", () => {
+  const tick = () => act(async () => { await new Promise(r => setTimeout(r, 5)); });
+  for (const how of ["סיימתי", "סגירה", "Escape"]) {
+    it(`a table's sheet closed by ${how} gives focus back to the table that opened it`, async () => {
+      mount({ guests: guests(3), tables: [T("t5", "שולחן 5")] });
+      const opener = screen.getByRole("button", { name: /^שולחן 5, / });
+      opener.focus();
+      fireEvent.click(opener);
+      const sheet = screen.getByRole("dialog", { name: "שולחן 5" });
+      expect(sheet.contains(document.activeElement)).toBe(true);
+      if (how === "Escape") fireEvent(sheet, new Event("cancel", { cancelable: true }));
+      else fireEvent.click(within(sheet).getByRole("button", { name: how }));
+      await tick();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: /^שולחן 5, / }));
+    });
+  }
+  it("a fixture's sheet does the same", async () => {
+    mount({ guests: guests(3), tables: [T("t1", "שולחן 1")], floorPlan: { aspect: 1.5,
+      tablePositions: { t1: { x: 0.2, y: 0.2 } }, elements: [{ id: "f1", kind: "dancefloor", x: 0.6, y: 0.6, len: 0.3, wid: 0.2 }] } });
+    const opener = screen.getByRole("button", { name: /רחבת ריקודים — לחצו לעריכה/ });
+    opener.focus();
+    fireEvent.click(opener);
+    const sheet = screen.getByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: "סיימתי" }));
+    await tick();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /רחבת ריקודים — לחצו לעריכה/ }));
+  });
+  it("'שולחן אחר' puts focus in its form, and back on the button after adding", () => {
+    mount({ guests: guests(3), tables: [T("t1", "שולחן 1")] });
+    const btn = screen.getByRole("button", { name: /שולחן אחר/ });
+    btn.focus();
+    fireEvent.click(btn);
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "צורה" }));
+    fireEvent.click(screen.getByRole("button", { name: "הוסיפו" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /שולחן אחר/ }));
+  });
+});
+

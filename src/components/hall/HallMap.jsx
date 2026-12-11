@@ -8,6 +8,7 @@ import { hallLayout } from "./hallLayout.js";
 import { placeFixtures } from "./fixtureLayout.js";
 import { bounds } from "../floorplan/mapTableGeometry.js";
 import styles from "./HallMap.module.css";
+import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
 import { isReserve } from "../../utils/tableOrder.js";
 
 /**
@@ -120,6 +121,8 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, flagged, 
  *  (global.css). The room is fitted to the window's height and width. */
 function HallWhole({ onClose, children }) {
   const ref = useRef(null);
+  // Unmounted, not close()d — focus back to what opened it (192 AV-05).
+  useRestoreFocus();
   const bodyRef = useRef(null);
   // Without ResizeObserver (old browsers, tests) a fixed height, not nothing.
   const [h, setH] = useState(() => (typeof ResizeObserver === "function" ? 0 : 600));

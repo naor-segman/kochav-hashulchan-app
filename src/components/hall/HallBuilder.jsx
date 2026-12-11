@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MapTable from "../floorplan/MapTable.jsx";
 import Icon from "../ui/Icon.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
@@ -37,6 +37,13 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const [pick, setPick]     = useState(TABLE_KINDS[0].key);
   const [guessSeats, setGuessSeats] = useState("100");
   const [other, setOther]   = useState(null);   // { shape, capacity } while adding a kind of its own
+  // After "הוסיפו" the form is replaced by the "שולחן אחר" button again;
+  // focus goes back to it instead of to <body> (192 AV-05).
+  const otherBtnRef = useRef(null);
+  const refocusOther = useRef(false);
+  useEffect(() => {
+    if (other === null && refocusOther.current) { refocusOther.current = false; otherBtnRef.current?.focus(); }
+  }, [other]);
 
   const tables  = ev.tables || [];
   const lockedTables = ev.lockedTables || [];
@@ -195,15 +202,17 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           ))}
           {other ? (
             <div className={[styles.trayKind, styles.otherKind].join(" ")}>
-              <select className={base.select} aria-label="צורה" value={other.shape} onChange={e => setOther(o => ({ ...o, shape: e.target.value }))}>
+              {/* Focus goes into the form that replaced the button pressed
+                  (192 AV-05) — it fell to <body>. */}
+              <select className={base.select} aria-label="צורה" value={other.shape} autoFocus onChange={e => setOther(o => ({ ...o, shape: e.target.value }))}>
                 {TABLE_SHAPES.map(sh => <option key={sh.value} value={sh.value}>{sh.label}</option>)}
               </select>
               <SeatStepper size="sm" value={other.capacity} label="מקומות בשולחן החדש"
                 onChange={n => setOther(o => ({ ...o, capacity: n }))} />
-              <button type="button" className={base.btnSm} onClick={() => { add({ ...other, type: other.shape === "rect" ? "knight" : "regular" }); setOther(null); }}>הוסיפו</button>
+              <button type="button" className={base.btnSm} onClick={() => { add({ ...other, type: other.shape === "rect" ? "knight" : "regular" }); setOther(null); refocusOther.current = true; }}>הוסיפו</button>
             </div>
           ) : (
-            <button type="button" className={[styles.trayKind, styles.addOther].join(" ")} onClick={() => setOther({ shape: "round", capacity: 10 })}>
+            <button type="button" ref={otherBtnRef} className={[styles.trayKind, styles.addOther].join(" ")} onClick={() => setOther({ shape: "round", capacity: 10 })}>
               <Icon name="plus" size={18} /><b>שולחן אחר</b><small>צורה וגודל משלכם</small>
             </button>
           )}
