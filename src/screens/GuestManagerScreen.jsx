@@ -13,6 +13,7 @@ import { parseGuestList, countWithPhone, countSeats } from "../utils/parseGuestL
 import { buildImportRows, readyImportRows } from "../utils/importReview.js";
 import ImportReview from "../components/guests/ImportReview.jsx";
 import DuplicatesCard from "../components/guests/DuplicatesCard.jsx";
+import ContactsPicker from "../components/guests/ContactsPicker.jsx";
 import {
   emptyGuestForm, guestToForm, applyGuestForm, newGuestFromForm,
   companionsForCount, setCompanionAt, companionSlots,
@@ -142,8 +143,9 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   // Which of the three ways to add guests is open. The chooser sits at the TOP
   // of the screen: a host who types forty names by hand and only then discovers
   // the paste box and the shared link has been failed by the page.
-  const [addWay, setAddWay]         = useState("manual"); // "manual" | "list"
+  const [addWay, setAddWay]         = useState("manual"); // "manual" | "list" | "contacts"
   const showList                    = addWay === "list";
+  const showContacts                = addWay === "contacts";   // 152
   const [listText, setListText]     = useState("");
   // null = still pasting. An array = the host is looking at what we understood.
   // Nothing reaches ev.guests while this is set.
@@ -620,6 +622,35 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const onRowDelete = useCallback((id, name) => rowActions.current.del(id, name), []);
   const isFiltered = filter.side !== "all" || filter.group !== "all" || filter.rsvp !== "all" || filter.search;
 
+  // The side and group every pasted / picked name gets — shared by the paste
+  // panel and the contacts panel (152).
+  const listAssign = (
+    <div className={styles.listAddRow}>
+      <div className={base.seg} role="group" aria-label="הצד שכל השמות ברשימה יקבלו">
+        {["bride", "groom"].map(s => (
+          <button
+            key={s}
+            type="button"
+            aria-pressed={listSide === s}
+            className={[base.segBtn, listSide === s ? (s === "bride" ? base.segBride : base.segGroom) : ""].filter(Boolean).join(" ")}
+            onClick={() => setListSide(s)}
+          >
+            {sideLabel(s)}
+          </button>
+        ))}
+      </div>
+      <select
+        className={base.select}
+        aria-label="הקבוצה שכל השמות ברשימה יקבלו"
+        value={listGroup}
+        onChange={e => chooseListGroup(e.target.value)}
+      >
+        {allGroupOptions.filter(g => g !== "אחר").map(g => <option key={g} value={g}>{g}</option>)}
+        <option value="__addgroup__">+ קבוצה חדשה…</option>
+      </select>
+    </div>
+  );
+
   return (
     <div className={base.page}>
       {dialog}
@@ -712,6 +743,16 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
 
             <button
               type="button"
+              className={[styles.way, addWay === "contacts" ? styles.wayOn : ""].filter(Boolean).join(" ")}
+              aria-pressed={addWay === "contacts"}
+              onClick={() => { setReviewRows(null); setAddWay("contacts"); }}
+            >
+              <span className={styles.wayIcon}><Icon name="phone" size={18} /></span>
+              <span className={styles.wayTitle}>לבחור מאנשי הקשר בטלפון</span>
+            </button>
+
+            <button
+              type="button"
               className={styles.way}
               onClick={() => go("collab")}
             >
@@ -724,12 +765,14 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               the name field at ~1,380. The buttons say what each way IS; how it
               works is one tap away. */}
           <details className={styles.waysHelp}>
-            <summary>מה ההבדל בין שלוש הדרכים?</summary>
+            <summary>מה ההבדל בין הדרכים?</summary>
             <dl>
               <dt>להקליד</dt>
               <dd>אתם ממלאים שם, טלפון וכמה מקומות לשמור. הצד והקבוצה נשארים כפי שבחרתם, כך שאפשר להזין משפחה שלמה ברצף.</dd>
               <dt>להדביק רשימה</dt>
               <dd>שמות בהודעת וואטסאפ, בפתק או בגיליון — מדביקים הכל בבת אחת, שם אחד בכל שורה. טלפון שנמצא באותה שורה נקלט לבד. כולם נכנסים לאותו צד ולאותה קבוצה. יש לכם כבר קובץ אקסל? מעלים אותו כמו שהוא — הצד והקבוצה של כל אחד נלקחים מהקובץ.</dd>
+              <dt>מאנשי הקשר</dt>
+              <dd>מייצאים את אנשי הקשר מהטלפון לקובץ ומעלים אותו (באנדרואיד אפשר גם לבחור ישר). עוברים על הרשימה — או אחד-אחד, בהחלקה — ובוחרים מי מוזמן וכמה הם. הקובץ לא נשלח אלינו.</dd>
               <dt>לשלוח קישור</dt>
               <dd>שולחים קישור אחד בוואטסאפ. כל מי שפותח אותו מוסיף את המוזמנים שלו לאותה טבלה, בלי הרשמה ובלי סיסמה. כל שורה שהושלמה מופיעה כאן מיד.</dd>
             </dl>
@@ -741,10 +784,10 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         <SectionLabel>
           {editId
             ? ("עריכת אורח — " + (ev.guests.find(g => g.id === editId)?.name ?? ""))
-            : showList ? "הדביקו את הרשימה" : "הוספת אורח"}
+            : showList ? "הדביקו את הרשימה" : showContacts ? "בחירה מאנשי הקשר" : "הוספת אורח"}
         </SectionLabel>
 
-        {showList && !editId ? (
+        {(showList || showContacts) && !editId ? (
           <div className={styles.listAddPanel}>
             {/* One example, not a format spec. A host with a list already in
                 WhatsApp will not rewrite it to match our rules — so the parser
@@ -753,14 +796,14 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                 because it mixes Hebrew names with a Latin-digit phone number,
                 and the neutral parentheses between them would otherwise resolve
                 against the surrounding paragraph (bug class 7). */}
-            <p className={styles.listAddHint}>
+            {showList && <p className={styles.listAddHint}>
               שם אחד בכל שורה. הצורה שנקלטת הכי טוב:{" "}
               <bdi className={styles.listAddSample}>ישראל ישראלי (מיכל, אורי, תמר) 052-1234567</bdi>{" "}
               — השם הראשי, מי שמצטרף אליו בסוגריים, והטלפון. תקבלו שורה אחת עם ארבעה
               מקומות וכל השמות. גם רשימה פשוטה של שמות בלבד עובדת, וגם "+1"; מה שלא
               יזוהה תוכלו לתקן במסך האישור לפני שמשהו נכנס. בחרו למטה לאיזה צד ולאיזו
               קבוצה כולם שייכים; אפשר לשנות לכל אחד בנפרד אחר כך.
-            </p>
+            </p>}
             {reviewRows ? (
               <ImportReview
                 rows={reviewRows}
@@ -772,6 +815,19 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                 sideLabel={sideLabel}
                 note={reviewNote}
               />
+            ) : showContacts ? (
+              <>
+                {listAssign}
+                <ContactsPicker
+                  existingGuests={ev.guests}
+                  onCancel={() => setAddWay("manual")}
+                  onPicked={rows => {
+                    if (atCap) { showToast(`הגעתם למגבלת ${capLabel} בתוכנית הנוכחית — שדרגו להוספת אורחים נוספים`, "err"); return; }
+                    setReviewNote(null);
+                    setReviewRows(buildImportRows(rows, ev.guests));
+                  }}
+                />
+              </>
             ) : (
             <>
             {/* 153 — a spreadsheet they already have, or our template. */}
@@ -800,30 +856,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               autoFocus
               aria-label="הדביקו כאן את רשימת השמות"
             />
-            <div className={styles.listAddRow}>
-              <div className={base.seg} role="group" aria-label="הצד שכל השמות ברשימה יקבלו">
-                {["bride", "groom"].map(s => (
-                  <button
-                    key={s}
-                    type="button"
-                    aria-pressed={listSide === s}
-                    className={[base.segBtn, listSide === s ? (s === "bride" ? base.segBride : base.segGroom) : ""].filter(Boolean).join(" ")}
-                    onClick={() => setListSide(s)}
-                  >
-                    {sideLabel(s)}
-                  </button>
-                ))}
-              </div>
-              <select
-                className={base.select}
-                aria-label="הקבוצה שכל השמות ברשימה יקבלו"
-                value={listGroup}
-                onChange={e => chooseListGroup(e.target.value)}
-              >
-                {allGroupOptions.filter(g => g !== "אחר").map(g => <option key={g} value={g}>{g}</option>)}
-                <option value="__addgroup__">+ קבוצה חדשה…</option>
-              </select>
-            </div>
+            {listAssign}
             <div className={base.formActions}>
               <button
                 className={[base.btnPrimary, base.btnWrap].join(" ")}
