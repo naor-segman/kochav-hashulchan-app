@@ -178,3 +178,32 @@ describe("ContactsPicker — searching the way the phone shows it (192)", () => 
     expect(screen.getAllByText("כבר ברשימה")).toHaveLength(1);
   });
 });
+
+/* 192 — G-10. In swipe mode "מוזמן" sat on the LEFT while the hint said
+ * "ימינה — מוזמן", and a left swipe on a contact picked earlier in the list
+ * took the pick (seats, names) back without a word. */
+describe("ContactsPicker — one at a time, after picking in the list (192)", () => {
+  it("'מוזמן' comes first in the row (the right side in RTL), where the invite swipe goes", async () => {
+    const { container } = render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} />);
+    await upload(container);
+    act(() => { btn(/^לבחור בהחלקה$/).click(); });
+    const decide = [...container.querySelectorAll("button")].filter(b => /^\s*(מוזמן|לדלג)$/.test(b.textContent));
+    expect(decide.map(b => b.textContent.trim())).toEqual(["מוזמן", "לדלג"]);
+  });
+
+  it("a card picked earlier says so, and skipping it says it was taken back — with the way back", async () => {
+    const { container } = render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} />);
+    await upload(container);
+    // Pick the first contact (אבי) in the list, with 3 seats.
+    act(() => { container.querySelectorAll('ul input[type="checkbox"]')[0].click(); });
+    act(() => { screen.getAllByRole("button", { name: "יותר" })[0].click(); });
+    act(() => { screen.getAllByRole("button", { name: "יותר" })[0].click(); });
+    expect(screen.getByText(/נבחרו 1 · 3 מקומות/)).toBeTruthy();
+    act(() => { btn(/^לבחור בהחלקה$/).click(); });
+    expect(screen.getByText("נבחר כבר · 3 מקומות")).toBeTruthy();
+    act(() => { btn(/לדלג/).click(); });
+    expect(screen.getByText(/אבי כהן הוסר\/ה מהבחירה/)).toBeTruthy();
+    act(() => { btn(/להחזיר/).click(); });
+    expect(screen.getByText(/נבחרו 1 · 3 מקומות/)).toBeTruthy();
+  });
+});

@@ -117,6 +117,17 @@
 .cardYes .cardName, .cardYes .phone,
 .cardNo .cardName, .cardNo .phone { color: var(--on-accent); }
 .decide { display: flex; gap: 10px; }
+/* "נבחר כבר" on a card picked earlier — a state, the green family. */
+.picked {
+  font-size: var(--step--1);
+  font-weight: 800;
+  color: var(--green);
+  background: var(--green-bg);
+  border: 1px solid var(--green-border);
+  padding: 2px 10px;
+}
+.cardYes .picked, .cardNo .picked { color: var(--text); }
+.unpicked { margin: 0; font-size: var(--step--1); font-weight: 700; color: var(--text); text-align: center; }
 .skip { color: var(--text); }
 .hint { margin: 0; font-size: var(--step--1); color: var(--text2); text-align: center; }
 .undo {

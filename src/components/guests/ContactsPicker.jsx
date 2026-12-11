@@ -47,6 +47,8 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
   const [lean, setLean] = useState(0);                 // -1 skip · 0 · 1 invite — only while dragging
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState(null);
+  // A skip that took back an earlier pick (192, G-10): said, with the way back.
+  const [unpicked, setUnpicked] = useState(null);   // contact name
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
   const dragFrom = useRef(null);
@@ -137,6 +139,9 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
   const current = contacts && at < contacts.length ? contacts[at] : null;
   const decide = (invite) => {
     if (!current) return;
+    // Skipping a contact picked earlier (in the list, with seats and names)
+    // takes the pick back — it did that silently.
+    setUnpicked(!invite && picks[current.id] ? current.name : null);
     setTrail(t => [...t, { id: current.id, prev: picks[current.id] }]);
     setPicks(p => {
       const next = { ...p };
@@ -151,6 +156,7 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
   const undo = () => {
     const last = trail[trail.length - 1];
     if (!last) return;
+    setUnpicked(null);
     setTrail(t => t.slice(0, -1));
     setPicks(p => {
       const next = { ...p };
@@ -373,17 +379,32 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
             <span className={styles.cardName}>{current.name}</span>
             {current.phones[0] && <bdi dir="ltr" className={styles.phone}>{current.phones[0]}</bdi>}
             {known(current) && <span className={styles.known}>כבר ברשימה</span>}
+            {/* Picked already (in the list, or on an earlier pass). */}
+            {picks[current.id] && (
+              <span className={styles.picked}>
+                {picks[current.id].count > 1 ? `נבחר כבר · ${picks[current.id].count} מקומות` : "נבחר כבר"}
+              </span>
+            )}
             {stepper(draft.count, v => setDraft(d => ({ ...d, count: v })), current.name)}
             {companionsField(draft.count, draft.text, v => setDraft(d => ({ ...d, text: v })), current.name)}
           </div>
+          {/* "מוזמן" first in the DOM — the RIGHT side in this RTL row, where
+              the swipe that invites goes (192, G-10: it sat on the left
+              while "ימינה — מוזמן"). */}
           <div className={styles.decide}>
-            <button type="button" className={[base.btnSecondary, styles.skip].join(" ")} onClick={() => decide(false)}>
-              <Icon name="close" size={16} /> לדלג
-            </button>
             <button type="button" className={base.btnPrimary} onClick={() => decide(true)}>
               <Icon name="check" size={16} /> מוזמן
             </button>
+            <button type="button" className={[base.btnSecondary, styles.skip].join(" ")} onClick={() => decide(false)}>
+              <Icon name="close" size={16} /> לדלג
+            </button>
           </div>
+          {unpicked && (
+            <p className={styles.unpicked} role="status">
+              {unpicked} הוסר/ה מהבחירה.{" "}
+              <button type="button" className={styles.undo} onClick={undo}><Icon name="undo" size={14} /> להחזיר</button>
+            </p>
+          )}
           <p className={styles.hint}>
             אפשר גם להחליק: ימינה — מוזמן, שמאלה — לדלג.
             {trail.length > 0 && <> <button type="button" className={styles.undo} onClick={undo}><Icon name="undo" size={14} /> חזרה אחורה</button></>}
