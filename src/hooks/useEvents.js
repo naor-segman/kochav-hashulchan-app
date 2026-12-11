@@ -3,9 +3,10 @@ import { loadState, persist, userStorageKey } from "../utils/storage.js";
 import { normalizeEvent, normalizeDeletedRows, normalizeRotations, updateEventTimestamp, TOKEN_KEYS, TOMBSTONED_COLLECTIONS, RSVP_APPLIED_MAX } from "../utils/eventHelpers.js";
 import { isSupabaseConfigured } from "../lib/supabase.js";
 import { mergeArrivals } from "../utils/arrival.js";
-import { syncBaseOf, threeWayScalars, threeWayGuests, threeWaySeating, canonical, arrivalBase } from "../utils/syncBase.js";
+import { syncBaseOf, threeWayScalars, threeWayGuests, threeWaySeating, threeWaySet, canonical, arrivalBase } from "../utils/syncBase.js";
 import { addPendingDelete, markDeleteLanded, readPendingDeletes, withoutPendingDeletes } from "../utils/pendingEventDeletes.js";
 import { takeDraftCarry, readDeclinedDrafts, addDeclinedDrafts } from "../utils/draftCarry.js";
+import { nextTableNames } from "../utils/tableNames.js";
 import {
   SYNC_STATUS,
   fetchCloudEvents,
@@ -322,7 +323,7 @@ function mergeSeating(cloudSeating, localSeating, cloudKnowsGuest, tableExists) 
  * the cloud side, so they would read as different on every login. */
 const UNION_KEYS = ["guests", "tables", "constraints", "tasks", "vendors", "deletedRows", "seating",
   "lockedGuests", "lockedTables", "customGroups", "customTableTypes", "messagesSent", "rsvpApplied",
-  "messageTemplates", "costs"];
+  "messageTemplates", "costs", "dismissedDuplicates"];
 function holdsMoreThanCloud(merged, cloudNormalized) {
   const c = pruneArrangement(cloudNormalized);
   if (UNION_KEYS.some(k => canonical(merged[k]) !== canonical(c[k]))) return true;
@@ -358,6 +359,9 @@ function pruneArrangement(ev) {
     ...(fp && positions ? { floorPlan: { ...fp, tablePositions: positions } } : {}),
   };
 }
+
+/** A "שני אנשים שונים" pair key ("idA|idB") whose two guests both still exist. */
+const pairExists = (guestIds) => (key) => String(key).split("|").every(id => guestIds.has(id));
 
 /** Union two id lists, dropping ids that no longer exist after the merge. */
 function unionIds(cloudIds, localIds, exists) {
@@ -465,6 +469,50 @@ function sendCloudDelete(cloudId, userId) {
   deleteCloudEvent(cloudId, userId)
     .then(() => markDeleteLanded(userId, cloudId))
     .catch(() => { /* kept; the next load or "online" sends it again */ });
+}
+
+/* Two fix-ups after the merge, applied at both exits (audit 11.12).
+ *
+ * G1-04 — a decline on one device and an RSVP change on the other merged field
+ * by field into a state nobody chose: the RSVP came from the phone ("maybe"),
+ * the seat removal from the computer's decline (freeDeclinedSeats), and the
+ * guest dropped out of the seating with no message. A seat that only the
+ * DECLINING side took away is given back when the merged answer is no longer
+ * a decline.
+ *
+ * G1-06 — tables added on both devices got the same automatic name, two
+ * "שולחן 30", while the app refuses that name everywhere else (the WhatsApp
+ * table message, the printed card and the violation list address a table by
+ * name). The one only this device added is renumbered. */
+function afterMergeFixups(ev, local, cloud) {
+  if (!local || !cloud) return ev;
+  let out = ev;
+  const tableIds = new Set((ev.tables || []).map(t => t?.id));
+  const rsvpOf = (side, id) => (side.guests || []).find(g => g?.id === id)?.rsvp;
+  for (const g of ev.guests || []) {
+    if (!g?.id || g.rsvp === "declined" || (out.seating || {})[g.id]) continue;
+    const lSeat = local.seating?.[g.id], cSeat = cloud.seating?.[g.id];
+    const seat = (!lSeat && rsvpOf(local, g.id) === "declined" && cSeat) ? cSeat
+               : (!cSeat && rsvpOf(cloud, g.id) === "declined" && lSeat) ? lSeat : null;
+    if (seat && tableIds.has(seat)) out = { ...out, seating: { ...(out.seating || {}), [g.id]: seat } };
+  }
+  const cloudTableIds = new Set((cloud.tables || []).map(t => t?.id));
+  const seen = new Map();
+  let tables = out.tables || [];
+  for (const t of tables) {
+    const name = String(t?.name ?? "").trim();
+    if (!name || !t?.id) continue;
+    if (!seen.has(name)) { seen.set(name, t.id); continue; }
+    // Rename the copy the cloud has never seen; if both are new, the later one.
+    const firstId = seen.get(name);
+    const renameId = !cloudTableIds.has(t.id) ? t.id : (!cloudTableIds.has(firstId) ? firstId : null);
+    if (!renameId) continue;
+    const [fresh] = nextTableNames(tables, 1);
+    tables = tables.map(x => (x?.id === renameId ? { ...x, name: fresh } : x));
+    if (renameId === firstId) seen.set(name, t.id);
+  }
+  if (tables !== out.tables) out = { ...out, tables };
+  return out;
 }
 
 export function mergeCloudWithLocal(
@@ -598,10 +646,19 @@ export function mergeCloudWithLocal(
         seating: threeWaySeating(mergeSeating(localMatch.seating, ce.seating,
                                               (id) => localGuestIds.has(id), (id) => tableIdsAll.has(id)),
                                  localMatch.seating, ce.seating, localMatch.syncBase).seating,
-        lockedGuests: [...(localMatch.lockedGuests || []).filter(id => guestIdsAll.has(id)),
-                       ...newFromCloud(ce.lockedGuests, localGuestIds, guestIdsAll)],
-        lockedTables: [...(localMatch.lockedTables || []).filter(id => tableIdsAll.has(id)),
-                       ...newFromCloud(ce.lockedTables, localTableIds, tableIdsAll)],
+        // Against the base where there is one (audit G1-01): a lock only the
+        // other device set or removed is its decision, whichever copy is newer.
+        lockedGuests: threeWaySet([...(localMatch.lockedGuests || []).filter(id => guestIdsAll.has(id)),
+                                   ...newFromCloud(ce.lockedGuests, localGuestIds, guestIdsAll)],
+                                  localMatch.lockedGuests, ce.lockedGuests, localMatch.syncBase, "lockedGuests",
+                                  (id) => guestIdsAll.has(id)).list,
+        lockedTables: threeWaySet([...(localMatch.lockedTables || []).filter(id => tableIdsAll.has(id)),
+                                   ...newFromCloud(ce.lockedTables, localTableIds, tableIdsAll)],
+                                  localMatch.lockedTables, ce.lockedTables, localMatch.syncBase, "lockedTables",
+                                  (id) => tableIdsAll.has(id)).list,
+        dismissedDuplicates: threeWaySet(unionStrings(localMatch.dismissedDuplicates, ce.dismissedDuplicates),
+                                         localMatch.dismissedDuplicates, ce.dismissedDuplicates, localMatch.syncBase,
+                                         "dismissedDuplicates", pairExists(guestIdsAll)).list,
         customGroups: unionStrings(localMatch.customGroups, ce.customGroups),
         customTableTypes: unionStrings(localMatch.customTableTypes, ce.customTableTypes),
         // A null floor plan here means this device never opened it — not a
@@ -646,8 +703,11 @@ export function mergeCloudWithLocal(
         // tombstones, so a delete that has not landed yet may come back — and
         // that is the recoverable failure of the two.
         constraints: unionById(localMatch.constraints, ce.constraints, tombs.constraints),
-        tasks:       unionById(localMatch.tasks,       ce.tasks,       tombs.tasks),
-        vendors:     unionById(localMatch.vendors,     ce.vendors,     tombs.vendors),
+        // Per field against the base, like tables (audit G1-03).
+        tasks:       threeWayGuests(unionById(localMatch.tasks, ce.tasks, tombs.tasks),
+                                    localMatch.tasks, ce.tasks, localMatch.syncBase?.tasks, true).rows,
+        vendors:     threeWayGuests(unionById(localMatch.vendors, ce.vendors, tombs.vendors),
+                                    localMatch.vendors, ce.vendors, localMatch.syncBase?.vendors, true).rows,
         messagesSent:     mergeSentMaps(localMatch.messagesSent, ce.messagesSent),
         // Applied is a one-way fact: an id applied on EITHER device stays applied.
         rsvpApplied:      mergeApplied(ce.rsvpApplied, localMatch.rsvpApplied),
@@ -671,7 +731,7 @@ export function mergeCloudWithLocal(
       // moved since the last sync takes the cloud's value (סב55, syncBase.js).
       const { event: scalarsMerged } = threeWayScalars(localWon, localMatch, ce, localMatch.syncBase);
       return markUnpushed(pruneArrangement(normalizeEvent({
-        ...scalarsMerged, syncBase: cloudBase,
+        ...afterMergeFixups(scalarsMerged, localMatch, ce), syncBase: cloudBase,
       })), true);
     }
 
@@ -726,19 +786,37 @@ export function mergeCloudWithLocal(
       const tableIds      = new Set(tables.map(t => t.id));
       const guestIds      = new Set(guests.map(g => g.id));
 
+      // Task and vendor rows per field against the base (audit G1-03).
+      const taskW = threeWayGuests(unionById(result.tasks, localMatch.tasks, tombs.tasks),
+                                   localMatch.tasks, result.tasks, localMatch.syncBase?.tasks, false);
+      const vendorW = threeWayGuests(unionById(result.vendors, localMatch.vendors, tombs.vendors),
+                                     localMatch.vendors, result.vendors, localMatch.syncBase?.vendors, false);
       // Per guest against the base (ב2), as in the other branch.
       const seatW = threeWaySeating(mergeSeating(result.seating, localMatch.seating,
                                                  (id) => cloudGuestIds.has(id), (id) => tableIds.has(id)),
                                     localMatch.seating, result.seating, localMatch.syncBase);
 
+      const lockGW = threeWaySet(unionIds(result.lockedGuests,
+                                          (localMatch.lockedGuests || []).filter(id => !cloudGuestIds.has(id)),
+                                          (id) => guestIds.has(id)),
+                                 localMatch.lockedGuests, result.lockedGuests, localMatch.syncBase, "lockedGuests",
+                                 (id) => guestIds.has(id));
+      const lockTW = threeWaySet(unionIds(result.lockedTables,
+                                          (localMatch.lockedTables || []).filter(id => !cloudTableIds.has(id)),
+                                          (id) => tableIds.has(id)),
+                                 localMatch.lockedTables, result.lockedTables, localMatch.syncBase, "lockedTables",
+                                 (id) => tableIds.has(id));
+      const dupW = threeWaySet(unionStrings(result.dismissedDuplicates, localMatch.dismissedDuplicates),
+                               localMatch.dismissedDuplicates, result.dismissedDuplicates, localMatch.syncBase,
+                               "dismissedDuplicates", pairExists(guestIds));
       result = {
         ...result,
         deletedRows: storedTombs,
         guests,
         tables,
         constraints: unionById(result.constraints, localMatch.constraints, tombs.constraints),
-        tasks:       unionById(result.tasks,       localMatch.tasks,       tombs.tasks),
-        vendors:     unionById(result.vendors,     localMatch.vendors,     tombs.vendors),
+        tasks:       taskW.rows,
+        vendors:     vendorW.rows,
         messagesSent:     mergeSentMaps(result.messagesSent, localMatch.messagesSent),
         rsvpApplied:      mergeApplied(result.rsvpApplied, localMatch.rsvpApplied),
         messageTemplates: unionByKey(result.messageTemplates, localMatch.messageTemplates),
@@ -752,12 +830,11 @@ export function mergeCloudWithLocal(
         // A plain union brought back a lock the OTHER device had removed — the
         // host unlocks a table on the phone, and the laptop's stale copy locks
         // it again on its next load (107, 29.9). Same rule as seating.
-        lockedGuests: unionIds(result.lockedGuests,
-                               (localMatch.lockedGuests || []).filter(id => !cloudGuestIds.has(id)),
-                               (id) => guestIds.has(id)),
-        lockedTables: unionIds(result.lockedTables,
-                               (localMatch.lockedTables || []).filter(id => !cloudTableIds.has(id)),
-                               (id) => tableIds.has(id)),
+        // …and, where there is a base, three-way (audit G1-01): a lock set
+        // here since the last sync is kept even though the cloud copy is newer.
+        lockedGuests: lockGW.list,
+        lockedTables: lockTW.list,
+        dismissedDuplicates: dupW.list,
         customGroups: unionStrings(result.customGroups, localMatch.customGroups),
         customTableTypes: unionStrings(result.customTableTypes, localMatch.customTableTypes),
         // This device's own edit count — never the cloud's (it has none).
@@ -768,7 +845,8 @@ export function mergeCloudWithLocal(
       // something the cloud overruled (סב55). Kept, and marked for pushing.
       const tw = threeWayScalars(result, localMatch, ce, localMatch.syncBase);
       result = tw.event;
-      localKept = tw.localKept || gw.localKept || tw2.localKept || seatW.localKept;
+      localKept = tw.localKept || gw.localKept || tw2.localKept || seatW.localKept
+        || taskW.localKept || vendorW.localKept || lockGW.localKept || lockTW.localKept || dupW.localKept;
     }
 
     // Positions for tables the cloud has never seen. The rescue below only fires
@@ -819,7 +897,7 @@ export function mergeCloudWithLocal(
     // Applied at BOTH exits. The local-wins branch above returns early, and
     // putting this only here silently skipped the exact case it is for.
     if (!localMatch) return result;
-    const pruned = pruneArrangement(result);
+    const pruned = pruneArrangement(afterMergeFixups(result, localMatch, ce));
     return markUnpushed(pruned, localKept || holdsMoreThanCloud(pruned, normalized));
   });
 
