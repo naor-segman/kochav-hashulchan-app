@@ -40,6 +40,10 @@ const nameKey = nameMatchKey;
  */
 export const IMPORT_WARNINGS = {
   duplicate:     { tone: "warn", label: "כבר ברשימה" },
+  // The same full name as someone already listed as coming WITH another
+  // guest, or this row's companion already listed on their own (owner 11.12:
+  // "הדודה רוחמה" in the shared table and in the couple's Excel).
+  maybeListed:   { tone: "warn", label: "אולי כבר ברשימה, כמצטרפים" },
   missingNames:  { tone: "warn", label: "חסרים שמות" },
   // 154: the line was a sentence the rules could not settle ("עם הילדים",
   // "ומשפחה" with no number, "דנה ויוסי") — look before it goes in.
@@ -58,6 +62,10 @@ function warningsFor(row, existingKeys) {
   const phone = digits(row.phone);
   if ((phone && existingKeys.phones.has(phone)) || existingKeys.names.has(nameKey(row.name))) {
     out.push("duplicate");
+  } else if (fullName(row.name) && existingKeys.companions.has(nameKey(row.name))) {
+    out.push("maybeListed");
+  } else if ((row.companions || []).some(c => fullName(c) && (existingKeys.names.has(nameKey(c)) || existingKeys.companions.has(nameKey(c))))) {
+    out.push("maybeListed");
   }
   // "+2" with no names is three seats and only one person we can print. The
   // host may well not know the names yet, so this is a flag and never a block.
@@ -76,8 +84,15 @@ export function existingKeysOf(guests) {
   return {
     names:  new Set((guests || []).map(g => nameKey(g?.name)).filter(Boolean)),
     phones: new Set((guests || []).map(g => digits(g?.phone)).filter(Boolean)),
+    // Full names only: a companion is often just "מיכל", and every second
+    // list has one — a first name alone would flag half the import.
+    companions: new Set((guests || []).flatMap(g => (Array.isArray(g?.companions) ? g.companions : []))
+      .filter(fullName).map(nameKey)),
   };
 }
+
+/** Two words or more — a name that can tell one person from another. */
+const fullName = (s) => String(s ?? "").trim().split(/\s+/).filter(Boolean).length >= 2;
 
 /**
  * Turn parser output into editable review rows.
@@ -128,6 +143,7 @@ function recomputeWarnings(rows, existingGuests = []) {
     if (phone) keys.phones.add(phone);
     const nk = nameKey(row.name);
     if (nk) keys.names.add(nk);
+    for (const c of row.companions || []) if (fullName(c)) keys.companions.add(nameKey(c));
     return marked;
   });
 }
