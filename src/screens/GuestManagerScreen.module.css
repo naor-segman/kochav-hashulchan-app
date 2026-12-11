@@ -37,15 +37,20 @@
   margin-bottom: 16px;
 }
 
+/* Four ways, four across — or two by two (192, G-20 / AV-25): a 3-column grid
+   left the fourth alone on a second row, a different height from the rest. */
 .waysGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 10px;
   margin-top: 8px;
 }
 
-/* Three across even on a phone (136 stage D): titles only now, so each is a
-   short button rather than a card of prose — the form comes up the page. */
+/* Two by two on a phone and a narrow window (136 stage D: titles only, so
+   each is a short button rather than a card of prose). */
+@media (max-width: 1100px) {
+  .waysGrid { grid-template-columns: repeat(2, 1fr); }
+}
 @media (max-width: 760px) {
   /* .waysGrid-scoped: this block sits ABOVE the base .way rules in the file,
      so plain selectors lost to them (measured: no change at first). */
@@ -206,6 +211,20 @@
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+}
+
+/* The side choice in the paste panel: "משפחת האם" wrapped to two lines. */
+.noWrap { white-space: nowrap; }
+
+/* "בחרתם 3 אנשי קשר ועוד לא הוספתם אותם · להמשיך" (G-19). */
+.resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: var(--step--1);
+  color: var(--text);
 }
 
 .listAddRow {

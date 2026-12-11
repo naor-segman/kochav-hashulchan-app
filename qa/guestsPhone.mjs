@@ -377,6 +377,40 @@ async function deleteConfirm(p, kind) {
   await p.locator('[role="alertdialog"] button', { hasText: 'ביטול' }).click();
 }
 
+// ── 7. The ways in, and the contacts picker (G-20 / AV-25 / G-10 / G-19) ───
+async function waysAndContacts(browser, base, kind) {
+  console.log(`[${kind}] the four ways in, and the contacts picker`);
+  const p = await open(browser, kind, base);
+  const tops = await p.evaluate(() => [...document.querySelectorAll('[data-tour="guests.ways"] button[class*="way"]')]
+    .map(b => Math.round(b.getBoundingClientRect().top)));
+  const rows = [...new Set(tops)].length;
+  const perRow = tops.filter(t => t === tops[0]).length;
+  ok(tops.length === 4 && (rows === 1 || (rows === 2 && perRow === 2)), 'four ways: four across or two by two, none alone', `tops ${tops.join(',')}`);
+  // Contacts: a .vcf through the real file input.
+  const vcf = Array.from({ length: 6 }, (_, i) => `BEGIN:VCARD\r\nVERSION:3.0\r\nFN:${FIRST[i]} ${FRESH[0]}\r\nTEL;type=CELL:+972 52-000-00${i}${i}\r\nEND:VCARD`).join('\r\n');
+  await p.locator('button', { hasText: 'לבחור מאנשי הקשר בטלפון' }).click();
+  await p.locator('input[type="file"][accept*="vcf"]').setInputFiles({ name: 'c.vcf', mimeType: 'text/vcard', buffer: Buffer.from(vcf) });
+  await p.waitForSelector('text=6 אנשי קשר');
+  await p.locator('ul input[type="checkbox"]').first().check();
+  await p.locator('button', { hasText: 'לבחור בהחלקה' }).click();
+  await sleep(500);
+  const d = await p.evaluate(() => {
+    const bs = [...document.querySelectorAll('button')].filter(b => /^\s*(מוזמן|לדלג)$/.test(b.textContent));
+    const x = (t) => { const b = bs.find(z => z.textContent.trim() === t); const r = b.getBoundingClientRect(); return r.left + r.width / 2; };
+    return { invite: Math.round(x('מוזמן')), skip: Math.round(x('לדלג')), picked: /נבחר כבר/.test(document.body.textContent) };
+  });
+  ok(d.invite > d.skip, '"מוזמן" is on the right, where the invite swipe goes', `מוזמן at x=${d.invite}, לדלג at x=${d.skip}`);
+  ok(d.picked, 'a card picked in the list says "נבחר כבר"');
+  // Leave and come back: the saved selection is mentioned.
+  await p.goto(base + '/events/e1/tables', { waitUntil: 'domcontentloaded' });
+  await sleep(500);
+  await p.goto(base + '/events/e1/guests', { waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('[data-tour="guests.ways"]');
+  const back = await p.evaluate(() => /ועוד לא הוספת/.test(document.querySelector('[data-tour="guests.ways"]').textContent));
+  ok(back, 'coming back, the saved selection is mentioned');
+  await p.context().close();
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
@@ -399,6 +433,7 @@ try {
     await p.context().close();
   }
   await longNames(browser, base);
+  for (const kind of ['phone', 'desk']) await waysAndContacts(browser, base, kind);
   await dupsFolded(browser, base);
 } finally {
   await browser.close();

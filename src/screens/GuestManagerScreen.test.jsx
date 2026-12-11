@@ -623,3 +623,35 @@ describe("GuestManagerScreen — the list's order, and the guest just added (192
     expect(within(line).getByRole("button", { name: "הראו ברשימה" })).toBeInTheDocument();
   });
 });
+
+/* 192 — G-19: picks kept on the device from an earlier visit were not
+ * mentioned when the host came back; G-20: the paste sample broke mid-number. */
+describe("GuestManagerScreen — coming back to saved contacts (192)", () => {
+  it("says there is a saved selection, and one tap goes back to it", async () => {
+    const { saveContactsDraft, hostDraftKey, clearContactsDraft } = await import("../utils/contactsDraft.js");
+    const contacts = [{ id: "c1", name: "אבי כהן", phones: ["0501112222"] }, { id: "c2", name: "דנה לוי", phones: [] }, { id: "c3", name: "רון", phones: [] }];
+    saveContactsDraft(hostDraftKey("e1"), { contacts, picks: { c1: { count: 2, text: "" }, c3: { count: 1, text: "" } }, at: 1, mode: "swipe" });
+    try {
+      renderGuests();
+      const line = screen.getByText("בחרתם 2 אנשי קשר ועוד לא הוספתם אותם.").parentElement;
+      fireEvent.click(within(line).getByRole("button", { name: "להמשיך מאיפה שעצרתם" }));
+      expect(screen.getByText(/נבחרו 2 · 3 מקומות/)).toBeTruthy();
+      expect(screen.queryByText(/ועוד לא הוספתם/)).toBeNull();
+    } finally {
+      clearContactsDraft(hostDraftKey("e1"));
+    }
+  });
+
+  it("no saved selection, no line", () => {
+    renderGuests();
+    expect(screen.queryByText(/ועוד לא הוספתם/)).toBeNull();
+  });
+
+  it("the paste sample's phone numbers have no dash to break at", () => {
+    renderGuests();
+    fireEvent.click(screen.getByText("להדביק רשימה שכבר יש לכם"));
+    const ph = screen.getByLabelText("הדביקו כאן את רשימת השמות").getAttribute("placeholder");
+    expect(ph.split("\n")[0]).toMatch(/0521234567$/);
+    expect(ph).not.toMatch(/\d-\d/);
+  });
+});

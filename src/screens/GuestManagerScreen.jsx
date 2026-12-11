@@ -15,7 +15,7 @@ import ImportReview from "../components/guests/ImportReview.jsx";
 import DuplicatesCard from "../components/guests/DuplicatesCard.jsx";
 import ContactsPicker from "../components/guests/ContactsPicker.jsx";
 import GuestForm from "../components/guests/GuestForm.jsx";
-import { hostDraftKey, clearContactsDraft } from "../utils/contactsDraft.js";
+import { hostDraftKey, clearContactsDraft, loadContactsDraft } from "../utils/contactsDraft.js";
 import {
   emptyGuestForm, guestToForm, applyGuestForm, newGuestFromForm, RSVP_OPTIONS,
 } from "../utils/guestForm.js";
@@ -174,6 +174,14 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const [addWay, setAddWay]         = useState("manual"); // "manual" | "list" | "contacts"
   const showList                    = addWay === "list";
   const showContacts                = addWay === "contacts";   // 152
+  /* Contacts picked on an earlier visit and kept on this device (152), not
+     yet added. Coming back, the page opened on "פשוט להקליד" with no word of
+     them (192, G-19). Read again whenever the way changes — adding them
+     clears the draft. */
+  const savedPicks = useMemo(() => {
+    const d = loadContactsDraft(hostDraftKey(ev.id));
+    return d ? Object.keys(d.picks).length : 0;
+  }, [ev.id, addWay]);   // eslint-disable-line react-hooks/exhaustive-deps
   const contactsRef                 = useRef(null);
   const [listText, setListText]     = useState("");
   // null = still pasting. An array = the host is looking at what we understood.
@@ -732,7 +740,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
             key={s}
             type="button"
             aria-pressed={listSide === s}
-            className={[base.segBtn, listSide === s ? (s === "bride" ? base.segBride : base.segGroom) : ""].filter(Boolean).join(" ")}
+            className={[base.segBtn, styles.noWrap, listSide === s ? (s === "bride" ? base.segBride : base.segGroom) : ""].filter(Boolean).join(" ")}
             onClick={() => setListSide(s)}
           >
             {sideLabel(s)}
@@ -864,6 +872,15 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               three open cards they put the add form ~1,050px down at 390 and
               the name field at ~1,380. The buttons say what each way IS; how it
               works is one tap away. */}
+          {savedPicks > 0 && !showContacts && (
+            <p className={styles.resume}>
+              <span>{savedPicks === 1 ? "בחרתם איש קשר אחד ועוד לא הוספתם אותו." : `בחרתם ${savedPicks} אנשי קשר ועוד לא הוספתם אותם.`}</span>
+              <button type="button" className={[base.btnSm, base.btnGhost].join(" ")}
+                onClick={() => { setReviewRows(null); setAddWay("contacts"); }}>
+                להמשיך מאיפה שעצרתם
+              </button>
+            </p>
+          )}
           <details className={styles.waysHelp}>
             <summary>מה ההבדל בין הדרכים?</summary>
             <dl>
@@ -957,7 +974,9 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               className={[base.input, styles.listAddTextarea].join(" ")}
               value={listText}
               onChange={e => setListText(e.target.value)}
-              placeholder={"ישראל ישראלי (מיכל, אורי, תמר) 052-1234567\nשרה כהן, 054-7654321\nדוד לוי\nציון ציוני+1 (מיכל ציוני)\n..."}
+              /* No dash inside the sample numbers: at 294px the first line
+                 broke at "052-" / "1234567" (192, G-20). */
+              placeholder={"ישראל ישראלי (מיכל, אורי, תמר) 0521234567\nשרה כהן, 0547654321\nדוד לוי\nציון ציוני+1 (מיכל ציוני)\n..."}
               rows={6}
               /* Not on a phone (owner 11.12): the keyboard came up over the
                  upload buttons and the page jumped to the box. There the
