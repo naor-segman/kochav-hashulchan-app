@@ -1,0 +1,142 @@
+/* 152 — choosing guests from the phone's contacts. */
+.wrap { display: grid; gap: 12px; }
+
+.lead { margin: 0; font-size: var(--step--1); color: var(--text2); line-height: 1.6; }
+.starts { display: flex; flex-wrap: wrap; gap: 8px; }
+.error { margin: 0; font-size: var(--step--1); font-weight: 700; color: var(--red-text); }
+
+.how { font-size: var(--step--1); color: var(--text2); }
+.how summary { cursor: pointer; font-weight: 700; color: var(--accent-text); min-height: 44px; display: flex; align-items: center; }
+.how summary:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.how dl { margin: 0; display: grid; gap: 4px; line-height: 1.6; }
+.how dt { font-weight: 800; color: var(--text); }
+.how dd { margin: 0 0 6px; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.total { font-weight: 800; }
+.modeBtn { white-space: nowrap; }
+
+/* ── list ─────────────────────────────────────────────────────────────── */
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.row { border-block-end: 1px solid var(--border); }
+.row:last-child { border-block-end: 0; }
+.rowOn { background: var(--accent-light); }
+.rowMain {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 48px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.rowMain input { inline-size: 20px; block-size: 20px; accent-color: var(--accent-text); flex: none; }
+.name { font-weight: 700; overflow-wrap: anywhere; }
+.phone { font-size: var(--step--1); color: var(--text2); }
+.known {
+  font-size: var(--step--2);
+  font-weight: 800;
+  color: var(--warn);
+  background: var(--warn-bg);
+  padding: 1px 6px;
+}
+.rowMore { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 10px; padding-inline-start: 42px; }
+.none { padding: 14px; color: var(--muted); font-size: var(--step--1); }
+
+/* ── stepper ─────────────────────────────────────────────────────────── */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.stepBtn {
+  inline-size: 40px;
+  block-size: 40px;
+  border: 0;
+  background: none;
+  font-size: var(--step-1);
+  font-weight: 800;
+  color: var(--text);
+  cursor: pointer;
+}
+.stepBtn:disabled { color: var(--muted); cursor: default; }
+.stepBtn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: -3px; }
+.stepVal { min-inline-size: 28px; text-align: center; font-weight: 800; }
+.companions { flex: 1 1 220px; min-inline-size: 0; }
+
+/* ── one at a time ───────────────────────────────────────────────────── */
+.swipe { display: grid; gap: 10px; justify-items: center; }
+.progress { margin: 0; font-size: var(--step--1); color: var(--text2); }
+.card {
+  position: relative;
+  inline-size: min(100%, 360px);
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 26px 16px 18px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  touch-action: pan-y;
+  user-select: none;
+  transition: transform 0.12s ease-out;
+}
+.card:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.cardName { font-size: var(--step-1); font-weight: 800; text-align: center; overflow-wrap: anywhere; }
+.card .companions { inline-size: 100%; flex: none; }
+.stamp {
+  position: absolute;
+  inset-block-start: 8px;
+  font-size: var(--step--1);
+  font-weight: 800;
+  padding: 2px 10px;
+}
+.stampYes { inset-inline-start: 10px; color: var(--green); background: var(--green-bg); }
+.stampNo { inset-inline-end: 10px; color: var(--red-text); background: var(--red-bg); }
+.decide { display: flex; gap: 10px; }
+.skip { color: var(--text); }
+.hint { margin: 0; font-size: var(--step--1); color: var(--text2); text-align: center; }
+.undo {
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  min-block-size: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.undo:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.doneMsg { margin: 0; font-weight: 800; color: var(--green); }
+
+@media (prefers-reduced-motion: reduce) {
+  .card { transition: none; }
+}
+
+/* ── footer ──────────────────────────────────────────────────────────── */
+.footer {
+  position: sticky;
+  inset-block-end: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block: 10px;
+  background: var(--surface);
+  border-block-start: 1px solid var(--border);
+}
+/* The count on its own line, the two buttons together under it. */
+.count { flex: 1 1 100%; font-weight: 800; }

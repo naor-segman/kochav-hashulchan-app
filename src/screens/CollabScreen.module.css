@@ -76,6 +76,17 @@
 .btnGhost:hover:not(:disabled) { border-color: var(--text2); background: var(--bg); }
 .btnGhost:disabled { opacity: .5; cursor: default; }
 
+/* 152 — from this person's phone contacts. */
+.contacts { margin-top: 14px; padding: 14px; border: 2px solid var(--border2); background: var(--bg); display: grid; gap: 12px; }
+.contactsWho { display: grid; gap: 8px; }
+.sidePick { display: flex; gap: 8px; flex-wrap: wrap; }
+.sideBtn {
+  flex: 1; min-width: 120px; min-height: 48px; padding: 10px 12px; border: 2px solid var(--border2); border-radius: 0;
+  background: var(--surface); color: var(--text); font-size: var(--step-0); font-weight: 700; font-family: inherit; cursor: pointer;
+}
+.sideBtn:focus-visible { outline: 2px solid var(--cta); outline-offset: 3px; }
+.sideOn { border-color: var(--cta); background: var(--accent-light); color: var(--accent-text); }
+
 .counts { margin-top: 14px; font-size: var(--step-0); color: var(--text2); }
 .ok   { color: var(--green); font-weight: 700; }
 .warn { color: var(--warn);  font-weight: 700; }

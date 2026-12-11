@@ -16,6 +16,7 @@ import { COMPANY } from "../data/company.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
 import { collabGroupOptions } from "../utils/guestRoutes.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
+import ContactsPicker from "../components/guests/ContactsPicker.jsx";
 
 // DEV mock so the page can be designed without a live token.
 const MOCK = { cloudId: null, name: "חתונת נועה וטל", type: "חתונה", brideName: "נועה", groomName: "טל", coupleType: "bride-groom", sideLabels: null };
@@ -62,6 +63,13 @@ export default function CollabScreen() {
   const [folded, setFolded] = useState(() => new Set());
   const [excelFailed, setExcelFailed]   = useState(false);
   const [me, setMe] = useState(() => { try { return localStorage.getItem("collab_me") || ""; } catch { return ""; } });
+  // 152 — guests from this person's phone contacts. They say which side they
+  // are on ONCE (kept on this device, per link) and every contact they pick
+  // lands on that side.
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const [mySide, setMySide] = useState(() => { try { return localStorage.getItem("collab_side:" + token) || ""; } catch { return ""; } });
+  const [myGroup, setMyGroup] = useState("");
+  const dropped = useRef(new Set());    // rows deleted while a contacts batch is still writing
 
   const editing   = useRef(new Set());  // row ids being edited locally right now
   const timers    = useRef(new Map());  // id -> debounce timeout
@@ -261,6 +269,7 @@ export default function CollabScreen() {
     const wasHeld    = editing.current.has(id);
     if (hadPending) { clearTimeout(timers.current.get(id)); timers.current.delete(id); }
     editing.current.delete(id);
+    dropped.current.add(id);
     const gone = rows.find(r => r.id === id);
     setRows(prev => prev.filter(r => r.id !== id));
     if (!ev.cloudId) return;
@@ -283,6 +292,31 @@ export default function CollabScreen() {
         if (hadPending) scheduleWrite(gone);
       }
       setDeleteFailed(gone?.name?.trim() || "השורה");
+    }
+  };
+
+  const chooseSide = (s) => { setMySide(s); try { localStorage.setItem("collab_side:" + token, s); } catch { /* ignore */ } };
+
+  // Contacts picked on this phone → rows of the shared table. Written one
+  // after another, not 200 requests at once. A row the person edits or deletes
+  // while the batch is still writing is left to that edit / delete.
+  const addFromContacts = async (picked) => {
+    const fresh = picked.map(r => ({
+      id: uid(), name: r.name, phone: r.phone, side: mySide, guest_group: myGroup,
+      guests_count: r.count || 1, companions: r.companions || [], notes: r.notes || "",
+    }));
+    fresh.forEach(r => editing.current.add(r.id));
+    setRows(prev => [...fresh, ...prev]);
+    setContactsOpen(false);
+    if (!ev.cloudId) return;
+    for (const row of fresh) {
+      if ((edits.current.get(row.id) || 0) > 0 || dropped.current.has(row.id)) continue;
+      try {
+        await upsertCollabGuest(token, { ...row, updated_by: me || null });
+        if (!edits.current.get(row.id) && !timers.current.has(row.id)) editing.current.delete(row.id);
+      } catch {
+        setFailed(prev => new Set(prev).add(row.id));
+      }
     }
   };
 
@@ -342,10 +376,38 @@ export default function CollabScreen() {
 
           <div className={styles.toolbar}>
             <button className={styles.btn} onClick={addRow}>+ הוסיפו שורה</button>
+            <button className={styles.btnGhost} onClick={() => setContactsOpen(o => !o)} aria-expanded={contactsOpen}>
+              <Icon name="phone" /> מאנשי הקשר בטלפון
+            </button>
             {/* The label says WHICH list you get. A plain "הורדה לאקסל" is also
                 the guest manager's button, which hands you a different file. */}
             <button className={styles.btnGhost} onClick={downloadExcel} disabled={rows.length === 0}><Icon name="download" /> הורדת הטבלה לאקסל</button>
           </div>
+          {contactsOpen && (
+            <div className={styles.contacts}>
+              <div className={styles.contactsWho}>
+                <span className={styles.meLabel}>מאיזה צד אתם? (פעם אחת — נשמר בטלפון הזה)</span>
+                <div className={styles.sidePick} role="group" aria-label="מאיזה צד אתם">
+                  {["bride", "groom"].map(s => (
+                    <button key={s} type="button" aria-pressed={mySide === s}
+                      className={[styles.sideBtn, mySide === s ? styles.sideOn : ""].filter(Boolean).join(" ")}
+                      onClick={() => chooseSide(s)}>{sides[s]}</button>
+                  ))}
+                </div>
+                <select className={styles.input} aria-label="הקבוצה של מי שתבחרו" value={myGroup} onChange={e => setMyGroup(e.target.value)}>
+                  <option value="" disabled>קבוצה</option>
+                  {collabGroupOptions(GROUP_OPTIONS, storableGroups(ev.customGroups), myGroup).map(g => <option key={g} value={g}>{g}</option>)}
+                </select>
+              </div>
+              <ContactsPicker
+                existingGuests={rows.map(r => ({ name: (r.name || "").trim(), phone: r.phone }))}
+                continueLabel="הוסיפו לטבלה"
+                blocked={!mySide ? "בחרו למעלה מאיזה צד אתם." : !myGroup ? "בחרו למעלה קבוצה." : null}
+                onCancel={() => setContactsOpen(false)}
+                onPicked={addFromContacts}
+              />
+            </div>
+          )}
           {excelFailed && (
             <p className={styles.saveWarn} role="alert">ההורדה לא הצליחה — בדקו את החיבור ונסו שוב.</p>
           )}

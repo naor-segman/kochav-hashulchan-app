@@ -30,7 +30,10 @@ const size = (g) => Math.max(1, Number(g?.count) || 1);
  * @param {number}   a.violations  constraints still broken after the run
  * @returns {{ text: string, variant: "ok"|"warn"|"err" }}
  */
-export function autoRunMessage({ active, allGuests, tables, seating, lockedTables = [], constraints = [], violations = 0 }) {
+// `reserveTables` (188): the venue's spare tables. The run never fills them on
+// its own, so their seats are neither "free" nor "locked" here — the screen
+// asks the host about them separately.
+export function autoRunMessage({ active, allGuests, tables, seating, lockedTables = [], reserveTables = [], constraints = [], violations = 0 }) {
   const placed = active.filter(g => seating[g.id]).length;
   const waiting = active.filter(g => !seating[g.id]);
 
@@ -52,6 +55,8 @@ export function autoRunMessage({ active, allGuests, tables, seating, lockedTable
     if (g) used.set(tid, (used.get(tid) || 0) + size(g));
   }
   const locked = new Set(lockedTables);
+  const spare = new Set(reserveTables.filter(id => !locked.has(id)));
+  tables = tables.filter(t => !spare.has(t.id));
   const open = tables.filter(t => !locked.has(t.id));
   const freeAt = (t) => Math.max(0, (Number(t.capacity) || 0) - (used.get(t.id) || 0));
   const openFree = open.reduce((n, t) => n + freeAt(t), 0);
@@ -60,7 +65,9 @@ export function autoRunMessage({ active, allGuests, tables, seating, lockedTable
   const maxCap = open.reduce((m, t) => Math.max(m, Number(t.capacity) || 0), 0);
 
   let why;
-  if (!open.length) {
+  if (!open.length && spare.size) {
+    why = "נשארו רק שולחנות רזרבה.";
+  } else if (!open.length) {
     why = "כל השולחנות נעולים. פתחו שולחן, או הוסיפו שולחן חדש.";
   } else if (waiting.some(g => size(g) > maxCap)) {
     const big = waiting.filter(g => size(g) > maxCap);

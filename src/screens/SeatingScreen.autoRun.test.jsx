@@ -50,3 +50,73 @@ describe("SeatingScreen — what the automatic run says when families are left",
     expect(msg).not.toMatch(/מפוזרים/);
   });
 });
+
+// 188 (owner 11.12): "היא לעולם לא ממלאת רזרבה בלי אישור מפורש מהלקוח! היא
+// חייב ללחוץ על כפתור אישור להושיב אנשים ברזרבה או לחילופין שתהיה לו אופציה
+// 'לחכות עם ההושבה'". The run closes reserve tables; if someone is left
+// standing and the reserve has room, the host is asked — and only a click on
+// the explicit button seats anyone there.
+describe("SeatingScreen — reserve tables (188)", () => {
+  const withReserve = (families, size) => {
+    const ev = event(2, 10, families, size);
+    ev.tables.push({ id: "r1", name: "רזרבה 1", capacity: 10, reserve: true });
+    return ev;
+  };
+  const tick = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
+
+  async function start(ev) {
+    let state = ev;
+    const patches = [];
+    const showToast = vi.fn();
+    const patchEvent = (fn) => { state = fn(state); patches.push(state.seating); };
+    const utils = render(
+      <MemoryRouter><SeatingScreen activeEvent={ev} patchEvent={patchEvent} go={() => {}} showToast={showToast} /></MemoryRouter>,
+    );
+    const btn = [...utils.container.querySelectorAll("button")].find(b => /הושבה אוטומטית/.test(b.textContent));
+    await act(async () => { btn.click(); });
+    await tick();
+    const button = (re) => [...document.body.querySelectorAll("button")].find(b => re.test(b.textContent));
+    return { patches, showToast, button };
+  }
+  const atReserve = (seating) => Object.values(seating).filter(t => t === "r1").length;
+
+  it("the run never seats anyone at a reserve table on its own", async () => {
+    const { patches, button } = await start(withReserve(3, 10));
+    expect(patches).toHaveLength(1);
+    expect(atReserve(patches[0])).toBe(0);
+    expect(Object.keys(patches[0])).toHaveLength(2);
+    expect(button(/^להושיב בשולחנות הרזרבה$/)).toBeTruthy();
+    expect(button(/^לחכות — אדבר עם האולם$/)).toBeTruthy();
+  });
+
+  it("'wait' leaves the reserve empty and says the seating waits", async () => {
+    const { patches, showToast, button } = await start(withReserve(3, 10));
+    await act(async () => { button(/^לחכות — אדבר עם האולם$/).click(); });
+    await tick();
+    expect(patches).toHaveLength(1);
+    expect(atReserve(patches[0])).toBe(0);
+    expect(showToast.mock.calls.map(c => c[0]).join(" | ")).toMatch(/ההושבה ממתינה/);
+  });
+
+  it("the explicit yes seats the rest at the reserve, keeping everyone else", async () => {
+    const { patches, button } = await start(withReserve(3, 10));
+    await act(async () => { button(/^להושיב בשולחנות הרזרבה$/).click(); });
+    await tick();
+    expect(patches).toHaveLength(2);
+    expect(atReserve(patches[1])).toBe(1);
+    for (const [g, t] of Object.entries(patches[0])) expect(patches[1][g]).toBe(t);
+  });
+
+  it("no question when everyone fits without the reserve", async () => {
+    const { patches, button } = await start(withReserve(2, 10));
+    expect(atReserve(patches[0])).toBe(0);
+    expect(Object.keys(patches[0])).toHaveLength(2);
+    expect(button(/להושיב בשולחנות הרזרבה/)).toBeFalsy();
+  });
+
+  it("the message does not count reserve seats as free", async () => {
+    const { showToast } = await start(withReserve(3, 10));
+    const said = showToast.mock.calls.map(c => c[0]).join(" | ");
+    expect(said).toMatch(/חסרים עוד 10 מקומות/);
+  });
+});

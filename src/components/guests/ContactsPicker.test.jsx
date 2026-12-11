@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, fireEvent, act, screen } from "../../test/dom.js";
+import ContactsPicker from "./ContactsPicker.jsx";
+
+// 152 — the contacts picker, driven the way a host drives it.
+
+const VCF = [
+  "BEGIN:VCARD", "VERSION:3.0", "FN:ישראל ישראלי", "TEL;type=CELL:052-1234567", "TEL;type=HOME:03-5551234", "END:VCARD",
+  "BEGIN:VCARD", "VERSION:3.0", "FN:דנה לוי", "TEL;type=CELL:054-7654321", "END:VCARD",
+  "BEGIN:VCARD", "VERSION:3.0", "FN:אבי כהן", "TEL;type=CELL:050-1112222", "END:VCARD",
+].join("\r\n");
+
+async function upload(container, text = VCF) {
+  const input = container.querySelector('input[type="file"]');
+  const file = new File([text], "contacts.vcf", { type: "text/vcard" });
+  await act(async () => { fireEvent.change(input, { target: { files: [file] } }); });
+  await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+}
+const btn = (re) => screen.getAllByRole("button").find(b => re.test(b.textContent));
+
+afterEach(() => { delete globalThis.navigator.contacts; });
+
+describe("ContactsPicker", () => {
+  it("before a file: upload is offered, the Android picker only where it exists", () => {
+    render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} />);
+    expect(btn(/העלו קובץ אנשי קשר/)).toBeTruthy();
+    expect(btn(/בחרו ישר מאנשי הקשר/)).toBeFalsy();
+  });
+
+  it("list mode: tick two, set a count and companion names, continue → rows for the review", async () => {
+    const onPicked = vi.fn();
+    const { container } = render(<ContactsPicker onPicked={onPicked} onCancel={() => {}} existingGuests={[{ name: "דנה לוי", phone: "" }]} />);
+    await upload(container);
+    expect(screen.getByText("3 אנשי קשר")).toBeTruthy();
+    // Already on the guest list → marked.
+    expect(screen.getAllByText("כבר ברשימה")).toHaveLength(1);
+
+    const boxes = () => [...container.querySelectorAll('ul input[type="checkbox"]')];
+    // Hebrew order: אבי, דנה, ישראל.
+    act(() => { boxes()[2].click(); });
+    act(() => { boxes()[0].click(); });
+    const more = screen.getAllByRole("button", { name: "יותר" });
+    act(() => { more[1].click(); });   // ישראל → 2
+    act(() => { screen.getAllByRole("button", { name: "יותר" })[1].click(); });   // → 3
+    fireEvent.change(screen.getByLabelText("שמות המצטרפים — ישראל ישראלי"), { target: { value: "מיכל, אורי" } });
+    expect(screen.getByText(/נבחרו 2 · 4 מקומות/)).toBeTruthy();
+
+    act(() => { btn(/המשך לבדיקה/).click(); });
+    expect(onPicked).toHaveBeenCalledWith([
+      { name: "אבי כהן", phone: "0501112222", count: 1, companions: [], notes: "" },
+      { name: "ישראל ישראלי", phone: "0521234567", count: 3, companions: ["מיכל", "אורי"], notes: "טלפון נוסף: 035551234" },
+    ]);
+  });
+
+  it("search narrows by name and by digits", async () => {
+    const { container } = render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} />);
+    await upload(container);
+    const search = screen.getByLabelText("חיפוש באנשי הקשר");
+    fireEvent.change(search, { target: { value: "דנה" } });
+    expect(container.querySelectorAll("ul li")).toHaveLength(1);
+    fireEvent.change(search, { target: { value: "111" } });
+    expect(container.querySelector("ul li").textContent).toMatch(/אבי כהן/);
+  });
+
+  it("one at a time: invite with a count, skip, undo, keyboard arrows, then continue", async () => {
+    const onPicked = vi.fn();
+    const { container } = render(<ContactsPicker onPicked={onPicked} onCancel={() => {}} />);
+    await upload(container);
+    act(() => { btn(/^אחד-אחד$/).click(); });
+    expect(screen.getByText("1 מתוך 3")).toBeTruthy();
+    // אבי: 2 people, invite.
+    act(() => { screen.getByRole("button", { name: "יותר" }).click(); });
+    act(() => { btn(/^\s*מוזמן$/).click(); });
+    // דנה: skip, then undo, then invite by keyboard.
+    act(() => { btn(/לדלג/).click(); });
+    expect(screen.getByText("3 מתוך 3")).toBeTruthy();
+    act(() => { btn(/חזרה אחורה/).click(); });
+    expect(screen.getByText("2 מתוך 3")).toBeTruthy();
+    const card = container.querySelector('[tabindex="0"]');
+    act(() => { fireEvent.keyDown(card, { key: "ArrowRight" }); });
+    // ישראל: skip by keyboard.
+    act(() => { fireEvent.keyDown(container.querySelector('[tabindex="0"]'), { key: "ArrowLeft" }); });
+    expect(screen.getByText(/עברתם על כל אנשי הקשר/)).toBeTruthy();
+    act(() => { btn(/המשך לבדיקה/).click(); });
+    expect(onPicked.mock.calls[0][0].map(r => [r.name, r.count])).toEqual([["אבי כהן", 2], ["דנה לוי", 1]]);
+  });
+
+  it("the Android picker: whoever it returns starts ticked", async () => {
+    globalThis.navigator.contacts = {
+      select: vi.fn().mockResolvedValue([
+        { name: ["מיכל"], tel: ["+972 52-000-1111"] },
+        { name: ["תמר"], tel: [] },
+      ]),
+    };
+    const onPicked = vi.fn();
+    render(<ContactsPicker onPicked={onPicked} onCancel={() => {}} />);
+    await act(async () => { btn(/בחרו ישר מאנשי הקשר/).click(); });
+    expect(globalThis.navigator.contacts.select).toHaveBeenCalledWith(["name", "tel"], { multiple: true });
+    expect(screen.getByText(/נבחרו 2/)).toBeTruthy();
+    act(() => { btn(/המשך לבדיקה/).click(); });
+    expect(onPicked.mock.calls[0][0].map(r => r.phone)).toEqual(["0520001111", ""]);
+  });
+
+  it("a file that is not contacts says so", async () => {
+    const { container } = render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} />);
+    await upload(container, "שם,טלפון\nדנה,050");
+    expect(screen.getByRole("alert").textContent).toMatch(/לא מצאנו אנשי קשר/);
+  });
+});

@@ -41,7 +41,7 @@ import { buildStep, BUILD_STEP_COUNT } from "../data/eventAreas.js";
 import base from "../styles/screenBase.module.css";
 import styles from "./SeatingScreen.module.css";
 import { dndAnnouncements, DND_SCREEN_READER_INSTRUCTIONS } from "../utils/dndAnnouncements.js";
-import { tablesInOrder } from "../utils/tableOrder.js";
+import { tablesInOrder, isReserve } from "../utils/tableOrder.js";
 
 function DroppableWrapper({ id, children }) {
   const { setNodeRef, isOver } = useDroppable({ id });
@@ -292,9 +292,13 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     // spills to the table NEXT TO them instead of to whichever table happens to
     // be emptiest — see the `positions` note on autoAssign. Without a sketch
     // this is undefined and nothing about the result changes.
+    // 188 (owner 11.12): a reserve table is the venue's spare — the engine
+    // never fills it on its own. It is closed for this run, exactly like a
+    // locked table, and offered below only if someone is left standing.
+    const reserveIds = ev.tables.filter(isReserve).map(t => t.id);
     const newSeating = autoAssign(
       [...activeGuests, ...seatedDeclined], ev.tables, ev.constraints, lockedSeating,
-      ev.floorPlan?.tablePositions, ev.lockedTables || []
+      ev.floorPlan?.tablePositions, [...(ev.lockedTables || []), ...reserveIds]
     );
     patchEvent(e => Object.assign({}, e, { seating: newSeating }));
     // Count only active rows: the declined passengers above are in newSeating
@@ -313,9 +317,34 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     // The reason someone is left standing, and its fix (autoRunMessage.js).
     const msg = autoRunMessage({
       active: activeGuests, allGuests: ev.guests, tables: ev.tables, seating: newSeating,
-      lockedTables: ev.lockedTables || [], constraints: ev.constraints, violations: left,
+      lockedTables: ev.lockedTables || [], reserveTables: reserveIds, constraints: ev.constraints, violations: left,
     });
     showToast(msg.text, msg.variant === "ok" ? undefined : msg.variant);
+    // 188 — someone is left standing and the reserve has room: ask, in so many
+    // words. Never seated there without the host's yes ("לעולם לא ממלאת רזרבה
+    // בלי אישור מפורש"); "wait" leaves them on the waiting list while the host
+    // talks to the venue about more regular tables.
+    if (missed > 0 && reserveIds.length) {
+      const seatsAt = (tid, seating) => ev.guests.reduce((n, g) => n + (seating[g.id] === tid ? (g.count || 1) : 0), 0);
+      const free = ev.tables.filter(t => reserveIds.includes(t.id) && !(ev.lockedTables || []).includes(t.id))
+        .reduce((n, t) => n + Math.max(0, (t.capacity || 0) - seatsAt(t.id, newSeating)), 0);
+      const standing = activeGuests.filter(g => !newSeating[g.id]).reduce((n, g) => n + (g.count || 1), 0);
+      if (free > 0) {
+        const yes = await confirm(
+          `${standing === 1 ? "נשאר מקום אחד" : `נשארו ${standing} מקומות`} לאורחים בלי שולחן, ובשולחנות הרזרבה יש ${free} מקומות פנויים.\n\n` +
+          "להושיב אותם בשולחנות הרזרבה — או לחכות, למשל עד שתדברו עם האולם על שולחנות נוספים?",
+          { confirmLabel: "להושיב בשולחנות הרזרבה", cancelLabel: "לחכות — אדבר עם האולם" });
+        if (yes) {
+          const withReserve = autoAssign([...activeGuests, ...seatedDeclined], ev.tables, ev.constraints, newSeating,
+            ev.floorPlan?.tablePositions, ev.lockedTables || []);
+          patchEvent(e => Object.assign({}, e, { seating: withReserve }));
+          const more = activeGuests.filter(g => withReserve[g.id] && !newSeating[g.id]).length;
+          showToast(more > 0 ? `${more === 1 ? "רשומה אחת הושבה" : `${more} רשומות הושבו`} בשולחנות הרזרבה ✓` : "לא נמצא מקום מתאים גם ברזרבה", more > 0 ? undefined : "warn");
+        } else {
+          showToast("ההושבה ממתינה — מי שלא נכנס נשאר ברשימת הממתינים. כשיתווספו שולחנות, הריצו שוב.", "warn");
+        }
+      }
+    }
     // Deliberately NOT collapsing the open cards. A recompute is the moment the
     // host most wants to look at what changed, and closing what they opened is
     // the behaviour they asked to have removed.
@@ -482,8 +511,10 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
       // base) — otherwise their occupied seat is hidden and the table overbooks.
       const seatedDeclined = declinedGuests.filter(g => ev.seating[g.id]);
       const guestsForFill  = [...activeGuests, ...seatedDeclined];
+      // Reserve tables stay closed here too (188): only the host's own "yes"
+      // after a full run seats anyone there.
       const newSeating = autoAssign(guestsForFill, ev.tables, ev.constraints, ev.seating,
-                                    ev.floorPlan?.tablePositions, ev.lockedTables || []);
+                                    ev.floorPlan?.tablePositions, [...(ev.lockedTables || []), ...ev.tables.filter(isReserve).map(t => t.id)]);
       const added = Object.keys(newSeating).length - Object.keys(ev.seating).length;
       patchEvent(e => Object.assign({}, e, { seating: newSeating }));
       if (added > 0) showToast(added + " רשומות שובצו אוטומטית ✓");
