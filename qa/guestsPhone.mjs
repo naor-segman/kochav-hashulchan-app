@@ -349,6 +349,34 @@ async function dupsFolded(browser, base) {
   await p.context().close();
 }
 
+// ── 6. The delete confirm on a phone (G-17 / M-14) ─────────────────────────
+async function deleteConfirm(p, kind) {
+  console.log(`[${kind}] the delete confirm`);
+  const id = 'g120';   // seated: even index
+  await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center', behavior: 'instant' }), editSel(id));
+  await sleep(300);
+  const del = p.locator(editSel(id).replace('עריכה: ', 'מחקו: '));
+  await del.tap();
+  const dlg = p.locator('[role="alertdialog"]');
+  await dlg.waitFor();
+  const text = await dlg.textContent();
+  ok(!/שולחן שולחן/.test(text) && /שובץ לשולחן \d+ —/.test(text), 'the table is named once', text.match(/שובץ[^—]*/)?.[0]);
+  ok(!/הטבלה השיתופית/.test(text), 'no shared-table sentence for an event that has no shared table');
+  const y0 = await p.evaluate(() => Math.round(scrollY));
+  const box = await dlg.boundingBox();
+  // A swipe and a wheel on the backdrop, above the card.
+  await p.mouse.move(box.x + box.width / 2, Math.max(5, box.y - 40));
+  await p.mouse.wheel(0, 1500);
+  const cdp = await p.context().newCDPSession(p);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: Math.max(20, box.y - 20) }] });
+  for (let k = 1; k <= 8; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y: Math.max(20, box.y - 20) - k * 40 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(600);
+  const y1 = await p.evaluate(() => Math.round(scrollY));
+  ok(Math.abs(y1 - y0) <= 2, 'the page behind the confirm does not scroll', `scrollY ${y0} → ${y1}`);
+  await p.locator('[role="alertdialog"] button', { hasText: 'ביטול' }).click();
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
@@ -360,6 +388,7 @@ try {
     await pick(p, 'סינון לפי סטטוס הגעה', 'all');
     if (await p.locator('button[aria-controls="guest-filter-more"][aria-expanded="true"]').count()) await p.locator('button[aria-controls="guest-filter-more"]').click();
     await theList(p, kind);
+    if (kind === 'phone') await deleteConfirm(p, kind);
     await p.context().close();
     const p2 = await open(browser, kind, base);
     await importReview(p2, kind);

@@ -502,9 +502,15 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const delGuest = async (id, name) => {
     const tableId   = ev.seating[id];
     const tableName = tableId ? (ev.tables.find(t => t.id === tableId)?.name || null) : null;
-    const collabNote = ev.tokens?.collab ? `\n\nהאורח יימחק גם מהטבלה השיתופית של ${collabWho}.` : "";
+    /* Only where a shared table exists (192, G-17): every event is minted a
+       collab token, so the sentence was on every delete — signed out, never
+       shared. The table lives in the cloud, and only while its link is on. */
+    const sharedTable = isSupabaseConfigured && !!ev.cloudId && !!ev.tokens?.collab && ev.collabActive !== false;
+    const collabNote = sharedTable ? `\n\nהאורח יימחק גם מהטבלה השיתופית של ${collabWho}.` : "";
+    // "שולחן 12" already says שולחן (M-14: "שובץ לשולחן שולחן 12").
+    const atTable = tableName && (/^שולחן(\s|$)/.test(tableName) ? "ל" + tableName : "לשולחן " + tableName);
     const msg = tableName
-      ? "למחוק את \"" + name + "\"?\n\nהאורח שובץ לשולחן " + tableName + " — שיבוצו יוסר אוטומטית." + collabNote + "\n\nפעולה זו אינה ניתנת לביטול."
+      ? "למחוק את \"" + name + "\"?\n\nהאורח שובץ " + atTable + " — שיבוצו יוסר אוטומטית." + collabNote + "\n\nפעולה זו אינה ניתנת לביטול."
       : "למחוק את \"" + name + "\" מרשימת האורחים?" + collabNote + "\n\nפעולה זו אינה ניתנת לביטול.";
     if (!await confirm(msg, { danger: true, confirmLabel: "מחקו" })) return;
     removeGuests([id]);
