@@ -307,6 +307,9 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const sheetInputRef = useRef(null);
   const [readingSheet, setReadingSheet] = useState(false);   // false | true | "ai"
   const [reviewNote, setReviewNote] = useState(null);
+  // The guests the last import added, so it can be taken back in one tap
+  // (192, G-05) — a file read into the wrong side, or the wrong file.
+  const [lastImport, setLastImport] = useState(null);   // { ids, n }
   const onSheetFile = async (file) => {
     if (!file) return;
     if (file.size > 5_000_000) { showToast("הקובץ גדול מדי (עד 5MB). שמרו רק את גיליון האורחים ונסו שוב.", "err"); return; }
@@ -398,6 +401,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       companions: r.companions || [],
     }));
     patchEvent(e => Object.assign({}, e, { guests: e.guests.concat(newGuests) }));
+    setLastImport({ ids: newGuests.map(g => g.id), n: newGuests.length });
     const withPhone = countWithPhone(rows);
     const seats     = countSeats(rows);
     showToast(
@@ -416,6 +420,23 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     setTimeout(() => nameRef.current && nameRef.current.focus(), 50);
   };
 
+  /* Guests out of the event, with everything that points at them: the seat,
+     constraints (ConstraintsScreen hides rows whose guest is gone, but
+     autoAssign still unions through them — two guests stayed glued together by
+     a rule the host could no longer see or delete; the collab delete path
+     already did this) and locks. One place for one delete, a filtered bulk
+     delete and the undo of an import (192, G-05). */
+  const removeGuests = (ids) => {
+    const gone = new Set(ids);
+    if (editId && gone.has(editId)) setEditId(null);
+    patchEvent(e => Object.assign({}, e, {
+      guests:       e.guests.filter(g => !gone.has(g.id)),
+      seating:      Object.fromEntries(Object.entries(e.seating || {}).filter(([gid]) => !gone.has(gid))),
+      constraints:  (e.constraints  || []).filter(c => !gone.has(c.guestA) && !gone.has(c.guestB)),
+      lockedGuests: (e.lockedGuests || []).filter(g => !gone.has(g)),
+    }));
+  };
+
   const delGuest = async (id, name) => {
     const tableId   = ev.seating[id];
     const tableName = tableId ? (ev.tables.find(t => t.id === tableId)?.name || null) : null;
@@ -424,18 +445,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       ? "למחוק את \"" + name + "\"?\n\nהאורח שובץ לשולחן " + tableName + " — שיבוצו יוסר אוטומטית." + collabNote + "\n\nפעולה זו אינה ניתנת לביטול."
       : "למחוק את \"" + name + "\" מרשימת האורחים?" + collabNote + "\n\nפעולה זו אינה ניתנת לביטול.";
     if (!await confirm(msg, { danger: true, confirmLabel: "מחקו" })) return;
-    if (editId === id) setEditId(null);
-    patchEvent(e => Object.assign({}, e, {
-      guests:  e.guests.filter(g => g.id !== id),
-      seating: Object.fromEntries(Object.entries(e.seating).filter(([gid]) => gid !== id)),
-      // Constraints too. ConstraintsScreen hides rows whose guest is gone, but
-      // autoAssign still unions through them — so two guests stayed glued
-      // together by a rule the host could no longer see or delete, and a third
-      // guest could be left unseated by it. The collab delete path already did
-      // this; the two were out of step.
-      constraints:  (e.constraints  || []).filter(c => c.guestA !== id && c.guestB !== id),
-      lockedGuests: (e.lockedGuests || []).filter(g => g !== id),
-    }));
+    removeGuests([id]);
     showToast(name + " הוסר/ה מהרשימה ✓");
   };
 
@@ -485,25 +495,29 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     }));
   });
 
-  const visible = ev.guests.filter(g => {
-    // The guest being edited stays on screen even when the edit takes them
-    // out of the filter — the form is under their row.
-    if (g.id === editId) return true;
+  const matchesFilter = (g) => {
     if (filter.side !== "all" && g.side !== filter.side) return false;
     if (filter.group !== "all" && g.group !== filter.group) return false;
     if (filter.rsvp !== "all" && (g.rsvp || "pending") !== filter.rsvp) return false;
     if (filter.search && !g.name.includes(filter.search)) return false;
     return true;
-  });
+  };
+  // What the filter picked — the bulk actions act on exactly these.
+  const matching = ev.guests.filter(matchesFilter);
+  // What is drawn: the same, plus the guest being edited even when the edit
+  // takes them out of the filter — the form is under their row.
+  const visible = editId && !matching.some(g => g.id === editId)
+    ? ev.guests.filter(g => g.id === editId || matchesFilter(g))
+    : matching;
 
   const bulkSetRsvp = async (rsvpValue) => {
-    const ids = new Set(visible.map(g => g.id));
+    const ids = new Set(matching.map(g => g.id));
     // One tap used to overwrite every filtered guest's answer — a confirmed
     // family of 8 became "declined", silently left the meal and seat counts,
     // and stayed seated (29.9 review). Say how many, and how many answers
     // that differ will be replaced.
     const label0 = RSVP_OPTIONS.find(o => o.value === rsvpValue)?.label || rsvpValue;
-    const changing = visible.filter(g => (g.rsvp || "pending") !== rsvpValue && (g.rsvp || "pending") !== "pending").length;
+    const changing = matching.filter(g => (g.rsvp || "pending") !== rsvpValue && (g.rsvp || "pending") !== "pending").length;
     const ok = await confirm(
       `לסמן ${ids.size} אורחים כ"${label0}"?` +
       (changing ? `\n\n${changing} מהם כבר ענו אחרת — התשובה שלהם תוחלף.` : ""),
@@ -516,6 +530,55 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     }));
     const label = RSVP_OPTIONS.find(o => o.value === rsvpValue)?.label || rsvpValue;
     showToast(`${ids.size} אורחים עודכנו ל"${label}" ✓`);
+  };
+
+  const undoImport = async () => {
+    if (!lastImport) return;
+    const ids = new Set(lastImport.ids);
+    const still = ev.guests.filter(g => ids.has(g.id));
+    if (!still.length) { setLastImport(null); return; }
+    const seated = still.filter(g => ev.seating[g.id]).length;
+    // Taking back what was just added needs no question — unless some of it
+    // has been seated since, which the undo would also take back.
+    if (seated && !await confirm(
+      `להסיר את ${still.length} האורחים שנוספו מהרשימה?\n\n${seated} מהם כבר שובצו — השיבוץ שלהם יוסר.`,
+      { danger: true, confirmLabel: "הסירו" },
+    )) return;
+    removeGuests(still.map(g => g.id));
+    setLastImport(null);
+    showToast(`ההוספה בוטלה — ${still.length} אורחים הוסרו ✓`);
+  };
+
+  /* The filtered rows, all at once (192, G-05). A list pasted into the wrong
+     side or group meant 50 × (עריכה → change → save); a bad import meant
+     50 × (מחקו → confirm). One confirm that says how many, then done. */
+  const bulkMove = async (field, value, label) => {
+    const ids = new Set(matching.map(g => g.id));
+    const already = matching.filter(g => g[field] === value).length;
+    if (already === ids.size) { showToast(`כל ${ids.size} המסוננים כבר ב${label}`); return; }
+    if (!await confirm(`להעביר ${ids.size} אורחים ל${label}?`, { confirmLabel: "העבירו" })) return;
+    patchEvent(e => ({ ...e, guests: e.guests.map(g => (ids.has(g.id) ? { ...g, [field]: value } : g)) }));
+    showToast(`${ids.size} אורחים הועברו ל${label} ✓`);
+  };
+  const bulkSide = (side) => side && bulkMove("side", side, sideLabel(side));
+  const bulkGroup = (group) => {
+    if (!group) return;
+    if (group === "__addgroup__") { addCustomGroup(g => bulkMove("group", g, "קבוצה " + g)); return; }
+    bulkMove("group", group, "קבוצה " + group);
+  };
+  const bulkDelete = async () => {
+    const ids = matching.map(g => g.id);
+    const seated = matching.filter(g => ev.seating[g.id]).length;
+    const ok = await confirm(
+      `למחוק ${ids.length} אורחים מהרשימה?` +
+      (seated ? `\n\n${seated} מהם משובצים — השיבוץ שלהם יוסר.` : "") +
+      "\n\nפעולה זו אינה ניתנת לביטול.",
+      { danger: true, confirmLabel: `מחקו ${ids.length}` },
+    );
+    if (!ok) return;
+    removeGuests(ids);
+    setFilter({ side: "all", group: "all", rsvp: "all", search: "" });
+    showToast(`${ids.length} אורחים נמחקו ✓`);
   };
 
   const groups     = Array.from(new Set(ev.guests.map(g => g.group))).sort();
@@ -840,6 +903,18 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         </div>
       </div>
 
+      {lastImport && (
+        <div className={styles.undoStrip} role="status">
+          <span>{lastImport.n === 1 ? "נוסף אורח אחד מהרשימה." : `נוספו ${lastImport.n} אורחים מהרשימה.`}</span>
+          <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={undoImport}>
+            <Icon name="undo" size={12} /> בטלו את ההוספה
+          </button>
+          <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} aria-label="סגירת ההודעה" onClick={() => setLastImport(null)}>
+            <Icon name="close" size={12} />
+          </button>
+        </div>
+      )}
+
       {ev.guests.length > 0 && (
         <div className={base.filterBar} data-tour="guests.filter">
           <span className={styles.filterLabel}>סינון:</span>
@@ -890,19 +965,41 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           file), or a companion listed on their own too. */}
       <DuplicatesCard ev={ev} patchEvent={patchEvent} sideLabel={sideLabel} confirm={confirm} showToast={showToast} />
 
-      {isFiltered && visible.length > 0 && (
-        <div className={styles.bulkBar}>
-          <span className={styles.bulkLabel}>עדכנו {visible.length} מסוננים:</span>
-          {RSVP_OPTIONS.map(o => (
-            <button
-              key={o.value}
-              className={styles.bulkRsvpBtn}
-              style={o.style}
-              onClick={() => bulkSetRsvp(o.value)}
-            >
-              {o.label}
+      {isFiltered && matching.length > 0 && (
+        <div className={styles.bulkBar} role="group" aria-label={`פעולות על ${matching.length} המסוננים`}>
+          <span className={styles.bulkLabel}>עדכנו {matching.length} מסוננים:</span>
+          <div className={styles.bulkRow}>
+            {RSVP_OPTIONS.map(o => (
+              <button
+                key={o.value}
+                type="button"
+                className={styles.bulkRsvpBtn}
+                style={o.style}
+                onClick={() => bulkSetRsvp(o.value)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <div className={styles.bulkRow}>
+            {/* A select that acts on choosing: it always shows its prompt, and
+                goes back to it after every move. */}
+            <select className={[base.select, base.selectInline, styles.bulkSelect].join(" ")} value=""
+              aria-label="העבירו את המסוננים לצד" onChange={e => bulkSide(e.target.value)}>
+              <option value="">העבירו לצד…</option>
+              <option value="bride">{sideLabel("bride")}</option>
+              <option value="groom">{sideLabel("groom")}</option>
+            </select>
+            <select className={[base.select, base.selectInline, styles.bulkSelect].join(" ")} value=""
+              aria-label="העבירו את המסוננים לקבוצה" onChange={e => bulkGroup(e.target.value)}>
+              <option value="">העבירו לקבוצה…</option>
+              {allGroupOptions.filter(g => g !== "אחר").map(g => <option key={g} value={g}>{g}</option>)}
+              <option value="__addgroup__">+ קבוצה חדשה…</option>
+            </select>
+            <button type="button" className={[base.btnSm, base.btnDanger, styles.bulkDelete].join(" ")} onClick={bulkDelete}>
+              מחקו {matching.length === 1 ? "אורח אחד" : `${matching.length} אורחים`}
             </button>
-          ))}
+          </div>
         </div>
       )}
 

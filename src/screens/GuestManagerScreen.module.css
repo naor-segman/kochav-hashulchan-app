@@ -254,6 +254,47 @@
   opacity: 0.75;
 }
 
+/* The bar's two rows: the RSVP answers, then move / delete (192, G-05). */
+.bulkRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bulkSelect {
+  min-height: 36px;
+}
+
+/* Touch (192, G-13): these were 30px tall with no grown hit area — they are
+   not .btnSm, so screenBase's ::after did not reach them. On a coarse
+   pointer every control in the bar is a full 44px. */
+@media (pointer: coarse) {
+  .bulkRsvpBtn,
+  .bulkSelect,
+  .bulkDelete {
+    min-height: 44px;
+  }
+  .bulkRsvpBtn { min-width: 44px; }
+}
+
+/* "נוספו 56 אורחים מהרשימה · בטלו את ההוספה" — under the add card, after an
+   import, until it is closed or the host leaves the screen. */
+.undoStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 14px;
+  font-size: var(--step--1);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--green);
+}
+.undoStrip > span { flex: 1 1 auto; }
+
 /* Per-guest WhatsApp invite button */
 /* A saturated #25D366 fill repeated on every row was the loudest thing in a
    list whose whole job is scanning names — and it out-shouted the RSVP chips

@@ -188,6 +188,42 @@ async function importReview(p, kind) {
   ok(n === 220 + 56, 'only the 56 new guests were added', `220 → ${n}`);
 }
 
+// How tall a control is to a finger: walk up and down from its centre with
+// elementFromPoint until something else answers.
+const HIT = `(el) => {
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const mine = (yy) => { const h = document.elementFromPoint(x, yy); return h === el || el.contains(h); };
+  let up = 0, down = 0;
+  while (up < 60 && mine(y - up - 1)) up++;
+  while (down < 60 && mine(y + down + 1)) down++;
+  return up + down + 1;
+}`;
+
+// ── 4. The bulk bar (G-05 / G-13) ───────────────────────────────────────────
+async function bulkBar(p, kind) {
+  console.log(`[${kind}] the bulk bar on filtered guests`);
+  await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await p.locator('select[aria-label="סינון לפי סטטוס הגעה"]').selectOption('pending');
+  await sleep(300);
+  const r = await p.evaluate((HIT) => {
+    const hit = eval(HIT);
+    const bar = document.querySelector('[class*="bulkBar"]');
+    if (!bar) return null;
+    bar.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const ctrls = [...bar.querySelectorAll('button, select')];
+    return ctrls.map(c => ({ t: (c.getAttribute('aria-label') || c.textContent).trim().slice(0, 40), h: hit(c) }));
+  }, HIT);
+  ok(!!r, 'the bulk bar is there');
+  if (!r) return;
+  const labels = r.map(c => c.t).join(' | ');
+  ok(/לצד/.test(labels) && /לקבוצה/.test(labels) && /מחקו/.test(labels), 'it moves side, moves group and deletes — not only RSVP', labels);
+  if (kind === 'phone') {
+    const small = r.filter(c => c.h < 44);
+    ok(small.length === 0, 'every control in it is 44px to a finger', small.map(c => `${c.t}:${c.h}`).join(', ') || r.map(c => c.h).join(','));
+  }
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
@@ -195,6 +231,7 @@ try {
     const p = await open(browser, kind, base);
     await editKeepsPlace(p, kind);
     await addFormKeyboard(p, kind);
+    await bulkBar(p, kind);
     await p.context().close();
     const p2 = await open(browser, kind, base);
     await importReview(p2, kind);
