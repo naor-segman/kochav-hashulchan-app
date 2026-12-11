@@ -15,12 +15,14 @@ import { useDeferredSelect } from "./useDeferredSelect.js";
  * placeholder, the current table). A press arms it before the browser opens
  * the list: React commits a discrete event's update before the event's default
  * action runs. Once armed it stays armed — dropping the options on blur could
- * race a phone's picker, which reports its choice after the select blurs.
+ * race a phone's picker, which reports its choice after the select blurs —
+ * and every press rebuilds the list, so the counts in it are the ones of the
+ * moment it is opened even when its card has not re-rendered since.
  */
 export default function SeatSelect({ value, onCommit, children, options, onFocus, onPointerDown, onMouseDown, onTouchStart, onKeyDown, ...rest }) {
   const deferred = useDeferredSelect(value, onCommit);
-  const [armed, setArmed] = useState(false);
-  const arm = () => { if (options && !armed) setArmed(true); };
+  const [armed, setArmed] = useState(0);
+  const arm = () => { if (options) setArmed(n => n + 1); };
   const withArm = (handler) => (e) => { arm(); handler?.(e); };
   return (
     <select
@@ -36,7 +38,7 @@ export default function SeatSelect({ value, onCommit, children, options, onFocus
       data-seat-select=""
     >
       {children}
-      {armed && options ? options() : null}
+      {armed > 0 && options ? options() : null}
     </select>
   );
 }

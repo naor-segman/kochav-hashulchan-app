@@ -115,7 +115,11 @@ function estimateBodyHeight(guests, canAdd) {
  */
 function TableCard({
   table, cardKey, guests, seats, expanded, locked, hasViolation, runKey,
-  tables, unassigned, seatsByTable, lockedGuests,
+  // `anyWaiting` and two getters, not the waiting list and the seat map
+  // themselves: both change on every seat, and as props they re-rendered
+  // every card on the board for each one (192 P-02). The pickers read them
+  // through the getters when they are touched.
+  tables, anyWaiting, getWaiting, getSeats, lockedGuests,
   activeId, draggedSeats,
   sideLabel,
   onToggle, onRename, onClearTable, onToggleTableLock, onToggleGuestLock, onAssign,
@@ -135,7 +139,7 @@ function TableCard({
   const staticBorder = isCapOver ? "var(--red)" : hasViolation ? "var(--warn)" : "var(--border)";
   const isDragSame    = !!activeId && guests.some(g => g.id === activeId);
   const wouldOverflow = !!activeId && !isDragSame && (seats + draggedSeats > table.capacity);
-  const canAddGuest   = unassigned.length > 0 && seats < table.capacity;
+  const canAddGuest   = anyWaiting && seats < table.capacity;
 
   // ── Deferred body ───────────────────────────────────────────────────────
   // Initial value covers a runtime without IntersectionObserver: there the body
@@ -401,7 +405,7 @@ function TableCard({
                   options={() => (
                     <optgroup label="העבירו לשולחן אחר">
                       {tables.filter(ot => ot.id !== table.id).map(ot => {
-                        const otSeats = seatsByTable.get(ot.id) || 0;
+                        const otSeats = getSeats(ot.id);
                         const full    = otSeats + (g.count || 1) > ot.capacity;
                         return (
                           <option key={ot.id} value={ot.id} disabled={full}>
@@ -431,7 +435,7 @@ function TableCard({
                 className={[base.select, base.selectInline].join(" ")}
                 value=""
                 aria-label={"הוסיפו אורח ל" + table.name}
-                options={() => unassigned.map(g => {
+                options={() => getWaiting().map(g => {
                   const full = seats + (g.count || 1) > table.capacity;
                   return (
                     <option key={g.id} value={g.id} disabled={full}>
@@ -456,4 +460,18 @@ function TableCard({
   );
 }
 
-export default memo(TableCard);
+/* Shallow, except `guests`, compared row by row: the screen regroups the
+   guests by table on every seat change, so every card was handed a NEW array
+   with the same rows in it — and every card on the board re-rendered for one
+   guest seated somewhere else (192 P-02). */
+function sameProps(a, b) {
+  for (const k in a) {
+    if (k === "guests") {
+      const x = a.guests, y = b.guests;
+      if (x !== y && (x.length !== y.length || x.some((g, i) => g !== y[i]))) return false;
+    } else if (a[k] !== b[k]) return false;
+  }
+  return Object.keys(a).length === Object.keys(b).length;
+}
+
+export default memo(TableCard, sameProps);

@@ -7,7 +7,7 @@
    list is long); BIG — 1,000 rows, 150 tables, ~260 waiting.
 
    Usage: QA_BASE=http://127.0.0.1:PORT node qa/seatingPhone.mjs [check …]
-   Checks: dialog layout traps rows card perf desk. No args = all. Exit code =
+   Checks: dialog layout traps rows seatkeep card perf. No args = all. Exit code =
    failures. */
 import { createRequire } from 'module';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
@@ -190,6 +190,34 @@ if (want('rows')) {
     check(vis >= 6, `${kind}: at least 6 waiting guests on one screen`, String(vis));
     await p.context().close();
   }
+}
+
+if (want('seatkeep')) {
+  console.log('\nשיבוץ מהרשימה: הרשימה לא זזה מתחת לאגודל, ונאמר מה קרה (SEAT-11)');
+  // Five waiting, so seating one really shrinks the list.
+  const ev = rich();
+  const waiting = ev.guests.filter(g => g.rsvp !== 'declined' && !ev.seating[g.id]);
+  for (const g of waiting.slice(5)) ev.seating[g.id] = 't20';
+  ev.tables.push({ id: 't99', name: 'שולחן 31', capacity: 20, type: 'regular', shape: 'round' });
+  for (const g of waiting.slice(5)) ev.seating[g.id] = 't99';
+  const p = await open(PHONE, ev);
+  await p.evaluate(() => { const c = document.querySelector('[data-tour="seating.waiting"]'); window.scrollTo({ top: c.getBoundingClientRect().top + scrollY - 100, behavior: 'instant' }); });
+  await sleep(300);
+  const tops = [];
+  const said = [];
+  for (let k = 0; k < 3; k++) {
+    const sel = p.locator('[data-tour="seating.waiting"] select').first();
+    await sel.focus();
+    const v = await sel.evaluate(s => [...s.options].find(o => o.value && !o.disabled)?.value);
+    await sel.selectOption(v);
+    await sleep(400);
+    tops.push(await p.evaluate(() => Math.round(document.querySelector('[data-tour="seating.waiting"]').getBoundingClientRect().top)));
+    said.push(await p.evaluate(() => [...document.querySelectorAll('[role=status],[role=alert]')].map(e => e.innerText.trim()).filter(Boolean).pop() || ''));
+  }
+  console.log('    waiting card top after each seat: ' + tops.join(', ') + ' · toasts: ' + said.join(' | '));
+  check(tops.every(t => Math.abs(t - 100) <= 4), 'the waiting card stays where it was (±4px)', tops.join(', '));
+  check(said.every(t => /שובצ\/ה ב/.test(t)), 'each seat is said in a toast', said.join(' | '));
+  await p.context().close();
 }
 
 if (want('perf')) {

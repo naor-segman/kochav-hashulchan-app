@@ -449,15 +449,27 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     showToast("ההושבה נוקתה — " + nAssigned + " רשומות ממתינות לשיבוץ");
   };
 
+  /* What the card callbacks read when they RUN, so they do not have to be
+     rebuilt on every seat change. They depended on ev.seating, and a new
+     onAssign / onClearTable on every assignment re-rendered every memoised
+     table card on the board (192 P-02). */
+  const latest = useRef(null);
+  useLayoutEffect(() => {
+    latest.current = { ev, guestsByTable, lockedGuestsSet, lockedTablesSet, unassigned, seatsByTable };
+  });
+  const getWaiting = useCallback(() => latest.current?.unassigned || [], []);
+  const getSeats   = useCallback((tid) => latest.current?.seatsByTable.get(tid) || 0, []);
+
   const assignGuest = useCallback((guestId, tableId) => {
-    setSeatingHistory(h => [...h.slice(-(MAX_UNDO - 1)), ev.seating]);
+    const before = latest.current.ev.seating;
+    setSeatingHistory(h => [...h.slice(-(MAX_UNDO - 1)), before]);
     patchEvent(e => {
       const s = Object.assign({}, e.seating);
       if (!tableId) delete s[guestId];
       else s[guestId] = tableId;
       return Object.assign({}, e, { seating: s });
     });
-  }, [ev.seating, patchEvent]);
+  }, [patchEvent]);
 
   // ── Expansion, one card at a time ─────────────────────────────────────────
   // Keyed on the CARD, not on `table.id`. Two tables carrying one id is data
@@ -515,14 +527,21 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     showToast("השינוי בוטל ✓");
   };
 
+  // Locking said nothing (192 SEAT-10): the icon changed and that was all.
   const toggleGuestLock = useCallback((guestId) => {
+    const g = ev.guests.find(x => x.id === guestId);
+    const was = lockedGuestsSet.has(guestId);
     patchEvent(e => {
       const locked = new Set(e.lockedGuests || []);
       if (locked.has(guestId)) locked.delete(guestId);
       else locked.add(guestId);
       return Object.assign({}, e, { lockedGuests: [...locked] });
     });
-  }, [patchEvent]);
+    const name = g?.name || "האורח";
+    showToast(was
+      ? `הנעילה של ${name} בוטלה — חישוב מחדש יכול להזיז אותו/ה`
+      : `${name} נעול/ה במקום — חישוב מחדש לא יזיז אותו/ה`);
+  }, [patchEvent, showToast, ev.guests, lockedGuestsSet]);
 
 
   /* The counters below the "הגיעו" label used to count ROWS on both sides, and
@@ -533,13 +552,18 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   const arrival     = useMemo(() => arrivalTotals(ev.guests, ev.seating), [ev.guests, ev.seating]);
 
   const toggleTableLock = useCallback((tableId) => {
+    const t = ev.tables.find(x => x.id === tableId);
+    const was = lockedTablesSet.has(tableId);
     patchEvent(e => {
       const locked = new Set(e.lockedTables || []);
       if (locked.has(tableId)) locked.delete(tableId);
       else locked.add(tableId);
       return Object.assign({}, e, { lockedTables: [...locked] });
     });
-  }, [patchEvent]);
+    showToast(was
+      ? `הנעילה של ${tableLabel(t)} בוטלה`
+      : `${tableLabel(t)} ננעל — חישוב מחדש לא יזיז את היושבים בו`);
+  }, [patchEvent, showToast, ev.tables, lockedTablesSet]);
 
   const handleApplySuggestion = async (suggestion) => {
     const { applyAction } = suggestion;
@@ -653,18 +677,48 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     };
   }, []);
 
-  const clearTable = useCallback((tableId) => {
+  const clearTable = useCallback(async (tableId) => {
+    const { ev, guestsByTable, lockedGuestsSet, lockedTablesSet } = latest.current;
     const guests = guestsByTable.get(tableId) || [];
     if (guests.length === 0) return;
-    setSeatingHistory(h => [...h.slice(-(MAX_UNDO - 1)), ev.seating]);
+    // A lock is the host saying "this one is settled"; one tap beside the lock
+    // emptied it anyway (192 SEAT-10). Ask first.
+    const t0 = ev.tables.find(t => t.id === tableId);
+    const lockedHere = guests.filter(g => lockedGuestsSet.has(g.id)).length;
+    if (lockedTablesSet.has(tableId) || lockedHere > 0) {
+      const what = lockedTablesSet.has(tableId)
+        ? `${tableLabel(t0)} נעול.`
+        : `${lockedHere === 1 ? "אורח אחד" : lockedHere + " אורחים"} ב${tableLabel(t0)} ${lockedHere === 1 ? "נעול" : "נעולים"} במקום.`;
+      if (!await confirm(`${what}\n\nלפנות את השולחן בכל זאת? ${guests.length === 1 ? "הרשומה תחזור" : `כל ${guests.length} הרשומות יחזרו`} לרשימת הממתינים.`,
+        { danger: true, confirmLabel: "פנו בכל זאת" })) return;
+    }
+    const before = latest.current.ev.seating;
+    setSeatingHistory(h => [...h.slice(-(MAX_UNDO - 1)), before]);
     patchEvent(e => {
       const s = Object.assign({}, e.seating);
       guests.forEach(g => delete s[g.id]);
       return Object.assign({}, e, { seating: s });
     });
-    const t = ev.tables.find(t => t.id === tableId);
-    showToast((t?.name || "השולחן") + " פונה — " + guests.length + " רשומות חזרו לממתינים");
-  }, [guestsByTable, ev.seating, ev.tables, patchEvent, showToast]);
+    showToast((t0?.name || "השולחן") + " פונה — " + guests.length + " רשומות חזרו לממתינים");
+  }, [patchEvent, showToast, confirm]);
+
+  /* Seating, moving or removing a guest from a table card's controls. Said in
+     a toast (192 SEAT-11) — the row just vanished — and a locked guest is not
+     taken off their table without asking (SEAT-10: their own remove icon did
+     it in one tap). A drag says it with its overlay and announcements. */
+  const assignFromCard = useCallback(async (guestId, tableId) => {
+    const { ev, lockedGuestsSet } = latest.current;
+    const g = ev.guests.find(x => x.id === guestId);
+    const name = g?.name || "האורח";
+    if (!tableId && lockedGuestsSet.has(guestId) &&
+        !await confirm(`${name} נעול/ה במקום.\n\nלהחזיר לרשימת הממתינים בכל זאת?`, { danger: true, confirmLabel: "החזירו בכל זאת" })) return;
+    const from = ev.seating[guestId];
+    assignGuest(guestId, tableId);
+    const t = tableId ? ev.tables.find(x => x.id === tableId) : null;
+    showToast(!tableId ? `${name} חזר/ה לרשימת הממתינים`
+      : from ? `${name} עבר/ה ל${tableLabel(t)}`
+      : `${name} שובצ/ה ב${tableLabel(t)}`);
+  }, [confirm, assignGuest, showToast]);
 
   /* ── The board must not move under the finger that is dragging ─────────────
      When everyone is seated the "ממתינים לשיבוץ" panel is not on the page: it
@@ -684,13 +738,35 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   const waitingRef    = useRef(null);
   // Where focus goes when seating the last waiting guest unmounts the list.
   const tablesRef     = useRef(null);
-  const waitingHeight = useRef(0);
+  const waitingGeom = useRef({ h: 0, stacked: true, above: false });
+  const lastActive  = useRef(activeId);
+  /* …but only when it is the BOARD that would move under someone (192
+     SEAT-11). Seating a guest from the list shrinks the list too, and this
+     used to scroll the page by that much as well — so the list being worked
+     in slid away under the thumb (+168px after the second seat on a phone).
+     Compensate when a drag starts or ends (the case above), or when the list
+     is wholly above the screen and the host is looking at the tables; never
+     when the list is beside the tables (wide screens), where nothing moves. */
   useLayoutEffect(() => {
     const el = waitingRef.current;
-    const h  = el ? el.getBoundingClientRect().height + parseFloat(getComputedStyle(el).marginBottom || 0) : 0;
-    const delta = h - waitingHeight.current;
-    waitingHeight.current = h;
+    const prev = waitingGeom.current;
+    let next = { h: 0, stacked: prev.stacked, above: prev.above };
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const tr = tablesRef.current?.getBoundingClientRect();
+      next = {
+        h: r.height + parseFloat(getComputedStyle(el).marginBottom || 0),
+        stacked: !tr || r.bottom <= tr.top + 1,
+        above: r.bottom <= 0,
+      };
+    }
+    waitingGeom.current = next;
+    const dragChanged = lastActive.current !== activeId;
+    lastActive.current = activeId;
+    const delta = next.h - prev.h;
     if (!delta || window.scrollY <= 0) return;
+    if (!(el ? next.stacked : prev.stacked)) return;
+    if (!dragChanged && !(prev.above || next.above)) return;
     window.scrollBy(0, delta);
   }, [activeId, unassigned.length]);
 
@@ -699,7 +775,8 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   const seatFromList = useCallback((g, tableId, el) => {
     refocusAfterRemoval(el, waitingRef.current, "select[data-seat-select]", tablesRef.current);
     assignGuest(g.id, tableId);
-  }, [assignGuest]);
+    showToast(`${g.name || "האורח"} שובצ/ה ב${tableLabel(tablesShown.find(t => t.id === tableId))}`);
+  }, [assignGuest, showToast, tablesShown]);
 
   // Two columns only when there is a board to put beside the list.
   const sideBySide = wide && ev.tables.length > 0 && activeGuests.length > 0;
@@ -1075,8 +1152,9 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                       hasViolation={violatedTables.has(t.name)}
                       runKey={runKey}
                       tables={tablesShown}
-                      unassigned={unassigned}
-                      seatsByTable={seatsByTable}
+                      anyWaiting={unassigned.length > 0}
+                      getWaiting={getWaiting}
+                      getSeats={getSeats}
                       lockedGuests={lockedGuestsSet}
                       activeId={activeId}
                       draggedSeats={activeGuest?.count || 1}
@@ -1086,7 +1164,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                       onClearTable={clearTable}
                       onToggleTableLock={toggleTableLock}
                       onToggleGuestLock={toggleGuestLock}
-                      onAssign={assignGuest}
+                      onAssign={assignFromCard}
                     />
                   ))}
                 </div>
