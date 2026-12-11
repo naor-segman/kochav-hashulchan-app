@@ -33,3 +33,9 @@
 @media (max-width: 480px) {
   .companionsGrid { grid-template-columns: 1fr; }
 }
+
+/* "Enter = add" is about a keyboard key; a touch screen's keyboard labels its
+   own action key (enterkeyhint), so the sentence is not shown there (M-23). */
+@media (pointer: coarse) {
+  .enterHint { display: none; }
+}

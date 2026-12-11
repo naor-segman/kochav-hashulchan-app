@@ -117,12 +117,39 @@ async function editKeepsPlace(p, kind) {
   ok(g.name === open1.value + ' ב', 'the edit is in localStorage', g.name);
 }
 
+// ── 2. The add form on a phone keyboard (G-18 / M-23) ───────────────────────
+async function addFormKeyboard(p, kind) {
+  console.log(`[${kind}] the add form and the keyboard`);
+  const r = await p.evaluate(() => {
+    const card = document.querySelector('[data-tour="guests.form"]');
+    const hint = [...card.querySelectorAll('span')].find(s => /^Enter /.test(s.textContent));
+    const ins = [...card.querySelectorAll('input')].filter(i => i.type !== 'hidden' && i.offsetParent);
+    return {
+      hintShown: !!hint && getComputedStyle(hint).display !== 'none',
+      withHint: ins.filter(i => i.getAttribute('enterkeyhint')).length, inputs: ins.length,
+      countMode: card.querySelector('input[type=number][max="50"]')?.getAttribute('inputmode'),
+    };
+  });
+  ok(kind === 'phone' ? !r.hintShown : r.hintShown, kind === 'phone' ? 'no "Enter" sentence on a touch screen' : 'the "Enter" hint is there with a keyboard');
+  ok(r.withHint === r.inputs, 'every field tells the keyboard what its action key does', `${r.withHint} of ${r.inputs}`);
+  ok(r.countMode === 'numeric', 'the seat count asks for the number pad');
+  const before = (await stored(p)).guests.length;
+  await p.locator('[data-tour="guests.form"] input[placeholder="שם ושם משפחה"]').fill('אבי פרץ');
+  const phone = p.locator('[data-tour="guests.form"] input[placeholder="052-1234567"]');
+  await phone.fill('0521234567');
+  await phone.press('Enter');
+  await sleep(500);
+  const after = (await stored(p)).guests;
+  ok(after.length === before + 1 && after.at(-1).name === 'אבי פרץ', 'Enter in the phone field adds the guest', `${before} → ${after.length}`);
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
   for (const kind of ['phone', 'desk']) {
     const p = await open(browser, kind, base);
     await editKeepsPlace(p, kind);
+    await addFormKeyboard(p, kind);
     ok(p._errs.length === 0, `[${kind}] no page errors`, p._errs.join(' | '));
     await p.context().close();
   }

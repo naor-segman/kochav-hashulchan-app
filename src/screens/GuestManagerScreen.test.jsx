@@ -434,3 +434,37 @@ describe("GuestManagerScreen — editing keeps your place in the list (192)", ()
     expect(addName.value).toBe("דנה בהקלדה");
   });
 });
+
+/* 192 — G-18 / M-23. "return" added a guest only from the name field: in the
+ * phone or a companion's field it did nothing, the phone keyboard was given no
+ * hint, and the seat count opened the full keyboard on iOS. */
+describe("GuestManagerScreen — the keyboard's action key adds from every field (192)", () => {
+  it("Enter in the phone field adds the guest", () => {
+    const { applyLast } = renderGuests({ guests: [] });
+    fireEvent.change(screen.getByPlaceholderText("שם ושם משפחה"), { target: { value: "אבי פרץ" } });
+    const phone = screen.getByPlaceholderText("052-1234567");
+    fireEvent.change(phone, { target: { value: "0521234567" } });
+    fireEvent.keyDown(phone, { key: "Enter" });
+    expect(applyLast().guests.map(g => g.name)).toEqual(["אבי פרץ"]);
+  });
+
+  it("Enter in a companion's field adds the guest with that companion", () => {
+    const { applyLast } = renderGuests({ guests: [] });
+    fireEvent.change(screen.getByPlaceholderText("שם ושם משפחה"), { target: { value: "רון" } });
+    fireEvent.change(document.querySelector("input[type=number][max='50']"), { target: { value: "2" } });
+    const seat = screen.getByLabelText("שם המצטרף 1");
+    fireEvent.change(seat, { target: { value: "מיכל" } });
+    fireEvent.keyDown(seat, { key: "Enter" });
+    expect(applyLast().guests[0]).toMatchObject({ name: "רון", count: 2, companions: ["מיכל"] });
+  });
+
+  it("tells the phone keyboard what its action key does, and asks for digits where digits go", () => {
+    renderGuests({ guests: [] });
+    const add = screen.getByPlaceholderText("שם ושם משפחה");
+    expect(add.getAttribute("enterkeyhint")).toBe("next");
+    expect(screen.getByPlaceholderText("052-1234567").getAttribute("enterkeyhint")).toBe("next");
+    const count = document.querySelector("input[type=number][max='50']");
+    expect(count.getAttribute("inputmode")).toBe("numeric");
+    expect(screen.getByPlaceholderText("0").getAttribute("inputmode")).toBe("numeric");
+  });
+});

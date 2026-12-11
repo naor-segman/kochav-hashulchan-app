@@ -132,6 +132,18 @@ export default function GuestForm({
     setTimeout(() => innerNameRef.current && innerNameRef.current.focus(), 50);
   };
 
+  /* The keyboard's action key saves from ANY field (G-18): it used to work in
+     the name field only, so "return" after typing the phone or a companion's
+     name did nothing and the host had to reach for the button. The phone
+     keyboard is told what that key does (enterkeyhint): in the add form it
+     adds this guest and starts the next one, in the edit form it saves. */
+  const enterSaves = (e) => {
+    if (e.key !== "Enter" || e.nativeEvent?.isComposing) return;
+    e.preventDefault();
+    save();
+  };
+  const enterKeyHint = editing ? "done" : "next";
+
   return (
     <div
       onKeyDown={editing ? (e => {
@@ -185,7 +197,8 @@ export default function GuestForm({
                 aria-invalid={errors.group ? true : undefined}
                 aria-describedby={errors.group ? `${mode}-err-group` : undefined}
                 onChange={e => { setCustomGroupInput(e.target.value); setErrors(x => (x.group ? { ...x, group: null } : x)); }}
-                onKeyDown={e => { if (e.key === "Enter") save(); }}
+                enterKeyHint={enterKeyHint}
+                onKeyDown={enterSaves}
               />
               {errors.group && <p id={`${mode}-err-group`} role="alert" className={base.fieldError}>{errors.group}</p>}
               <span className={styles.customGroupHint}>
@@ -207,8 +220,9 @@ export default function GuestForm({
             placeholder="שם ושם משפחה"
             aria-invalid={errors.name ? true : undefined}
             aria-describedby={errors.name ? `${mode}-err-name` : undefined}
+            enterKeyHint={enterKeyHint}
             onChange={e => setF("name", e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") save(); }}
+            onKeyDown={enterSaves}
           />
           {errors.name && <p id={`${mode}-err-name`} role="alert" className={base.fieldError}>{errors.name}</p>}
         </Field>
@@ -216,10 +230,12 @@ export default function GuestForm({
           {/* As the RSVP form asks for it: a phone keyboard, written LTR. */}
           <input className={base.input} value={form.phone} placeholder="052-1234567"
             type="tel" inputMode="tel" dir="ltr" autoComplete="off"
+            enterKeyHint={enterKeyHint} onKeyDown={enterSaves}
             onChange={e => setF("phone", e.target.value)} />
         </Field>
         <Field label="כמה כיסאות לשמור" hint="האורח עצמו + כל מי שמגיע איתו">
           <input className={base.input} type="number" min="1" max="50"
+            inputMode="numeric" enterKeyHint={enterKeyHint} onKeyDown={enterSaves}
             value={countText ?? (form.count || 1)}
             onChange={e => {
               // What is shown is what will be saved (review 6.10: "99" and
@@ -267,6 +283,8 @@ export default function GuestForm({
                 aria-label={`שם המצטרף ${i + 1}`}
                 aria-invalid={errors.companions && !String(val || "").trim() ? true : undefined}
                 aria-describedby={errors.companions ? `${mode}-err-companions` : undefined}
+                enterKeyHint={enterKeyHint}
+                onKeyDown={enterSaves}
                 /* One name at a time: setCompanionAt keeps every other
                    position exactly as it was. */
                 onChange={e => setF("companions", setCompanionAt(form.companions, i, e.target.value))}
@@ -286,6 +304,8 @@ export default function GuestForm({
             className={base.input}
             value={form.notes}
             placeholder="נגישות, אלרגיה, בקשה מיוחדת..."
+            enterKeyHint={enterKeyHint}
+            onKeyDown={enterSaves}
             onChange={e => setF("notes", e.target.value)}
           />
         </Field>
@@ -295,6 +315,9 @@ export default function GuestForm({
             type="number"
             min="0"
             step="50"
+            inputMode="numeric"
+            enterKeyHint={enterKeyHint}
+            onKeyDown={enterSaves}
             value={form.estGift}
             placeholder="0"
             onChange={e => setF("estGift", e.target.value)}
@@ -338,7 +361,9 @@ export default function GuestForm({
           {editing ? "שמרו שינויים" : "+ הוסיפו אורח"}
         </button>
         {editing && <button type="button" className={base.btnSecondary} onClick={onCancel}>ביטול</button>}
-        {!editing && <span className={base.fieldHint}>Enter בשדה השם = הוספה ומעבר לאורח הבא</span>}
+        {/* A keyboard's key, named for a keyboard — so not on a phone (M-23),
+            where the action key already says what it does. */}
+        {!editing && <span className={[base.fieldHint, styles.enterHint].join(" ")}>Enter בכל שדה = הוספה ומעבר לאורח הבא</span>}
       </div>
     </div>
   );
