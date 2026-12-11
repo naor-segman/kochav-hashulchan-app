@@ -336,6 +336,50 @@ try {
     await at("landmark palette 'חופה'", p.getByRole("button", { name: "חופה", exact: true }));
     await ctx.close();
   });
+  // ── T-09 / T-15 / AV-05 / T-02 in a real browser ─────────────────────────
+  if (want("sheet")) for (const view of ["iphone", "desk"]) await section(`[${view}] sheet`, async () => {
+    const { ctx, p } = await open(b, base, view);
+    const t5 = p.getByRole("button", { name: /^שולחן 5, / });
+    if (view === "desk") { await t5.focus(); await p.keyboard.press("Enter"); } else await t5.tap();
+    await p.waitForTimeout(300);
+    const sheet = p.locator("dialog[open]");
+    // T-15: the seats are a numeric field a phone does not zoom into.
+    const seats = sheet.getByRole("spinbutton", { name: "מקומות לשולחן" });
+    const sf = await seats.evaluate(el => ({ mode: el.inputMode, font: parseFloat(getComputedStyle(el).fontSize) }));
+    check(`[${view}] sheet: seats are a numeric field (≥16px on touch)`, sf.mode === "numeric" && (view === "desk" || sf.font >= 16), sf);
+    await seats.fill("24"); await seats.press("Enter"); await p.waitForTimeout(500);
+    check(`[${view}] sheet: typed seats are saved`, (await stored(p)).tables.find(t => t.name === "שולחן 5").capacity === 24, {});
+    // T-09: a taken name — the first tap on "סיימתי" lands, the sheet stays
+    // with the reason, nothing is thrown away.
+    const name = sheet.getByLabel("שם השולחן");
+    await name.fill("שולחן 6");
+    const done = sheet.getByRole("button", { name: "סיימתי" });
+    await done.scrollIntoViewIfNeeded();
+    const y0 = (await done.boundingBox()).y;
+    if (view === "desk") await done.click(); else await done.tap();
+    await p.waitForTimeout(300);
+    const y1 = await done.evaluate(el => el.getBoundingClientRect().y).catch(() => null);
+    const alert = await sheet.getByRole("alert").textContent().catch(() => null);
+    check(`[${view}] sheet: a taken name keeps the sheet open with the reason, and 'סיימתי' did not move`,
+      (await p.locator("dialog[open]").count()) === 1 && /כבר יש שולחן/.test(alert || "") && y1 !== null && Math.abs(y1 - y0) < 1, { y: [y0, y1], alert });
+    await name.fill("הורי החתן");
+    if (view === "desk") await done.click(); else await done.tap();
+    await p.waitForTimeout(500);
+    check(`[${view}] sheet: fixed, it closes and saves`, (await p.locator("dialog[open]").count()) === 0
+      && (await stored(p)).tables.some(t => t.name === "הורי החתן"), {});
+    if (view === "desk") {
+      const f = await p.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.tagName);
+      check(`[desk] sheet: focus returns to the table that opened it`, /^הורי החתן, /.test(f || ""), { focus: f });
+    }
+    await ctx.close();
+    // T-02: 99999 guests is refused.
+    const e2 = await open(b, base, view, { path: "/events/e2/tables" });
+    await e2.p.getByLabel(/כמה אורחים בערך/).fill("99999");
+    const dis = await e2.p.getByRole("button", { name: /בנו לי את האולם/ }).isDisabled();
+    const err = await e2.p.getByRole("alert").textContent().catch(() => null);
+    check(`[${view}] quick build: 99999 is refused with a reason`, dis && err === "מספר שלם בין 1 ל-2000", { dis, err });
+    await e2.ctx.close();
+  });
 } finally {
   await b.close();
   await stop();
