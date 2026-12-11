@@ -128,3 +128,16 @@ body {
     font-size: var(--font-size-base);
   }
 }
+
+/* A window open over the page (a native <dialog>, opened with showModal):
+   the page behind does not scroll. Owner 11.12, editing a table from the hall
+   map on an iPhone: a swipe on the sheet scrolled the map behind it, and the
+   repainting made the sheet stutter. iOS lets a modal dialog's page scroll
+   unless it is locked. Touch screens only — on a computer, hiding the
+   scrollbar would shift the page sideways (reset.css keeps it on purpose). */
+@media (pointer: coarse) {
+  html:has(dialog[open]),
+  html:has(dialog[open]) body {
+    overflow: hidden;
+  }
+}

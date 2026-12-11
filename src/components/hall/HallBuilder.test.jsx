@@ -177,6 +177,17 @@ describe("the hall drawn as the venue's map (158)", () => {
     expect(room.querySelector("img")).toBeNull();
   });
 
+  // Seats, not rows: a family of 3 is 3 of the table's chairs (the count is
+  // kept per table once per change since 11.12 — this pins what it counts).
+  it("each table on the map counts seats, not rows", () => {
+    mount({ tables, floorPlan,
+      guests: [{ id: "a", name: "משפחת כהן", count: 3, rsvp: "confirmed", side: "bride" }, { id: "b", name: "דנה", count: 1, rsvp: "confirmed", side: "bride" }],
+      seating: { a: "t1", b: "t1" } });
+    const room = screen.getByRole("group", { name: "מפת האולם" });
+    expect(within(room).getByRole("button", { name: /^שולחן 7, 4 מתוך 12/ })).toBeTruthy();
+    expect(within(room).getByRole("button", { name: /^רזרבה 2, רזרבה, 0 מתוך 10/ })).toBeTruthy();
+  });
+
   it("a table on the map opens its sheet like any other", () => {
     mount({ tables, floorPlan });
     fireEvent.click(within(screen.getByRole("group", { name: "מפת האולם" })).getAllByRole("button", { name: /מתוך/ })[1]);

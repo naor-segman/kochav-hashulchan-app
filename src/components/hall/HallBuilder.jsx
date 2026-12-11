@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import MapTable from "../floorplan/MapTable.jsx";
 import Icon from "../ui/Icon.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
@@ -39,7 +39,19 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
 
   const tables  = ev.tables || [];
   const lockedTables = ev.lockedTables || [];
-  const seatedAt = (tid) => (ev.guests || []).reduce((n, g) => n + (ev.seating?.[g.id] === tid ? (g.count || 1) : 0), 0);
+  // Seats taken per table, counted ONCE per change of the guests or the
+  // seating. It was a scan of every guest for every table, several times per
+  // render — 150 tables × 600 guests on each tap of "+" in the table sheet,
+  // which stuttered on a phone (owner 11.12, measured: ~170ms a tap at 4× CPU).
+  const seatedMap = useMemo(() => {
+    const m = new Map();
+    for (const g of ev.guests || []) {
+      const tid = ev.seating?.[g.id];
+      if (tid) m.set(tid, (m.get(tid) || 0) + (g.count || 1));
+    }
+    return m;
+  }, [ev.guests, ev.seating]);
+  const seatedAt = useCallback((tid) => seatedMap.get(tid) || 0, [seatedMap]);
   const capacity = tables.reduce((s, t) => s + (t.capacity || 0), 0);
 
   const add = (kind, n = 1) => {

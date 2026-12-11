@@ -496,12 +496,19 @@ export function computeViolations(guests, tables, constraints, seating) {
     }
   });
 
+  // Chairs, not rows: a declined guest still listed at the table holds no
+  // chair. Counting them here said "חריגה" while the venue export, which
+  // skips them, printed the same table as fitting (RG10c).
+  // Counted in one pass over the guests, not one pass per table: this runs on
+  // every edit, and 150 tables × 600 guests made the table sheet stutter on a
+  // phone (11.12).
+  const chairsAt = new Map();
+  for (const g of guests) {
+    const tid = seating[g.id];
+    if (tid && g.rsvp !== "declined") chairsAt.set(tid, (chairsAt.get(tid) || 0) + (g.count || 1));
+  }
   tables.forEach(t => {
-    // Chairs, not rows: a declined guest still listed at the table holds no
-    // chair. Counting them here said "חריגה" while the venue export, which
-    // skips them, printed the same table as fitting (RG10c).
-    const seated = guests.filter(g => seating[g.id] === t.id && g.rsvp !== "declined");
-    const count  = seated.reduce((s, g) => s + (g.count || 1), 0);
+    const count  = chairsAt.get(t.id) || 0;
     if (count > t.capacity)
       violations.push({ type:"capacity",
         text: t.name + ": " + count + " מושבים על " + t.capacity + " מקומות (חריגה של " + (count - t.capacity) + ")" });
