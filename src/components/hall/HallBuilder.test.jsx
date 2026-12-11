@@ -188,6 +188,33 @@ describe("the hall drawn as the venue's map (158)", () => {
     expect(within(room).getByRole("button", { name: /^רזרבה 2, רזרבה, 0 מתוך 10/ })).toBeTruthy();
   });
 
+  // 189 (owner 11.12): "אם הם לוחצים על איזור לבן ריק על המפה, זה יקפיץ להם
+  // את המפה כ'יחידה אחת'… ואז ללחוץ איקס כדי לחזור לעריכה".
+  it("a tap on an empty spot of the room opens the whole hall; ✕ goes back", () => {
+    mount({ tables, floorPlan });
+    fireEvent.click(screen.getByRole("group", { name: "מפת האולם" }));
+    const whole = screen.getByRole("dialog", { name: "האולם כולו" });
+    expect(within(whole).getAllByRole("button", { name: /מתוך/ }).length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(within(whole).getByRole("button", { name: "סגירה וחזרה לעריכה" }));
+    expect(screen.queryByRole("dialog", { name: "האולם כולו" })).toBeNull();
+  });
+
+  it("a tap on a table or a fixture does NOT open the whole hall — it opens that table", () => {
+    mount({ tables, floorPlan });
+    fireEvent.click(within(screen.getByRole("group", { name: "מפת האולם" })).getByRole("button", { name: /^שולחן 7,/ }));
+    expect(screen.queryByRole("dialog", { name: "האולם כולו" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "שולחן 7" })).toBeTruthy();
+  });
+
+  it("from the whole hall, a table tapped goes back to editing it; the link opens it too", () => {
+    mount({ tables, floorPlan });
+    fireEvent.click(screen.getByRole("button", { name: "לראות את כל האולם" }));
+    const whole = screen.getByRole("dialog", { name: "האולם כולו" });
+    fireEvent.click(within(whole).getByRole("button", { name: /^רזרבה 2,/ }));
+    expect(screen.queryByRole("dialog", { name: "האולם כולו" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "רזרבה 2" })).toBeTruthy();
+  });
+
   it("a table on the map opens its sheet like any other", () => {
     mount({ tables, floorPlan });
     fireEvent.click(within(screen.getByRole("group", { name: "מפת האולם" })).getAllByRole("button", { name: /מתוך/ })[1]);

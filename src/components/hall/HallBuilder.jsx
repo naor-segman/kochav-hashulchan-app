@@ -159,7 +159,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           <HallDetect ev={ev} patchEvent={patchEvent} showToast={showToast} />
         </div>
         {tables.length === 0 && <p className={styles.emptyHall}>האולם ריק — הוסיפו שולחנות מהמגש למטה.</p>}
-        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} onOpenFixture={setOpenFixtureId} /> : (
+        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} onOpenFixture={setOpenFixtureId} canExpand /> : (
         <div className={styles.floor}>
           {tables.map((t, i) => (
             <button key={t.id} type="button" className={styles.table}
