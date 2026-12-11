@@ -60,7 +60,8 @@ async function png(b) {
 let fails = 0;
 const check = (name, ok, detail) => { if (!ok) fails++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ${JSON.stringify(detail)}`); };
 
-const VIEWS = { iphone: () => ({ ...devices["iPhone 13"] }), desk: () => ({ viewport: { width: 1440, height: 900 } }) };
+const VIEWS = { iphone: () => ({ ...devices["iPhone 13"] }), desk: () => ({ viewport: { width: 1440, height: 900 } }),
+  "iphone-landscape": () => ({ ...devices["iPhone 13 landscape"] }) };
 
 async function open(b, base, view, { path = "/events/e1/tables", mutate } = {}) {
   const ctx = await b.newContext({ ...VIEWS[view](), locale: "he-IL" });
@@ -279,6 +280,29 @@ try {
     check(`[${view}] fixture: a tap on 'בר' opens the bar, not a table`, dlg === "בר", { dialog: dlg });
     await ctx.close();
   });
+  // ── T-13 / M-17: a landmark's ✕ on the sketch, even under a table ───────
+  if (want("marker")) {
+    const image = await png(b);
+    for (const view of ["iphone", "iphone-landscape", "desk"]) await section(`[${view}] marker`, async () => {
+      const { ctx, p } = await open(b, base, view);
+      await tab(p, "סקיצת אולם");
+      await p.locator('input[type=file][accept="image/*"]').first().setInputFiles({ name: "hall.png", mimeType: "image/png", buffer: image });
+      await p.waitForTimeout(1200);
+      const x = p.getByRole("button", { name: "הסירו בר" });
+      await x.scrollIntoViewIfNeeded();
+      if (view === "desk") { await p.getByRole("group", { name: "בר — הזיזו עם החצים" }).hover(); await p.waitForTimeout(400); }
+      const vis = await x.evaluate(el => getComputedStyle(el).opacity);
+      const hb = await hitBox(x);
+      check(`[${view}] marker: 'הסירו בר' is visible and its centre is its own`, vis === "1" && hb.centre, { opacity: vis, hb });
+      if (view !== "desk") check(`[${view}] marker: 'הסירו בר' hit ≥44`, hb.w >= 44 && hb.h >= 44, hb);
+      await x.click();
+      await p.waitForTimeout(600);
+      const left = (await stored(p)).floorPlan.elements.map(e => e.label);
+      check(`[${view}] marker: the tap removes the bar`, !left.includes("בר"), left);
+      check(`[${view}] marker: page does not scroll sideways`, (await sideways(p)) === 0, {});
+      await ctx.close();
+    });
+  }
 } finally {
   await b.close();
   await stop();

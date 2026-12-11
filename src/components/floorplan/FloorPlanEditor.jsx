@@ -242,12 +242,32 @@ function VenueMarker({ element, containerRef, onMove, onRemove }) {
     window.addEventListener("touchcancel", end);
   };
 
+  // The keyboard moves it too (192 AV-17): a marker was a div that only a
+  // pointer could drag. Focused, the arrows nudge it — a step of 1% of the
+  // sketch, 5% with Shift — and Delete takes it off.
+  const onKey = (e) => {
+    const step = e.shiftKey ? 0.05 : 0.01;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (d) {
+      e.preventDefault();
+      const c = (v) => Math.min(0.96, Math.max(0.04, Math.round(v * 1000) / 1000));
+      onMove(c(element.x + d[0]), c(element.y + d[1]));
+    } else if ((e.key === "Delete" || e.key === "Backspace") && e.target === e.currentTarget) {
+      e.preventDefault();
+      onRemove();
+    }
+  };
+
   return (
     <div
       className={styles.venueMarker}
       style={{ left: element.x * 100 + "%", top: element.y * 100 + "%" }}
       onClick={e => e.stopPropagation()}
       onPointerDown={startDrag}
+      onKeyDown={onKey}
+      tabIndex={0}
+      role="group"
+      aria-label={meta.label + " — הזיזו עם החצים"}
       title={meta.label + " — גררו כדי להזיז"}
     >
       <span className={styles.venueIcon} aria-hidden="true"><Icon name={meta.icon} size={18} /></span>

@@ -51,3 +51,17 @@ describe("no cloud, no AI button (192 T-17)", () => {
     expect(screen.queryByText(/Anthropic/)).toBeNull();
   });
 });
+
+describe("a landmark on the sketch answers the keyboard (192 AV-17)", () => {
+  it("is focusable; the arrows move it, Shift moves it further, Delete removes it", () => {
+    const { state } = mount({ floorPlan: { image: IMG, tablePositions: {}, elements: [{ id: "f1", kind: "stage", x: 0.5, y: 0.5 }] } });
+    const m = screen.getByRole("group", { name: "במה — הזיזו עם החצים" });
+    expect(m.tabIndex).toBe(0);
+    fireEvent.keyDown(m, { key: "ArrowRight" });
+    expect(state().floorPlan.elements[0]).toMatchObject({ x: 0.51, y: 0.5 });
+    fireEvent.keyDown(m, { key: "ArrowUp", shiftKey: true });
+    expect(state().floorPlan.elements[0]).toMatchObject({ x: 0.51, y: 0.45 });
+    fireEvent.keyDown(m, { key: "Delete" });
+    expect(state().floorPlan.elements).toEqual([]);
+  });
+});
