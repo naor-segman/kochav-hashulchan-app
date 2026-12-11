@@ -44,6 +44,12 @@ import styles from "./FloorPlanEditor.module.css";
 // the Edge Function is not deployed the catch below says so in words. A feature
 // that fails loudly is better than one that silently does not exist.
 const ENABLE_AI_DETECT = true;
+// …and only where it can run. Shown disabled with the reason in a `title`
+// (which a phone never shows), under a note about sending the image to
+// Anthropic, it promised a feature a device without the cloud cannot have —
+// the hall's own map upload (HallDetect) already renders nothing there
+// (192 T-17).
+const SHOW_AI_DETECT = ENABLE_AI_DETECT && isSupabaseConfigured;
 
 // ── Image helpers ────────────────────────────────────────────────────────────
 
@@ -629,12 +635,11 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
           <Icon name="question" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 4 }} />
           סיור
         </button>
-        {ENABLE_AI_DETECT && (
+        {SHOW_AI_DETECT && (
           <button
             className={styles.toolBtnPrimary}
             onClick={handleDetect}
-            disabled={detecting || !isSupabaseConfigured}
-            title={!isSupabaseConfigured ? "זיהוי אוטומטי דורש חיבור לענן" : undefined}
+            disabled={detecting}
           >
             {detecting ? "מזהה..." : <><Icon name="sparkle" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 4 }} />זיהוי שולחנות אוטומטי</>}
           </button>
@@ -651,7 +656,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
           detect-floor-plan function). Same facts as PrivacyScreen §2 and §6 —
           sent for analysis, not kept by us (audit 3.10, C24). A plain <a> in a
           new tab, so the editor's state survives the click. */}
-      {ENABLE_AI_DETECT && (
+      {SHOW_AI_DETECT && (
         <p className={styles.detectNote}>
           בזיהוי האוטומטי התמונה נשלחת לניתוח בשירות AI חיצוני (Anthropic) ולא נשמרת אצלנו.{" "}
           <a href="/privacy" target="_blank" rel="noopener noreferrer">מדיניות הפרטיות</a>
@@ -659,7 +664,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       )}
 
       {/* Detection result */}
-      {ENABLE_AI_DETECT && detResult && (
+      {SHOW_AI_DETECT && detResult && (
         <div className={styles.detectionCard}>
           <div className={styles.detTitle}><Icon name="sparkle" size={16} style={{ verticalAlign: "middle", marginInlineEnd: 4 }} />זוהו {detResult.totalDetected} שולחנות בסקיצה</div>
           {detResult.note && <p className={styles.detNote}>{detResult.note}</p>}

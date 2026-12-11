@@ -3,6 +3,8 @@ import { describe, it, expect, vi } from "vitest";
 import { useState } from "react";
 import { render, screen, fireEvent, within } from "../../test/dom.js";
 
+// A build with no cloud (dist-local), whatever the environment says.
+vi.mock("../../lib/supabase.js", () => ({ supabase: null, isSupabaseConfigured: false }));
 vi.mock("../../hooks/usePlan.js", () => ({ usePlan: () => ({ plan: "free", limits: {} }) }));
 vi.mock("../../hooks/useAuth.js", () => ({
   useAuth: () => ({ user: { id: "u1" }, loading: false }),
@@ -38,5 +40,14 @@ describe("a fixture of a kind the list does not know (192 T-10)", () => {
     expect(screen.getByText("אחר")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "הסירו פסנתר" }));
     expect(state().floorPlan.elements.map(e => e.id)).toEqual(["f1", "f3"]);
+  });
+});
+
+describe("no cloud, no AI button (192 T-17)", () => {
+  it("the sketch toolbar has no disabled 'זיהוי' and no note about Anthropic", () => {
+    mount({ floorPlan: { image: IMG, tablePositions: {} } });
+    expect(screen.getByRole("button", { name: /סדרו את השולחנות/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /זיהוי שולחנות אוטומטי/ })).toBeNull();
+    expect(screen.queryByText(/Anthropic/)).toBeNull();
   });
 });
