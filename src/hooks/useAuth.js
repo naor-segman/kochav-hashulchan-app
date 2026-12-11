@@ -263,6 +263,11 @@ export function AuthProvider({ children }) {
       // no session — while the session is still in storage, to be refreshed
       // when the network returns. That is not a sign-out; keep the user.
       if (event === "INITIAL_SESSION" && !session && storedSessionUser()) return;
+      // …and none after a reload while the session is lost: the account kept
+      // on screen (restored from the lost record above) is not a sign-out.
+      // Without this the handler set the user to null right after getSession()
+      // had restored it (resync check round 3).
+      if (event === "INITIAL_SESSION" && !session && readLostRecord()?.id) return;
 
       prevUserIdRef.current = session?.user?.id ?? null;
       setUser(session?.user ?? null);

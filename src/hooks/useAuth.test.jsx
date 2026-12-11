@@ -324,6 +324,9 @@ describe("useAuth — signing out, and a session that ends on its own (11.12)", 
     sessionResult = null;                     // reload: no session any more
     render(<AuthProvider><PausedProbe /></AuthProvider>);
     await waitFor(() => expect(text()).toBe("u1"));
+    // supabase-js then reports INITIAL_SESSION with no session — not a sign-out.
+    act(() => { authCallback("INITIAL_SESSION", null); });
+    expect(text()).toBe("u1");
     expect(screen.getByTestId("paused").textContent).toBe("paused");
     act(() => { screen.getByText("hide").click(); });
     expect(lost()).toBe("ok");
