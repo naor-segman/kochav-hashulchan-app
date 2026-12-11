@@ -104,4 +104,18 @@ describe("tours — the texts keep up with the screens", () => {
   it("the duplicates card has its step", () => {
     expect(step("guests", "guests.dups")).toBeTruthy();
   });
+
+  // 192: what the guests screen does since the phone round, said where the
+  // tour and the help page explain it.
+  it("guests: search by phone, the folded filters, bulk actions, edit under the row, people counted", () => {
+    const filter = step("guests", "guests.filter").text;
+    for (const word of ["טלפון", "סינון ומיון", "ממיינים", "מחיקה"]) expect(filter).toContain(word);
+    expect(step("guests", "guests.list").text).toContain("מתחת לשורה");
+    expect(step("guests", "guests.counts").text).toContain("כל מי שמצטרף נספר");
+    expect(step("guests", "guests.form").text).toContain("Enter בכל שדה");
+    expect(step("guests", "guests.ways").text).toContain("מי שכבר ברשימה לא נוסף שוב");
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain("מי שכבר ברשימה לא נוסף שוב");
+    expect(help).toContain("עם השולחן של כל אורח");
+  });
 });
