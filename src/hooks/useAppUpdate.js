@@ -127,6 +127,9 @@ export function useAppUpdate() {
 
   useEffect(() => {
     const onChunkFail = (e) => {
+      // Offline, a reload cannot fetch anything new — it only throws away the
+      // page; the caller says what happened instead (192, PWA-05).
+      if (navigator.onLine === false) return;
       // Not every lazy chunk is a screen: analytics, the Excel export and the
       // door's QR decoder load the same way, at any moment. A failure there
       // reloaded a guest's half-typed form and a focused field away (fourth

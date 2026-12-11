@@ -7,7 +7,7 @@ import { GROUP_OPTIONS, BUSINESS_GROUP_OPTIONS, MEAL_OPTIONS, MEAL_DEFAULT, GROU
 import { getSideLabel, getSideLabels, guestCompanionNames } from "../utils/eventHelpers.js";
 import { readGuestSheet, sheetRowsFromBuffer, templateSheetRows, templateHelpRows, matchGroup, TEMPLATE_COLS } from "../utils/guestSheetImport.js";
 import { uid } from "../utils/uid.js";
-import { guestListSheetRows, GUEST_SHEET_COLS } from "../utils/guestListSheet.js";
+import { guestListSheetRows, guestExportFileName, GUEST_SHEET_COLS } from "../utils/guestListSheet.js";
 import { parseGuestList, countWithPhone, countSeats } from "../utils/parseGuestList.js";
 import { guestSearch } from "../utils/guestSearch.js";
 import { buildImportRows, readyImportRows } from "../utils/importReview.js";
@@ -32,6 +32,7 @@ import { useConfirm } from "../components/ui/useConfirm.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./GuestManagerScreen.module.css";
 import { requestSheetMapping } from "../utils/guestSheetAI.js";
+import { loadXlsx, xlsxLoadMessage } from "../utils/loadXlsx.js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 
 
@@ -372,8 +373,14 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       return;
     }
     setReadingSheet(true);
+    let XLSX;
+    try { XLSX = await loadXlsx(); } catch {
+      showToast(xlsxLoadMessage(), "err");
+      setReadingSheet(false);
+      if (sheetInputRef.current) sheetInputRef.current.value = "";
+      return;
+    }
     try {
-      const XLSX = await import("xlsx");
       const aoa = sheetRowsFromBuffer(await file.arrayBuffer(), XLSX);
       const ctx = { labels: getSideLabels(ev), names: { bride: ev.brideName, groom: ev.groomName } };
       let res = readGuestSheet(aoa, ctx);
@@ -414,7 +421,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     }
   };
   const downloadTemplate = async () => {
-    const XLSX = await import("xlsx");
+    let XLSX;
+    try { XLSX = await loadXlsx(); } catch { showToast(xlsxLoadMessage(), "err"); return; }
     const ws = XLSX.utils.aoa_to_sheet(templateSheetRows(getSideLabels(ev)));
     ws["!cols"] = TEMPLATE_COLS;
     const wb = XLSX.utils.book_new();
@@ -509,14 +517,19 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   // Excel is a report, not a workspace: one button that always downloads the
   // full, current guest list as a spreadsheet.
   const exportGuestsExcel = async () => {
-    const XLSX = await import("xlsx");
+    let XLSX;
+    try { XLSX = await loadXlsx(); } catch { showToast(xlsxLoadMessage(), "err"); return; }
     // Rows built in utils/guestListSheet.js — which also carries the
-    // companion names this export used to drop (89).
-    const ws = XLSX.utils.aoa_to_sheet(guestListSheetRows(ev.guests, { sideLabel, mealLabel }));
+    // companion names this export used to drop (89), and each guest's table
+    // (192, G-15: half the list was seated and the file did not say where).
+    const tableName = (id) => tableOf(id)?.name || "";
+    const ws = XLSX.utils.aoa_to_sheet(guestListSheetRows(ev.guests, { sideLabel, mealLabel, tableName }));
     ws["!cols"] = GUEST_SHEET_COLS;
     const wb = XLSX.utils.book_new();
+    // Right to left, like the template (G-15: the export opened LTR).
+    wb.Workbook = { Views: [{ RTL: true }] };
     XLSX.utils.book_append_sheet(wb, ws, "רשימת אורחים");
-    XLSX.writeFile(wb, `אורחים-${(ev.name || "אירוע").replace(/[^\p{L}\p{N} -]/gu, "")}.xlsx`);
+    XLSX.writeFile(wb, guestExportFileName(ev.name));
   };
 
   // Open WhatsApp to a specific guest with a personal invite.
