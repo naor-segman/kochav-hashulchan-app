@@ -14,6 +14,7 @@ import { RowMouseSensor, RowTouchSensor } from "../components/seating/rowSensors
 import { pointerThenOverlap } from "../components/seating/collision.js";
 import { autoRunMessage, waitingReason, waitingShortfall } from "../logic/autoRunMessage.js";
 import { autoAssign, computeViolations } from "../logic/seating.js";
+import { contradictedPairs } from "../logic/constraintConflicts.js";
 import { canSeatMore } from "../utils/featureGates.js";
 import { usePlan } from "../hooks/usePlan.js";
 import { track, EVENTS } from "../lib/analytics.js";
@@ -52,6 +53,10 @@ const MAX_UNDO = 20;
 
 // Violations listed before "הציגו את כל N" (192 SEAT-01).
 const VIOL_SHOWN = 3;
+
+// The assistant's items that restate a violation (192 M-04) — shown in the
+// violations card, with their fix, instead of a second time in the assistant.
+const VIOL_MIRRORS = ["overloaded", "together_violated", "apart_violated"];
 
 // One shared empty array, so a table with nobody at it hands the memoised card
 // the same reference every render instead of a fresh [] that defeats the memo.
@@ -155,6 +160,29 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   // be separated by a recompute; it keeps both where they are (fourth review).
   const lockBlocked = (v) => v.type === "apart" && (
     lockedTablesSet.has(v.tableIdA) || (lockedGuestsSet.has(v.guestA) && lockedGuestsSet.has(v.guestB)));
+
+  // A pair whose rules contradict each other — "together" through a chain and
+  // "apart" (192 SEAT-07). No run can keep them all, so the card must not
+  // send the host to "חשבו מחדש" for it, round and round.
+  const contra = useMemo(() => contradictedPairs(ev.constraints), [ev.constraints]);
+  const contradicted = (v) => (v.type === "together" || v.type === "apart") && contra.has(v.guestA + "|" + v.guestB);
+
+  /* One list of problems, not two (192 M-04). The assistant's critical items
+     were these same violations again ("שולחן 4 חורג מהקיבולת" under
+     "שולחן 4: 11 מושבים על 10 מקומות"), so they live in the violations card
+     now: each row carries its one-tap fix when the assistant has one, and the
+     assistant keeps the rest. */
+  const fixFor = useMemo(() => {
+    const m = new Map();
+    for (const s of suggestions) if (VIOL_MIRRORS.includes(s.type) && s.canApply) m.set(s.id, s);
+    return m;
+  }, [suggestions]);
+  const panelSuggestions = useMemo(() => suggestions.filter(s => !VIOL_MIRRORS.includes(s.type)), [suggestions]);
+  const violationFix = (v) => fixFor.get(
+    v.type === "capacity" ? "overloaded_" + v.tableId
+      : (v.type === "together" ? "together_" : "apart_") + v.guestA + "_" + v.guestB);
+  // "חשבו מחדש" can help only with what is not pinned by a lock or a contradiction.
+  const rerunHelps = violations.some(v => !lockBlocked(v) && !contradicted(v));
 
   // These three feed the memoised table cards. Recomputing them into fresh
   // arrays on every render would change every card's props on every keystroke
@@ -862,34 +890,55 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                 <span className={styles.violTitle}>
                   <Icon name="alert" /> {violations.length} {violations.length === 1 ? "הפרה" : "הפרות"} בסידור הנוכחי
                 </span>
-                <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={runAuto}>חשבו מחדש</button>
+                {rerunHelps && <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={runAuto}>חשבו מחדש</button>}
               </div>
               <p className={styles.violExplain}>
-                {violations.some(lockBlocked)
+                {violations.some(contradicted)
+                  ? "חלק מהאילוצים סותרים זה את זה, ואין סידור שמקיים את כולם — \"חשבו מחדש\" לא יפתור אותם. הסירו אחד מהם במסך האילוצים."
+                  : violations.some(lockBlocked)
                   ? "חלק מהאילוצים לא ניתנים לתיקון אוטומטי כי השולחן או האורחים נעולים — פתחו את הנעילה, או העבירו אחד מהם ידנית."
-                  : "האילוצים הבאים לא מתקיימים — ניתן לתקן אוטומטית באמצעות \"חשבו מחדש\", או להעביר אורחים ידנית."}
+                  : "האילוצים הבאים לא מתקיימים — אפשר לתקן בלחיצה על \"תקנו\" ליד ההפרה, ב\"חשבו מחדש\", או להעביר אורחים ידנית."}
+                {violations.some(contradicted) && (
+                  <> <button type="button" className={styles.violLink} onClick={() => go("constraints")}>למסך האילוצים</button></>
+                )}
               </p>
               <div className={styles.violList}>
                 {/* The first few, then a button (192 SEAT-01): on a
                     1,000-row event this card alone was 1,095px, between the
                     run button and the board. */}
-                {(violAll ? violations : violations.slice(0, VIOL_SHOWN)).map((v, i) => (
-                  <div
-                    key={i}
-                    className={[
-                      styles.violRow,
-                      v.type === "capacity" ? styles.violCap : v.type === "apart" ? styles.violApart : styles.violTog
-                    ].join(" ")}
-                  >
-                    <span className={styles.violIcon}>
-                      <Icon name={v.type === "capacity" ? "chair" : v.type === "apart" ? "apart" : "together"} size={16} />
-                    </span>
-                    <span>
-                      {v.text}
-                      {lockBlocked(v) && <> — נעול, "חשבו מחדש" לא יזיז אותם</>}
-                    </span>
-                  </div>
-                ))}
+                {(violAll ? violations : violations.slice(0, VIOL_SHOWN)).map((v, i) => {
+                  const fix = !contradicted(v) && violationFix(v);
+                  return (
+                    <div
+                      key={i}
+                      className={[
+                        styles.violRow,
+                        v.type === "capacity" ? styles.violCap : v.type === "apart" ? styles.violApart : styles.violTog
+                      ].join(" ")}
+                    >
+                      <span className={styles.violIcon}>
+                        <Icon name={v.type === "capacity" ? "chair" : v.type === "apart" ? "apart" : "together"} size={16} />
+                      </span>
+                      <span className={styles.violText}>
+                        {v.text}
+                        {contradicted(v)
+                          ? <> — סותר אילוץ אחר, אין סידור שמקיים את שניהם</>
+                          : lockBlocked(v) && <> — נעול, &quot;חשבו מחדש&quot; לא יזיז אותם</>}
+                        {fix && <span className={styles.violFixText}>{fix.recommendedAction}</span>}
+                      </span>
+                      {fix && (
+                        <button
+                          type="button"
+                          className={styles.violFixBtn}
+                          aria-label={"תקנו: " + fix.recommendedAction}
+                          onClick={() => handleApplySuggestion(fix)}
+                        >
+                          תקנו
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               {violations.length > VIOL_SHOWN && (
                 <button type="button" className={styles.violMore} aria-expanded={violAll} onClick={() => setViolAll(v => !v)}>
@@ -1029,7 +1078,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
           {/* Advice, after the work — closed until opened (192 SEAT-01). */}
           {(ev.guests.length > 0 && ev.tables.length > 0) && (
             <SuggestionsPanel
-              suggestions={suggestions}
+              suggestions={panelSuggestions}
               qualityScore={qualityScore}
               onApply={handleApplySuggestion}
             />

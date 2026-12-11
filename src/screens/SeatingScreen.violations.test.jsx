@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { useState } from "react";
+import { render, act } from "../test/dom.js";
+
+/* 192 M-04 / SEAT-07: one list of problems, each with its fix where there is
+ * one, and no "חשבו מחדש" for a pair of rules no run can keep. */
+vi.mock("../hooks/useAuth.js", () => ({
+  useAuth: () => ({ user: { id: "u1", email: "host@example.com" }, loading: false }),
+  AuthProvider: ({ children }) => children,
+}));
+const SeatingScreen = (await import("./SeatingScreen.jsx")).default;
+
+const G = (id, name, count = 1) => ({ id, name, count, side: "bride", group: "משפחה", rsvp: "confirmed" });
+const T = (id, name, capacity = 10) => ({ id, name, capacity });
+function mount(initial) {
+  const showToast = vi.fn();
+  let latest = initial;
+  const go = vi.fn();
+  function Host() {
+    const [ev, setEv] = useState(initial);
+    latest = ev;
+    return <SeatingScreen activeEvent={ev} patchEvent={fn => setEv(e => fn(e))} go={go} showToast={showToast} />;
+  }
+  render(<MemoryRouter><Host /></MemoryRouter>);
+  return { showToast, go, ev: () => latest };
+}
+const card = () => document.querySelector('[class*="violCard"]');
+const button = (re, root = document.body) => [...root.querySelectorAll("button")].find(b => re.test(b.textContent));
+
+describe("violations card carries the fix (M-04)", () => {
+  const ev = () => ({
+    id: "e1", name: "x", type: "חתונה", guests: [G("a", "משפחת כהן", 9), G("b", "מאיה לוי", 2)],
+    tables: [T("t1", "שולחן 1"), T("t2", "שולחן 2")], seating: { a: "t1", b: "t1" },
+    constraints: [], lockedGuests: [], lockedTables: [],
+  });
+
+  it("an over-full table has a 'תקנו' button that does the assistant's fix, said right", async () => {
+    const { showToast, ev: now } = mount(ev());
+    const fix = button(/^תקנו$/, card());
+    expect(fix.getAttribute("aria-label")).toMatch(/^תקנו: החזירו את מאיה לוי לרשימת הממתינים/);
+    await act(async () => { fix.click(); });
+    await act(async () => { button(/^אישור$/).click(); });
+    expect(now().seating.b).toBeUndefined();
+    expect(showToast.mock.calls.map(c => c[0])).toContain("מאיה לוי חזר/ה לרשימת הממתינים ✓");
+  });
+
+  it("the assistant does not list the same problem again", async () => {
+    mount(ev());
+    await act(async () => { button(/עוזר חכם/).click(); });
+    const panel = button(/עוזר חכם/).closest("div");
+    expect(panel.textContent).not.toMatch(/חורג מהקיבולת/);
+    expect(card().textContent).toMatch(/שולחן 1: 11 מושבים על 10 מקומות/);
+  });
+});
+
+describe("contradicting rules are named, not sent to 'חשבו מחדש' (SEAT-07)", () => {
+  it("A–B together, B–C together, A apart from C", () => {
+    const { go } = mount({
+      id: "e1", name: "x", type: "חתונה",
+      guests: [G("a", "עומר שושן"), G("b", "יעל יוסף"), G("c", "מיכל פרץ")],
+      tables: [T("t1", "שולחן 1"), T("t2", "שולחן 2")], seating: { a: "t1", b: "t1", c: "t2" },
+      constraints: [
+        { id: "c1", type: "together", guestA: "a", guestB: "b" },
+        { id: "c2", type: "together", guestA: "b", guestB: "c" },
+        { id: "c3", type: "apart", guestA: "a", guestB: "c" },
+      ], lockedGuests: [], lockedTables: [],
+    });
+    const text = card().textContent;
+    expect(text).toMatch(/יעל יוסף ומיכל פרץ צריכים לשבת יחד/);
+    expect(text).toMatch(/סותר אילוץ אחר/);
+    expect(text).toMatch(/האילוצים סותרים זה את זה/);
+    expect(text).not.toMatch(/ניתן לתקן אוטומטית/);
+    expect(button(/^חשבו מחדש$/, card())).toBeUndefined();
+    act(() => { button(/למסך האילוצים/, card()).click(); });
+    expect(go).toHaveBeenCalledWith("constraints");
+  });
+});

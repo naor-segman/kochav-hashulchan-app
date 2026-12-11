@@ -501,7 +501,8 @@ export function computeViolations(guests, tables, constraints, seating) {
       if (ta && tb && ta !== tb)
         violations.push({ type:"together",
           text: ga.name + " ו" + gb.name + " צריכים לשבת יחד, אך שובצו לשולחנות שונים (" + (tableMap[ta]?.name || "?") + " ו" + (tableMap[tb]?.name || "?") + ")",
-          tableA: tableMap[ta]?.name, tableB: tableMap[tb]?.name });
+          tableA: tableMap[ta]?.name, tableB: tableMap[tb]?.name,
+          guestA: c.guestA, guestB: c.guestB, tableIdA: ta, tableIdB: tb });
     }
     if (c.type === "apart") {
       if (ta && tb && ta === tb)
@@ -526,7 +527,8 @@ export function computeViolations(guests, tables, constraints, seating) {
     const count  = chairsAt.get(t.id) || 0;
     if (count > t.capacity)
       violations.push({ type:"capacity",
-        text: t.name + ": " + count + " מושבים על " + t.capacity + " מקומות (חריגה של " + (count - t.capacity) + ")" });
+        text: t.name + ": " + count + " מושבים על " + t.capacity + " מקומות (חריגה של " + (count - t.capacity) + ")",
+        tableId: t.id });
   });
 
   return violations;

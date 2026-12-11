@@ -15,3 +15,20 @@ describe("SuggestionsPanel", () => {
     expect(screen.queryByText("1 הפרות פחות")).toBeNull();
   });
 });
+
+describe("SuggestionsPanel — apply buttons say what they apply (192 AV-13)", () => {
+  it("each 'החילו' is named after its recommendation", () => {
+    render(<SuggestionsPanel suggestions={[
+      s({ id: "1", recommendedAction: "החליפו בין דנה לרון" }),
+      s({ id: "2", recommendedAction: "שבצו את טל לשולחן 3" }),
+    ]} onApply={() => {}} />);
+    open();
+    expect(screen.getByRole("button", { name: "החילו: החליפו בין דנה לרון" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "החילו: שבצו את טל לשולחן 3" })).toBeTruthy();
+  });
+
+  it("starts closed, however urgent its items (192 SEAT-01)", () => {
+    render(<SuggestionsPanel suggestions={[s({ severity: "critical", section: "critical" })]} onApply={() => {}} />);
+    expect(screen.getByRole("button", { name: /עוזר חכם/ }).getAttribute("aria-expanded")).toBe("false");
+  });
+});

@@ -272,6 +272,53 @@
   line-height: 1.5;
 }
 
+.violText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The fix the assistant would make, under the violation it fixes. */
+.violFixText {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.violFixBtn {
+  flex-shrink: 0;
+  align-self: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  background: var(--surface);
+  border: 1px solid var(--red-border);
+  border-radius: 0;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.violFixBtn:hover {
+  border-color: var(--red);
+}
+
+@media (pointer: coarse) {
+  .violFixBtn { min-height: 44px; min-width: 44px; }
+}
+
+.violLink {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--accent-text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .violIcon {
   flex-shrink: 0;
   font-size: var(--step-0);
