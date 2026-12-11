@@ -271,3 +271,23 @@ describe("buildImportRows — side and group from a spreadsheet", () => {
     expect(readyImportRows(rows)[0]).toMatchObject({ side: "bride", group: "צבא" });
   });
 });
+
+// Owner 11.12 — "הדודה רוחמה" listed by the mother in the shared table as
+// coming WITH someone, and again on her own in the couple's Excel.
+describe("duplicates against the people coming with a guest", () => {
+  const existing = [{ id: "g1", name: "משפחת כהן", phone: "0501111111", count: 3, companions: ["רוחמה לוי", "מיכל"] }];
+  it("a full name already listed as someone's companion is flagged; a first name alone is not", () => {
+    const rows = buildImportRows([{ name: "רוחמה לוי", phone: "" }, { name: "מיכל", phone: "" }], existing);
+    expect(rows[0].warnings).toContain("maybeListed");
+    expect(rows[1].warnings).not.toContain("maybeListed");
+    expect(rows[1].warnings).not.toContain("duplicate");
+  });
+  it("this row's companion already listed on their own is flagged", () => {
+    const rows = buildImportRows([{ name: "יוסי לוי", phone: "", count: 2, companions: ["משפחת כהן"] }], existing);
+    expect(rows[0].warnings).toContain("maybeListed");
+  });
+  it("the same main name or phone is still the plain duplicate", () => {
+    const rows = buildImportRows([{ name: "משפחת כהן", phone: "" }, { name: "אחר", phone: "050-1111111" }], existing);
+    expect(rows.map(r => r.warnings.includes("duplicate"))).toEqual([true, true]);
+  });
+});

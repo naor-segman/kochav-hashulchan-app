@@ -23,13 +23,17 @@ import { parseGuestList, normalizePhone, extraPhonesNote } from "./parseGuestLis
 
 /** The template's columns — only what a host needs to fill (owner: "רק את מה
  *  שהם צריכים באמת למלא"). Every name here is one the reader recognizes. */
-export const TEMPLATE_HEADER = ["שם מלא", "טלפון", "כמה אנשים", "צד", "קבוצה", "הערות"];
-export const TEMPLATE_COLS = [22, 15, 10, 14, 16, 24].map(wch => ({ wch }));
+// The people coming with a guest have a column of their own (owner 11.12:
+// "במקום לרשום ליד השם הראשי… בסוגריים… לעשות עוד עמודה") — named as the app
+// names them ("שמות המצטרפים", the review screen's word). "כמה אנשים" stays
+// the number that decides the seats.
+export const TEMPLATE_HEADER = ["שם מלא", "טלפון", "כמה אנשים", "שמות המצטרפים (אם ידוע)", "צד", "קבוצה", "הערות"];
+export const TEMPLATE_COLS = [22, 15, 10, 26, 14, 16, 24].map(wch => ({ wch }));
 /** The two example rows in the template. Rows equal to these are skipped on
  *  import, so a host who leaves them in does not get two fake guests. */
 export const TEMPLATE_EXAMPLES = [
-  ["ישראל ישראלי (מיכל, אורי, תמר)", "052-1234567", 4],
-  ["ציון ציוני", "054-7654321", 2],
+  ["ישראל ישראלי", "052-1234567", 4, "מיכל, אורי, תמר"],
+  ["ציון ציוני", "054-7654321", 2, ""],
 ];
 
 const MAX_SEATS = 50;
@@ -330,9 +334,10 @@ export function templateHelpRows(labels = {}, groups = []) {
   const bride = labels.bride || "צד הכלה", groom = labels.groom || "צד החתן";
   return [
     ["עמודה", "מה לכתוב"],
-    ["שם מלא", "שם האורח או המשפחה. מי שמגיע איתו — בסוגריים: ישראל ישראלי (מיכל, אורי)"],
+    ["שם מלא", "שם האורח או המשפחה — מי שמקבל את ההזמנה"],
     ["טלפון", "מספר נייד אחד. אפשר בכל צורה: 052-1234567, 0521234567, +972521234567"],
-    ["כמה אנשים", "כמה מקומות לשמור — מספר (2), או זוג / שלושה"],
+    ["כמה אנשים", "כמה מקומות לשמור, כולל האורח עצמו — מספר (2), או זוג / שלושה. זה מה שקובע את המקומות"],
+    ["שמות המצטרפים (אם ידוע)", "מי שמגיע עם האורח, מופרדים בפסיק: מיכל, אורי. לא יודעים עדיין? השאירו ריק"],
     ["צד", `אחד מהשניים: "${bride}" או "${groom}". אפשר גם בקיצור — כלה / חתן${labels.bride ? ` / ${bride.replace(/^צד /, "")} / ${groom.replace(/^צד /, "")}` : ""}`],
     ["קבוצה", "אחת מהקבוצות כאן למטה, או כל קבוצה חדשה — היא תתווסף לרשימה"],
     ["הערות", "כל מה שתרצו"],
