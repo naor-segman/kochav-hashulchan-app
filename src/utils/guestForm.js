@@ -137,6 +137,17 @@ export function moneyOrUndefined(v) {
 }
 
 /** A blank form for adding a guest. */
+/**
+ * The four RSVP states as the host sees them — the edit form's select, the
+ * filter and the bulk bar on the guests screen read this one list.
+ */
+export const RSVP_OPTIONS = [
+  { value: "pending",   label: "ממתין",   style: { color: "var(--warn)" } },
+  { value: "confirmed", label: "אישר/ה",  style: { color: "var(--green)" } },
+  { value: "maybe",     label: "אולי",    style: { color: "var(--warn)" } },
+  { value: "declined",  label: "סירב/ה",  style: { color: "var(--red)" } },
+];
+
 export function emptyGuestForm(defaultGroup, side = "bride") {
   return {
     name: "", phone: "", side, group: defaultGroup, count: 1,

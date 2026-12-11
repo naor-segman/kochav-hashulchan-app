@@ -1,0 +1,35 @@
+/* The guest form (add at the top of the screen, edit under the row). Moved
+   here from GuestManagerScreen.module.css with the form itself (192). */
+
+/* The "what the guest told you" block in edit mode — a note, not a warning:
+   nothing is wrong, these fields simply have a different owner. */
+.answersNote {
+  font-size: var(--step--1);
+  color: var(--muted);
+  line-height: 1.55;
+  margin: 0 0 12px;
+}
+
+/* Custom group inline input (shown when "אחר" is selected) */
+.customGroupRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.customGroupHint {
+  font-size: var(--step--1);
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* Companion-name inputs (multi-seat guest) */
+.companionsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+@media (max-width: 480px) {
+  .companionsGrid { grid-template-columns: 1fr; }
+}

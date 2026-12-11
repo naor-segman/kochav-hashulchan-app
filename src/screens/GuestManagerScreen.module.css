@@ -133,29 +133,6 @@
   line-height: 1.6;
 }
 
-/* The "what the guest told you" block in edit mode — a note, not a warning:
-   nothing is wrong, these fields simply have a different owner. */
-.answersNote {
-  font-size: var(--step--1);
-  color: var(--muted);
-  line-height: 1.55;
-  margin: 0 0 12px;
-}
-
-/* Custom group inline input (shown when "אחר" is selected) */
-.customGroupRow {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.customGroupHint {
-  font-size: var(--step--1);
-  color: var(--muted);
-  line-height: 1.4;
-}
-
 /* Filter bar label */
 .filterLabel {
   font-size: var(--step--1);
@@ -302,16 +279,6 @@
   transform: none;
 }
 
-/* Companion-name inputs (multi-seat guest) */
-.companionsGrid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-@media (max-width: 480px) {
-  .companionsGrid { grid-template-columns: 1fr; }
-}
-
 /* סב58. With 800 guests every keystroke in the add form repainted the whole
    list — PrePaint and Paint walk every row, on screen or not. Rows outside the
    viewport now skip layout and paint until they are scrolled near; they stay
@@ -321,4 +288,25 @@
 .gRowLazy {
   content-visibility: auto;
   contain-intrinsic-size: auto 72px;
+}
+
+/* The edit form, opened right under the guest's own row (192, G-01 / M-02).
+   It is part of the list, so it does not take the rows' lazy painting. */
+.inlineEditor {
+  margin: 0;
+}
+
+/* The row being edited was deleted elsewhere while its form was open. */
+.editGone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  font-size: var(--step--1);
+  color: var(--text);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-inline-start: 3px solid var(--warn);
 }

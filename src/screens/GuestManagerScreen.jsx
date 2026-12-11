@@ -1,5 +1,4 @@
-import { useState, useLayoutEffect, useRef, useMemo, useCallback, memo } from "react";
-import InfoTip from "../components/ui/InfoTip.jsx";
+import { useState, useLayoutEffect, useRef, useMemo, useCallback, memo, Fragment } from "react";
 import { messageSignature } from "../data/company.js";
 import { renderTemplate, whatsappLink, linkForStage } from "../data/messageSequence.js";
 import { useShareGate } from "../components/share/useShareGate.jsx";
@@ -14,16 +13,14 @@ import { buildImportRows, readyImportRows } from "../utils/importReview.js";
 import ImportReview from "../components/guests/ImportReview.jsx";
 import DuplicatesCard from "../components/guests/DuplicatesCard.jsx";
 import ContactsPicker from "../components/guests/ContactsPicker.jsx";
+import GuestForm from "../components/guests/GuestForm.jsx";
 import { hostDraftKey, clearContactsDraft } from "../utils/contactsDraft.js";
 import {
-  emptyGuestForm, guestToForm, applyGuestForm, newGuestFromForm,
-  companionsForCount, setCompanionAt, companionSlots,
-  missingCompanionSeats, COMPANION_NAME_HINT,
+  emptyGuestForm, guestToForm, applyGuestForm, newGuestFromForm, RSVP_OPTIONS,
 } from "../utils/guestForm.js";
 import { usePlan } from "../hooks/usePlan.js";
 import { canAddGuest, guestSlotsLeft } from "../utils/featureGates.js";
 import EmptyState from "../components/ui/EmptyState.jsx";
-import Field from "../components/ui/Field.jsx";
 import NextStep from "../components/ui/NextStep.jsx";
 import { buildStep, nextBuildStep, BUILD_STEP_COUNT } from "../data/eventAreas.js";
 import PageHeader from "../components/ui/PageHeader.jsx";
@@ -32,7 +29,6 @@ import SideDot from "../components/ui/SideDot.jsx";
 import StatPill from "../components/ui/StatPill.jsx";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 import base from "../styles/screenBase.module.css";
-import Divider from "../components/ui/Divider.jsx";
 import styles from "./GuestManagerScreen.module.css";
 import { requestSheetMapping } from "../utils/guestSheetAI.js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
@@ -50,7 +46,7 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, mealText, rsvpText, onWa, onEdit, onDelete }) {
   const companions = guestCompanionNames(g);
   return (
-    <div className={[base.gRow, styles.gRowLazy, isEditing ? base.gRowActive : ""].filter(Boolean).join(" ")}>
+    <div className={[base.gRow, styles.gRowLazy, isEditing ? base.gRowActive : ""].filter(Boolean).join(" ")} data-gid={g.id}>
       <SideDot side={g.side} />
       <div className={base.gInfo}>
         <span className={base.gName}>
@@ -115,6 +111,8 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, meal
             the name, so voice control still finds it. */}
         <button type="button" className={[base.btnSm, base.btnGhost].join(" ")}
           aria-label={`עריכה: ${g.name}`}
+          aria-expanded={isEditing}
+          data-act="edit"
           onClick={() => onEdit(g)}>
           עריכה
         </button>
@@ -142,7 +140,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const baseGroups   = isBusiness ? BUSINESS_GROUP_OPTIONS : GROUP_OPTIONS;
   const defaultGroup = isBusiness ? BUSINESS_GROUP_OPTIONS[0] : "משפחה קרובה";
   const EF = emptyGuestForm(defaultGroup);
-  const [form, setForm]           = useState(EF);
+  // The guest being edited — its form opens UNDER its own row (192).
   const [editId, setEditId]       = useState(null);
   // Which of the three ways to add guests is open. The chooser sits at the TOP
   // of the screen: a host who types forty names by hand and only then discovers
@@ -158,24 +156,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const [listSide, setListSide]     = useState("bride");
   const [listGroup, setListGroup]   = useState(defaultGroup);
   const [filter, setFilter]       = useState({ side: "all", group: "all", rsvp: "all", search: "" });
-  const [customGroupInput, setCustomGroupInput] = useState("");
+  // The add form's name field (the form itself is components/guests/GuestForm).
   const nameRef                   = useRef(null);
-  // One ref per companion box, so a refused save can put the cursor in the
-  // empty one instead of leaving the host to hunt for it.
-  const companionRefs             = useRef([]);
-  const groupInputRef             = useRef(null);
-  /* Where a refused save says why (136 stage D: "שגיאה ליד השדה"). These were
-     toasts — at the bottom of the screen, gone in three seconds, while the
-     field that needed fixing was somewhere above. Keyed by field; cleared as
-     soon as the host edits that field. */
-  const [errors, setErrors]       = useState({});
-  // The seat count as TYPED: emptying the box snapped it straight back to 1,
-  // so selecting "1" and typing "3" made 13 (the RSVP form fixed the same).
-  const [countText, setCountText] = useState(null);
-  const setF = (k, v) => {
-    setForm(p => Object.assign({}, p, { [k]: v }));
-    setErrors(e => (e[k] ? Object.assign({}, e, { [k]: null }) : e));
-  };
 
   // All group options: standard + event-level custom + any already on guests (legacy compat).
   // "אחר" is always last and acts as the trigger to create a new custom group.
@@ -234,99 +216,60 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
 
   const sideLabel = s => getSideLabel(ev, s);
 
-  const resolveGroup = () => {
-    if (form.group !== "אחר") return { group: form.group, newCustom: null };
-    const name = customGroupInput.trim();
-    if (!name) return { group: "אחר", newCustom: null };
-    return { group: name, newCustom: name };
+  // The two places a host can type a guest — the add card at the top, and the
+  // edit form under a row — both validate in GuestForm and land here.
+  const addCustomGroupIfNew = (e, newCustom) => (newCustom && !e.customGroups?.includes(newCustom)
+    ? [...(e.customGroups || []), newCustom]
+    : e.customGroups || []);
+
+  const addGuest = ({ form, group, newCustom }) => {
+    const guestGate = canAddGuest(plan, ev.guests.length);
+    if (!guestGate.allowed) {
+      showToast(guestGate.reason + " — שדרגו להוספת אורחים נוספים", "err");
+      return false;
+    }
+    const newG = newGuestFromForm(form, uid(), group);
+    patchEvent(e => Object.assign({}, e, { guests: e.guests.concat([newG]), customGroups: addCustomGroupIfNew(e, newCustom) }));
+    showToast(form.name.trim() + " נוסף/ה לרשימה ✓");
+    return true;
   };
 
-  /* Focus the field the error is about AND bring it, with its error line,
-     to the middle of the screen. focus() alone does not scroll a field that
-     counts as visible — and one sitting under the sticky bar counts: at 1280
-     the field and its error were both behind the 107px header, at 390 half
-     behind the 62px bar (review 6.10). */
-  const focusField = (el) => {
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView?.({ block: "center", behavior: reduce ? "auto" : "smooth" });
-  };
+  /* The row a guest is shown in — by id, not by a CSS selector built from it
+     (an id is host data once it comes from the shared table). */
+  const rowEl = (id) => [...document.querySelectorAll("[data-gid]")].find(el => el.dataset.gid === String(id)) || null;
 
-  const saveGuest = () => {
-    if (!form.name.trim()) {
-      setErrors({ name: "כתבו את שם האורח — בלי שם אי אפשר לשמור" });
-      focusField(nameRef.current);
-      return;
-    }
-    const { group, newCustom } = resolveGroup();
-    if (form.group === "אחר" && !customGroupInput.trim()) {
-      setErrors({ group: "תנו שם לקבוצה החדשה" });
-      focusField(groupInputRef.current);
-      return;
-    }
-    // Every extra seat needs a name (12.8). This form has an explicit save, so
-    // it is the ONE place where the rule can be a real block without risking
-    // anybody's typing — the shared table auto-saves and the RSVP form belongs
-    // to a stranger, so both of those are handled differently and on purpose.
-    // The message says what to type; it never says the host did something wrong.
-    const unnamed = missingCompanionSeats(form.companions, form.count);
-    if (unnamed.length) {
-      setErrors({ companions: `חסר שם לאחד המקומות — ${COMPANION_NAME_HINT}.` });
-      focusField(companionRefs.current[unnamed[0] - 1]);
-      return;
-    }
-    setErrors({});
-    if (editId) {
-      if (!ev.guests.some(g => g.id === editId)) {
-        cancelEdit();
-        showToast("האורח כבר נמחק", "err");
-        return;
-      }
-      patchEvent(e => {
-        // applyGuestForm merges onto the STORED row, so every field this form
-        // does not own — arrival, the gift recorded at the door, a flag some
-        // future screen adds — comes through untouched, and the companion names
-        // it did not touch stay exactly as typed. See utils/guestForm.js.
-        const updated = e.guests.map(g =>
-          g.id === editId ? applyGuestForm(g, form, group) : g
-        );
-        const customGroups = newCustom && !e.customGroups?.includes(newCustom)
-          ? [...(e.customGroups || []), newCustom]
-          : e.customGroups || [];
-        return Object.assign({}, e, { guests: updated, customGroups });
-      });
-      setEditId(null);
-      showToast("פרטי האורח עודכנו ✓");
-    } else {
-      const guestGate = canAddGuest(plan, ev.guests.length);
-      if (!guestGate.allowed) {
-        showToast(guestGate.reason + " — שדרגו להוספת אורחים נוספים", "err");
-        return;
-      }
-      const newG = newGuestFromForm(form, uid(), group);
-      patchEvent(e => {
-        const customGroups = newCustom && !e.customGroups?.includes(newCustom)
-          ? [...(e.customGroups || []), newCustom]
-          : e.customGroups || [];
-        return Object.assign({}, e, { guests: e.guests.concat([newG]), customGroups });
-      });
-      showToast(form.name.trim() + " נוסף/ה לרשימה ✓");
-    }
-    const nextGroup = group !== "אחר" ? group : defaultGroup;
-    setForm(p => Object.assign({}, EF, { side: p.side, group: nextGroup }));
-    setCountText(null);
-    setCustomGroupInput("");
-    setTimeout(() => nameRef.current && nameRef.current.focus(), 50);
-  };
-
-  const cancelEdit = () => {
+  /* Back to the row (AV-01, M-02). The edit form folds away UNDER the row, so
+     the row itself has not moved; the keyboard focus goes back to its "עריכה"
+     button, which is where the host was before they opened it. */
+  const closeEditor = (id) => {
     setEditId(null);
-    setForm(EF);
-    setErrors({});
-    setCountText(null);
-    setCustomGroupInput("");
-    setTimeout(() => nameRef.current && nameRef.current.focus(), 50);
+    if (id == null) return;
+    requestAnimationFrame(() => {
+      const btn = rowEl(id)?.querySelector("[data-act='edit']");
+      if (!btn) return;
+      btn.focus({ preventScroll: true });
+      btn.scrollIntoView?.({ block: "nearest" });
+    });
+  };
+
+  const saveEdit = ({ form, group, newCustom }) => {
+    const id = editId;
+    if (!ev.guests.some(g => g.id === id)) {
+      setEditId(null);
+      showToast("האורח כבר נמחק", "err");
+      return false;
+    }
+    patchEvent(e => {
+      // applyGuestForm merges onto the STORED row, so every field this form
+      // does not own — arrival, the gift recorded at the door, a flag some
+      // future screen adds — comes through untouched, and the companion names
+      // it did not touch stay exactly as typed. See utils/guestForm.js.
+      const updated = e.guests.map(g => (g.id === id ? applyGuestForm(g, form, group) : g));
+      return Object.assign({}, e, { guests: updated, customGroups: addCustomGroupIfNew(e, newCustom) });
+    });
+    showToast("פרטי האורח עודכנו ✓");
+    closeEditor(id);
+    return true;
   };
 
   // Parsed live so the button can say exactly what will be added — including
@@ -475,7 +418,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       ? "למחוק את \"" + name + "\"?\n\nהאורח שובץ לשולחן " + tableName + " — שיבוצו יוסר אוטומטית." + collabNote + "\n\nפעולה זו אינה ניתנת לביטול."
       : "למחוק את \"" + name + "\" מרשימת האורחים?" + collabNote + "\n\nפעולה זו אינה ניתנת לביטול.";
     if (!await confirm(msg, { danger: true, confirmLabel: "מחקו" })) return;
-    if (editId === id) { setEditId(null); setForm(EF); setCustomGroupInput(""); }
+    if (editId === id) setEditId(null);
     patchEvent(e => Object.assign({}, e, {
       guests:  e.guests.filter(g => g.id !== id),
       seating: Object.fromEntries(Object.entries(e.seating).filter(([gid]) => gid !== id)),
@@ -490,12 +433,6 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     showToast(name + " הוסר/ה מהרשימה ✓");
   };
 
-  const RSVP_OPTIONS = [
-    { value: "pending",   label: "ממתין",   style: { color: "var(--warn)" } },
-    { value: "confirmed", label: "אישר/ה",  style: { color: "var(--green)" } },
-    { value: "maybe",     label: "אולי",    style: { color: "var(--warn)" } },
-    { value: "declined",  label: "סירב/ה",  style: { color: "var(--red)" } },
-  ];
   const rsvpLabel = v => RSVP_OPTIONS.find(o => o.value === v)?.label || "ממתין";
   const mealLabel = v => MEAL_OPTIONS.find(o => o.value === v)?.label || "";
 
@@ -543,6 +480,9 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   });
 
   const visible = ev.guests.filter(g => {
+    // The guest being edited stays on screen even when the edit takes them
+    // out of the filter — the form is under their row.
+    if (g.id === editId) return true;
     if (filter.side !== "all" && g.side !== filter.side) return false;
     if (filter.group !== "all" && g.group !== filter.group) return false;
     if (filter.rsvp !== "all" && (g.rsvp || "pending") !== filter.rsvp) return false;
@@ -608,20 +548,9 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     rowActions.current = {
       wa: waGuest,
       del: delGuest,
-      edit: (g) => {
-        // Every editable field is loaded from the row, companion
-        // names included and padded to the seat count — a field
-        // the form renders but does not load is a field the host
-        // is being invited to blank out by accident.
-        setForm(guestToForm(g, defaultGroup));
-        setEditId(g.id);
-        // A previous attempt's error (and its aria-invalid) stayed on the
-        // field with this guest's name in it (review 6.10). Same reset as
-        // cancelEdit.
-        setErrors({});
-        setCountText(null);
-        window.scrollTo(0, 0);
-      },
+      // The form opens under the row itself (192): no jump to the top of a
+      // 25,000px page, and the place in the list is kept.
+      edit: (g) => setEditId(g.id),
     };
   });
   const onRowWa     = useCallback((g) => rowActions.current.wa(g), []);
@@ -724,8 +653,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           They used to sit under the manual form: a host typed forty names by
           hand and only then met the paste box and the shared link. Each option
           is titled by what HAPPENS, not by what it is called. */}
-      {!editId && (
-        <div className={styles.ways} data-tour="guests.ways">
+      <div className={styles.ways} data-tour="guests.ways">
           <SectionLabel>איך להכניס את המוזמנים לרשימה</SectionLabel>
           <div className={styles.waysGrid}>
             <button
@@ -784,17 +712,14 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               <dd>שולחים קישור אחד בוואטסאפ. כל מי שפותח אותו מוסיף את המוזמנים שלו לאותה טבלה, בלי הרשמה ובלי סיסמה. כל שורה שהושלמה מופיעה כאן מיד.</dd>
             </dl>
           </details>
-        </div>
-      )}
+      </div>
 
-      <div className={[base.card, editId ? base.cardEdit : ""].filter(Boolean).join(" ")} data-tour="guests.form">
+      <div className={base.card} data-tour="guests.form">
         <SectionLabel>
-          {editId
-            ? ("עריכת אורח — " + (ev.guests.find(g => g.id === editId)?.name ?? ""))
-            : showList ? "הדביקו את הרשימה" : showContacts ? "בחירה מאנשי הקשר" : "הוספת אורח"}
+          {showList ? "הדביקו את הרשימה" : showContacts ? "בחירה מאנשי הקשר" : "הוספת אורח"}
         </SectionLabel>
 
-        {(showList || showContacts) && !editId ? (
+        {(showList || showContacts) && (
           <div className={styles.listAddPanel}>
             {/* One example, not a format spec. A host with a list already in
                 WhatsApp will not rewrite it to match our rules — so the parser
@@ -891,212 +816,22 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
             </>
             )}
           </div>
-        ) : (
-        <>
-        {/* Assignment first, name second — the owner's correction. Entering a
-            family means picking the side and the group ONCE and then typing
-            name after name; asking for the name first put the sticky choice
-            after the thing that changes every time. */}
-        <Divider label="למי משייכים?" />
-
-        <div className={base.grid2}>
-          <Field label="מי הזמין אותם" hint="לפי זה נדע לשבת אותם באזור הנכון באולם">
-            <div className={base.seg} role="group" aria-label="מי הזמין אותם">
-              {["bride", "groom"].map(s => (
-                <button
-                  key={s}
-                  type="button"
-                  aria-pressed={form.side === s}
-                  className={[
-                    base.segBtn,
-                    form.side === s ? (s === "bride" ? base.segBride : base.segGroom) : ""
-                  ].filter(Boolean).join(" ")}
-                  onClick={() => setF("side", s)}
-                >
-                  {sideLabel(s)}
-                </button>
-              ))}
-            </div>
-          </Field>
-          <Field label="קבוצה" hint="הסידור האוטומטי מושיב את אותה קבוצה יחד">
-            <select
-              className={base.select}
-              value={form.group}
-              onChange={e => { setF("group", e.target.value); setCustomGroupInput(""); }}
-            >
-              {allGroupOptions.map(g => <option key={g}>{g}</option>)}
-            </select>
-            {form.group === "אחר" && (
-              <div className={styles.customGroupRow}>
-                <input
-                  ref={groupInputRef}
-                  className={[base.input, errors.group ? base.inputError : ""].filter(Boolean).join(" ")}
-                  value={customGroupInput}
-                  placeholder="שם הקבוצה החדשה..."
-                  maxLength={GROUP_NAME_MAX}
-                  autoFocus
-                  aria-invalid={errors.group ? true : undefined}
-                  aria-describedby={errors.group ? "guest-err-group" : undefined}
-                  onChange={e => { setCustomGroupInput(e.target.value); setErrors(x => (x.group ? { ...x, group: null } : x)); }}
-                  onKeyDown={e => { if (e.key === "Enter") saveGuest(); }}
-                />
-                {errors.group && <p id="guest-err-group" role="alert" className={base.fieldError}>{errors.group}</p>}
-                <span className={styles.customGroupHint}>
-                  הקבוצה תישמר לאירוע הזה ותופיע בתפריט לכל אורח הבא.
-                </span>
-              </div>
-            )}
-          </Field>
-        </div>
-
-        <Divider label="מי מגיע?" />
-
-        <div className={base.grid2}>
-          <Field label="שם מלא" required>
-            <input
-              ref={nameRef}
-              className={[base.input, errors.name ? base.inputError : ""].filter(Boolean).join(" ")}
-              value={form.name}
-              placeholder="שם ושם משפחה"
-              aria-invalid={errors.name ? true : undefined}
-              aria-describedby={errors.name ? "guest-err-name" : undefined}
-              onChange={e => setF("name", e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter") saveGuest(); }}
-            />
-            {errors.name && <p id="guest-err-name" role="alert" className={base.fieldError}>{errors.name}</p>}
-          </Field>
-          <Field label="טלפון" hint="לשליחת ההזמנה ואישור ההגעה בוואטסאפ">
-            {/* As the RSVP form asks for it: a phone keyboard, written LTR. */}
-            <input className={base.input} value={form.phone} placeholder="052-1234567"
-              type="tel" inputMode="tel" dir="ltr" autoComplete="off"
-              onChange={e => setF("phone", e.target.value)} />
-          </Field>
-          <Field label="כמה כיסאות לשמור" hint="האורח עצמו + כל מי שמגיע איתו">
-            <input className={base.input} type="number" min="1" max="50"
-              value={countText ?? (form.count || 1)}
-              onChange={e => {
-                // What is shown is what will be saved (review 6.10: "99" and
-                // "0" stayed on screen while the form held 50 / the old count).
-                // Empty is allowed while retyping and keeps the count (a
-                // snap to 1 there collapsed the companion fields mid-edit).
-                const t = e.target.value;
-                const n = parseInt(t, 10);
-                if (t === "") { setCountText(""); return; }
-                const c = n >= 1 ? Math.min(50, n) : 1;
-                setCountText(String(c));
-                setF("count", c);
-              }}
-              onBlur={() => setCountText(null)} />
-          </Field>
-        </div>
-
-        {companionSlots(form.count) > 0 && (
-          <Field
-            /* The owner's wording: the field has to say WHO these people are.
-               "שמות המלווים" told a first-time host nothing. */
-            /* Hebrew does not take a numeral in front of a singular this way:
-               "מי 1 האנשים" is a plural sentence with the number one in it. The
-               seat <select> three lines down already gets this right. */
-            label={companionSlots(form.count) === 1
-              ? `מי האדם שמצטרף ${form.name.trim() ? "ל" + form.name.trim() : "לרשומה הזו"}?`
-              : `מי ${companionSlots(form.count)} האנשים שמצטרפים ${form.name.trim() ? "ל" + form.name.trim() : "לרשומה הזו"}?`}
-            /* No longer "אפשר לדלג": a chair with no name cannot be seated on
-               purpose and cannot be checked in as a person, so the hint now
-               says what to type when the host does not know the name. */
-            hint={`${COMPANION_NAME_HINT}. שם על כל כיסא הוא מה שמאפשר לשבת אותם נכון, ולדיילת בכניסה לזהות אותם.`}
-            required
-          >
-            {/* One child for Field, always: it wraps several children in a
-                group, so the error line appearing as a second child remounted
-                the inputs and took the focus out of the empty seat. */}
-            <div>
-            <div className={styles.companionsGrid}>
-              {companionsForCount(form.companions, form.count).map((val, i) => (
-                <input
-                  key={i}
-                  ref={el => { companionRefs.current[i] = el; }}
-                  className={[base.input, errors.companions && !String(val || "").trim() ? base.inputError : ""].filter(Boolean).join(" ")}
-                  value={val}
-                  placeholder={`שם ${i + 1} — או ״בעל״ / ״חבר״`}
-                  aria-label={`שם המצטרף ${i + 1}`}
-                  aria-invalid={errors.companions && !String(val || "").trim() ? true : undefined}
-                  aria-describedby={errors.companions ? "guest-err-companions" : undefined}
-                  /* One name at a time: setCompanionAt keeps every other
-                     position exactly as it was. */
-                  onChange={e => setF("companions", setCompanionAt(form.companions, i, e.target.value))}
-                />
-              ))}
-            </div>
-            {errors.companions && <p id="guest-err-companions" role="alert" className={base.fieldError}>{errors.companions}</p>}
-            </div>
-          </Field>
         )}
-
-        <Divider label="לא חובה" />
-
-        <div className={base.grid2}>
-          <Field label="הערה" hint="מה שחשוב לזכור עליהם">
-            <input
-              className={base.input}
-              value={form.notes}
-              placeholder="נגישות, אלרגיה, בקשה מיוחדת..."
-              onChange={e => setF("notes", e.target.value)}
-            />
-          </Field>
-          <Field label={<>מתנה משוערת (₪) <InfoTip text="הערכה שלכם מראש, לא סכום שהתקבל. הסכום מכל האורחים מרכיב את 'ההכנסה הצפויה' במסך התקציב, כדי שתדעו איפה אתם עומדים מול העלויות. מה שיתקבל בפועל נרשם ביום האירוע במסך הצ׳ק אין." /></>}>
-            <input
-              className={base.input}
-              type="number"
-              min="0"
-              step="50"
-              value={form.estGift}
-              placeholder="0"
-              onChange={e => setF("estGift", e.target.value)}
-            />
-          </Field>
+        {/* Mounted while the paste / contacts panel is open, only hidden: a
+            half-typed guest is still there when the host comes back. */}
+        <div hidden={showList || showContacts}>
+          <GuestForm
+            mode="add"
+            initial={EF}
+            groupOptions={allGroupOptions}
+            defaultGroup={defaultGroup}
+            sideLabel={sideLabel}
+            onSubmit={addGuest}
+            disabled={atCap}
+            disabledTitle={`הגעתם למגבלת ${capLabel} — שדרגו את התוכנית`}
+            nameRef={nameRef}
+          />
         </div>
-
-        {/* Only when correcting an existing row. These two are ANSWERS the
-            guest gave, not details the host knows while building the list —
-            so they are not part of adding a guest, and they are visibly
-            separated from the fields that are. */}
-        {editId && (
-          <>
-            <Divider label="מה שהאורח מסר" />
-            <p className={styles.answersNote}>
-              אלה נקבעים מאישור ההגעה של האורח. שנו כאן רק כדי לתקן — למשל אם ענו לכם בטלפון.
-            </p>
-            <div className={base.grid2}>
-              <Field label={<>אישור הגעה <InfoTip text="אורח שעונה דרך קישור אישור ההגעה מתעדכן כאן לבד. השדה הזה קיים כדי לתקן תשובה שקיבלתם בדרך אחרת." /></>}>
-                <select className={base.select} value={form.rsvp || "pending"} onChange={e => setF("rsvp", e.target.value)}>
-                  {RSVP_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-              </Field>
-              <Field label={<>מנה <InfoTip text="מנה מיוחדת שהאורח ביקש. הספירה למטה היא מה שמזמינים מהקייטרינג. נכון להיום השדה הזה ממולא כאן ידנית — טופס אישור ההגעה עדיין לא שואל עליו." /></>}>
-                <select className={base.select} value={form.meal || MEAL_DEFAULT} onChange={e => setF("meal", e.target.value)}>
-                  {MEAL_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-              </Field>
-            </div>
-          </>
-        )}
-
-        <div className={base.formActions}>
-          <button
-            className={base.btnPrimary}
-            onClick={saveGuest}
-            disabled={!editId && atCap}
-            title={!editId && atCap
-              ? `הגעתם למגבלת ${capLabel} — שדרגו את התוכנית`
-              : undefined}
-          >
-            {editId ? "שמרו שינויים" : "+ הוסיפו אורח"}
-          </button>
-          {editId && <button className={base.btnSecondary} onClick={cancelEdit}>ביטול</button>}
-          {!editId && <span className={base.fieldHint}>Enter בשדה השם = הוספה ומעבר לאורח הבא</span>}
-        </div>
-        </>
-        )}
       </div>
 
       {ev.guests.length > 0 && (
@@ -1165,11 +900,20 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         </div>
       )}
 
+      {/* Deleted on another device (or merged as a duplicate) while its form
+          was open: say so, rather than let a save bring the row back. */}
+      {editId && !ev.guests.some(g => g.id === editId) && (
+        <p className={styles.editGone} role="alert">
+          האורח שערכתם נמחק מהרשימה בזמן העריכה, והשינויים לא נשמרו.{" "}
+          <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => setEditId(null)}>סגירה</button>
+        </p>
+      )}
+
       {visible.length > 0 && (
         <div className={base.gList} data-tour="guests.list">
           {visible.map(g => (
+            <Fragment key={g.id}>
             <GuestRow
-              key={g.id}
               g={g}
               table={tableOf(g.id)}
               isEditing={editId === g.id}
@@ -1180,6 +924,24 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               onEdit={onRowEdit}
               onDelete={onRowDelete}
             />
+            {g.id === editId && (
+              <div className={[base.card, base.cardEdit, styles.inlineEditor].join(" ")}
+                role="group" aria-label={"עריכת אורח — " + g.name}>
+                <SectionLabel>{"עריכת אורח — " + g.name}</SectionLabel>
+                <GuestForm
+                  key={g.id}
+                  mode="edit"
+                  initial={guestToForm(g, defaultGroup)}
+                  groupOptions={allGroupOptions}
+                  defaultGroup={defaultGroup}
+                  sideLabel={sideLabel}
+                  onSubmit={saveEdit}
+                  onCancel={() => closeEditor(g.id)}
+                  focusOnMount
+                />
+              </div>
+            )}
+            </Fragment>
           ))}
         </div>
       )}

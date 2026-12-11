@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "../test/dom.js";
+import { render, screen, fireEvent, within, waitFor } from "../test/dom.js";
 import { AuthProvider } from "../hooks/useAuth.js";
 import GuestManagerScreen from "./GuestManagerScreen.jsx";
 
@@ -87,6 +87,9 @@ function renderGuests(over = {}) {
 window.scrollTo = () => {};
 
 const startEditing = () => fireEvent.click(screen.getByText("עריכה"));
+// The edit form opens under the row (192), next to the add form at the top —
+// two forms on the page, so queries about the edit go through this.
+const editor = () => screen.getByRole("group", { name: /^עריכת אורח/ });
 const save = () => fireEvent.click(screen.getByText("שמרו שינויים"));
 
 describe("GuestManagerScreen — editing a guest must not blank what the form never asked about", () => {
@@ -159,7 +162,7 @@ describe("GuestManagerScreen — editing a guest must not blank what the form ne
     const { applyLast } = renderGuests();
     startEditing();
     fireEvent.change(screen.getByDisplayValue("משפחת כהן"), { target: { value: "  משפחת לוי  " } });
-    fireEvent.change(screen.getByPlaceholderText("0"), { target: { value: "800" } });
+    fireEvent.change(within(editor()).getByPlaceholderText("0"), { target: { value: "800" } });
     save();
 
     const g = applyLast().guests[0];
@@ -199,7 +202,7 @@ describe("GuestManagerScreen — editing a guest must not blank what the form ne
 
     // Said next to the field, with the cursor in it (136 stage D: "שגיאה ליד
     // השדה") — it was a toast at the bottom of the screen.
-    const name = screen.getByPlaceholderText("שם ושם משפחה");
+    const name = within(editor()).getByPlaceholderText("שם ושם משפחה");
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(name.getAttribute("aria-describedby")).textContent).toMatch(/שם האורח/);
     expect(document.activeElement).toBe(name);
@@ -224,15 +227,15 @@ describe("GuestManagerScreen — editing a guest must not blank what the form ne
     // The row is loaded into the form, the collab table deletes it, the host
     // presses save. Writing the form back would recreate a guest the host
     // already removed — and it would come back with no arrival state.
-    const { patchEvent, showToast, syncTo } = renderGuests();
+    // The form lives under the row now (192), so it goes with the row — and
+    // the host is told, instead of finding out when nothing happens.
+    const { patchEvent, syncTo } = renderGuests();
     startEditing();
     syncTo({ guests: [] });          // the delete arrives while the form is open
-    save();                           // the host presses save anyway
 
-    expect(showToast).toHaveBeenCalledWith("האורח כבר נמחק", "err");
-    expect(patchEvent).not.toHaveBeenCalled();
-    // …and the form closed, rather than leaving a ghost row loaded in it.
     expect(screen.queryByText("שמרו שינויים")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toMatch(/נמחק מהרשימה בזמן העריכה/);
+    expect(patchEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -350,12 +353,14 @@ describe("GuestManagerScreen — meal chips count meals (107)", () => {
 });
 
 describe("GuestManagerScreen — an error does not follow the host into an edit (review 6.10)", () => {
-  it("opening a guest for editing clears the empty-name error and its aria-invalid", () => {
+  it("opening a guest for editing does not carry the add form's empty-name error", () => {
+    // Since 192 the add form and the edit form are two forms: the add form's
+    // error stays where it was made, and the edit form opens clean.
     renderGuests();
     fireEvent.click(screen.getByText("+ הוסיפו אורח"));
     expect(screen.getByRole("alert").textContent).toMatch(/בלי שם אי אפשר לשמור/);
     startEditing();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(editor()).queryByRole("alert")).toBeNull();
     expect(screen.getByDisplayValue("משפחת כהן").getAttribute("aria-invalid")).not.toBe("true");
   });
 });
@@ -368,5 +373,64 @@ describe("GuestManagerScreen — the seat count shows what will be saved (review
     expect(input.value).toBe("50");
     fireEvent.change(input, { target: { value: "0" } });
     expect(input.value).toBe("1");
+  });
+});
+
+/* 192 — G-01 / M-02 / AV-01. Editing threw the host to the top of a 25,000px
+ * page (window.scrollTo(0, 0)), left the keyboard focus down in the list, and
+ * after saving the host was ~28 screens from their row. The form now opens
+ * under the row it edits and hands the focus back to that row. */
+describe("GuestManagerScreen — editing keeps your place in the list (192)", () => {
+  const ROWS = Array.from({ length: 6 }, (_, i) => ({
+    id: "r" + i, name: "אורח " + i, side: "bride", group: "חברים", count: 1,
+  }));
+
+  it("opens the form right under the row, with the cursor in its name field, and never jumps to the top", () => {
+    const scrolled = vi.spyOn(window, "scrollTo");
+    renderGuests({ guests: ROWS });
+    const btn = screen.getByRole("button", { name: "עריכה: אורח 4" });
+    fireEvent.click(btn);
+
+    const form = editor();
+    const row = btn.closest("[data-gid]");
+    expect(row.nextElementSibling).toBe(form);
+    expect(document.activeElement).toBe(within(form).getByPlaceholderText("שם ושם משפחה"));
+    expect(document.activeElement.value).toBe("אורח 4");
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
+  });
+
+  it("Escape cancels, and the focus goes back to the row's own edit button", async () => {
+    const { patchEvent } = renderGuests({ guests: ROWS });
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: אורח 3" }));
+    fireEvent.change(within(editor()).getByDisplayValue("אורח 3"), { target: { value: "שונה" } });
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+
+    expect(screen.queryByRole("group", { name: /^עריכת אורח/ })).toBeNull();
+    expect(patchEvent).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "עריכה: אורח 3" })));
+  });
+
+  it("saving returns the focus to the edited row, not to the add form at the top", async () => {
+    const { applyLast } = renderGuests({ guests: ROWS });
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: אורח 5" }));
+    fireEvent.change(within(editor()).getByDisplayValue("אורח 5"), { target: { value: "אורח חמש" } });
+    fireEvent.click(within(editor()).getByText("שמרו שינויים"));
+
+    expect(applyLast().guests[5].name).toBe("אורח חמש");
+    // The prop has not been re-fed in this harness, so the row still carries
+    // its old name — what matters is WHICH element holds the focus.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "עריכה: אורח 5" })));
+    expect(document.activeElement).not.toBe(screen.getByPlaceholderText("שם ושם משפחה"));
+  });
+
+  it("a half-typed new guest in the add form survives editing another row", () => {
+    renderGuests({ guests: ROWS });
+    const addName = screen.getByPlaceholderText("שם ושם משפחה");
+    fireEvent.change(addName, { target: { value: "דנה בהקלדה" } });
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: אורח 1" }));
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    expect(addName.value).toBe("דנה בהקלדה");
   });
 });
