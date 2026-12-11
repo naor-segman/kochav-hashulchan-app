@@ -108,6 +108,52 @@
   box-shadow: none;
 }
 
+/* ─── The board (192 SEAT-01, SEAT-05, M-21, AV-02) ─────────────────────────
+   The waiting list and the tables, straight after the run card. On a wide
+   screen the page uses the width it has (it was one 840px column with 300px
+   empty on each side at 1440) and the waiting list is a sticky column beside
+   the tables, so dragging a guest to table 30 is a scroll of the tables while
+   the list stays in view — not a five-second held autoscroll down one column. */
+/* One column until the screen is wide; the rule below makes it two. */
+.board {
+  display: block;
+}
+
+.boardTables {
+  min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .seatingPage.seatingPage {
+    max-width: var(--container-max);
+  }
+
+  .boardTwo {
+    display: grid;
+    grid-template-columns: minmax(20rem, 25rem) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  /* Under the two sticky bars (~107px; the same 120 as scroll-margin below),
+     and never taller than the screen: the rows scroll inside it there, where
+     a mouse wheel at the end of the list hands on to the page. */
+  .boardTwo .unassignedCard {
+    position: sticky;
+    top: 120px;
+    margin-bottom: 0;
+    max-block-size: calc(100vh - 136px);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .boardTwo .unassignedList {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+  }
+}
+
 /* ─── Unassigned queue ──────────────────────────────────────────────────── */
 .unassignedCard {
   background: var(--warn-bg);
@@ -974,20 +1020,74 @@
 }
 
 /* ─── Unassigned side-group labels ──────────────────────────────────────── */
-/* The waiting list scrolls inside the card (audit 3.10, V3). Uncapped, 67
-   waiting guests made a 5,100px card and put the tables ~7,300px down at
-   1280x900 — a drag from the list had to autoscroll five screens. Capped, the
-   tables follow within one screen. dnd-kit autoscrolls this box first and then
-   the page (it walks the dragged row's scrollable ancestors), and the row
-   travels in a DragOverlay, so nothing is clipped by the overflow. The
-   per-row table select stays the no-drag alternative. A little inline padding
-   keeps the focus ring of a row inside the clip. */
+/* The waiting list is in the page's own scroll now (192 SEAT-02, M-05). It
+   was a box capped at min(28rem, 55vh) that scrolled by itself with
+   overscroll-behavior: contain — on a phone 365px of a 664px screen, nearly
+   full width, where a swipe moved the list and never the page. What keeps
+   the tables close is the page of twelve rows (WaitingList.jsx), not a
+   scroll box; on a wide screen the sticky column scrolls its rows (above). A
+   little inline padding keeps a row's focus ring inside any clip. */
 .unassignedList {
-  max-block-size: min(28rem, 55vh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding: 2px;
   padding-inline-end: 6px;
+}
+
+/* One compact row per waiting guest (192 SEAT-03): grip, name over its group,
+   and the table picker on the SAME line — ~62px a row on a phone, where it was
+   156px (the screen-wide rule in screenBase gives the name a whole line on a
+   narrow screen and wraps everything else under it). The doubled class
+   outranks that rule whatever order the two modules load in. */
+.waitRow.waitRow {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.waitRow > .waitInfo.waitInfo {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.waitRow .waitSelect.waitSelect {
+  flex: 0 0 auto;
+  width: 8.5rem;
+  min-width: 0;
+  max-width: 46%;
+}
+
+/* The side is said once, by the separator above the group of rows; on a
+   narrow screen the per-row dot costs the name its room. */
+.waitDot {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .waitDot { display: none; }
+  .unassignedCard { padding: 12px; }
+}
+
+.waitMore,
+.violMore {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  min-height: 44px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.waitMore:hover,
+.violMore:hover {
+  border-color: var(--border2);
+  background: var(--bg);
 }
 
 .unassignedSideLabel {
@@ -1052,6 +1152,8 @@
 
 @media (max-width: 600px) {
   .printBtn { display: none; }
+  /* …and so is their group, or it holds an empty cell in the grid below. */
+  .runActionsPrint { display: none; }
   .runActionsSecondary { padding-top: 0; border-top: none; }
   .runActionsGroup { padding-inline-end: 4px; }
   /* .runCardInfo is flex:1 + min-width:0, so on a narrow viewport the action
@@ -1060,6 +1162,21 @@
   .runCard { flex-direction: column; }
   .runCardActions { align-self: stretch; }
   .runBtn { width: 100%; }
+  /* 192 SEAT-01: the run card was 359px on a phone, between the top and the
+     work. The description repeats the step line above it (it stays when it
+     says what is missing before a run), and the two secondary actions share
+     one row instead of taking one each. */
+  .runCardSubIdle { display: none; }
+  .runActionsSecondary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .runActionsSecondary > *,
+  .runActionsGroup > button {
+    width: 100%;
+  }
+  .runActionsGroup { padding-inline-end: 0; border-inline-end: none; }
 }
 
 /* Was a filled --green button sitting among five outlined siblings, which made
@@ -1553,10 +1670,38 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  /* All of them now, not five — so it scrolls inside the card. */
-  max-height: 22rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  /* Every guest, in the page's own scroll (192 SEAT-02): it is at the foot of
+     the page and opens on a tap, so nothing below it is pushed away, and a
+     swipe over it scrolls the page — the 22rem box with
+     overscroll-behavior: contain never let it. */
+}
+
+/* The card's header is the button that opens the list. */
+.waNotifyToggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: none;
+  font-family: inherit;
+  text-align: start;
+  color: inherit;
+  cursor: pointer;
+}
+
+.waNotifyToggle .waNotifyText {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.waNotifyChevron {
+  flex-shrink: 0;
+  color: var(--muted);
 }
 
 .waNotifyItem {

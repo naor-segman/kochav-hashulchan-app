@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef, Fragment } from "react";
+import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { COMPANY, messageSignature } from "../data/company.js";
 import { renderTemplate, whatsappLink } from "../data/messageSequence.js";
@@ -30,10 +30,10 @@ import SideDot from "../components/ui/SideDot.jsx";
 import StatPill from "../components/ui/StatPill.jsx";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 import { useShareGate } from "../components/share/useShareGate.jsx";
-import DraggableGuestRow from "../components/seating/DraggableGuestRow.jsx";
 import SuggestionsPanel from "../components/seating/SuggestionsPanel.jsx";
 import TableCard from "../components/seating/TableCard.jsx";
-import SeatSelect from "../components/seating/SeatSelect.jsx";
+import WaitingList from "../components/seating/WaitingList.jsx";
+import { useMediaQuery } from "../hooks/useMediaQuery.js";
 import { refocusAfterRemoval } from "../components/seating/useDeferredSelect.js";
 import { tableLabel } from "../components/seating/tableLabel.js";
 import { tableCardKeys } from "../components/seating/tableCardKeys.js";
@@ -49,6 +49,9 @@ function DroppableWrapper({ id, children }) {
 }
 
 const MAX_UNDO = 20;
+
+// Violations listed before "הציגו את כל N" (192 SEAT-01).
+const VIOL_SHOWN = 3;
 
 // One shared empty array, so a table with nobody at it hands the memoised card
 // the same reference every render instead of a fresh [] that defeats the memo.
@@ -96,6 +99,12 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   // glyphs so they remount and replay their fill — the one moment in this
   // product where something genuinely happens, and until now it just appeared.
   const [runKey, setRunKey]                 = useState(0);
+  const [violAll, setViolAll]               = useState(false);
+  const [waOpen, setWaOpen]                 = useState(false);
+  // Waiting list beside the tables, not above them (192 SEAT-05, M-21).
+  const wide   = useMediaQuery("(min-width: 1100px)");
+  const coarse = useMediaQuery("(pointer: coarse)");
+  const narrow = useMediaQuery("(max-width: 560px)");
 
   const sensors = useSensors(
     // MouseSensor, not PointerSensor: a pointer sensor also fires for a
@@ -411,6 +420,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   // tableCardKeys().
   // Shown by number (owner 11.12), whatever order they were made in.
   const tablesShown = useMemo(() => tablesInOrder(ev.tables), [ev.tables]);
+  const tableIndex  = useMemo(() => new Map(tablesShown.map((t, i) => [t.id, i])), [tablesShown]);
   const cardKeys = useMemo(() => tableCardKeys(tablesShown), [tablesShown]);
   const toggleTable = useCallback((cardKey) => {
     setExpandedIds(prev => {
@@ -637,6 +647,16 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     window.scrollBy(0, delta);
   }, [activeId, unassigned.length]);
 
+  // Seat from the waiting list's select. Focus moves to the next waiting
+  // guest's select (or to the tables when the list empties) — AX2.
+  const seatFromList = useCallback((g, tableId, el) => {
+    refocusAfterRemoval(el, waitingRef.current, "select[data-seat-select]", tablesRef.current);
+    assignGuest(g.id, tableId);
+  }, [assignGuest]);
+
+  // Two columns only when there is a board to put beside the list.
+  const sideBySide = wide && ev.tables.length > 0 && activeGuests.length > 0;
+
   const handleDragStart  = ({ active }) => setActiveId(active.id);
   const handleDragCancel = () => setActiveId(null);
 
@@ -677,7 +697,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
         accessibility={dndA11y}
       >
         {/* screenContent class is used only by @media print to hide the interactive UI */}
-        <div className={[base.page, styles.screenContent].join(" ")}>
+        <div className={[base.page, styles.screenContent, styles.seatingPage].join(" ")}>
           <PageHeader
             title="סידור הושבה"
             mark="seating"
@@ -724,7 +744,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
           <div className={styles.runCard} data-tour="seating.run">
             <div className={styles.runCardInfo}>
               <div className={styles.runCardTitle}>✦ חשבו הושבה אוטומטית</div>
-              <div className={styles.runCardSub}>
+              <div className={[styles.runCardSub, !noTables && !noGuests ? styles.runCardSubIdle : ""].filter(Boolean).join(" ")}>
                 {noTables ? `לפני ההרצה — הגדירו שולחנות בשלב ${buildStep("tables").num}.`
                   : noGuests ? `לפני ההרצה — הוסיפו אורחים בשלב ${buildStep("guests").num}.`
                   : "המערכת תשבץ את כל האורחים לפי קבוצות וצדדים, ותשמור את האילוצים ככל שהאולם מאפשר — מה שלא הסתדר יסומן לכם."}
@@ -777,7 +797,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
 
               {/* ── Secondary: print / check-in / export ── */}
               <div className={styles.runActionsSecondary} data-tour="seating.print">
-                <div className={styles.runActionsGroup}>
+                <div className={[styles.runActionsGroup, styles.runActionsPrint].join(" ")}>
                   <button
                     className={[base.btnSm, base.btnGhost, styles.printBtn].join(" ")}
                     onClick={() => handlePrint("full")}
@@ -836,44 +856,6 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
             </div>
           )}
 
-          {whatsappBulkCount > 0 && nAssigned > 0 && (
-            <div className={styles.waNotifyCard}>
-              <div className={styles.waNotifyIcon}><Icon name="chat" size={22} /></div>
-              <div className={styles.waNotifyText}>
-                <div className={styles.waNotifyTitle}>שלחו מספר שולחן בווטסאפ</div>
-                <div className={styles.waNotifySub}>
-                  {whatsappBulkCount} אורחים משובצים עם מספר טלפון — שלחו להם הודעה אישית עם מספר השולחן.
-                </div>
-              </div>
-              <div className={styles.waNotifyList}>
-                {activeGuests
-                  .filter(g => ev.seating[g.id] && g.phone && g.phone.replace(/\D/g, ""))
-                  .sort((a, b) => {
-                    const ta = ev.tables.find(t => t.id === ev.seating[a.id])?.name || "";
-                    const tb = ev.tables.find(t => t.id === ev.seating[b.id])?.name || "";
-                    return ta.localeCompare(tb, "he") || a.name.localeCompare(b.name, "he");
-                  })
-                  // Every guest (צ). It showed five and sent the rest to the
-                  // Excel file — which had no way to send anything. The list
-                  // scrolls inside the card instead.
-                  .map(g => {
-                    const url = buildWhatsAppTableMsg(g);
-                    const table = ev.tables.find(t => t.id === ev.seating[g.id]);
-                    return url ? (
-                      <a key={g.id} href={url} target="_blank" rel="noreferrer" className={styles.waNotifyItem}
-                        onClick={e => { if (!guard("ההודעה עם כרטיס הכניסה")) e.preventDefault(); }}>
-                        <SideDot side={g.side} />
-                        <span className={styles.waNotifyName}>{g.name}</span>
-                        <span className={styles.waNotifyTable}>{tableLabel(table)}</span>
-                        <span className={styles.waNotifyArrow}><Icon name="send" size={16} /></span>
-                      </a>
-                    ) : null;
-                  })
-                }
-              </div>
-            </div>
-          )}
-
           {violations.length > 0 && (
             <div className={styles.violCard}>
               <div className={styles.violHeader}>
@@ -888,7 +870,10 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                   : "האילוצים הבאים לא מתקיימים — ניתן לתקן אוטומטית באמצעות \"חשבו מחדש\", או להעביר אורחים ידנית."}
               </p>
               <div className={styles.violList}>
-                {violations.map((v, i) => (
+                {/* The first few, then a button (192 SEAT-01): on a
+                    1,000-row event this card alone was 1,095px, between the
+                    run button and the board. */}
+                {(violAll ? violations : violations.slice(0, VIOL_SHOWN)).map((v, i) => (
                   <div
                     key={i}
                     className={[
@@ -906,9 +891,142 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                   </div>
                 ))}
               </div>
+              {violations.length > VIOL_SHOWN && (
+                <button type="button" className={styles.violMore} aria-expanded={violAll} onClick={() => setViolAll(v => !v)}>
+                  {violAll ? "הציגו פחות" : `הציגו את כל ${violations.length} ההפרות`}
+                </button>
+              )}
             </div>
           )}
 
+          {/* ── The board: the waiting list and the tables ────────────────
+              Straight after the run card (192 SEAT-01, M-04, AV-02). Above
+              them, on a phone, used to sit the WhatsApp list (486px), the
+              violations (304px) and an assistant that opened itself
+              (1,939px): the tables started 6.3 screens down, 10.4 on a
+              1,000-row event. On a wide screen the waiting list is a sticky
+              column BESIDE the tables (SEAT-05, M-21), so any table is a
+              short drag away instead of a five-second held autoscroll. */}
+          <div className={[styles.board, sideBySide ? styles.boardTwo : ""].filter(Boolean).join(" ")}>
+            {(unassigned.length > 0 || !!activeId || sideBySide) && (
+              <DroppableWrapper id="unassigned">
+                {({ ref, isOver: isDragOver }) => (
+                  <div
+                    ref={node => { ref(node); waitingRef.current = node; }}
+                    data-tour="seating.waiting"
+                    className={[
+                      styles.unassignedCard,
+                      activeId && !isDragOver ? styles.unassignedDropReady : "",
+                      isDragOver ? styles.unassignedDropActive : "",
+                    ].filter(Boolean).join(" ")}
+                  >
+                    <div className={styles.unassignedHeader}>
+                      <span className={styles.unassignedTitle}><Icon name="chair" size={15} /> ממתינים לשיבוץ</span>
+                      {unassigned.length > 0 && (
+                        <span className={styles.unassignedCount}>{unassigned.length} רשומות</span>
+                      )}
+                    </div>
+
+                    {unassigned.length === 0 ? (
+                      <div className={styles.unassignedEmptyDrop}>
+                        {activeId ? "גררו לכאן להחזרת האורח לרשימת הממתינים" : "כל הרשומות שובצו. כדי להחזיר מישהו לרשימה — גררו אותו לכאן."}
+                      </div>
+                    ) : (
+                      <>
+                        {shortfall && <p className={styles.unassignedShort}>{shortfall}</p>}
+                        <p className={styles.unassignedHint}>
+                          {/* A finger seats from the list; a long drag on a
+                              phone means holding at the screen edge while it
+                              scrolls (SEAT-05). The pointer leads with the drag. */}
+                          {coarse
+                            ? "בחרו שולחן ליד השם — או לחיצה ארוכה על השורה וגרירה לשולחן."
+                            : "גררו אורח לשולחן, או בחרו שולחן מהרשימה שליד השם."}
+                        </p>
+                        <WaitingList
+                          unassigned={unassigned}
+                          tablesShown={tablesShown}
+                          seatsByTable={seatsByTable}
+                          sideLabel={sideLabel}
+                          onSeat={seatFromList}
+                          pageSize={narrow ? 8 : 12}
+                        />
+                      </>
+                    )}
+                  </div>
+                )}
+              </DroppableWrapper>
+            )}
+
+            <div className={styles.boardTables}>
+              {ev.tables.length > 0 && (
+                <div className={styles.tablesToolbar}>
+                  <span className={styles.tablesToolbarTitle}>השולחנות שלי ({ev.tables.length})</span>
+                  <div className={styles.tablesToolbarActions}>
+                    {nExpanded > 0 && (
+                      <span className={styles.tablesToolbarCount}>{nExpanded} פתוחים</span>
+                    )}
+                    <button
+                      className={styles.expandAllBtn}
+                      onClick={expandAllTables}
+                      disabled={allExpanded}
+                      title="פתחו את פירוט האורחים בכל השולחנות — נשאר פתוח עד שתסגרו"
+                    >
+                      <Icon name="chevronDown" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 5 }} />
+                      פתחו הכל
+                    </button>
+                    <button
+                      className={[styles.expandAllBtn, styles.collapseAllBtn].join(" ")}
+                      onClick={collapseAllTables}
+                      disabled={noneExpanded}
+                      title="סגרו את פירוט האורחים בכל השולחנות"
+                    >
+                      <Icon name="chevronUp" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 5 }} />
+                      סגרו הכל
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {ev.tables.length > 0 && (
+                <div
+                  ref={tablesRef}
+                  tabIndex={-1}
+                  aria-label="שולחנות"
+                  data-tour="seating.tables"
+                  className={[styles.tableCards, activeId ? styles.tableCardsDragging : ""].filter(Boolean).join(" ")}
+                >
+                  {tablesShown.map((t, i) => (
+                    <TableCard
+                      key={cardKeys[i]}
+                      cardKey={cardKeys[i]}
+                      table={t}
+                      guests={guestsByTable.get(t.id) || EMPTY_GUESTS}
+                      seats={seatsByTable.get(t.id) || 0}
+                      expanded={expandedIds.has(cardKeys[i])}
+                      locked={lockedTablesSet.has(t.id)}
+                      hasViolation={violatedTables.has(t.name)}
+                      runKey={runKey}
+                      tables={tablesShown}
+                      unassigned={unassigned}
+                      seatsByTable={seatsByTable}
+                      lockedGuests={lockedGuestsSet}
+                      activeId={activeId}
+                      draggedSeats={activeGuest?.count || 1}
+                      sideLabel={sideLabel}
+                      onToggle={toggleTable}
+                      onRename={renameTable}
+                      onClearTable={clearTable}
+                      onToggleTableLock={toggleTableLock}
+                      onToggleGuestLock={toggleGuestLock}
+                      onAssign={assignGuest}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Advice, after the work — closed until opened (192 SEAT-01). */}
           {(ev.guests.length > 0 && ev.tables.length > 0) && (
             <SuggestionsPanel
               suggestions={suggestions}
@@ -917,178 +1035,52 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
             />
           )}
 
-          {/* The "חיפוש אורח — יום האירוע" card and the "מצב צ׳ק אין" panel
-              used to live here. They were the second and third copies of the
-              door, and this screen is not the door: arrival is per-person now
-              (`arrivedSeats`), and neither panel could express "the aunt is
-              here, her four are not" — both wrote the row-level boolean, which
-              silently means everyone. עמדת הכניסה does that, plus walk-ins,
-              by-table search and companion search. One door, one screen. */}
-
-          {(unassigned.length > 0 || !!activeId) && (
-            <DroppableWrapper id="unassigned">
-              {({ ref, isOver: isDragOver }) => (
-                <div
-                  ref={node => { ref(node); waitingRef.current = node; }}
-                  data-tour="seating.waiting"
-                  className={[
-                    styles.unassignedCard,
-                    activeId && !isDragOver ? styles.unassignedDropReady : "",
-                    isDragOver ? styles.unassignedDropActive : "",
-                  ].filter(Boolean).join(" ")}
-                >
-                  <div className={styles.unassignedHeader}>
-                    <span className={styles.unassignedTitle}><Icon name="chair" size={15} /> ממתינים לשיבוץ</span>
-                    {unassigned.length > 0 && (
-                      <span className={styles.unassignedCount}>{unassigned.length} רשומות</span>
-                    )}
-                  </div>
-
-                  {unassigned.length === 0 ? (
-                    <div className={styles.unassignedEmptyDrop}>
-                      גררו לכאן להחזרת האורח לרשימת הממתינים
-                    </div>
-                  ) : (
-                    <>
-                      {shortfall && <p className={styles.unassignedShort}>{shortfall}</p>}
-                      <p className={styles.unassignedHint}>
-                        גררו אורח לשולחן, או בחרו שולחן מהרשימה. לסידור חדש — &quot;חשבו מחדש&quot; למעלה.
-                      </p>
-                      {/* Scrolls inside itself (audit 3.10, V3): uncapped, 67
-                          waiting guests pushed the tables ~5,000px down at
-                          1280px, past where anyone drags. */}
-                      <div className={[base.gList, styles.unassignedList].join(" ")}>
-                        {[...unassigned]
-                          // normalizeEvent does not normalise guest rows, so a
-                          // legacy or hand-edited guest can arrive with no `side`
-                          // and no `name`. localeCompare on undefined threw and
-                          // took the whole seating screen down with it.
-                          .sort((a, b) =>
-                            (a.side || "") !== (b.side || "")
-                              ? (a.side || "").localeCompare(b.side || "")
-                              : (a.name || "").localeCompare(b.name || "", "he")
-                          )
-                          .map((g, i, arr) => {
-                            const showSep   = i === 0 || arr[i - 1].side !== g.side;
-                            const sideCount = arr.filter(u => u.side === g.side).length;
-                            return (
-                              <Fragment key={g.id}>
-                                {showSep && (
-                                  <div className={styles.unassignedSideLabel}>
-                                    <SideDot side={g.side} />
-                                    <span>{sideLabel(g.side)}</span>
-                                    <span className={styles.unassignedSideCount}>{sideCount}</span>
-                                  </div>
-                                )}
-                                <DraggableGuestRow guestId={g.id} className={base.gRow}>
-                                  <SideDot side={g.side} />
-                                  <div className={base.gInfo}>
-                                    <span className={base.gName}>{g.name}</span>
-                                    <span className={base.gMeta}>
-                                      {g.group}{(g.count || 1) > 1 ? " · " + g.count + " מקומות" : ""}
-                                    </span>
-                                  </div>
-                                  {/* Commits on a deliberate choice, not on
-                                      ArrowDown; focus then goes to the next
-                                      waiting guest instead of <body> (AX2). */}
-                                  <SeatSelect
-                                    className={[base.select, base.selectInline].join(" ")}
-                                    value=""
-                                    aria-label={`שבצו את ${g.name} לשולחן`}
-                                    onPointerDown={e => e.stopPropagation()}
-                                    onCommit={(v, el) => {
-                                      if (!v) return;
-                                      refocusAfterRemoval(el, waitingRef.current, "select[data-seat-select]", tablesRef.current);
-                                      assignGuest(g.id, v);
-                                    }}
-                                  >
-                                    <option value="">שבצו לשולחן...</option>
-                                    {tablesShown.map(t => {
-                                      const seats = tableSeats(t.id);
-                                      const full  = seats + (g.count || 1) > t.capacity;
-                                      return (
-                                        <option key={t.id} value={t.id} disabled={full}>
-                                          {t.name} ({seats}/{t.capacity}){full ? " — מלא" : ""}
-                                        </option>
-                                      );
-                                    })}
-                                  </SeatSelect>
-                                </DraggableGuestRow>
-                              </Fragment>
-                            );
-                          })
-                        }
-                      </div>
-                    </>
-                  )}
+          {/* The day-before job (send each guest their table), so it comes
+              last and starts closed: one line and a count, the list on a tap
+              (192 SEAT-01, SEAT-02). It was an 83-row box that scrolled by
+              itself above the board — a swipe on it never moved the page. */}
+          {whatsappBulkCount > 0 && nAssigned > 0 && (
+            <div className={styles.waNotifyCard}>
+              <button
+                type="button"
+                className={styles.waNotifyToggle}
+                aria-expanded={waOpen}
+                onClick={() => setWaOpen(o => !o)}
+              >
+                <span className={styles.waNotifyIcon}><Icon name="chat" size={22} /></span>
+                <span className={styles.waNotifyText}>
+                  <span className={styles.waNotifyTitle}>שלחו מספר שולחן בווטסאפ ({whatsappBulkCount})</span>
+                  <span className={styles.waNotifySub}>
+                    {whatsappBulkCount} אורחים משובצים עם מספר טלפון — הודעה אישית לכל אחד עם מספר השולחן.
+                  </span>
+                </span>
+                <span className={styles.waNotifyChevron} aria-hidden="true"><Icon name={waOpen ? "chevronUp" : "chevronDown"} size={16} /></span>
+              </button>
+              {waOpen && (
+                <div className={styles.waNotifyList}>
+                  {activeGuests
+                    .filter(g => ev.seating[g.id] && g.phone && g.phone.replace(/\D/g, ""))
+                    // By the table's place in the board (192 SEAT-09) — a
+                    // text sort put "שולחן 10"–"19" before "שולחן 2".
+                    .sort((a, b) =>
+                      (tableIndex.get(ev.seating[a.id]) ?? 1e9) - (tableIndex.get(ev.seating[b.id]) ?? 1e9)
+                      || (a.name || "").localeCompare(b.name || "", "he"))
+                    .map(g => {
+                      const url = buildWhatsAppTableMsg(g);
+                      const table = ev.tables.find(t => t.id === ev.seating[g.id]);
+                      return url ? (
+                        <a key={g.id} href={url} target="_blank" rel="noreferrer" className={styles.waNotifyItem}
+                          onClick={e => { if (!guard("ההודעה עם כרטיס הכניסה")) e.preventDefault(); }}>
+                          <SideDot side={g.side} />
+                          <span className={styles.waNotifyName}>{g.name}</span>
+                          <span className={styles.waNotifyTable}>{tableLabel(table)}</span>
+                          <span className={styles.waNotifyArrow}><Icon name="send" size={16} /></span>
+                        </a>
+                      ) : null;
+                    })
+                  }
                 </div>
               )}
-            </DroppableWrapper>
-          )}
-
-          {ev.tables.length > 0 && (
-            <div className={styles.tablesToolbar}>
-              <span className={styles.tablesToolbarTitle}>השולחנות שלי ({ev.tables.length})</span>
-              <div className={styles.tablesToolbarActions}>
-                {nExpanded > 0 && (
-                  <span className={styles.tablesToolbarCount}>{nExpanded} פתוחים</span>
-                )}
-                <button
-                  className={styles.expandAllBtn}
-                  onClick={expandAllTables}
-                  disabled={allExpanded}
-                  title="פתחו את פירוט האורחים בכל השולחנות — נשאר פתוח עד שתסגרו"
-                >
-                  <Icon name="chevronDown" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 5 }} />
-                  פתחו הכל
-                </button>
-                <button
-                  className={[styles.expandAllBtn, styles.collapseAllBtn].join(" ")}
-                  onClick={collapseAllTables}
-                  disabled={noneExpanded}
-                  title="סגרו את פירוט האורחים בכל השולחנות"
-                >
-                  <Icon name="chevronUp" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 5 }} />
-                  סגרו הכל
-                </button>
-              </div>
-            </div>
-          )}
-
-          {ev.tables.length > 0 && (
-            <div
-              ref={tablesRef}
-              tabIndex={-1}
-              aria-label="שולחנות"
-              data-tour="seating.tables"
-              className={[styles.tableCards, activeId ? styles.tableCardsDragging : ""].filter(Boolean).join(" ")}
-            >
-              {tablesShown.map((t, i) => (
-                <TableCard
-                  key={cardKeys[i]}
-                  cardKey={cardKeys[i]}
-                  table={t}
-                  guests={guestsByTable.get(t.id) || EMPTY_GUESTS}
-                  seats={seatsByTable.get(t.id) || 0}
-                  expanded={expandedIds.has(cardKeys[i])}
-                  locked={lockedTablesSet.has(t.id)}
-                  hasViolation={violatedTables.has(t.name)}
-                  runKey={runKey}
-                  tables={tablesShown}
-                  unassigned={unassigned}
-                  seatsByTable={seatsByTable}
-                  lockedGuests={lockedGuestsSet}
-                  activeId={activeId}
-                  draggedSeats={activeGuest?.count || 1}
-                  sideLabel={sideLabel}
-                  onToggle={toggleTable}
-                  onRename={renameTable}
-                  onClearTable={clearTable}
-                  onToggleTableLock={toggleTableLock}
-                  onToggleGuestLock={toggleGuestLock}
-                  onAssign={assignGuest}
-                />
-              ))}
             </div>
           )}
         </div>
