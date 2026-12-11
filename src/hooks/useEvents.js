@@ -984,6 +984,7 @@ export function useEvents(user) {
   // Event ids with a cloud update on the wire, and those owed another one when
   // it lands (71b, see pushUpdate).
   const inFlightRef    = useRef(new Set());
+  const lastFetchRef   = useRef(0);   // when the account's events were last read (refreshFromCloud)
   const owedRef        = useRef(new Set());
 
   useEffect(() => () => { Object.values(syncTimers.current).forEach(clearTimeout); }, []);
@@ -1093,6 +1094,7 @@ export function useEvents(user) {
         // Stamped BEFORE the request goes out: anything created after this
         // moment is newer than the answer coming back.
         const fetchedAt = Date.now();
+        lastFetchRef.current = fetchedAt;
         const fetched = await fetchCloudEvents(userId);
         if (cancelled || ownerRef.current !== userId) return;
         // The fetch resolved, so it did not error, and it came back short of
@@ -1388,19 +1390,54 @@ export function useEvents(user) {
       pushNowRef.current(id);
     }
   }, []);
-  // Events the cloud already has a row for, plus drafts the host carried in by
-  // signing up from inside them (33d). Any other event with no cloudId is a
-  // draft accepted through the banner — which uploads it itself — or a failed
-  // create, which the next edit retries as before.
+  // Events the cloud already has a row for, and every event of this account
+  // that has none yet: a draft carried in by signing up from inside it (33d),
+  // or a create that failed. A failed create used to wait for the next edit of
+  // THAT event — an event the host only looked at stayed on one device for
+  // good, and the other device showed a different list (owner 11.12). Events
+  // offered from the logged-out bucket are not in this list until accepted.
   const pushUnpushed = useCallback(() => {
     for (const e of eventsRef.current) {
       if (syncTimers.current[e.id]) continue;
-      if (!e.cloudId && carriedRef.current.delete(e.id)) { pushNowRef.current(e.id); continue; }
-      if (e.cloudId && e.version !== e.syncedVersion) pushNowRef.current(e.id);
+      if (!e.cloudId) { carriedRef.current.delete(e.id); pushNowRef.current(e.id); continue; }
+      if (e.version !== e.syncedVersion) pushNowRef.current(e.id);
     }
   }, []);
   // After each load from the cloud (loadedTick), once the merge has rendered.
   useEffect(() => { if (loadedTick) pushUnpushed(); }, [loadedTick, pushUnpushed]);
+  // Back in the foreground (the phone unlocked, the tab picked up again): read
+  // the cloud again. The account's events were read once per sign-in or page
+  // load, so a phone left open showed the event list as it was hours ago —
+  // an event added on the computer never appeared (owner 11.12). Same merge
+  // as the load (newest wins, this device's unpushed work kept); not more
+  // than every 20 seconds, and not while this device's own pushes are out.
+  const refreshFromCloud = useCallback(async () => {
+    const uid = userRef.current?.id;
+    if (!uid || !isSupabaseConfigured || loadedForRef.current !== uid) return;
+    if (Date.now() - lastFetchRef.current < 20000) return;
+    if (inFlightRef.current.size || creatingRef.current.size || Object.keys(syncTimers.current).length) return;
+    lastFetchRef.current = Date.now();
+    try {
+      const fetchedAt = Date.now();
+      const fetched = await fetchCloudEvents(uid);
+      if (ownerRef.current !== uid) return;
+      const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
+      const cloudEvents = withoutPendingDeletes(uid, fetched,
+        { authoritative, retry: (id) => sendCloudDelete(id, uid) });
+      setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }));
+      setLoadedTick(t => t + 1);
+    } catch { /* offline — the next return to the foreground tries again */ }
+  }, []);
+  useEffect(() => {
+    const onShow = () => { if (document.visibilityState === "visible") refreshFromCloud(); };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", refreshFromCloud);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", refreshFromCloud);
+    };
+  }, [refreshFromCloud]);
+
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === "hidden") flushPending(); };
     const onOnline = () => {

@@ -1,0 +1,72 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { renderHook, act } from "../test/dom.js";
+import { STORAGE_KEY } from "../data/constants.js";
+
+/* Owner 11.12: "אין סנכרון בין המחשב לטלפון באותו משתמש" — the computer showed
+ * one event and the phone another, on one account. Production logs: a sign-out
+ * on the phone (global by default) revoked the computer's session; the
+ * computer slipped into signed-out mode; an event made there reached the cloud
+ * only at the next sign-in. Two things in this hook made it worse:
+ *   • an event of the account with no cloud row was uploaded only on its NEXT
+ *     EDIT — one the host only looked at stayed on one device;
+ *   • the account's events were read once per sign-in or page load — a phone
+ *     left open never saw an event added on the computer. */
+vi.mock("../lib/supabase.js", () => ({ isSupabaseConfigured: true, supabase: {} }));
+let server = [];
+vi.mock("../utils/cloudSync.js", async (orig) => {
+  const actual = await orig();
+  return { ...actual,
+    fetchCloudEvents: vi.fn(async () => server.map(e => ({ ...e }))),
+    createCloudEvent: vi.fn(async (ev) => { server.push({ ...ev, cloudId: "c-" + ev.id, version: 1, syncedVersion: 1 }); return { cloudId: "c-" + ev.id, version: 1 }; }),
+    updateCloudEvent: vi.fn(async (ev) => ev.syncedVersion + 1),
+    deleteCloudEvent: vi.fn(async () => {}),
+  };
+});
+const cloud = await import("../utils/cloudSync.js");
+const { useEvents } = await import("./useEvents.js");
+const userKey = (id) => `${STORAGE_KEY}::u_${id}`;
+const TOKENS = { rsvp: "t-r", invite: "t-i", gift: "t-g", album: "t-a", hostess: "t-h", collab: "t-c" };
+const ev = (id, over = {}) => ({ id, name: "אירוע " + id, type: "חתונה", date: "2027-06-01", guests: [], tables: [], seating: {},
+  constraints: [], tokens: { ...TOKENS }, createdAt: 1000, updatedAt: 1000, version: 1, cloudId: null, ...over });
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(50); });
+
+beforeEach(() => { localStorage.clear(); server = []; vi.clearAllMocks(); vi.useFakeTimers(); });
+
+describe("one account, two devices (11.12)", () => {
+  it("an event of the account with no cloud row is uploaded when the app loads — not only on its next edit", async () => {
+    localStorage.setItem(userKey("u1"), JSON.stringify({ events: [ev("only-here")] }));
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle(); await settle();
+    expect(cloud.createCloudEvent).toHaveBeenCalledTimes(1);
+    expect(server.map(e => e.id)).toEqual(["only-here"]);
+    expect(h.result.current.events.find(e => e.id === "only-here").cloudId).toBe("c-only-here");
+    vi.useRealTimers();
+  });
+
+  it("back in the foreground, the phone reads the cloud again and shows the event added on the computer", async () => {
+    server = [{ ...ev("A", { name: "החתונה", updatedAt: 2000 }), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    expect(h.result.current.events.map(e => e.id)).toEqual(["A"]);
+    // The computer adds an event; the phone is in a pocket.
+    server.push({ ...ev("B", { name: "החתונה של נאור וירדן", updatedAt: 3000 }), cloudId: "c-B", version: 1, syncedVersion: 1 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(25000); });
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await vi.advanceTimersByTimeAsync(50); });
+    expect(h.result.current.events.map(e => e.id).sort()).toEqual(["A", "B"]);
+    vi.useRealTimers();
+  });
+
+  it("does not re-read more than every 20 seconds", async () => {
+    const h = renderHook(() => useEvents({ id: "u1" }));
+    await settle();
+    const n = cloud.fetchCloudEvents.mock.calls.length;
+    await act(async () => { window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(50); });
+    expect(cloud.fetchCloudEvents.mock.calls.length).toBe(n);
+    await act(async () => { await vi.advanceTimersByTimeAsync(21000); window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(50); });
+    expect(cloud.fetchCloudEvents.mock.calls.length).toBe(n + 1);
+    h.unmount();
+    vi.useRealTimers();
+  });
+});

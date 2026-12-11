@@ -219,3 +219,53 @@ describe("useAuth — a sign-out the server did not accept (37a)", () => {
     await expect(box.api.signOut()).resolves.toBeUndefined();
   });
 });
+
+/* Owner 11.12: a sign-out on the phone ended the computer's session (supabase-js
+ * signs out GLOBALLY by default), the computer fell silently into signed-out
+ * mode, and the two devices ended up with different events. */
+const supa = (await import("../lib/supabase.js")).supabase;
+describe("useAuth — signing out, and a session that ends on its own (11.12)", () => {
+  function LostProbe() {
+    const { user, loading, sessionLost, signOut } = useAuth();
+    return (<>
+      <div data-testid="probe">{loading ? "loading" : (user ? user.id : "anon")}</div>
+      <div data-testid="lost">{sessionLost ? "lost" : "ok"}</div>
+      <button onClick={() => signOut()}>out</button>
+    </>);
+  }
+  const lost = () => screen.getByTestId("lost").textContent;
+  beforeEach(() => { localStorage.clear(); supa.auth.signOut.mockClear(); });
+
+  it("signs out of THIS device only (scope local), and that is not a lost session", async () => {
+    sessionResult = { user: { id: "u1" } };
+    render(<AuthProvider><LostProbe /></AuthProvider>);
+    await waitFor(() => expect(text()).toBe("u1"));
+    supa.auth.signOut.mockImplementationOnce(async () => { authCallback("SIGNED_OUT", null); return { error: null }; });
+    const writes = vi.spyOn(Storage.prototype, "setItem");
+    await act(async () => { screen.getByText("out").click(); });
+    // Not even for a moment: no "lost" banner flashes during a chosen sign-out.
+    expect(writes.mock.calls.some(([k]) => k === "unica_session_lost")).toBe(false);
+    writes.mockRestore();
+    expect(supa.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(text()).toBe("anon");
+    expect(lost()).toBe("ok");
+  });
+
+  it("a session that ends without the user (revoked / expired refresh) shows as lost — also after a reload", async () => {
+    sessionResult = { user: { id: "u1" } };
+    const first = render(<AuthProvider><LostProbe /></AuthProvider>);
+    await waitFor(() => expect(text()).toBe("u1"));
+    act(() => { authCallback("SIGNED_OUT", null); });
+    expect(text()).toBe("anon");
+    expect(lost()).toBe("lost");
+    first.unmount();
+    sessionResult = null;
+    render(<AuthProvider><LostProbe /></AuthProvider>);
+    await waitFor(() => expect(text()).toBe("anon"));
+    expect(lost()).toBe("lost");
+    // Signing back in clears it.
+    act(() => { authCallback("SIGNED_IN", { user: { id: "u1" } }); });
+    expect(lost()).toBe("ok");
+    expect(localStorage.getItem("unica_session_lost")).toBeNull();
+  });
+});

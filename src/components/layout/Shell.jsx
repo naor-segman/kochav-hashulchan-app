@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import { computeViolations } from "../../logic/seating.js";
+import SessionLostBanner from "./SessionLostBanner.jsx";
 import { useAuth } from "../../hooks/useAuth.js";
 import { SYNC_STATUS } from "../../utils/cloudSync.js";
 import { AREAS, areaOfScreen, areaLanding } from "../../data/eventAreas.js";
@@ -33,7 +34,7 @@ import { useScreenTour } from "../../hooks/useScreenTour.js";
 // than throwing — other people are renaming routes in parallel.
 
 export default function Shell({ screen, tourKey = screen, activeEvent, go, children, syncStatus, showToast }) {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, sessionLost, dismissSessionLost } = useAuth();
   const isHub   = screen === "hub";
   const inEvent = !!activeEvent && screen !== "dashboard";
   const area    = areaOfScreen(screen);
@@ -309,7 +310,10 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
       {/* 178: after real work without an account, one line offering to keep it. */}
       {inEvent && !authLoading && !user && <SaveNudge event={activeEvent} />}
 
-      <main id="main" tabIndex={-1} ref={mainRef} className={styles.main}>{children}</main>
+      <main id="main" tabIndex={-1} ref={mainRef} className={styles.main}>
+        {sessionLost && <SessionLostBanner onDismiss={dismissSessionLost} />}
+        {children}
+      </main>
 
       {tour.open && <GuidedTour key={tourKey} steps={TOURS[tourKey]} onClose={tour.close} />}
     </div>

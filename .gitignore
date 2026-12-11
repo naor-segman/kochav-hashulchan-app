@@ -1,5 +1,8 @@
 # Dependencies
-node_modules/
+# No trailing slash: a node_modules SYMLINK (a worktree pointing at the main
+# checkout) is a file, which "node_modules/" does not match — one was committed
+# by accident on 11.12 and replaced the real install on cherry-pick.
+node_modules
 .pnp
 .pnp.js
 

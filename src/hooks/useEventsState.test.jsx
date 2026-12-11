@@ -220,6 +220,9 @@ describe("useEvents — patchEventById semantics", () => {
     // function. Bumping the version there makes the row look edited-since-sync
     // the instant it was created, and fires a pointless push over a row nobody
     // touched.
+    // Since 11.12 a cloud-less event of the account is uploaded on load; that
+    // create is held on the wire here, so the patch below is the only write.
+    cloud.createCloudEvent.mockImplementationOnce(() => new Promise(() => {}));
     seed(userKey("u1"), [ev("a", { updatedAt: 1000, version: 1 })]);
     const { result } = renderHook(() => useEvents(USER));
     await settle();
@@ -233,12 +236,13 @@ describe("useEvents — patchEventById semantics", () => {
 
     await flushDebounce();
     expect(cloud.updateCloudEvent).not.toHaveBeenCalled();
-    expect(cloud.createCloudEvent).not.toHaveBeenCalled();
+    expect(cloud.createCloudEvent).toHaveBeenCalledTimes(1);   // the load's upload, nothing more
   });
 
   it("treats cloudId ALONGSIDE another field as a normal edit", async () => {
     // The shortcut is keyed on "exactly one key, and it is cloudId". A looser
     // `"cloudId" in patch` test would silently drop the other field's sync.
+    cloud.createCloudEvent.mockImplementationOnce(() => new Promise(() => {}));
     seed(userKey("u1"), [ev("a", { updatedAt: 1000, version: 1 })]);
     const { result } = renderHook(() => useEvents(USER));
     await settle();

@@ -66,9 +66,24 @@ const isNetworkFailure = (error) =>
   !!error && (error.name === "AuthRetryableFetchError" || error.status === 0
     || /fetch|network/i.test(String(error.message || "")));
 
+// The account this device was signed in to until the session ended WITHOUT the
+// user choosing it (owner 11.12: a sign-out on the phone ended the computer's
+// session too; the computer fell silently into signed-out mode, a new event
+// was saved only there, and the two devices showed different events). Kept in
+// storage so a reload still says so, until a sign-in or an explicit sign-out.
+const SESSION_LOST_KEY = "unica_session_lost";
+const readSessionLost = () => { try { return localStorage.getItem(SESSION_LOST_KEY) === "1"; } catch { return false; } };
+// Set by signOut() for the length of the call: a SIGNED_OUT it causes is the
+// user's own choice, every other one ended the session under them. Module
+// scope — there is one AuthProvider, and a ref read inside the context value
+// trips the React Compiler's refs rule.
+let endingByUser = false;
+const writeSessionLost = (on) => { try { if (on) localStorage.setItem(SESSION_LOST_KEY, "1"); else localStorage.removeItem(SESSION_LOST_KEY); } catch { /* blocked */ } };
+
 export function AuthProvider({ children }) {
   const [user,    setUser]    = useState(null);
   const [loading, setLoading] = useState(!!supabase);
+  const [sessionLost, setSessionLost] = useState(() => !!supabase && readSessionLost());
 
   // The id of whoever was signed in a moment ago. Needed because the SIGNED_OUT
   // event arrives with session === null and no hint of who just left.
@@ -141,6 +156,12 @@ export function AuthProvider({ children }) {
       // covers the admin screens (they call supabase.auth.signOut() directly),
       // a sign-out performed in another tab, and a refresh token that expired.
       if (event === "SIGNED_OUT" && prevUserIdRef.current) {
+        // Not the user's choice (an expired or revoked refresh token, a
+        // sign-out in another tab): say so on every screen until they sign
+        // back in — what they do meanwhile stays on this device only.
+        const lost = !endingByUser;
+        setSessionLost(lost);
+        writeSessionLost(lost);
         try {
           pruneCloudBackedEvents(userStorageKey(prevUserIdRef.current));
         } catch { /* storage blocked — the session still ends */ }
@@ -165,6 +186,7 @@ export function AuthProvider({ children }) {
       if (event === "SIGNED_IN" && session?.user?.id && session.user.id !== prevUserIdRef.current) {
         clearSupabaseCache();
       }
+      if (event === "SIGNED_IN" && session?.user?.id) { setSessionLost(false); writeSessionLost(false); }
 
       // The first event after a failed offline refresh is INITIAL_SESSION with
       // no session — while the session is still in storage, to be refreshed
@@ -209,15 +231,27 @@ export function AuthProvider({ children }) {
   // then KEEPS the session — it only clears it after a successful logout call,
   // and even `scope: "local"` makes that call first — so the caller must not
   // carry on as though the user had left: the next page would still be theirs.
+  //
+  // scope "local" — THIS device only (owner 11.12). The default is "global":
+  // it revoked the account's refresh tokens everywhere, so signing out on the
+  // phone ended the computer's session too, silently, on its next refresh.
   const signOut = useCallback(async () => {
     if (!supabase) return;
-    const { error } = await supabase.auth.signOut();
-    if (error) throw error;
+    endingByUser = true;
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      setSessionLost(false);
+      writeSessionLost(false);
+    } finally {
+      endingByUser = false;
+    }
   }, []);
+  const dismissSessionLost = useCallback(() => { setSessionLost(false); writeSessionLost(false); }, []);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, signUp, signOut }),
-    [user, loading, signIn, signUp, signOut],
+    () => ({ user, loading, signIn, signUp, signOut, sessionLost: sessionLost && !user, dismissSessionLost }),
+    [user, loading, signIn, signUp, signOut, sessionLost, dismissSessionLost],
   );
 
   return createElement(AuthContext.Provider, { value }, children);
