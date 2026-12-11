@@ -25,6 +25,9 @@ import { isReserve } from "../../utils/tableOrder.js";
  * typical table at MIN_TABLE_PX — and scrolls inside its own frame instead.
  */
 const MIN_TABLE_PX = 46;
+// A line of text under a table (its count, "רזרבה", its preference) and the
+// width of "12/12"; a table button is never under MIN_HIT (HallMap.module.css).
+const LINE_PX = 14, COUNT_W = 34, MIN_HIT = 36;
 
 export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, flagged, fitHeight, canExpand = false, overview = false }) {
   const frameRef = useRef(null);
@@ -52,12 +55,17 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
   const { placed, unplaced, roomW, sizeOf } = hallLayout(tables, fp.tablePositions, frameW || 800, MIN_TABLE_PX,
     fitHeight ? { maxH: fitHeight, aspect } : {});
 
-  // Every table's px box, so a fixture's name can keep off them (9.12).
+  // Every table's px box, so a fixture keeps off them (9.12) — the whole
+  // button: the drawing AND the lines under it ("4/10", "רזרבה", the
+  // preference), centred on the table's point as .spot centres it. The
+  // drawing alone let "בר" sit under table 28's count, where a tap opened the
+  // table (192 T-13, M-16, AV-22).
   const roomH = roomW / aspect;
   const tableBoxes = placed.map(({ t, pos }) => {
     const size = sizeOf(t, pos);
     const b = bounds(t.shape, Math.max(1, Math.round(t.capacity) || 1), pos.angle || 0);
-    const w = (b.w * size) / 100, h = (b.h * size) / 100;
+    const below = (overview ? 0 : LINE_PX) + (isReserve(t) ? LINE_PX : 0) + (preferenceText(t, ev) ? LINE_PX + 2 : 0);
+    const w = Math.max(MIN_HIT, (b.w * size) / 100, overview ? 0 : COUNT_W), h = Math.max(MIN_HIT, (b.h * size) / 100 + below);
     return { left: pos.x * roomW - w / 2, top: pos.y * roomH - h / 2, w, h };
   });
   const elements = (fp.elements || []).filter(el => Number.isFinite(el.x) && Number.isFinite(el.y));

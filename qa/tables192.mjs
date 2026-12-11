@@ -258,6 +258,27 @@ try {
     check(`[${view}] place: no page errors`, p.errs.length === 0, p.errs);
     await ctx.close();
   });
+  // ── T-13 / M-16 / AV-22: a fixture beside a table opens, not the table ──
+  if (want("fixture")) for (const view of ["iphone", "desk"]) await section(`[${view}] fixture`, async () => {
+    const { ctx, p } = await open(b, base, view);
+    const bar = p.getByRole("button", { name: "בר — לחצו לעריכה" });
+    const hb = await hitBox(bar);
+    const sample = await bar.evaluate((el) => {
+      const r = el.getBoundingClientRect(); let hit = 0, tot = 0;
+      for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
+        tot++; const h = document.elementFromPoint(r.left + 0.5 + (r.width - 1) * i / 10, r.top + 0.5 + (r.height - 1) * j / 10);
+        if (h && (h === el || el.contains(h))) hit++;
+      }
+      return { hit, tot };
+    });
+    check(`[${view}] fixture: 'בר' is its own at its centre and over its whole mark`, hb.centre && sample.hit === sample.tot, { hb, sample });
+    if (view === "iphone") check(`[${view}] fixture: 'בר' hit ≥44`, hb.w >= 44 && hb.h >= 44, hb);
+    await bar.click();
+    await p.waitForTimeout(300);
+    const dlg = await p.evaluate(() => document.querySelector("dialog[open]")?.getAttribute("aria-label"));
+    check(`[${view}] fixture: a tap on 'בר' opens the bar, not a table`, dlg === "בר", { dialog: dlg });
+    await ctx.close();
+  });
 } finally {
   await b.close();
   await stop();

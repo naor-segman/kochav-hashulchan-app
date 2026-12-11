@@ -9,6 +9,7 @@ const PAD = 2;
 const MARK_H = 22;
 const CHAR_PX = 7;       // a bold step--3 Hebrew letter, measured ≈ 6.4–7px
 const ICON_PX = 18;
+const NUDGE = 6, NUDGE_MAX = 72, EDGE = 12;
 
 const overlaps = (a, b) =>
   a.left < b.left + b.w - PAD && b.left < a.left + a.w - PAD &&
@@ -64,7 +65,27 @@ export function placeFixtures(fixtures, tableBoxes, roomW, roomH) {
     };
     if (!tableBoxes.some(t => overlaps(full, t))) return { area, box: full, compact: false, labelAt: "center" };
     const s = MARK_H;
-    return { area, compact: true, labelAt: "center",
-      box: { left: clamp(cx - s / 2, PAD, roomW - s - PAD), top: clamp(cy - s / 2, PAD, roomH - s - PAD), w: s, h: s } };
+    // EDGE from the walls: room for a finger's 44px around the 22px mark,
+    // which the room's own edge would otherwise cut.
+    const at = (x, y) => ({ left: clamp(x - s / 2, EDGE, roomW - s - EDGE), top: clamp(y - s / 2, EDGE, roomH - s - EDGE), w: s, h: s });
+    // The small mark, moved off the tables to the nearest free spot (192
+    // T-13): left where it was, "בר" sat under table 28's "4/10" and a tap on
+    // it opened the table. Rings of NUDGE px, nearest first, up to NUDGE_MAX;
+    // if the hall is too dense for any, it stays where the map put it.
+    // Strictly clear of every table — not the label's 2px of slack: a mark
+    // that grazes a table's edge is a tap that can land on the table.
+    const clear = (b) => !tableBoxes.some(t => b.left < t.left + t.w && t.left < b.left + b.w && b.top < t.top + t.h && t.top < b.top + b.h);
+    let box = at(cx, cy);
+    if (!clear(box)) {
+      search: for (let r = NUDGE; r <= NUDGE_MAX; r += NUDGE) {
+        const steps = Math.max(8, Math.round((2 * Math.PI * r) / NUDGE));
+        for (let k = 0; k < steps; k++) {
+          const a = (2 * Math.PI * k) / steps;
+          const b = at(cx + r * Math.cos(a), cy + r * Math.sin(a));
+          if (clear(b)) { box = b; break search; }
+        }
+      }
+    }
+    return { area, compact: true, labelAt: "center", box };
   });
 }

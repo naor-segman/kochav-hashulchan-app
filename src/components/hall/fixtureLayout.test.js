@@ -46,4 +46,21 @@ describe("placeFixtures", () => {
     const [p] = placeFixtures([{ x: 0.16, y: 0.2, label: "מזנון" }], tables, W, H);
     if (!p.compact) expect(hits(p.box, tables[0])).toBe(false);
   });
+
+  // 192 T-13: the compact mark sat under a table's count and a tap opened the
+  // table. It moves to the nearest spot no table covers.
+  it("a compact mark is moved off the table it would sit under, as near as it can", () => {
+    const table = { left: 380, top: 270, w: 60, h: 80 };
+    const [p] = placeFixtures([{ x: 0.5, y: 0.5, label: "בר", icon: "glass" }], [table], W, H);
+    expect(p.compact).toBe(true);
+    expect(hits(p.box, table)).toBe(false);
+    const d = Math.hypot(p.box.left + p.box.w / 2 - 400, p.box.top + p.box.h / 2 - 300);
+    expect(d).toBeLessThan(60);
+  });
+  it("with nowhere free nearby it stays where the map put it", () => {
+    const wall = { left: 0, top: 0, w: W, h: H };
+    const [p] = placeFixtures([{ x: 0.5, y: 0.5, label: "בר" }], [wall], W, H);
+    expect(p.compact).toBe(true);
+    expect(p.box.left + p.box.w / 2).toBeCloseTo(400, 0);
+  });
 });

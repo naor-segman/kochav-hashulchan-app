@@ -109,6 +109,16 @@
 .dot { width: 6px; height: 6px; background: var(--text2); }
 /* The estimate of a name's width can fall short by a letter; never spill. */
 .marker { overflow: hidden; }
+/* A marker that opens is drawn over the tables (192 T-13): fixtureLayout keeps
+   it off them, and where a dense hall leaves nowhere to go, it can still be
+   tapped. Areas stay under the tables — a dance floor over them would take
+   every table's tap. */
+.marker.editable { z-index: 2; }
+.compact { overflow: visible; }
+/* A finger's 44px around a mark drawn 22px. */
+@media (pointer: coarse) {
+  .compact.editable::after { content: ""; position: absolute; inset: -12px; }   /* -12 from inside its 1px border */
+}
 .marker .fixtureText { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 .fixtureText {
