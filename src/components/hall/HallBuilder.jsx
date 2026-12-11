@@ -66,8 +66,12 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
     const r = tableToRemove(kind, tables, seatedAt, lockedTables);
     if (!r) { showToast("השולחנות מהסוג הזה נעולים — אפשר לשחרר אותם במסך ההושבה", "err"); return; }
     const t = tables.find(x => x.id === r.id);
-    if (r.seated > 0 && !await confirm(
-      `ב"${t.name}" כבר יושבים ${r.seated}. להוריד אותו?\nהם יחזרו לרשימת הממתינים להושבה.`,
+    // Only the venue's reserve is left of this kind: it was put aside on
+    // purpose, so it does not go on a "−" without a word (192 T-07).
+    const ask = r.seated > 0 || r.reserve;
+    if (ask && !await confirm(
+      (r.reserve ? `"${t.name}" הוא שולחן הרזרבה של האולם — להוריד אותו?` : `ב"${t.name}" כבר יושבים ${r.seated}. להוריד אותו?`)
+        + (r.seated > 0 ? `\nיושבים בו ${r.seated} — הם יחזרו לרשימת הממתינים להושבה.` : ""),
       { danger: true, confirmLabel: "הורידו" },
     )) return;
     removeTable(r.id);
