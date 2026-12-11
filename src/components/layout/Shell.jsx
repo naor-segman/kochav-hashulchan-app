@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { Link } from "react-router-dom";
 import { computeViolations } from "../../logic/seating.js";
 import SessionLostBanner from "./SessionLostBanner.jsx";
+import StorageFailBanner from "./StorageFailBanner.jsx";
 import { useAuth } from "../../hooks/useAuth.js";
 import { SYNC_STATUS } from "../../utils/cloudSync.js";
 import { AREAS, areaOfScreen, areaLanding } from "../../data/eventAreas.js";
@@ -312,6 +313,7 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
 
       <main id="main" tabIndex={-1} ref={mainRef} className={styles.main}>
         {sessionLost && <SessionLostBanner onDismiss={dismissSessionLost} />}
+        <StorageFailBanner signedIn={!!user} />
         {children}
       </main>
 
