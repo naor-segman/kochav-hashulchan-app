@@ -1045,7 +1045,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                   locked={lockedTablesSet.has(t.id)}
                   hasViolation={violatedTables.has(t.name)}
                   runKey={runKey}
-                  tables={ev.tables}
+                  tables={tablesShown}
                   unassigned={unassigned}
                   seatsByTable={seatsByTable}
                   lockedGuests={lockedGuestsSet}
@@ -1213,7 +1213,8 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
         {/* ── Cards mode — one card per table, meant to be cut and placed on tables ── */}
         <div className={styles.pvCardsOnly}>
           <div className={styles.pvCardsGrid}>
-            {ev.tables.filter(t => printGuests(t.id).length > 0).map(t => {
+            {/* By number, like the screen (192 SEAT-08). */}
+            {tablesShown.filter(t => printGuests(t.id).length > 0).map(t => {
               const tg = printGuests(t.id);
               return (
                 <div key={t.id} className={styles.pvCard}>

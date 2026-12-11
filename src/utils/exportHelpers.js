@@ -7,6 +7,7 @@ import { TABLE_TYPES, MEAL_OPTIONS } from "../data/constants.js";
 // event exported as the previous year.
 import { fmtDate, fmtDateTime } from "./dateFormat.js";
 import { buildGuestCardUrl } from "./guestCard.js";
+import { tablesInOrder } from "./tableOrder.js";
 // Arrival is PER PERSON. `arrived` is only a truthful "someone on this row came"
 // mirror, and reading it as if it meant the whole row is what made this report
 // disagree with the app's own door counter.
@@ -175,7 +176,9 @@ export async function exportToExcel(ev, sideLabel, violations, declaredGifts = [
     "אישור הגעה", "מנה", "טלפון", "הערות", ...cardHead,
   ]);
 
-  ev.tables.forEach(t => {
+  // By number, as the screen shows them (192 SEAT-08) — not in the order the
+  // tables were made, which off a venue map is the reader's order, 29, 28, 27…
+  tablesInOrder(ev.tables).forEach(t => {
     // Not a guest who declined: the venue reads these counts as chairs, and the
     // app's own totals (seatingTotals) and the other sheets already leave them
     // out — "7 מתוך 10" with a declined party of 3 inside disagreed with the
