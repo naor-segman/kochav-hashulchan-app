@@ -168,8 +168,12 @@ function UploadZone({ onClick, onDrop }) {
  * pointer drag keeps it out of the guest/table drag flow entirely.
  */
 function VenueMarker({ element, containerRef, onMove, onRemove }) {
-  const meta = venueElement(element.kind);
-  if (!meta) return null;
+  // Every fixture the hall draws is drawn here too, under the name the hall
+  // gives it: a kind the list does not know ("other", or one a venue map
+  // read) returned null, so "פסנתר" was on the hall tab and could be neither
+  // moved nor removed on the sketch (192 T-10).
+  const known = venueElement(element.kind);
+  const meta = { label: element.label || known?.label || "אחר", icon: known?.icon || "pin" };
 
   const startDrag = (e) => {
     e.preventDefault();

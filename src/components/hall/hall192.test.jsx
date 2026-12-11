@@ -180,3 +180,14 @@ describe("focus after a sheet closes (192 AV-05, G4-03)", () => {
   });
 });
 
+describe("a fixture marked 'אחר' (192 T-10)", () => {
+  it("the sheet says 'אחר' once the host chose it, not 'לא זיהינו'", () => {
+    mount({ guests: guests(3), tables: [T("t1", "שולחן 1")], floorPlan: { aspect: 1.5,
+      tablePositions: { t1: { x: 0.2, y: 0.2 } }, elements: [{ id: "f1", kind: "dancefloor", x: 0.6, y: 0.6, len: 0.3, wid: 0.2 }] } });
+    fireEvent.click(screen.getByRole("button", { name: /רחבת ריקודים — לחצו לעריכה/ }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "אחר" }));
+    const sheet = screen.getByRole("dialog");
+    expect(sheet.textContent).not.toContain("לא זיהינו");
+    expect(within(sheet).getByRole("button", { name: "אחר" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});

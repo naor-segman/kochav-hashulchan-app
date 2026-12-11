@@ -43,7 +43,9 @@ export default function FixtureSheet({ el, onChange, onDelete, onClose }) {
         <Icon name={meta?.icon || "pin"} size={28} />
         <div className={styles.headText}>
           <h2 className={styles.title}>{shown}</h2>
-          <p className={styles.sub}>{meta ? meta.label : "לא זיהינו מה זה — בחרו למטה"}</p>
+          {/* "אחר" is an answer the host gave; only a kind nobody chose
+              is "not recognised" (192 T-10). */}
+          <p className={styles.sub}>{meta ? meta.label : el.kind === "other" ? "אחר" : "לא זיהינו מה זה — בחרו למטה"}</p>
         </div>
         <button type="button" className={styles.close} onClick={close} aria-label="סגירה">✕</button>
       </div>
