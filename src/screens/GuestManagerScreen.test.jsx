@@ -468,3 +468,28 @@ describe("GuestManagerScreen — the keyboard's action key adds from every field
     expect(screen.getByPlaceholderText("0").getAttribute("inputmode")).toBe("numeric");
   });
 });
+
+/* 192 — G-08. "abc" in the phone field was saved and got a WhatsApp button
+ * that opened wa.me with no recipient. */
+describe("GuestManagerScreen — a phone that is not a number (192)", () => {
+  it("is refused at the field, with the cursor in it", () => {
+    const { patchEvent } = renderGuests({ guests: [] });
+    fireEvent.change(screen.getByPlaceholderText("שם ושם משפחה"), { target: { value: "טל" } });
+    const phone = screen.getByPlaceholderText("052-1234567");
+    fireEvent.change(phone, { target: { value: "abc" } });
+    fireEvent.click(screen.getByText("+ הוסיפו אורח"));
+    expect(phone.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(phone.getAttribute("aria-describedby")).textContent).toMatch(/ספרות/);
+    expect(document.activeElement).toBe(phone);
+    expect(patchEvent).not.toHaveBeenCalled();
+  });
+
+  it("a stored phone WhatsApp cannot open gets no WhatsApp button", () => {
+    renderGuests({ guests: [
+      { id: "a", name: "טל", phone: "abc", side: "bride", group: "חברים", count: 1 },
+      { id: "b", name: "רון", phone: "052-1234567", side: "bride", group: "חברים", count: 1 },
+    ] });
+    expect(screen.queryByRole("button", { name: "וואטסאפ: טל" })).toBeNull();
+    expect(screen.getByRole("button", { name: "וואטסאפ: רון" })).toBeInTheDocument();
+  });
+});

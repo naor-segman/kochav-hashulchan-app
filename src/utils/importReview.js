@@ -25,8 +25,9 @@
 import { normalizePhone, nameMatchKey } from "./parseGuestList.js";
 import { looksUnsure } from "./naturalGuestLine.js";
 
-/** Digits only, so "050-123-4567" and "0501234567" are the same number. */
-const digits = s => String(s ?? "").replace(/\D/g, "");
+/** One key per number, so "050-123-4567", "0501234567" and "+972 50-123-4567"
+ *  are the same phone (192, G-08: bare digits kept the 972 and missed it). */
+const digits = s => normalizePhone(s);
 
 /** For comparing names people typed twice — the parser's own rule. */
 const nameKey = nameMatchKey;
@@ -163,7 +164,16 @@ export function editImportRow(rows, id, patch, existingGuests = []) {
     if (r.id !== id) return r;
     const next = { ...r, ...patch };
 
-    if (patch.phone !== undefined) next.phone = normalizePhone(patch.phone) || String(patch.phone ?? "").trim();
+    // The phone box, while the host types in it (`typing`), is a draft shown
+    // as typed (192, G-07). Normalised on every keystroke, "+44 7911 123456"
+    // lost its + on the second key and at nine digits was taken for a local
+    // number missing its zero — stored as 0447911123456, a stranger in Israel.
+    // The duplicate check still reads the number as it stands.
+    if (patch.phone !== undefined) {
+      next.phone = normalizePhone(patch.phone) || String(patch.phone ?? "").trim();
+      if (patch.typing) next.phoneDraft = String(patch.phone ?? "");
+      else delete next.phoneDraft;
+    }
 
     // The seats box, while the host is still typing in it (`typing`), is only
     // a draft: read as 1 on every keystroke, clearing it to type "12" cut every

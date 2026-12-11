@@ -45,6 +45,7 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
  * screen as strings) so the memo comparison holds. */
 const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, mealText, rsvpText, onWa, onEdit, onDelete }) {
   const companions = guestCompanionNames(g);
+  const canWa = !!whatsappLink(g.phone, "");
   return (
     <div className={[base.gRow, styles.gRowLazy, isEditing ? base.gRowActive : ""].filter(Boolean).join(" ")} data-gid={g.id}>
       <SideDot side={g.side} />
@@ -94,7 +95,9 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, meal
         : <span className={base.tagUnseated}>טרם שובץ לשולחן</span>
       }
       <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-        {g.phone && (
+        {/* Only a number WhatsApp can open (G-08): "abc" or "050" got a button
+            that opened wa.me with no recipient. */}
+        {canWa && (
           <button
             type="button"
             className={[base.btnSm, styles.waBtn].join(" ")}

@@ -5,7 +5,7 @@ import Divider from "../ui/Divider.jsx";
 import { MEAL_OPTIONS, MEAL_DEFAULT, GROUP_NAME_MAX } from "../../data/constants.js";
 import {
   companionsForCount, setCompanionAt, companionSlots,
-  missingCompanionSeats, COMPANION_NAME_HINT, RSVP_OPTIONS,
+  missingCompanionSeats, COMPANION_NAME_HINT, RSVP_OPTIONS, phoneProblem,
 } from "../../utils/guestForm.js";
 import base from "../../styles/screenBase.module.css";
 import styles from "./GuestForm.module.css";
@@ -59,6 +59,7 @@ export default function GuestForm({
   // empty one instead of leaving the host to hunt for it.
   const companionRefs = useRef([]);
   const groupInputRef = useRef(null);
+  const phoneRef = useRef(null);
 
   const setNameEl = (el) => {
     innerNameRef.current = el;
@@ -102,6 +103,14 @@ export default function GuestForm({
     if (!form.name.trim()) {
       setErrors({ name: "כתבו את שם האורח — בלי שם אי אפשר לשמור" });
       focusField(innerNameRef.current);
+      return;
+    }
+    // Said at the field, like the name (G-08: "abc" was saved and got a
+    // WhatsApp button to nobody).
+    const badPhone = phoneProblem(form.phone);
+    if (badPhone) {
+      setErrors({ phone: badPhone });
+      focusField(phoneRef.current);
       return;
     }
     const { group, newCustom } = resolveGroup();
@@ -228,10 +237,15 @@ export default function GuestForm({
         </Field>
         <Field label="טלפון" hint="לשליחת ההזמנה ואישור ההגעה בוואטסאפ">
           {/* As the RSVP form asks for it: a phone keyboard, written LTR. */}
-          <input className={base.input} value={form.phone} placeholder="052-1234567"
+          <input ref={phoneRef}
+            className={[base.input, errors.phone ? base.inputError : ""].filter(Boolean).join(" ")}
+            value={form.phone} placeholder="052-1234567"
             type="tel" inputMode="tel" dir="ltr" autoComplete="off"
             enterKeyHint={enterKeyHint} onKeyDown={enterSaves}
+            aria-invalid={errors.phone ? true : undefined}
+            aria-describedby={errors.phone ? `${mode}-err-phone` : undefined}
             onChange={e => setF("phone", e.target.value)} />
+          {errors.phone && <p id={`${mode}-err-phone`} role="alert" className={base.fieldError}>{errors.phone}</p>}
         </Field>
         <Field label="כמה כיסאות לשמור" hint="האורח עצמו + כל מי שמגיע איתו">
           <input className={base.input} type="number" min="1" max="50"

@@ -78,12 +78,18 @@ export default function ImportReview({ rows, existingGuests, onChange, onConfirm
               <div className={styles.rowFields}>
                 <label className={styles.field}>
                   <span className={styles.fieldLabel}>טלפון</span>
+                  {/* Shown AS TYPED while typing, read on leaving the box
+                      (192, G-07); written left to right like every phone. */}
                   <input
                     className={[base.input, styles.smallInput].join(" ")}
-                    value={r.phone}
+                    value={r.phoneDraft ?? r.phone}
+                    type="tel"
                     inputMode="tel"
+                    dir="ltr"
+                    autoComplete="off"
                     placeholder="—"
-                    onChange={e => edit(r.id, { phone: e.target.value })}
+                    onChange={e => edit(r.id, { phone: e.target.value, typing: true })}
+                    onBlur={() => { if (r.phoneDraft !== undefined) edit(r.id, { phone: r.phoneDraft }); }}
                   />
                 </label>
                 <label className={styles.field}>

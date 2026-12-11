@@ -5,6 +5,7 @@ import { loadContactsDraft, saveContactsDraft, clearContactsDraft } from "../../
 import base from "../../styles/screenBase.module.css";
 import styles from "./ContactsPicker.module.css";
 import { parseVCards, fromPickerContacts, contactsToRows, canPickContacts, splitCompanions } from "../../utils/vcard.js";
+import { normalizePhone } from "../../utils/parseGuestList.js";
 
 /**
  * 152 — guests from the phone's contacts.
@@ -73,7 +74,9 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
   };
 
   const known = useMemo(() => {
-    const phones = new Set(existingGuests.map(g => String(g?.phone || "").replace(/\D/g, "")).filter(Boolean));
+    // The contacts' numbers are normalised (vcard.js), so the list's are too:
+    // a guest typed as "+972 54-765-4321" is the contact 0547654321 (G-08).
+    const phones = new Set(existingGuests.map(g => normalizePhone(g?.phone)).filter(Boolean));
     const names = new Set(existingGuests.map(g => String(g?.name || "").trim()).filter(Boolean));
     return (c) => names.has(c.name) || c.phones.some(p => phones.has(p));
   }, [existingGuests]);
@@ -214,8 +217,19 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
     if (!contacts) return [];
     const q = query.trim();
     if (!q) return contacts;
-    const qd = q.replace(/\D/g, "");
-    return contacts.filter(c => c.name.includes(q) || (qd.length >= 3 && c.phones.some(p => p.includes(qd))));
+    // Searched the way the phone's own contacts app shows the number (G-11):
+    // "+972 52…", "972…" or "00972…" is the stored 052…. A part of a number
+    // keeps its digits as typed; the country code is swapped for the 0.
+    const raw = q.replace(/\D/g, "").replace(/^00/, "");
+    const withCode = raw.startsWith("972");
+    const qd = withCode ? raw.replace(/^9720?/, "0") : raw;
+    // With the country code the number is read from its start ("972" alone is
+    // every Israeli number); a bare part of a number can sit anywhere in it.
+    const phoneHit = (p) => (withCode ? p.startsWith(qd) : qd.length >= 3 && p.includes(qd));
+    // Every word of the name, in any order: "כהן מיכל" finds מיכל כהן.
+    const words = q.split(/\s+/).filter(w => /\p{L}/u.test(w));
+    return contacts.filter(c => (words.length > 0 && words.every(w => c.name.includes(w)))
+      || c.phones.some(phoneHit));
   }, [contacts, query]);
 
   // ── no contacts yet: how to get them ───────────────────────────────────────

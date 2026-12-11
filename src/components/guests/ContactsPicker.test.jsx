@@ -150,3 +150,31 @@ describe("ContactsPicker", () => {
     expect(screen.queryByText("כמות מוזמנים")).toBeNull();
   });
 });
+
+/* 192 — G-11 / G-08. The phone's contacts app shows "+972 52-…"; searching
+ * that found nothing, a reversed name found nothing, and a guest typed with
+ * +972 was not recognised as the contact already on the list. */
+describe("ContactsPicker — searching the way the phone shows it (192)", () => {
+  it("finds +972 52…, 972…, 00972… and a name in either order", async () => {
+    const { container } = render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} />);
+    await upload(container);
+    const search = screen.getByLabelText("חיפוש באנשי הקשר");
+    const names = () => [...container.querySelectorAll("ul li")].map(li => li.textContent);
+    fireEvent.change(search, { target: { value: "+972 52" } });
+    expect(names()).toHaveLength(1);
+    expect(names()[0]).toMatch(/ישראל ישראלי/);
+    fireEvent.change(search, { target: { value: "00972-54-765" } });
+    expect(names()[0]).toMatch(/דנה לוי/);
+    fireEvent.change(search, { target: { value: "972" } });
+    expect(names()).toHaveLength(3);
+    fireEvent.change(search, { target: { value: "כהן אבי" } });
+    expect(names()).toHaveLength(1);
+    expect(names()[0]).toMatch(/אבי כהן/);
+  });
+
+  it("a guest typed as +972… is the contact already on the list", async () => {
+    const { container } = render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} existingGuests={[{ name: "דנה ל.", phone: "+972 54-765-4321" }]} />);
+    await upload(container);
+    expect(screen.getAllByText("כבר ברשימה")).toHaveLength(1);
+  });
+});

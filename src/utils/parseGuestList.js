@@ -67,6 +67,8 @@ const INTL_PHONE_RE = /(?:\+|00)\d{1,3}(?:[-.\s]?\d){6,12}/;
 
 /** Normalise to the local 0XXXXXXXXX form the rest of the app uses. */
 export function normalizePhone(raw) {
+  // Dialled with a country code ("+44…", "0044…") — never a local number.
+  const international = /^\s*(?:\+|00)/.test(String(raw || ""));
   let digits = String(raw || "").replace(/\D/g, "");
   if (!digits) return "";
   // Strip the international dialling prefix FIRST — "00972…" starts with "0"
@@ -80,8 +82,10 @@ export function normalizePhone(raw) {
   if (digits.startsWith("9720")) return "0" + digits.slice(4);
   if (digits.startsWith("972"))  return "0" + digits.slice(3);
   if (digits.startsWith("0"))   return digits;
-  // A bare 9-digit number is a local one missing its leading zero.
-  return digits.length === 9 ? "0" + digits : digits;
+  // A bare 9-digit number is a local one missing its leading zero — unless it
+  // was written with a country code: "+44 7911 123" is not 0447911123 (192,
+  // G-07, where that zero sent the guest's invitation to a stranger).
+  return digits.length === 9 && !international ? "0" + digits : digits;
 }
 
 /** Strip decoration the source added rather than the person's actual name. */
