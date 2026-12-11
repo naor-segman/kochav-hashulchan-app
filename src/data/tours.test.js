@@ -64,3 +64,44 @@ describe("tours — coverage", () => {
     expect(Object.keys(TOURS)).toEqual(expect.arrayContaining(["start", "dashboard", "hub"]));
   });
 });
+
+/**
+ * Owner, 11.12: "לא עדכנת את כל ההסברים !!!". Four ways into the guest list
+ * were on the screen while the tour still said three, and the reserve rule
+ * and the hall map were in no explanation. A target that exists is not a text
+ * that is true — these pin what the texts must say about what the screens do.
+ */
+describe("tours — the texts keep up with the screens", () => {
+  const step = (screen, target) => TOURS[screen].find(s => s.target === target);
+  const NUM = { 2: "שתי", 3: "שלוש", 4: "ארבע", 5: "חמש", 6: "שש" };
+
+  it("guests: the title counts the way cards on the screen, and the text names each", () => {
+    const gm = readFileSync("src/screens/GuestManagerScreen.jsx", "utf8");
+    const ways = [...gm.matchAll(/<span className=\{styles\.wayTitle\}>([^<]+)</g)].map(m => m[1]);
+    expect(ways.length).toBeGreaterThanOrEqual(4);
+    const s = step("guests", "guests.ways");
+    expect(s.title).toContain(NUM[ways.length]);
+    for (const word of ["להקליד", "להדביק", "אקסל", "אנשי הקשר", "קישור"]) expect(s.text).toContain(word);
+  });
+
+  it("the help page counts the same ways", () => {
+    const gm = readFileSync("src/screens/GuestManagerScreen.jsx", "utf8");
+    const n = [...gm.matchAll(/<span className=\{styles\.wayTitle\}>/g)].length;
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain(`יש ${NUM[n]} דרכים`);
+  });
+
+  it("seating says a reserve table is filled only on the host's yes (188)", () => {
+    expect(step("seating", "seating.run").text).toMatch(/רזרבה.*תישאלו/);
+  });
+
+  it("tables explains the hall map upload, reserve tables, fixtures and the whole-hall view", () => {
+    expect(step("tables", "tables.map").text).toMatch(/AI/);
+    const hall = step("tables", "tables.hall").text;
+    for (const word of ["רזרבה", "רחבה", "במקום ריק"]) expect(hall).toContain(word);
+  });
+
+  it("the duplicates card has its step", () => {
+    expect(step("guests", "guests.dups")).toBeTruthy();
+  });
+});

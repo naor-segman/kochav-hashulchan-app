@@ -32,7 +32,7 @@ export default function DuplicatesCard({ ev, patchEvent, sideLabel, confirm, sho
   );
 
   return (
-    <details className={styles.card}>
+    <details className={styles.card} data-tour="guests.dups">
       <summary className={styles.summary}>
         <Icon name="alert" size={16} />
         <span>ייתכן שיש כפילויות ברשימה ({pairs.length})</span>

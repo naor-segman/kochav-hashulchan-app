@@ -132,12 +132,12 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
     <>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} data-testid="hall-map-file" />
       {prominent ? (
-        <button type="button" className={styles.bigBtn} onClick={() => fileRef.current?.click()}>
+        <button type="button" className={styles.bigBtn} onClick={() => fileRef.current?.click()} data-tour="tables.map">
           <Icon name="building" size={20} />
           <span><b>יש לכם מפה מהאולם?</b><small>העלו אותה, ונבנה את האולם בדיוק כמוה — שולחנות, מספרים, רחבה ובמה</small></span>
         </button>
       ) : (
-        <button type="button" className={styles.smallBtn} onClick={() => fileRef.current?.click()}>
+        <button type="button" className={styles.smallBtn} onClick={() => fileRef.current?.click()} data-tour="tables.map">
           <Icon name="building" size={15} />
           {(ev.floorPlan?.aspect && hadTables) ? "מפה חדשה מהאולם" : "העלו את מפת האולם"}
         </button>
