@@ -162,3 +162,36 @@ describe("VendorsScreen — \"אחר\" with the host's own word (168)", () => {
     expect(state()[0]).toMatchObject({ category: "music", categoryText: "" });
   });
 });
+
+/* 192 DP-06: the same on suppliers — the second ✎ re-filled an off-screen form. */
+describe("VendorsScreen — every ✎ brings the form into view (192 DP-06)", () => {
+  it("the second edit scrolls the form into view and focuses the name", () => {
+    const scrolled = [];
+    const orig = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this); };
+    try {
+      mount("quotes", [V("ספק 1"), V("ספק 3")]);
+      fireEvent.click(screen.getByRole("button", { name: "עריכת ספק 1" }));
+      const before = scrolled.length;
+      fireEvent.click(screen.getByRole("button", { name: "עריכת ספק 3" }));
+      expect(scrolled.length).toBe(before + 1);
+      const name = screen.getByDisplayValue("ספק 3");
+      expect(scrolled.at(-1).contains(name)).toBe(true);
+      expect(document.activeElement).toBe(name);
+    } finally {
+      Element.prototype.scrollIntoView = orig;
+    }
+  });
+});
+
+/* 192 DP-15 / M-18: the phone field opened the Hebrew keyboard. */
+describe("VendorsScreen — the phone field opens the dial pad (192 DP-15, M-18)", () => {
+  it("type=tel, inputmode=tel, LTR", () => {
+    mount("quotes", []);
+    fireEvent.click(screen.getByRole("button", { name: /הצעה חדשה/ }));
+    const phone = screen.getByPlaceholderText("052-1234567");
+    expect(phone).toHaveAttribute("type", "tel");
+    expect(phone).toHaveAttribute("inputmode", "tel");
+    expect(phone).toHaveAttribute("dir", "ltr");
+  });
+});
