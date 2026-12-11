@@ -106,6 +106,28 @@ try {
   ok(d['post-evil']?.acao === null && d.ok?.acao === APP, 'detect-floor-plan: a POST from another site carries no Allow-Origin; the app\'s does',
      `${d['post-evil']?.acao} / ${d.ok?.acao}`);
 
+  console.log('\n── read-guest-sheet (153)');
+  const { res: r } = run('read-guest-sheet');
+  ok(r['no-key']?.status === 503 && !claimed(r['no-key']), 'no API key: 503, nothing claimed');
+  for (const [n, st] of [['bad-json', 400], ['no-event', 400], ['one-row', 400]]) {
+    ok(r[n]?.status === st && !claimed(r[n]), `${n}: ${st}, nothing claimed`, `${r[n]?.status}`);
+  }
+  const rs = r.ok?.sent;
+  ok(r.ok?.status === 200 && r.ok.calls.some(c => c.includes('/rpc/claim_ai_event_call')) && r.ok.rpc?.call_kind === 'excel-import'
+     && r.ok.rpc?.for_event === '33333333-3333-4333-8333-333333333333',
+     'claims one of THIS event\'s "excel-import" calls', JSON.stringify(r.ok?.rpc));
+  ok(rs?.model === 'claude-haiku-5-5' && rs?.thinking?.type === 'disabled' && rs?.output_config?.effort === 'low' && rs?.output_config?.format?.type === 'json_schema',
+     'Haiku 5.5, no thinking, low effort, structured output', JSON.stringify(rs && { m: rs.model, t: rs.thinking, e: rs.output_config?.effort }));
+  ok(/050-XXXXXXX/.test(rs?.prompt ?? '') && !/1234567|7654321/.test(rs?.prompt ?? ''), 'the phones the client sent unmasked are masked before the model', (rs?.prompt ?? '').slice(-120));
+  const rb = (() => { try { return JSON.parse(r.ok?.body); } catch { return null; } })();
+  ok(rb?.columns?.name === 1 && rb?.columns?.phone === 2 && rb?.headerRow === 0, 'the answer: column numbers and the header row', r.ok?.body);
+  ok(r['event-limit']?.status === 429 && /כתבו לנו/.test(note(r['event-limit'])) && !r['event-limit'].calls.some(c => c.includes('anthropic')),
+     'the event\'s cap: 429 "כתבו לנו", no model call', note(r['event-limit']));
+  for (const [n, st] of [['refusal', 422], ['model-garbage', 502], ['model-down', 502]]) {
+    ok(r[n]?.status === st && !r[n].leaked && /[֐-׿]/.test(note(r[n])), `${n}: ${st}, a Hebrew note, nothing of the upstream answer`, r[n]?.body?.slice(0, 100));
+  }
+  corsOk(r, 'read-guest-sheet');
+
   console.log('\n── create-checkout-session');
   const { res: c } = run('create-checkout-session');
   corsOk(c, 'create-checkout-session');

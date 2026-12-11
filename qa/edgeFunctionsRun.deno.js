@@ -62,7 +62,9 @@ async function scenario(name, { method = "POST", body = "{}", origin = ORIGIN, h
     name, status: res.status, body: text, acao: res.headers.get("access-control-allow-origin"),
     vary: res.headers.get("vary"), calls, rpc, leaked: text.includes(SECRET),
     sent: sent && { model: sent.model, max_tokens: sent.max_tokens, output_config: sent.output_config,
-                    prompt: sent.messages?.[0]?.content?.find?.((b) => b.type === "text")?.text ?? null },
+                    prompt: (typeof sent.messages?.[0]?.content === "string" ? sent.messages[0].content
+                      : sent.messages?.[0]?.content?.find?.((b) => b.type === "text")?.text) ?? null,
+                    thinking: sent.thinking ?? null },
   }));
 }
 
@@ -108,6 +110,26 @@ if (fnName === "detect-floor-plan") {
   await scenario("options-app", { method: "OPTIONS" });
   await scenario("options-evil", { method: "OPTIONS", origin: "https://evil.example" });
   await scenario("post-evil", { body: img, origin: "https://evil.example", routes: (k) => k.includes("anthropic") ? anthropicOk('{"tables":[]}') : null });
+}
+
+if (fnName === "read-guest-sheet") {
+  const EV = "33333333-3333-4333-8333-333333333333";
+  // Raw phones on purpose: the function must mask them again before the model.
+  const rows = [["#", "עמודה 1", "עמודה 2"], ["1", "דנה כהן", "050-1234567"], ["2", "יוסי לוי", "052-7654321"]];
+  const body = JSON.stringify({ rows, eventId: EV });
+  const answer = JSON.stringify({ header_row: 0, columns: { name: 1, first_name: null, last_name: null, phone: 2, count: null, side: null, group: null, notes: null, companions: null }, note: null });
+  await scenario("no-key", { body, env: { ANTHROPIC_API_KEY: null } });
+  await scenario("bad-json", { body: "{not json" });
+  await scenario("no-event", { body: JSON.stringify({ rows }) });
+  await scenario("one-row", { body: JSON.stringify({ rows: [rows[0]], eventId: EV }) });
+  await scenario("ok", { body, routes: (k) => k.includes("anthropic") ? anthropicOk(answer) : null });
+  await scenario("event-limit", { body, routes: (k) => k.includes("claim_ai_event_call") ? json({ code: "53400", message: "event ai limit reached" }, 400) : null });
+  await scenario("refusal", { body, routes: (k) => k.includes("anthropic")
+    ? json({ content: [], stop_reason: "refusal", stop_details: { type: "refusal", explanation: SECRET }, usage: {} }) : null });
+  await scenario("model-garbage", { body, routes: (k) => k.includes("anthropic") ? anthropicOk(`not json ${SECRET}`) : null });
+  await scenario("model-down", { body, routes: (k) => k.includes("anthropic") ? json({ error: { message: SECRET } }, 401) : null });
+  await scenario("options-app", { method: "OPTIONS" });
+  await scenario("options-evil", { method: "OPTIONS", origin: "https://evil.example" });
 }
 
 if (fnName === "create-checkout-session") {

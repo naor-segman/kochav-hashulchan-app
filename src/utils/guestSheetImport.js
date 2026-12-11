@@ -192,15 +192,19 @@ const isTemplateExample = (name, phone) =>
  * @param {any[][]} aoa
  * @param {{labels?: {bride?: string, groom?: string}, names?: {bride?: string, groom?: string}}} [ctx]
  *        the event's side labels and the couple's first names, to read the side column
+ * @param {{columns: object, headerRow: number|null}} [given]  columns already
+ *        known — from the AI step (153), when this reader found none on its own
  * @returns {{ rows: {name, phone, count?, companions?, notes?, side?, group?}[],
  *             columns: object|null, headerRow: number, needsAI: boolean, skipped: number }}
  */
-export function readGuestSheet(aoa, ctx = {}) {
+export function readGuestSheet(aoa, ctx = {}, given = null) {
   const sheet = (Array.isArray(aoa) ? aoa : []).map(r => (Array.isArray(r) ? r : []));
-  const byHeader = mapFromHeaders(sheet);
+  const byHeader = given?.columns
+    ? { map: given.columns, row: Number.isInteger(given.headerRow) ? given.headerRow : -1 }
+    : mapFromHeaders(sheet);
   let columns = byHeader?.map ?? null;
   let start = byHeader ? byHeader.row + 1 : 0;
-  if (!columns || (columns.name === undefined && columns.first === undefined)) {
+  if (!given?.columns && (!columns || (columns.name === undefined && columns.first === undefined))) {
     const fromContents = mapFromContents(sheet, start);
     if (fromContents) columns = { ...(columns || {}), ...fromContents };
     else if (!columns || (columns.name === undefined && columns.first === undefined)) {

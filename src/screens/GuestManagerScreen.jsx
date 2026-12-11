@@ -31,6 +31,8 @@ import { useConfirm } from "../components/ui/useConfirm.jsx";
 import base from "../styles/screenBase.module.css";
 import Divider from "../components/ui/Divider.jsx";
 import styles from "./GuestManagerScreen.module.css";
+import { requestSheetMapping } from "../utils/guestSheetAI.js";
+import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 
 
 /* One row of the guest list (סב58).
@@ -341,6 +343,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       showToast(`הגעתם למגבלת ${capLabel} בתוכנית הנוכחית — שדרגו להוספת אורחים נוספים`, "err");
       return;
     }
+    setReviewNote(null);
     setReviewRows(buildImportRows(parsed, ev.guests));
   };
 
@@ -348,7 +351,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   // Read by the code alone — the owner's rule is that AI comes in only when the
   // code truly cannot (164) — and shown on the same review screen as a paste.
   const sheetInputRef = useRef(null);
-  const [readingSheet, setReadingSheet] = useState(false);
+  const [readingSheet, setReadingSheet] = useState(false);   // false | true | "ai"
+  const [reviewNote, setReviewNote] = useState(null);
   const onSheetFile = async (file) => {
     if (!file) return;
     if (file.size > 5_000_000) { showToast("הקובץ גדול מדי (עד 5MB). שמרו רק את גיליון האורחים ונסו שוב.", "err"); return; }
@@ -360,13 +364,25 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     try {
       const XLSX = await import("xlsx");
       const aoa = sheetRowsFromBuffer(await file.arrayBuffer(), XLSX);
-      const res = readGuestSheet(aoa, { labels: getSideLabels(ev), names: { bride: ev.brideName, groom: ev.groomName } });
+      const ctx = { labels: getSideLabels(ev), names: { bride: ev.brideName, groom: ev.groomName } };
+      let res = readGuestSheet(aoa, ctx);
+      let viaAI = false;
+      // Only when the code found no column of names: ✦ AI reads which column
+      // is which from the first rows, phones masked (153 / 164).
+      if (res.needsAI && isSupabaseConfigured && supabase) {
+        setReadingSheet("ai");
+        const m = await requestSheetMapping(supabase, aoa, ev.cloudId);
+        if (!m.ok) { showToast(m.message, m.level); return; }
+        res = readGuestSheet(aoa, ctx, { columns: m.columns, headerRow: m.headerRow });
+        viaAI = true;
+      }
       if (res.needsAI || res.rows.length === 0) {
         showToast(res.needsAI
           ? "לא מצאנו בקובץ עמודה של שמות. נסו את התבנית שלנו, או העתיקו את השמות מהקובץ והדביקו כאן."
           : "לא מצאנו אורחים בקובץ.", "warn");
         return;
       }
+      setReviewNote(viaAI ? "✦ AI זיהה את העמודות בקובץ — עברו על השורות לפני ההוספה." : null);
       setReviewRows(buildImportRows(res.rows, ev.guests));
     } catch {
       showToast("לא הצלחנו לקרוא את הקובץ. שמרו אותו כ-Excel (xlsx) ונסו שוב.", "err");
@@ -738,13 +754,14 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                 onCancel={() => setReviewRows(null)}
                 disabled={atCap}
                 sideLabel={sideLabel}
+                note={reviewNote}
               />
             ) : (
             <>
             {/* 153 — a spreadsheet they already have, or our template. */}
             <div className={styles.sheetRow}>
               <button type="button" className={base.btnSecondary} onClick={() => sheetInputRef.current?.click()} disabled={readingSheet}>
-                <Icon name="list" size={16} /> {readingSheet ? "קוראים את הקובץ…" : "העלו קובץ אקסל"}
+                <Icon name="list" size={16} /> {readingSheet === "ai" ? "✦ AI מזהה את העמודות…" : readingSheet ? "קוראים את הקובץ…" : "העלו קובץ אקסל"}
               </button>
               <button type="button" className={styles.sheetTemplate} onClick={downloadTemplate}>
                 או הורידו את התבנית שלנו

@@ -25,7 +25,7 @@ import styles from "./ImportReview.module.css";
  * A card per row rather than a table: this is read on a phone, and four columns
  * at 390px is four unreadable columns.
  */
-export default function ImportReview({ rows, existingGuests, onChange, onConfirm, onCancel, disabled, sideLabel }) {
+export default function ImportReview({ rows, existingGuests, onChange, onConfirm, onCancel, disabled, sideLabel, note }) {
   const summary = useMemo(() => importSummary(readyImportRows(rows)), [rows]);
 
   const edit   = (id, patch) => onChange(editImportRow(rows, id, patch, existingGuests));
@@ -48,6 +48,7 @@ export default function ImportReview({ rows, existingGuests, onChange, onConfirm
             <> {" "}<strong className={styles.flagged}>{summary.flagged} שורות מסומנות</strong> — כדאי להסתכל עליהן.</>
           )}
         </p>
+        {note && <p className={styles.aiNote}>{note}</p>}
       </div>
 
       <ul className={styles.rows}>
