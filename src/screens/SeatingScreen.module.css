@@ -1002,6 +1002,23 @@
   background: var(--bg);
 }
 
+/* ─── A seated guest's controls: one line, fixed slots (192 SEAT-12, M-10) ─── */
+.tGuestActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Holds the WhatsApp link's place for a guest with no phone. */
+.tGuestWaSlot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+}
+
 /* ─── Per-guest lock button ──────────────────────────────────────────────── */
 .tGuestLockBtn {
   flex-shrink: 0;
@@ -1043,13 +1060,17 @@
 
 /* ─── Per-guest quick-remove button ─────────────────────────────────────── */
 .tGuestRemoveBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   background: none;
   border: none;
-  color: var(--muted);
-  font-size: var(--step--1);
+  color: var(--text2);
+  font-family: inherit;
+  font-size: var(--step--2);
+  font-weight: 600;
   cursor: pointer;
   padding: 0 2px;
-  margin-inline-start: auto;
   border-radius: 0;
   line-height: 1;
   opacity: 0;
@@ -2009,17 +2030,35 @@
      ever be hit. The boxes themselves grow instead. */
   .tGuestWaBtn,
   .tGuestLockBtn,
-  .tGuestRemoveBtn {
+  .tGuestRemoveBtn,
+  .tGuestWaSlot {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 40px;
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0 6px;
   }
 
+  /* Full strength: at .55 the lock read as disabled (SEAT-12). Unlocked is
+     told from locked by its glyph and aria-pressed, not by fading. */
   .tGuestLockBtn {
-    opacity: 0.55;
+    opacity: 1;
+    color: var(--text2);
+  }
+
+  /* The actions take a line of their own under the name, the picker first
+     and widest, then lock, WhatsApp, remove — the same place in every row. */
+  .tGuestActions {
+    flex: 1 1 100%;
+    margin-inline-start: 0;
+    gap: 4px;
+  }
+
+  .tGuestActions select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
   }
 
   .tGuestRemoveBtn {

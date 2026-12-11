@@ -220,6 +220,37 @@ if (want('seatkeep')) {
   await p.context().close();
 }
 
+if (want('card')) {
+  console.log('\nשורות בכרטיס שולחן פתוח: אותם מקומות בכל שורה, 44px, "הסירו" במילים (SEAT-12, M-10, AV-11)');
+  const ev = rich();
+  // Half of table 2 without a phone — the row shape that shifted.
+  ev.guests.forEach(g => { if (ev.seating[g.id] === 't2' && Number(g.id.slice(1)) % 2) delete g.phone; });
+  const p = await open(PHONE, ev);
+  await p.locator('[data-tour="seating.tables"] button[aria-label="פתחו את שולחן 2"]').click();
+  await sleep(500);
+  const rows = await p.evaluate(() => {
+    const body = [...document.querySelectorAll('[class*="tGuestList"]')].find(b => b.offsetParent);
+    return [...body.querySelectorAll('[class*="tGuestRow"]:not([class*="tAddGuestRow"])')].map(r => {
+      const box = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); return { x: Math.round(q.left), w: Math.round(q.width), h: Math.round(q.height) }; };
+      const lock = r.querySelector('[class*="tGuestLockBtn"]'), rm = r.querySelector('[class*="tGuestRemoveBtn"]'), sel = r.querySelector('select');
+      const wa = r.querySelector('[class*="tGuestWaBtn"]') || r.querySelector('[class*="tGuestWaSlot"]');
+      // A real finger: the point 20px inside each edge lands on the control itself.
+      const hits = [lock, rm].map(el => { el.scrollIntoView({ block: 'center', behavior: 'instant' }); const q = el.getBoundingClientRect(); const cx = q.left + q.width / 2, cy = q.top + q.height / 2; return [[cx - 20, cy], [cx + 20, cy], [cx, cy - 20], [cx, cy + 20]].every(([x, y]) => el.contains(document.elementFromPoint(x, y))); });
+      return { phone: !!r.querySelector('[class*="tGuestWaBtn"]'), lock: box(lock), wa: box(wa), rm: box(rm), sel: box(sel), rmText: rm.textContent.trim(), hits };
+    });
+  });
+  const sig = rows.map(r => [r.sel, r.lock, r.wa, r.rm].map(q => q ? q.x : '-').join('/'));
+  console.log('    slots per row (select/lock/wa/remove x): ' + sig.join(' · ') + ` · phones ${rows.map(r => r.phone ? 1 : 0).join('')}`);
+  check(rows.length >= 3 && rows.some(r => r.phone) && rows.some(r => !r.phone), 'the table mixes rows with and without a phone', String(rows.length));
+  check(new Set(sig).size === 1, 'every row has its controls in the same places', [...new Set(sig)].join(' | '));
+  check(rows.every(r => r.lock.w >= 44 && r.lock.h >= 44 && r.rm.w >= 44 && r.rm.h >= 44), 'lock and remove are at least 44×44', JSON.stringify(rows[0]));
+  check(rows.every(r => r.hits.every(Boolean)), 'a tap 20px off-centre still lands on the control', JSON.stringify(rows.map(r => r.hits)));
+  check(rows.every(r => r.rmText === 'הסירו'), 'remove says הסירו', rows.map(r => r.rmText).join(','));
+  const chips = await p.evaluate(() => [...document.querySelectorAll('[class*="tChip"]:not([class*="tChipRow"])')].slice(0, 2).map(c => c.textContent.trim()));
+  check(chips.length && chips.every(t => /[א-ת]/.test(t)), 'side chips name the side in words', chips.join(' | '));
+  await p.context().close();
+}
+
 if (want('perf')) {
   console.log('\nאירוע של 1,000 שורות בטלפון, מעבד איטי פי 4 (SEAT-04, M-09, P-01, P-02, P-04)');
   const ctx = await b.newContext({ ...PHONE, locale: 'he-IL' });

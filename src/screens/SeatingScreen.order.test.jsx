@@ -46,3 +46,12 @@ describe("tables in number order everywhere (SEAT-08)", () => {
     print.mockRestore();
   });
 });
+
+describe("a table card names the sides in words (192 AV-11)", () => {
+  it("chips say 'דנה 1', not a dot and a number", () => {
+    const { container } = mount();
+    const chips = [...container.querySelectorAll('[class*="tChip"]:not([class*="tChipRow"])')].map(c => c.textContent.trim());
+    expect(chips.length).toBeGreaterThan(0);
+    for (const c of chips) expect(c).toMatch(/[א-ת]+ \d/);
+  });
+});
