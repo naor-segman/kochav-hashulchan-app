@@ -25,7 +25,7 @@ import styles from "./ImportReview.module.css";
  * A card per row rather than a table: this is read on a phone, and four columns
  * at 390px is four unreadable columns.
  */
-export default function ImportReview({ rows, existingGuests, onChange, onConfirm, onCancel, disabled }) {
+export default function ImportReview({ rows, existingGuests, onChange, onConfirm, onCancel, disabled, sideLabel }) {
   const summary = useMemo(() => importSummary(readyImportRows(rows)), [rows]);
 
   const edit   = (id, patch) => onChange(editImportRow(rows, id, patch, existingGuests));
@@ -109,6 +109,14 @@ export default function ImportReview({ rows, existingGuests, onChange, onConfirm
                   />
                 </label>
               </div>
+
+              {/* From a spreadsheet (153): the side, group and notes the file
+                  gave this row, so the host sees them before they land. */}
+              {(r.side || r.group || r.notes) && (
+                <p className={styles.meta}>
+                  {[r.side && sideLabel ? sideLabel(r.side) : "", r.group || "", r.notes || ""].filter(Boolean).join(" · ")}
+                </p>
+              )}
 
               {loud.length > 0 && (
                 <div className={styles.flags}>

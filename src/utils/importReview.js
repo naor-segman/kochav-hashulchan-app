@@ -96,6 +96,10 @@ export function buildImportRows(parsed, existingGuests = []) {
     companions: Array.isArray(r.companions) ? [...r.companions] : [],
     // A second phone in the same cell lands here (סב91) — carried to the guest.
     notes:      typeof r.notes === "string" ? r.notes : "",
+    // From a spreadsheet (153) each row may carry its own side and group; a
+    // pasted list has neither, and the panel's choice applies to all of it.
+    ...(r.side === "bride" || r.side === "groom" ? { side: r.side } : {}),
+    ...(typeof r.group === "string" && r.group ? { group: r.group } : {}),
   })), existingGuests);
 }
 

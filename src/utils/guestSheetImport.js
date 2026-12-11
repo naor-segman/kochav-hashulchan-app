@@ -1,0 +1,313 @@
+/**
+ * A guest list from a spreadsheet — WORKPLAN 153 (owner, 10.12).
+ *
+ * The rule the owner set: the code reads the file on its own whenever it can,
+ * and AI is called only when it truly cannot. So this module does all of the
+ * reading that costs nothing:
+ *
+ *   1. find the header row (it is not always the first — a title, a date or an
+ *      empty row often sits above it), and which column is which, from the
+ *      header words, typos included;
+ *   2. where the headers say nothing (no header row at all, or "עמודה 1"), work
+ *      the columns out from what is IN them — a column of 05x numbers is the
+ *      phone, small whole numbers are the party size, Hebrew words are names;
+ *   3. read every row: "משפחת כהן +3" and "(מיכל, אורי)" through the same
+ *      parser as a pasted list, a phone typed into the name column, two phones
+ *      in one cell, "זוג", "שלושה", a side written five different ways, a
+ *      heading row ("צד הכלה") that applies to the rows under it, a total row.
+ *
+ * `needsAI` is true only when no name column can be found at all. Everything
+ * here is pure: no React, no network — tested directly.
+ */
+import { parseGuestList, normalizePhone, extraPhonesNote } from "./parseGuestList.js";
+
+/** The template's columns — only what a host needs to fill (owner: "רק את מה
+ *  שהם צריכים באמת למלא"). Every name here is one the reader recognizes. */
+export const TEMPLATE_HEADER = ["שם מלא", "טלפון", "כמה אנשים", "צד", "קבוצה", "הערות"];
+export const TEMPLATE_COLS = [22, 15, 10, 14, 16, 24].map(wch => ({ wch }));
+/** The two example rows in the template. Rows equal to these are skipped on
+ *  import, so a host who leaves them in does not get two fake guests. */
+export const TEMPLATE_EXAMPLES = [
+  ["ישראל ישראלי (מיכל, אורי, תמר)", "052-1234567", 4],
+  ["ציון ציוני", "054-7654321", 2],
+];
+
+const MAX_SEATS = 50;
+
+/** Header words → field. Checked after normalizing (no punctuation, one space). */
+const ALIASES = {
+  name: ["שם מלא", "שם", "שם האורח", "שם המוזמן", "שם ושם משפחה", "שם פרטי ומשפחה", "מוזמן", "אורח", "אורחים", "מוזמנים שם",
+         "שם הזוג", "שם המשפחה המוזמנת", "name", "full name", "guest", "guest name"],
+  first: ["שם פרטי", "פרטי", "first name", "first"],
+  last: ["שם משפחה", "משפחה", "last name", "surname", "last"],
+  phone: ["טלפון", "נייד", "פלאפון", "סלולרי", "סלולארי", "מספר טלפון", "מס טלפון", "טלפון נייד", "טל", "מספר", "מס נייד",
+          "phone", "mobile", "cell", "tel"],
+  count: ["כמה אנשים", "כמות", "כמות אנשים", "מספר אנשים", "מס אנשים", "מס מוזמנים", "מספר מוזמנים", "כמה", "מקומות", "מס מקומות",
+          "מספר מקומות", "נפשות", "מס נפשות", "סהכ אנשים", "count", "qty", "guests", "seats", "pax"],
+  side: ["צד", "מצד", "של מי", "מוזמן על ידי", "הוזמן על ידי", "מזמין", "side"],
+  group: ["קבוצה", "קטגוריה", "קשר", "שיוך", "סוג", "מעגל", "קרבה", "group", "category", "relation"],
+  notes: ["הערות", "הערה", "הערות נוספות", "notes", "note", "comments"],
+  companions: ["שמות המלווים", "מלווים", "שמות המצטרפים", "מצטרפים", "בן זוג", "בת זוג", "בני זוג", "companions"],
+};
+const FIELDS = Object.keys(ALIASES);
+
+const norm = (s) => String(s ?? "")
+  .replace(/[‎‏‪-‮]/g, "")
+  .replace(/["'׳״`.:*_\-–—()[\]/\\?!#]+/g, " ")
+  .replace(/\s+/g, " ").trim().toLowerCase();
+
+/** One typo (a letter missing, extra or swapped) in a word of four or more. */
+function nearly(a, b) {
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else if (a[i + 1] === b[j] && a[i] === b[j + 1]) { i += 2; j += 2; }
+    else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+/** Which field a header cell names, or null. Exact first, then whole-word
+ *  containment ("טלפון של האורח"), then one typo. */
+export function headerField(cell) {
+  const h = norm(cell);
+  if (!h || h.length > 40) return null;
+  for (const f of FIELDS) if (ALIASES[f].includes(h)) return f;
+  // Longest alias first, so "שם משפחה" wins over "שם".
+  const all = FIELDS.flatMap(f => ALIASES[f].map(a => [a, f])).sort((x, y) => y[0].length - x[0].length);
+  for (const [a, f] of all) {
+    if (a.length >= 3 && (` ${h} `).includes(` ${a} `)) return f;
+  }
+  for (const [a, f] of all) if (nearly(h, a)) return f;
+  return null;
+}
+
+const PHONEISH = /^\+?[\d\s\-().]{9,16}$/;
+const isPhoneish = (v) => {
+  const s = String(v ?? "").trim();
+  if (!PHONEISH.test(s)) return false;
+  const d = s.replace(/\D/g, "");
+  return /^(0[2-9]\d{7,8}|9725\d{8}|9720?[2-9]\d{7,8}|5\d{8})$/.test(d);
+};
+const HEB_NUM = { "אחד": 1, "אחת": 1, "יחיד": 1, "יחידה": 1, "זוג": 2, "שניים": 2, "שתיים": 2, "שנים": 2, "שתים": 2,
+  "שלושה": 3, "שלוש": 3, "ארבעה": 4, "ארבע": 4, "חמישה": 5, "חמש": 5, "שישה": 6, "שש": 6, "שבעה": 7, "שבע": 7,
+  "שמונה": 8, "תשעה": 9, "תשע": 9, "עשרה": 10, "עשר": 10 };
+
+/** A party size from a cell: 3, "3", "3 אנשים", "זוג", "שלושה", "2+2", "זוג + 2 ילדים". */
+export function readCount(v) {
+  if (typeof v === "number") return Number.isFinite(v) && v >= 1 ? Math.min(MAX_SEATS, Math.round(v)) : null;
+  const s = norm(v);
+  if (!s) return null;
+  let total = 0, found = false;
+  for (const part of s.split(/\s*\+\s*|\s+ו?עוד\s+|\s+ו\s+/)) {
+    const n = part.match(/\d+/);
+    if (n) { total += +n[0]; found = true; continue; }
+    const w = part.split(" ").find(x => HEB_NUM[x] || HEB_NUM[x.replace(/^ו/, "")]);
+    if (w) { total += HEB_NUM[w] || HEB_NUM[w.replace(/^ו/, "")]; found = true; }
+  }
+  return found && total >= 1 ? Math.min(MAX_SEATS, total) : null;
+}
+
+const isSmallInt = (v) => { const n = readCount(v); return n !== null && n <= 20 && String(v ?? "").trim().length <= 12; };
+const hasHebrewWord = (v) => /[א-ת]{2}/.test(String(v ?? ""));
+
+/** Side words beyond the event's own labels. */
+const SIDE_WORDS = {
+  bride: ["כלה", "הכלה", "משפחת הכלה", "אמא", "האם", "צד האם", "אם", "צד א", "א"],
+  groom: ["חתן", "החתן", "משפחת החתן", "אבא", "האב", "צד האב", "אב", "צד ב", "ב"],
+};
+
+/** "bride" | "groom" | null for a side cell, given the event's labels and names. */
+export function readSide(v, { labels = {}, names = {} } = {}, { exact = false } = {}) {
+  const s = norm(v);
+  if (!s) return null;
+  for (const side of ["bride", "groom"]) {
+    const cands = [labels[side], String(labels[side] || "").replace(/^צד /, ""), names[side], ...SIDE_WORDS[side]]
+      .map(norm).filter(Boolean);
+    const hit = (c) => s === c || s === `צד ${c}` || s === `צד ה${c}`
+      || (!exact && ((c.length >= 3 && (` ${s} `).includes(` ${c} `)) || (c.length >= 4 && nearly(s, c))));
+    if (cands.some(hit)) return side;
+  }
+  return null;
+}
+
+// Not \b: in JavaScript a Hebrew letter is not a "word" character, so \b after
+// "סה כ" never matched and the total row came in as a guest of 50 seats
+// (caught by the "sections" fixture).
+const TOTAL_ROW = /^(סה ?כ|סך הכל|סיכום|total|sum)(?:\s|$)/;
+
+/** The header row and the column of each field, found from the header words. */
+function mapFromHeaders(aoa) {
+  let best = null;
+  const limit = Math.min(aoa.length, 15);
+  for (let r = 0; r < limit; r++) {
+    const row = aoa[r] || [];
+    const map = {};
+    row.forEach((cell, c) => {
+      const f = headerField(cell);
+      if (f && map[f] === undefined) map[f] = c;
+    });
+    const score = Object.keys(map).length + (map.name !== undefined || map.first !== undefined ? 2 : 0);
+    if (Object.keys(map).length >= 2 && (!best || score > best.score)) best = { row: r, map, score };
+  }
+  return best;
+}
+
+/** Columns worked out from their contents, for a sheet with no usable header. */
+function mapFromContents(aoa, start) {
+  const rows = aoa.slice(start, start + 60).filter(r => (r || []).some(c => String(c ?? "").trim()));
+  if (!rows.length) return null;
+  const width = Math.max(...rows.map(r => r.length));
+  const share = (c, test) => rows.filter(r => test(r[c])).length / rows.length;
+  const map = {};
+  const cols = [...Array(width).keys()];
+  const phone = cols.map(c => [c, share(c, isPhoneish)]).sort((a, b) => b[1] - a[1])[0];
+  if (phone && phone[1] >= 0.4) map.phone = phone[0];
+  const name = cols.filter(c => c !== map.phone)
+    .map(c => [c, share(c, v => hasHebrewWord(v) && !isPhoneish(v)) - share(c, v => readSide(v) !== null) * 0.8])
+    .sort((a, b) => b[1] - a[1])[0];
+  if (name && name[1] >= 0.5) map.name = name[0];
+  const count = cols.filter(c => c !== map.phone && c !== map.name)
+    .map(c => [c, share(c, isSmallInt)]).sort((a, b) => b[1] - a[1])[0];
+  if (count && count[1] >= 0.5) map.count = count[0];
+  const side = cols.filter(c => !Object.values(map).includes(c))
+    .map(c => [c, share(c, v => readSide(v) !== null)]).sort((a, b) => b[1] - a[1])[0];
+  if (side && side[1] >= 0.5) map.side = side[0];
+  return map.name !== undefined ? map : null;
+}
+
+const cellText = (v) => String(v ?? "").replace(/[‎‏‪-‮]/g, "").replace(/\s+/g, " ").trim();
+const isTemplateExample = (name, phone) =>
+  TEMPLATE_EXAMPLES.some(([n, p]) => cellText(name) === n && String(phone ?? "").replace(/\D/g, "") === p.replace(/\D/g, ""));
+
+/**
+ * Read a sheet (an array of rows, each an array of cells — SheetJS's
+ * `sheet_to_json(ws, { header: 1 })`).
+ *
+ * @param {any[][]} aoa
+ * @param {{labels?: {bride?: string, groom?: string}, names?: {bride?: string, groom?: string}}} [ctx]
+ *        the event's side labels and the couple's first names, to read the side column
+ * @returns {{ rows: {name, phone, count?, companions?, notes?, side?, group?}[],
+ *             columns: object|null, headerRow: number, needsAI: boolean, skipped: number }}
+ */
+export function readGuestSheet(aoa, ctx = {}) {
+  const sheet = (Array.isArray(aoa) ? aoa : []).map(r => (Array.isArray(r) ? r : []));
+  const byHeader = mapFromHeaders(sheet);
+  let columns = byHeader?.map ?? null;
+  let start = byHeader ? byHeader.row + 1 : 0;
+  if (!columns || (columns.name === undefined && columns.first === undefined)) {
+    const fromContents = mapFromContents(sheet, start);
+    if (fromContents) columns = { ...(columns || {}), ...fromContents };
+    else if (!columns || (columns.name === undefined && columns.first === undefined)) {
+      return { rows: [], columns, headerRow: byHeader ? byHeader.row : -1, needsAI: true, skipped: 0 };
+    }
+  }
+  const get = (row, f) => (columns[f] === undefined ? "" : row[columns[f]]);
+
+  const rows = [];
+  let skipped = 0;
+  let headingSide = null;
+  for (let r = start; r < sheet.length; r++) {
+    const row = sheet[r];
+    const filled = row.map(cellText).filter(Boolean);
+    if (!filled.length) continue;
+    // A heading over a block of rows: "צד הכלה", "חברים של יוסי" alone on its row.
+    if (filled.length === 1 && !isPhoneish(filled[0])) {
+      const side = readSide(filled[0], ctx);
+      if (side && filled[0].length <= 30) { headingSide = side; continue; }
+    }
+    let name = columns.name !== undefined ? cellText(get(row, "name"))
+      : [cellText(get(row, "first")), cellText(get(row, "last"))].filter(Boolean).join(" ");
+    let phoneCell = cellText(get(row, "phone"));
+    if (!name && !phoneCell) { skipped++; continue; }
+    if (TOTAL_ROW.test(norm(name)) || TOTAL_ROW.test(norm(filled[0]))) { skipped++; continue; }
+    if (headerField(name) === "name" && headerField(phoneCell) === "phone") continue;   // a repeated header row
+    if (isTemplateExample(name, phoneCell)) { skipped++; continue; }
+
+    // The two cells swapped — a number in the name column, a name in the phone column.
+    if (isPhoneish(name) && hasHebrewWord(phoneCell)) [name, phoneCell] = [phoneCell, name];
+
+    // The name cell through the paste parser: "+3", "(מיכל, אורי)", a phone typed in it.
+    const parsed = parseGuestList(name)[0] || { name, phone: "" };
+    const phones = (phoneCell.match(/\+?\d[\d\s\-().]{7,}\d/g) || []).map(normalizePhone).filter(Boolean);
+    const phone = phones[0] || parsed.phone || "";
+    const extra = phones.slice(1).filter(p => p !== phone);
+
+    const out = { name: parsed.name || name, phone };
+    // The party size typed into the notes when the count cell was left empty
+    // ("מגיעים 3", "4 אנשים") — only with a word that says it is people.
+    const notesCell = cellText(get(row, "notes"));
+    const inNotes = notesCell.match(/(?:מגיעים|מגיע|באים|סה ?"?כ)\s*(\d{1,2})|(\d{1,2})\s*(?:אנשים|איש|נפשות|מקומות|מוזמנים)/);
+    const fromCell = readCount(get(row, "count")) ?? (inNotes ? readCount(inNotes[1] || inNotes[2]) : null);
+    const companions = [
+      ...(parsed.companions || []),
+      ...cellText(get(row, "companions")).split(/\s*[,،;]\s*|\s+ו(?=[א-ת])/).map(s => s.trim()).filter(Boolean),
+    ];
+    const count = Math.max(fromCell || 0, parsed.count || 1, companions.length + 1);
+    if (count > 1) { out.count = Math.min(MAX_SEATS, count); out.companions = companions.slice(0, out.count - 1); }
+
+    // The side typed into the group column, with the side cell empty.
+    let group = cellText(get(row, "group"));
+    let side = readSide(get(row, "side"), ctx);
+    // Exactly a side word, and only in a sheet that HAS a side column: a group
+    // called "עבודה של אבא" contains "אבא" and is still a group (the first
+    // version moved it, and every such guest changed sides).
+    if (!side && columns.side !== undefined && !cellText(get(row, "side")) && readSide(group, ctx, { exact: true })) {
+      side = readSide(group, ctx, { exact: true }); group = "";
+    }
+    side = side || headingSide;
+    if (side) out.side = side;
+    if (group) out.group = group.slice(0, 40);
+    const notes = [notesCell, extra.length ? extraPhonesNote(extra) : "", parsed.notes || ""]
+      .filter(Boolean).join(" · ");
+    if (notes) out.notes = notes.slice(0, 300);
+    rows.push(out);
+  }
+  return { rows, columns, headerRow: byHeader ? byHeader.row : -1, needsAI: false, skipped };
+}
+
+/** The template a host downloads: the header, the two examples, and the widths. */
+export function templateSheetRows(labels = {}) {
+  return [
+    TEMPLATE_HEADER.slice(),
+    [...TEMPLATE_EXAMPLES[0], labels.bride || "צד הכלה", "משפחה", "דוגמה — מחקו את השורה"],
+    [...TEMPLATE_EXAMPLES[1], labels.groom || "צד החתן", "חברים", "דוגמה — מחקו את השורה"],
+  ];
+}
+
+/**
+ * A file's bytes → the rows of its first sheet that has anything in it.
+ * `XLSX` is passed in (the app loads it lazily; tests import it directly).
+ *
+ * A CSV is decoded HERE, not by SheetJS: measured 11.12, SheetJS read a Hebrew
+ * CSV correctly only with a BOM — saved by Excel as windows-1255, or as UTF-8
+ * without a BOM, every name came out as "ùí" / "×©×". So: UTF-8 if the bytes
+ * are valid UTF-8, else windows-1255 (Hebrew Excel's "CSV").
+ *
+ * @param {ArrayBuffer|Uint8Array} buf
+ * @returns {any[][]}
+ */
+export function sheetRowsFromBuffer(buf, XLSX) {
+  const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const zip = b[0] === 0x50 && b[1] === 0x4b;               // .xlsx / .ods
+  const ole = b[0] === 0xd0 && b[1] === 0xcf;               // old .xls
+  let wb;
+  if (zip || ole) {
+    wb = XLSX.read(b, { type: "array" });
+  } else {
+    let text;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(b); }
+    catch { text = new TextDecoder("windows-1255").decode(b); }
+    wb = XLSX.read(text.replace(/^\uFEFF/, ""), { type: "string" });
+  }
+  for (const name of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: "", blankrows: true });
+    if (rows.some(r => r.some(c => String(c ?? "").trim()))) return rows;
+  }
+  return [];
+}
