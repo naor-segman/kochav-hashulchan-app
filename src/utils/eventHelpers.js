@@ -255,6 +255,9 @@ export function normalizeEvent(ev) {
     // Must be preserved here so locks survive page reload (localStorage round-trip).
     lockedGuests: Array.isArray(ev.lockedGuests) ? ev.lockedGuests : [],
     lockedTables: Array.isArray(ev.lockedTables) ? ev.lockedTables : [],
+    // Pairs the host said are two different people (guestDuplicates.js) —
+    // "idA|idB", so the possible-duplicates list does not raise them again.
+    dismissedDuplicates: Array.isArray(ev.dismissedDuplicates) ? ev.dismissedDuplicates.filter(k => typeof k === "string") : [],
     // Planning checklist. Kept on the event (not a separate store) so it
     // duplicates, syncs and exports with everything else.
     tasks:        rows(ev.tasks),
@@ -535,6 +538,7 @@ export function duplicateEvent(ev) {
     floorPlan,
     // Locks reference IDs that don't exist in the duplicate — clear them.
     lockedGuests: [],
+    dismissedDuplicates: [],
     lockedTables: [],
     costs:       {},
     // Tasks carry over — a second event usually needs the same checklist — but
