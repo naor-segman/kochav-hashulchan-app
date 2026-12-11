@@ -590,3 +590,36 @@ describe("GuestManagerScreen — the search box (192)", () => {
     expect(shown()).toEqual(["מחקו: דוד לוי"]);
   });
 });
+
+/* 192 — G-02: the list had one order (the order of adding) and a guest added
+ * by hand went in last, unseen. */
+describe("GuestManagerScreen — the list's order, and the guest just added (192)", () => {
+  const ROWS = [
+    { id: "a", name: "תמר", side: "bride", group: "חברים", count: 1 },
+    { id: "b", name: "אבי", side: "bride", group: "חברים", count: 1 },
+    { id: "c", name: "מיכל", side: "bride", group: "חברים", count: 1 },
+  ];
+  const order = () => screen.getAllByRole("button", { name: /^מחקו: / }).map(b => b.getAttribute("aria-label").slice(6));
+
+  it("sorts by name, newest first, and unseated first", () => {
+    renderGuests({ guests: ROWS, seating: { b: "t1" }, tables: [{ id: "t1", name: "שולחן 1", capacity: 10 }] });
+    const sort = screen.getByLabelText("סדר הרשימה");
+    expect(order()).toEqual(["תמר", "אבי", "מיכל"]);
+    fireEvent.change(sort, { target: { value: "name" } });
+    expect(order()).toEqual(["אבי", "מיכל", "תמר"]);
+    fireEvent.change(sort, { target: { value: "newest" } });
+    expect(order()).toEqual(["מיכל", "אבי", "תמר"]);
+    fireEvent.change(sort, { target: { value: "unseated" } });
+    expect(order()).toEqual(["תמר", "מיכל", "אבי"]);
+  });
+
+  it("names the guest just added under the form, with a way to their row", () => {
+    const { syncTo, applyLast } = renderGuests({ guests: ROWS });
+    fireEvent.change(screen.getByPlaceholderText("שם ושם משפחה"), { target: { value: "נוי" } });
+    fireEvent.keyDown(screen.getByPlaceholderText("שם ושם משפחה"), { key: "Enter" });
+    syncTo({ guests: applyLast().guests });   // the add lands, as the app would feed it back
+    const line = screen.getByRole("status");
+    expect(line.textContent).toMatch(/נוסף\/ה לרשימה: נוי/);
+    expect(within(line).getByRole("button", { name: "הראו ברשימה" })).toBeInTheDocument();
+  });
+});

@@ -351,3 +351,131 @@
   border: 1px solid var(--warn-border);
   border-inline-start: 3px solid var(--warn);
 }
+
+/* ── The guest row (192, G-02 / M-11 / AV-23) ─────────────────────────────
+   One block of text, then one line of state and actions. On a phone the side
+   dot used to be a flex line of its own, the chips another, the buttons a
+   third: 145–176px a guest, three guests to a screen. */
+.gInfo { gap: 2px; }
+
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nameLine > :first-child { flex-shrink: 0; }
+
+/* The whole name, wrapped — never cut: "(סבתא מצד אמא)" and "(הנכדה)" are
+   what tell two long names apart, and at 320px even two lines cut them. */
+.nameText {
+  min-width: 0;
+  font-size: var(--step-0);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* The "+N" sits beside the name, never inside its clipped box. */
+.countBadge { margin-inline-end: 0; }
+.rsvpChip { margin-inline-start: 0; }
+
+/* Companions and the meta line wrap rather than hide behind an ellipsis. */
+.wrapLine {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+/* At a desk the chips and buttons are items of the row itself, as before. */
+.rowEnd { display: contents; }
+.rowActions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .gRow { padding: 10px 12px; row-gap: 6px; }
+  .rowEnd {
+    display: flex;
+    flex: 1 1 100%;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  .rowActions { margin-inline-start: auto; }
+  .rsvpChip { margin-inline-start: auto; }
+}
+
+/* "הראו ברשימה" lands here: the row is marked for a moment. */
+.gRowFlash,
+.gRowFlash:hover {
+  background: var(--blush-soft);
+  border-color: var(--text);
+}
+
+/* Under the add form: who was just added, one tap from their row. */
+.justAdded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: var(--step--1);
+  color: var(--text);
+}
+
+/* ── The filter bar (192, G-02 / G-12) ─────────────────────────────────── */
+.searchInput {
+  flex: 1 1 200px;
+  min-width: 120px;
+}
+
+/* At a desk: everything on the bar's own line, the toggle not needed. */
+.exportBtn { flex-shrink: 0; }
+.filterToggle { display: none; }
+.filterMore { display: contents; }
+.filterMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 767px) {
+  /* Stays under the app's top bar (62px, Shell.module.css; the area tabs
+     scroll away at this width) while the list scrolls. */
+  .filterBar {
+    position: sticky;
+    top: 62px;
+    z-index: 20;
+    padding: 8px 10px;
+    gap: 6px 8px;
+  }
+  .filterLabel { display: none; }
+  .searchInput { flex: 1 1 0; }
+  .filterToggle { display: inline-flex; flex-shrink: 0; }
+  .filterMore { display: none; }
+  .filterMoreOpen {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    flex: 1 1 100%;
+  }
+  .filterMoreOpen > select {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .exportBtn { grid-column: 1 / -1; justify-self: start; }
+  .filterMeta { flex: 1 1 100%; }
+  /* Unfiltered, the count is the header's — not worth a line of the bar. */
+  .filterMetaIdle { display: none; }
+}
+
+@media (max-width: 767px) and (pointer: coarse) {
+  .filterToggle { min-height: 44px; }
+  .filterMoreOpen > select { min-height: 44px; }
+}

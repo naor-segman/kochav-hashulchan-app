@@ -54,6 +54,7 @@ const SCREENS = 'setup tables guests constraints seating site share rsvps collab
 const KINDS = {
   phone: () => ({ ...devices['iPhone 13'], locale: 'he-IL' }),
   desk: () => ({ viewport: { width: 1440, height: 900 }, locale: 'he-IL' }),
+  small: () => ({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, locale: 'he-IL' }),
 };
 
 async function open(browser, kind, base, state = STATE) {
@@ -71,6 +72,13 @@ async function open(browser, kind, base, state = STATE) {
   await p.waitForSelector('[data-tour="guests.list"] button[aria-label^="עריכה: "]');
   await sleep(400);
   return p;
+}
+// A filter select — behind "סינון ומיון" on a phone since 192, in the bar
+// itself before (and at a desk).
+async function pick(p, label, value) {
+  const sel = p.locator(`select[aria-label="${label}"]`);
+  if (!(await sel.isVisible())) await p.locator('button[aria-controls="guest-filter-more"]').click();
+  await sel.selectOption(value);
 }
 const stored = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1')).events[0]);
 // Found by the edit button's accessible name, so the same check runs against a
@@ -204,7 +212,7 @@ const HIT = `(el) => {
 async function bulkBar(p, kind) {
   console.log(`[${kind}] the bulk bar on filtered guests`);
   await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
-  await p.locator('select[aria-label="סינון לפי סטטוס הגעה"]').selectOption('pending');
+  await pick(p, 'סינון לפי סטטוס הגעה', 'pending');
   await sleep(300);
   const r = await p.evaluate((HIT) => {
     const hit = eval(HIT);
@@ -224,6 +232,104 @@ async function bulkBar(p, kind) {
   }
 }
 
+// ── 5. The list itself (G-02 / G-12 / M-11 / AV-23) ─────────────────────────
+async function theList(p, kind) {
+  console.log(`[${kind}] the list`);
+  // Real heights: each row scrolled into view (content-visibility skips the
+  // ones off screen, and their placeholder height means nothing).
+  const r = await p.evaluate(async () => {
+    const list = document.querySelector('[data-tour="guests.list"]');
+    const rows = [...list.children].slice(20, 40);
+    const hs = [];
+    for (const row of rows) {
+      row.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+      hs.push(Math.round(row.getBoundingClientRect().height));
+    }
+    const bar = document.querySelector('[data-tour="guests.filter"]');
+    const b = bar.getBoundingClientRect();
+    const search = bar.querySelector('input[type="search"], input[aria-label^="חיפוש"]');
+    const sr = search.getBoundingClientRect();
+    const hit = document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2);
+    const first = rows[0];
+    const dot = first.querySelector('[class*="dot"]').getBoundingClientRect();
+    const name = first.querySelector('button[aria-label^="עריכה: "]').getAttribute('aria-label').slice(7);
+    const nameEl = [...first.querySelectorAll('span')].find(x => x.textContent === name)
+      || [...first.querySelectorAll('span')].find(x => x.textContent.startsWith(name));
+    const nr = nameEl.getBoundingClientRect();
+    return {
+      avg: Math.round(hs.reduce((a, c) => a + c, 0) / hs.length), max: Math.max(...hs),
+      barTop: Math.round(b.top), barH: Math.round(b.height), searchReachable: hit === search,
+      dotOnNameLine: dot.top >= nr.top - 4 && dot.bottom <= nr.bottom + 4,
+      sorts: [...document.querySelectorAll('select[aria-label="סדר הרשימה"] option')].length,
+      selectsW: [...bar.querySelectorAll('select')].map(x => Math.round(x.getBoundingClientRect().width)),
+    };
+  });
+  if (kind === 'desk') {
+    ok(r.barH <= 140, 'the filter bar is compact at a desk', `${r.barH}px`);
+    ok(r.selectsW.every(w => w <= 240), 'no select takes a whole line', r.selectsW.join(','));
+  } else {
+    ok(r.barTop >= 60 && r.barTop <= 64 && r.searchReachable, 'deep in the list, the search is still at the top and answers a tap', `bar top ${r.barTop}, height ${r.barH}`);
+    ok(r.barH <= 70, 'the sticky bar is one line', `${r.barH}px`);
+    ok(r.avg <= 130, 'a guest row is compact', `average ${r.avg}px, max ${r.max}px`);
+  }
+  ok(r.dotOnNameLine, 'the side dot is on the name\'s line');
+  ok(r.sorts >= 3, 'the list can be sorted', `${r.sorts} orders`);
+  // Sort by name and read the order back from the rows.
+  if (!(await p.locator('select[aria-label="סדר הרשימה"]').count())) { ok(false, 'there is a sort control at all'); return; }
+  await pick(p, 'סדר הרשימה', 'name');
+  await sleep(300);
+  const names = await p.evaluate(() => [...document.querySelectorAll('[data-tour="guests.list"] button[aria-label^="עריכה: "]')].slice(0, 30).map(b => b.getAttribute('aria-label').slice(7)));
+  const sortedNames = names.slice().sort((a, b) => a.localeCompare(b, 'he'));
+  ok(JSON.stringify(names) === JSON.stringify(sortedNames), 'sorted by name, the rows are in name order', names.slice(0, 3).join(' / '));
+  await pick(p, 'סדר הרשימה', 'added');
+  // A guest added by hand: named under the form, one tap from their row.
+  await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await p.locator('[data-tour="guests.form"] input[placeholder="שם ושם משפחה"]').fill('נוי חדשה');
+  await p.locator('[data-tour="guests.form"] input[placeholder="שם ושם משפחה"]').press('Enter');
+  await sleep(400);
+  await p.locator('[data-tour="guests.form"] button', { hasText: 'הראו ברשימה' }).click();
+  await sleep(1500);
+  const shown = await p.evaluate(() => {
+    const b = document.querySelector('button[aria-label="עריכה: נוי חדשה"]');
+    const r = b.getBoundingClientRect();
+    return { top: Math.round(r.top), vh: innerHeight, focused: document.activeElement === b };
+  });
+  ok(shown.top > 0 && shown.top < shown.vh && shown.focused, 'the new guest is one tap away: on screen, focused', `top ${shown.top} of ${shown.vh}`);
+}
+
+// Long names, at 320px (M-11 / AV-23).
+async function longNames(browser, base) {
+  console.log('[small] long names and long details at 320px');
+  const ev = JSON.parse(STATE);
+  const g = ev.events[0].guests;
+  g[0] = { ...g[0], name: 'אלכסנדרה-מרגריטה בן-שושן רוזנבלום-כהן (סבתא מצד אמא)', count: 2, companions: ['אבי'], notes: 'צמחונית, ליד היציאה' };
+  g[1] = { ...g[1], name: 'אלכסנדרה-מרגריטה בן-שושן רוזנבלום-כהן (הנכדה)', count: 2, companions: ['רון'], notes: 'כיסא גלגלים' };
+  const p = await open(browser, 'small', base, JSON.stringify(ev));
+  await p.evaluate(() => document.querySelector('[data-tour="guests.list"]').scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await sleep(300);
+  const r = await p.evaluate(() => {
+    const rows = [...document.querySelector('[data-tour="guests.list"]').children].slice(0, 2);
+    return rows.map(row => {
+      const name = row.querySelector('button[aria-label^="עריכה: "]').getAttribute('aria-label').slice(7);
+      const nameEl = [...row.querySelectorAll('span')].find(x => x.textContent === name)
+        || [...row.querySelectorAll('span')].find(x => x.textContent.startsWith(name));
+      const badge = [...row.querySelectorAll('span')].find(x => /^\+\d+$/.test(x.textContent.trim()));
+      const br = badge?.getBoundingClientRect();
+      const rr = row.getBoundingClientRect();
+      const cut = [...row.querySelectorAll('span')].filter(x => getComputedStyle(x).textOverflow === 'ellipsis' && x.scrollWidth > x.clientWidth + 1).map(x => x.textContent.slice(0, 30));
+      return { fits: nameEl.scrollHeight <= nameEl.clientHeight + 1, lines: Math.round(nameEl.clientHeight / parseFloat(getComputedStyle(nameEl).lineHeight)),
+        badge: !!br && br.width > 0 && br.left >= rr.left && br.right <= rr.right, cut, text: row.textContent };
+    });
+  });
+  ok(r.every(x => x.fits && x.lines >= 2), 'a long name wraps to two lines and is not cut', r.map(x => x.lines).join(','));
+  ok(r.every(x => x.badge), 'the "+1" stays visible beside a long name');
+  ok(r.every(x => x.cut.length === 0), 'nothing in the row is behind an ellipsis', r.flatMap(x => x.cut).join(' | '));
+  ok(r[0].text.includes('ליד היציאה') && r[1].text.includes('כיסא גלגלים'), 'the notes are readable', r.map(x => x.text.replace(/\s+/g, ' ').slice(0, 140)).join(' || '));
+  ok(await p.evaluate(() => { scrollTo({ left: -1e5, behavior: 'instant' }); return scrollX === 0; }), 'no sideways scroll at 320px');
+  await p.context().close();
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
@@ -232,6 +338,9 @@ try {
     await editKeepsPlace(p, kind);
     await addFormKeyboard(p, kind);
     await bulkBar(p, kind);
+    await pick(p, 'סינון לפי סטטוס הגעה', 'all');
+    if (await p.locator('button[aria-controls="guest-filter-more"][aria-expanded="true"]').count()) await p.locator('button[aria-controls="guest-filter-more"]').click();
+    await theList(p, kind);
     await p.context().close();
     const p2 = await open(browser, kind, base);
     await importReview(p2, kind);
@@ -241,6 +350,7 @@ try {
     ok(p._errs.length === 0, `[${kind}] no page errors`, p._errs.join(' | '));
     await p.context().close();
   }
+  await longNames(browser, base);
 } finally {
   await browser.close();
   await stop();

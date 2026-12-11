@@ -44,16 +44,32 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
  * every row whose guest, table and labels did not change, which on a keystroke
  * is all of them. The props are plain values (the labels are computed by the
  * screen as strings) so the memo comparison holds. */
-const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, mealText, rsvpText, onWa, onEdit, onDelete }) {
+const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideText, mealText, rsvpText, onWa, onEdit, onDelete }) {
   const companions = guestCompanionNames(g);
   const canWa = !!whatsappLink(g.phone, "");
   return (
-    <div className={[base.gRow, styles.gRowLazy, isEditing ? base.gRowActive : ""].filter(Boolean).join(" ")} data-gid={g.id}>
-      <SideDot side={g.side} />
-      <div className={base.gInfo}>
-        <span className={base.gName}>
-          {g.name}
-          {(g.count || 1) > 1 && <span className={base.gCountBadge}>+{(g.count || 1) - 1}</span>}
+    <div className={[base.gRow, styles.gRow, styles.gRowLazy, isEditing ? base.gRowActive : "", flash ? styles.gRowFlash : ""].filter(Boolean).join(" ")} data-gid={g.id}>
+      <div className={[base.gInfo, styles.gInfo].join(" ")}>
+        {/* The side dot on the name's own line, and the name on up to two
+            lines with the "+N" OUTSIDE it (192, G-02 / M-11): the dot was a
+            line of its own on a phone, and a long name cut to one line made
+            two guests read the same and took the "+1" with it. */}
+        <span className={styles.nameLine}>
+          <SideDot side={g.side} />
+          <span className={styles.nameText}>{g.name}</span>
+          {(g.count || 1) > 1 && <span className={[base.gCountBadge, styles.countBadge].join(" ")}>+{(g.count || 1) - 1}</span>}
+          {/* The answer at the end of the name's line — it was one more
+              line of chips on a phone. */}
+          {(g.rsvp === "confirmed" || g.rsvp === "declined" || g.rsvp === "maybe") && (
+            <span className={[g.rsvp === "confirmed" ? base.tagSeated : base.tagUnseated, styles.rsvpChip].join(" ")}
+              style={
+                g.rsvp === "declined" ? { color: "var(--red)", borderColor: "var(--red)" } :
+                g.rsvp === "maybe"    ? { color: "var(--warn)", borderColor: "var(--warn-border)", background: "var(--warn-bg)" } :
+                undefined
+              }>
+              {rsvpText}
+            </span>
+          )}
         </span>
         {/* The names were being stored and never shown. A pasted row
             of "ישראל ישראלי (מיכל,אורי,תמר) 052…" parsed
@@ -64,11 +80,13 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, meal
             shown these all along; the guest list was the one place
             that hadn't. */}
         {companions.length > 0 && (
-          <span className={base.gCompanions}>
+          <span className={[base.gCompanions, styles.wrapLine].join(" ")}>
             {companions.join(" · ")}
           </span>
         )}
-        <span className={base.gMeta}>
+        {/* Wraps instead of cutting (AV-23): at 320px or 200% zoom the phone
+            and the notes were behind an ellipsis that nothing could open. */}
+        <span className={[base.gMeta, styles.wrapLine].join(" ")}>
           {sideText} · {g.group}
           {(g.count || 1) > 1 ? " · " + (g.count) + " מקומות" : ""}
           {mealText ? " · " + mealText : ""}
@@ -76,16 +94,9 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, meal
           {g.notes ? " · " + g.notes : ""}
         </span>
       </div>
-      {(g.rsvp === "confirmed" || g.rsvp === "declined" || g.rsvp === "maybe") && (
-        <span className={g.rsvp === "confirmed" ? base.tagSeated : base.tagUnseated}
-          style={
-            g.rsvp === "declined" ? { color: "var(--red)", borderColor: "var(--red)" } :
-            g.rsvp === "maybe"    ? { color: "var(--warn)", borderColor: "var(--warn-border)", background: "var(--warn-bg)" } :
-            undefined
-          }>
-          {rsvpText}
-        </span>
-      )}
+      {/* The table and the actions: one line under the name on a phone, in
+          the row's own line at a desk. */}
+      <div className={styles.rowEnd}>
       {t
         ? (
           <span className={[base.tagSeated, base.tagFlexible].join(" ")} title={t.name}>
@@ -95,7 +106,7 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, meal
         )
         : <span className={base.tagUnseated}>טרם שובץ לשולחן</span>
       }
-      <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+      <div className={styles.rowActions}>
         {/* Only a number WhatsApp can open (G-08): "abc" or "050" got a button
             that opened wa.me with no recipient. */}
         {canWa && (
@@ -124,9 +135,19 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, sideText, meal
           מחקו
         </button>
       </div>
+      </div>
     </div>
   );
 });
+
+// The orders the list can be read in (192, G-02 — it had one: the order of adding).
+const SORTS = [
+  { value: "added",    label: "לפי סדר ההוספה" },
+  { value: "newest",   label: "האחרונים שנוספו קודם" },
+  { value: "name",     label: "לפי שם (א–ת)" },
+  { value: "unseated", label: "מי שלא שובץ קודם" },
+];
+const byName = (a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""), "he");
 
 // A touch screen (152 / 11.12). Read once: it does not change while the page is open.
 const COARSE_POINTER = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
@@ -160,6 +181,13 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const [listSide, setListSide]     = useState("bride");
   const [listGroup, setListGroup]   = useState(defaultGroup);
   const [filter, setFilter]       = useState({ side: "all", group: "all", rsvp: "all", search: "" });
+  const [sort, setSort]           = useState("added");
+  // The selects and the sort fold behind one button on a phone (192, G-02).
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // The guest just added by hand: named under the form, one tap from their
+  // row — it went in as row 1,001 at y=106,752 and the host saw only a toast.
+  const [justAdded, setJustAdded] = useState(null);   // { id, name }
+  const [flashId, setFlashId]     = useState(null);
   // The add form's name field (the form itself is components/guests/GuestForm).
   const nameRef                   = useRef(null);
 
@@ -235,6 +263,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     const newG = newGuestFromForm(form, uid(), group);
     patchEvent(e => Object.assign({}, e, { guests: e.guests.concat([newG]), customGroups: addCustomGroupIfNew(e, newCustom) }));
     showToast(form.name.trim() + " נוסף/ה לרשימה ✓");
+    setJustAdded({ id: newG.id, name: newG.name });
     return true;
   };
 
@@ -254,6 +283,28 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       btn.focus({ preventScroll: true });
       btn.scrollIntoView?.({ block: "nearest" });
     });
+  };
+
+  /* To a guest's row: the filters cleared if they hide it, the row brought
+     to the middle of the screen, marked for a moment, and the keyboard focus
+     on its edit button. */
+  const revealGuest = (id) => {
+    if (!matchesFilter(ev.guests.find(g => g.id === id) || {})) setFilter({ side: "all", group: "all", rsvp: "all", search: "" });
+    setFlashId(id);
+    // Not a smooth scroll: the rows off screen are laid out at an estimated
+    // height (content-visibility) and take their real one as they come into
+    // view, so a long glide lands thousands of pixels short. Jump, let the
+    // rows on the way settle, and jump again.
+    const land = (left) => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const row = rowEl(id);
+      if (!row) return;
+      // "instant": reset.css makes the page scroll smooth by default.
+      row.scrollIntoView?.({ block: "center", behavior: "instant" });
+      if (left > 0) { land(left - 1); return; }
+      row.querySelector("[data-act='edit']")?.focus({ preventScroll: true });
+    }));
+    land(3);
+    setTimeout(() => setFlashId(f => (f === id ? null : f)), 2400);
   };
 
   const saveEdit = ({ form, group, newCustom }) => {
@@ -507,10 +558,16 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   // What the filter picked — the bulk actions act on exactly these.
   const matching = ev.guests.filter(matchesFilter);
   // What is drawn: the same, plus the guest being edited even when the edit
-  // takes them out of the filter — the form is under their row.
-  const visible = editId && !matching.some(g => g.id === editId)
+  // takes them out of the filter — the form is under their row — in the
+  // order the host picked.
+  const shownRows = editId && !matching.some(g => g.id === editId)
     ? ev.guests.filter(g => g.id === editId || matchesFilter(g))
     : matching;
+  const visible = sort === "added" ? shownRows
+    : sort === "newest" ? shownRows.slice().reverse()
+    : sort === "name" ? shownRows.slice().sort(byName)
+    : shownRows.filter(g => !ev.seating[g.id]).concat(shownRows.filter(g => ev.seating[g.id]));
+  const filtersSet = (filter.side !== "all") + (filter.group !== "all") + (filter.rsvp !== "all") + (sort !== "added");
 
   const bulkSetRsvp = async (rsvpValue) => {
     const ids = new Set(matching.map(g => g.id));
@@ -909,6 +966,14 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
             disabledTitle={`הגעתם למגבלת ${capLabel} — שדרגו את התוכנית`}
             nameRef={nameRef}
           />
+          {justAdded && ev.guests.some(g => g.id === justAdded.id) && (
+            <p className={styles.justAdded} role="status">
+              <span>נוסף/ה לרשימה: <b>{justAdded.name}</b></span>
+              <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => revealGuest(justAdded.id)}>
+                הראו ברשימה
+              </button>
+            </p>
+          )}
         </div>
       </div>
 
@@ -925,11 +990,16 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       )}
 
       {ev.guests.length > 0 && (
-        <div className={base.filterBar} data-tour="guests.filter">
+        /* The search stays at the top of the screen while the list scrolls on
+           a phone (192, G-02): it was a static 276px block — the search and
+           three full-width selects — so finding someone meant scrolling back
+           up past every guest. There the selects and the sort fold behind
+           "סינון ומיון"; at a desk they sit on the one line (G-12: each
+           select took a whole 810px line, the bar was 261px tall). */
+        <div className={[base.filterBar, styles.filterBar].join(" ")} data-tour="guests.filter">
           <span className={styles.filterLabel}>סינון:</span>
           <input
-            className={base.input}
-            style={{ flex: 1, minWidth: 120 }}
+            className={[base.input, styles.searchInput].join(" ")}
             type="search"
             enterKeyHint="search"
             value={filter.search}
@@ -937,38 +1007,58 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
             placeholder="חיפוש לפי שם או טלפון..."
             onChange={e => setFilter(p => Object.assign({}, p, { search: e.target.value }))}
           />
-          <select className={base.select} aria-label="סינון לפי צד" style={{ minWidth: 130 }} value={filter.side}
-            onChange={e => setFilter(p => Object.assign({}, p, { side: e.target.value }))}>
-            <option value="all">כל הצדדים</option>
-            <option value="bride">{sideLabel("bride")}</option>
-            <option value="groom">{sideLabel("groom")}</option>
-          </select>
-          <select className={base.select} aria-label="סינון לפי קבוצה" style={{ minWidth: 140 }} value={filter.group}
-            onChange={e => setFilter(p => Object.assign({}, p, { group: e.target.value }))}>
-            <option value="all">כל הקבוצות</option>
-            {groups.map(g => <option key={g}>{g}</option>)}
-          </select>
-          <select className={base.select} aria-label="סינון לפי סטטוס הגעה" style={{ minWidth: 120 }} value={filter.rsvp}
-            onChange={e => setFilter(p => Object.assign({}, p, { rsvp: e.target.value }))}>
-            <option value="all">כל הסטטוסים</option>
-            {RSVP_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-          {isFiltered ? (
-            <>
-              <span className={base.filterCount}>מציג {visible.length} מתוך {ev.guests.length}</span>
-              <button className={[base.btnSm, base.btnGhost].join(" ")}
-                onClick={() => setFilter({ side: "all", group: "all", rsvp: "all", search: "" })}>
-                נקו <Icon name="close" size={12} />
-              </button>
-            </>
-          ) : (
-            <span className={base.filterCount}>{ev.guests.length} רשומות</span>
-          )}
-          {/* The export belongs to the LIST, not to the add form it used to sit
-              in — you download what you are looking at. */}
-          <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={exportGuestsExcel}>
-            <Icon name="download" size={12} /> הורדה לאקסל
+          <button
+            type="button"
+            className={[base.btnSm, base.btnGhost, styles.filterToggle].join(" ")}
+            aria-expanded={filtersOpen}
+            aria-controls="guest-filter-more"
+            onClick={() => setFiltersOpen(o => !o)}
+          >
+            <Icon name="list" size={12} /> סינון ומיון{filtersSet > 0 ? ` (${filtersSet})` : ""}
           </button>
+          {/* On a phone the panel folds again once a choice is made: open, it
+              hangs from the sticky bar over the list (and the bulk bar). */}
+          <div id="guest-filter-more" className={[styles.filterMore, filtersOpen ? styles.filterMoreOpen : ""].filter(Boolean).join(" ")}>
+            <select className={[base.select, base.selectInline].join(" ")} aria-label="סינון לפי צד" value={filter.side}
+              onChange={e => { setFilter(p => Object.assign({}, p, { side: e.target.value })); setFiltersOpen(false); }}>
+              <option value="all">כל הצדדים</option>
+              <option value="bride">{sideLabel("bride")}</option>
+              <option value="groom">{sideLabel("groom")}</option>
+            </select>
+            <select className={[base.select, base.selectInline].join(" ")} aria-label="סינון לפי קבוצה" value={filter.group}
+              onChange={e => { setFilter(p => Object.assign({}, p, { group: e.target.value })); setFiltersOpen(false); }}>
+              <option value="all">כל הקבוצות</option>
+              {groups.map(g => <option key={g}>{g}</option>)}
+            </select>
+            <select className={[base.select, base.selectInline].join(" ")} aria-label="סינון לפי סטטוס הגעה" value={filter.rsvp}
+              onChange={e => { setFilter(p => Object.assign({}, p, { rsvp: e.target.value })); setFiltersOpen(false); }}>
+              <option value="all">כל הסטטוסים</option>
+              {RSVP_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            {/* The list had one order — the order of adding (G-02). */}
+            <select className={[base.select, base.selectInline].join(" ")} aria-label="סדר הרשימה" value={sort}
+              onChange={e => { setSort(e.target.value); setFiltersOpen(false); }}>
+              {SORTS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            {/* The export belongs to the LIST, not to the add form it used to
+                sit in — you download what you are looking at. */}
+            <button type="button" className={[base.btnSm, base.btnGhost, styles.exportBtn].join(" ")} onClick={exportGuestsExcel}>
+              <Icon name="download" size={12} /> הורדה לאקסל
+            </button>
+          </div>
+          <div className={[styles.filterMeta, isFiltered ? "" : styles.filterMetaIdle].filter(Boolean).join(" ")}>
+            {isFiltered ? (
+              <>
+                <span className={base.filterCount}>מציג {matching.length} מתוך {ev.guests.length}</span>
+                <button type="button" className={[base.btnSm, base.btnGhost].join(" ")}
+                  onClick={() => setFilter({ side: "all", group: "all", rsvp: "all", search: "" })}>
+                  נקו <Icon name="close" size={12} />
+                </button>
+              </>
+            ) : (
+              <span className={base.filterCount}>{ev.guests.length} רשומות</span>
+            )}
+          </div>
         </div>
       )}
 
@@ -1031,6 +1121,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               g={g}
               table={tableOf(g.id)}
               isEditing={editId === g.id}
+              flash={flashId === g.id}
               sideText={sideLabel(g.side)}
               mealText={g.meal && g.meal !== MEAL_DEFAULT ? mealLabel(g.meal) : ""}
               rsvpText={rsvpLabel(g.rsvp)}
