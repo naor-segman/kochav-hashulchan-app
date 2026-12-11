@@ -94,6 +94,10 @@ function cleanName(s) {
     // Strip WhatsApp's "~", bullets and "1." numbering — but only a SHORT run
     // of digits, so an unmatched phone number is left visible in the name
     // rather than silently deleted.
+    // Emoji a host decorates a list with ("👰 נועה כהן") — on a name tag they
+    // print as boxes (192, G-09). Skin tones, joiners and the emoji selector go
+    // with them.
+    .replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u200D\uFE0F]/gu, " ")
     .replace(/^[~•*·\s]+/, "")
     .replace(/^\d{1,2}[.)]\s*/, "")
     .replace(/^[-–—\s]+/, "")
@@ -207,10 +211,14 @@ function splitPeople(line) {
  * review step downstream can show a header the host disagrees with.
  */
 // "צד כלה:" / "=== צד חתן ===" — a line that opens a new part of the list.
+// "— חברים מהצבא —" — one dash of any kind on each side, spaced (192, G-09):
+// became a guest called "חברים מהצבא".
+const DASH_WRAPPED = /^[-–—]+\s+\p{L}[^\d]*\s+[-–—]+$/u;
 function isSectionHeading(line) {
   const t = line.trim();
   return (/:\s*$/.test(t) && !/\d/.test(t) && /\p{L}/u.test(t))
-    || (/^[=\-*_~#•]{2,}/.test(t) && /[=\-*_~#•]{2,}\s*$/.test(t) && /\p{L}/u.test(t));
+    || (/^[=\-*_~#•]{2,}/.test(t) && /[=\-*_~#•]{2,}\s*$/.test(t) && /\p{L}/u.test(t))
+    || DASH_WRAPPED.test(t);
 }
 
 function isNoiseLine(line) {
@@ -222,6 +230,7 @@ function isNoiseLine(line) {
   if (/:\s*$/.test(t) && !/\d/.test(t)) return true;
   // Wrapped in decoration: "=== חברים ===", "--- צד חתן ---", "*** ***".
   if (/^[=\-*_~#•]{2,}/.test(t) && /[=\-*_~#•]{2,}\s*$/.test(t)) return true;
+  if (DASH_WRAPPED.test(t)) return true;
   // A total, not a person.
   if (/^(סה["״']?כ|סך הכל|בסך הכל|total)(?=[\s:.,-]|$)/i.test(t)) return true;
   // A spreadsheet's header row: every cell a column name. "שם⇥טלפון⇥כמות"
@@ -546,6 +555,30 @@ function hasRowNumbers(lines) {
   return firsts.every((n, i) => i === 0 || n === firsts[i - 1] + 1);
 }
 
+/* A line copied out of a WhatsApp chat carries the message header:
+ * "[12/11/2026, 21:04:11] אמא: …" (iPhone) or "12/11/2026, 21:04 - אמא: …"
+ * (Android). It became part of the guest's NAME (192, G-09). Only a header
+ * that opens the line, with a date AND a time, and a sender of at most 40
+ * characters, is taken off. */
+const CHAT_HEADER = /^\[?\d{1,2}[./-]\d{1,2}[./-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp]\.?[Mm]\.?)?\]?\s*(?:[-–]\s*)?[^:\n]{1,40}?:\s*/u;
+const stripChatHeader = (line) => line.replace(CHAT_HEADER, "");
+
+/* "דוד לוי, שרה כהן, יוסי מזרחי" — full names in a row, separated by commas:
+ * that many guests (192, G-09). It became ONE guest with one seat. Only when
+ * EVERY item is a name of two to four words and the line holds no digit, no
+ * bracket and no "+": "שרה כהן, 054…" is a name and a phone, and "כהן, דוד"
+ * (surname first) is one person. */
+function commaNames(line) {
+  if (/[\d()+]/.test(line) || !line.includes(",")) return null;
+  const parts = line.split(/\s*,\s*/).map(p => p.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  const isName = (p) => {
+    const w = p.split(/\s+/);
+    return w.length >= 2 && w.length <= 4 && w.every(x => /^\p{L}[\p{L}'"״׳-]*$/u.test(x));
+  };
+  return parts.every(isName) ? parts : null;
+}
+
 /**
  * @returns {{name: string, phone: string, count?: number, companions?: string[]}[]}
  *   one entry per group. `count` / `companions` appear only when the line
@@ -591,7 +624,7 @@ export function parseGuestList(text) {
     // rows reach the review, which marks them as a possible duplicate.
     if (line0 && isSectionHeading(line0)) { seen.clear(); waitingForPhone = -1; continue; }
     if (!line0 || isNoiseLine(line0)) { waitingForPhone = -1; continue; }
-    const raw = numbered && line0.includes("\t") ? line0.replace(/^[^\t]*\t/, "").trim() : line0;
+    const raw = stripChatHeader(numbered && line0.includes("\t") ? line0.replace(/^[^\t]*\t/, "").trim() : line0);
     if (!raw) continue;
 
     // A spreadsheet paste is COLUMNS. Read it as columns first; only if that
@@ -618,7 +651,7 @@ export function parseGuestList(text) {
     const line = raw.replace(/\t/g, " , ");
 
     const made = [];
-    for (const segment of splitPeople(line)) {
+    for (const segment of commaNames(line) || splitPeople(line)) {
       const row = parseOnePerson(segment);
       if (row) { made.push({ i: add(row), phone: row.phone }); continue; }
       // "דנה כהן 050-1234567 052-7654321": the split made a second "person" of

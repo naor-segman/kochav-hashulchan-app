@@ -1,0 +1,52 @@
+import { describe, it, expect } from "vitest";
+import { parseGuestList } from "./parseGuestList.js";
+import { buildImportRows } from "./importReview.js";
+
+/* 192 — G-09. Lines measured going wrong in the paste box, each now read the
+ * way the host meant it — or, where the rules cannot settle it, flagged on the
+ * review screen instead of going in silently wrong. */
+const review = (text) => buildImportRows(parseGuestList(text));
+const one = (text) => { const r = review(text); expect(r).toHaveLength(1); return r[0]; };
+
+describe("parseGuestList — G-09", () => {
+  it("takes the WhatsApp chat header off a copied message (iPhone and Android)", () => {
+    expect(one("[12/11/2026, 21:04:11] אמא: דוד לוי 0521234567")).toMatchObject({ name: "דוד לוי", phone: "0521234567" });
+    expect(one("12/11/2026, 21:04 - אמא: שרה כהן").name).toBe("שרה כהן");
+    expect(one("[12.11.26, 9:04:11 PM] Mom: נועה לוי").name).toBe("נועה לוי");
+  });
+
+  it("full names separated by commas are that many guests", () => {
+    expect(review("דוד לוי, שרה כהן, יוסי מזרחי").map(r => [r.name, r.count])).toEqual([["דוד לוי", 1], ["שרה כהן", 1], ["יוסי מזרחי", 1]]);
+  });
+
+  it("…but a name and its phone, or a surname written first, stay one guest", () => {
+    expect(one("שרה כהן, 054-7654321")).toMatchObject({ name: "שרה כהן", phone: "0547654321" });
+    expect(one("כהן, דוד").name).toBe("כהן דוד");
+  });
+
+  it('"X ו-Y כהן וילדיהם" is flagged, not one quiet seat', () => {
+    expect(one("אבי ואילנה כהן וילדיהם").warnings).toContain("unsure");
+  });
+
+  it('"דוד ושרה לוי +2" is the couple and two more: four seats, the partner named', () => {
+    const r = one("דוד ושרה לוי +2");
+    expect(r).toMatchObject({ name: "דוד לוי", count: 4, companions: ["שרה לוי"] });
+    expect(r.warnings).toContain("missingNames");
+  });
+
+  it("a heading wrapped in dashes is a heading", () => {
+    expect(review("— חברים מהצבא —\nדוד לוי").map(r => r.name)).toEqual(["דוד לוי"]);
+    expect(review("– צד כלה –\nשרה כהן").map(r => r.name)).toEqual(["שרה כהן"]);
+  });
+
+  it("a number glued into a name (one digit too many for a phone) is flagged", () => {
+    const r = one("אורי לוי 05012345678");
+    expect(r.phone).toBe("");
+    expect(r.warnings).toContain("unsure");
+  });
+
+  it("emoji are not part of a name", () => {
+    expect(one("👰 נועה כהן").name).toBe("נועה כהן");
+    expect(one("דוד לוי 👍🏽").name).toBe("דוד לוי");
+  });
+});
