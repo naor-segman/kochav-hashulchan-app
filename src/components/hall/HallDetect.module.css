@@ -36,6 +36,7 @@
   cursor: pointer;
 }
 .smallBtn:hover { border-color: var(--text2); }
+@media (pointer: coarse) { .smallBtn { min-height: 44px; } }
 
 /* ── The dialog: full screen on a phone, a large card on a desktop ─────── */
 .dialog {

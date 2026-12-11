@@ -26,8 +26,9 @@ import { isReserve } from "../../utils/tableOrder.js";
  */
 const MIN_TABLE_PX = 46;
 // A line of text under a table (its count, "רזרבה", its preference) and the
-// width of "12/12"; a table button is never under MIN_HIT (HallMap.module.css).
-const LINE_PX = 14, COUNT_W = 34, MIN_HIT = 36;
+// width of "12/12"; a table button is never under MIN_HIT on a touch screen
+// (HallMap.module.css).
+const LINE_PX = 14, COUNT_W = 34, MIN_HIT = 44;
 
 export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, flagged, fitHeight, canExpand = false, overview = false }) {
   const frameRef = useRef(null);

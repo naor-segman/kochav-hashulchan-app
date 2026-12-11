@@ -303,6 +303,39 @@ try {
       await ctx.close();
     });
   }
+  // ── T-12: what a finger has to hit, on an iPhone ─────────────────────────
+  if (want("taps")) await section("[iphone] taps", async () => {
+    const image = await png(b);
+    const { ctx, p } = await open(b, base, "iphone");
+    const at = async (label, loc) => { const h = await hitBox(loc); check(`[iphone] taps: ${label} ≥44×44`, h.centre && h.w >= 44 && h.h >= 44, h); };
+    await at("hall table 'שולחן 1' (long)", p.getByRole("button", { name: /^שולחן 1, / }));
+    await at("hall table 'שולחן 2' (round)", p.getByRole("button", { name: /^שולחן 2, / }));
+    await at("'לראות את כל האולם'", p.getByRole("button", { name: "לראות את כל האולם" }));
+    await p.getByRole("button", { name: "לראות את כל האולם" }).click();
+    await p.waitForTimeout(500);
+    // The whole hall fitted into one window: a table cannot have more than the
+    // room between it and the next row without taking that row's taps. It has
+    // to get all of it, up to 44.
+    const dlg = p.locator("dialog[open]");
+    const pitch = await dlg.evaluate((d) => {
+      const c = (n) => { const r = [...d.querySelectorAll("button")].find(x => (x.getAttribute("aria-label") || "").startsWith(n + ","))?.getBoundingClientRect(); return r ? r.top + r.height / 2 : null; };
+      return Math.round(c("שולחן 9") - c("שולחן 2"));
+    });
+    const wh = await hitBox(dlg.getByRole("button", { name: /^שולחן 9, / }));
+    check(`[iphone] taps: a table in the whole-hall window gets ≥44 or its whole row pitch`, wh.centre && wh.w >= 44 && wh.h >= Math.min(44, pitch - 1), { ...wh, pitch });
+    await p.keyboard.press("Escape");
+    await p.waitForTimeout(300);
+    await tab(p, "סקיצת אולם");
+    await p.locator('input[type=file][accept="image/*"]').first().setInputFiles({ name: "hall.png", mimeType: "image/png", buffer: image });
+    await p.waitForTimeout(1200);
+    await at("'סדרו את השולחנות על הסקיצה'", p.getByRole("button", { name: /סדרו את השולחנות/ }));
+    await at("'החליפו תמונה'", p.getByRole("button", { name: "החליפו תמונה" }));
+    await at("size −", p.getByRole("button", { name: "הקטינו את כל השולחנות" }));
+    await at("size +", p.getByRole("button", { name: "הגדילו את כל השולחנות" }));
+    await at("'סיור'", p.getByRole("button", { name: "סיור בעורך הסקיצה" }));
+    await at("landmark palette 'חופה'", p.getByRole("button", { name: "חופה", exact: true }));
+    await ctx.close();
+  });
 } finally {
   await b.close();
   await stop();

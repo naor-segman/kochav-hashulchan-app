@@ -41,6 +41,11 @@
 /* A tap area of at least 36px around a small drawing (a dense hall fitted to
    a phone draws a table ~22px wide). */
 .spot > .table { position: absolute; min-width: 36px; min-height: 36px; justify-content: center; }
+/* A finger's 44 (192 T-12, AV-22: tables measured 40–42 × 37–39 on a phone),
+   on the hall, the confirm screen and the whole-hall window alike. */
+@media (pointer: coarse) {
+  .spot > .table { min-width: 44px; min-height: 44px; }
+}
 .table:hover { border-color: var(--border2); }
 /* The confirm screen (158): a table the detection was unsure of. */
 .flag, .flag:hover { border-color: var(--accent); }
@@ -146,7 +151,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
-  min-height: 32px;
+  min-height: 44px;   /* 32 was under a finger (192 T-12) */
 }
 .wholeBtn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .whole {
