@@ -105,3 +105,34 @@ describe("the table's sheet (192 T-08, T-09)", () => {
     expect(within(sheet).getByRole("alert").textContent).toContain("לא יכול להיות ריק");
   });
 });
+
+describe("a table's seats can be typed (192 T-15)", () => {
+  it("in the table's sheet: typed, applied on Enter, held to 1–100; − / + still step", () => {
+    const state = mount({ guests: guests(3), tables: [T("t1", "שולחן 1")] });
+    fireEvent.click(screen.getByRole("button", { name: /^שולחן 1, / }));
+    const sheet = screen.getByRole("dialog", { name: "שולחן 1" });
+    const seats = within(sheet).getByRole("spinbutton", { name: "מקומות לשולחן" });
+    expect(seats.getAttribute("inputmode")).toBe("numeric");
+    fireEvent.change(seats, { target: { value: "24" } });
+    fireEvent.keyDown(seats, { key: "Enter" });
+    expect(state().tables[0].capacity).toBe(24);
+    fireEvent.change(seats, { target: { value: "500" } });
+    fireEvent.blur(seats);
+    expect(state().tables[0].capacity).toBe(100);
+    fireEvent.change(seats, { target: { value: "" } });
+    fireEvent.blur(seats);
+    expect(state().tables[0].capacity).toBe(100);
+    expect(seats.value).toBe("100");
+    fireEvent.click(within(sheet).getByRole("button", { name: "פחות מקומות" }));
+    expect(state().tables[0].capacity).toBe(99);
+  });
+  it("in 'שולחן אחר': typed, then added at that size", () => {
+    const state = mount({ guests: guests(3), tables: [T("t1", "שולחן 1")] });
+    fireEvent.click(screen.getByRole("button", { name: /שולחן אחר/ }));
+    const seats = screen.getByRole("spinbutton", { name: "מקומות בשולחן החדש" });
+    fireEvent.change(seats, { target: { value: "24" } });
+    fireEvent.blur(seats);
+    fireEvent.click(screen.getByRole("button", { name: "הוסיפו" }));
+    expect(state().tables.at(-1).capacity).toBe(24);
+  });
+});

@@ -7,6 +7,7 @@ import { uid } from "../../utils/uid.js";
 import { TABLE_KINDS, trayKinds, tablesFor, tableToRemove, kindLabel } from "../../utils/hallKinds.js";
 import { TABLE_SHAPES } from "../../data/constants.js";
 import TableSheet from "./TableSheet.jsx";
+import SeatStepper from "./SeatStepper.jsx";
 import FixtureSheet from "./FixtureSheet.jsx";
 import PreferencePicker from "./PreferencePicker.jsx";
 import { preferenceText } from "../../utils/tablePreference.js";
@@ -197,11 +198,8 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
               <select className={base.select} aria-label="צורה" value={other.shape} onChange={e => setOther(o => ({ ...o, shape: e.target.value }))}>
                 {TABLE_SHAPES.map(sh => <option key={sh.value} value={sh.value}>{sh.label}</option>)}
               </select>
-              <div className={styles.stepper}>
-                <button type="button" aria-label="פחות מקומות" onClick={() => setOther(o => ({ ...o, capacity: Math.max(1, o.capacity - 1) }))}>−</button>
-                <span>{other.capacity}</span>
-                <button type="button" aria-label="יותר מקומות" onClick={() => setOther(o => ({ ...o, capacity: Math.min(100, o.capacity + 1) }))}>+</button>
-              </div>
+              <SeatStepper size="sm" value={other.capacity} label="מקומות בשולחן החדש"
+                onChange={n => setOther(o => ({ ...o, capacity: n }))} />
               <button type="button" className={base.btnSm} onClick={() => { add({ ...other, type: other.shape === "rect" ? "knight" : "regular" }); setOther(null); }}>הוסיפו</button>
             </div>
           ) : (

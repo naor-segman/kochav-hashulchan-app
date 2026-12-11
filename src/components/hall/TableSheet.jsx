@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import MapTable from "../floorplan/MapTable.jsx";
+import SeatStepper from "./SeatStepper.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
 import { TABLE_SHAPES } from "../../data/constants.js";
 import { isReserve } from "../../utils/tableOrder.js";
@@ -76,14 +77,9 @@ export default function TableSheet({ table, index, ev, seated, patchEvent, onDel
         </div>
 
         <p className={styles.label}>מקומות</p>
-        <div className={styles.stepper}>
-          <button type="button" aria-label="פחות מקומות" disabled={table.capacity <= 1}
-            onClick={() => set({ capacity: Math.max(1, table.capacity - 1) })}>−</button>
-          <span aria-live="polite">{table.capacity}</span>
-          <button type="button" className={styles.plus} aria-label="יותר מקומות" disabled={table.capacity >= 100}
-            onClick={() => set({ capacity: Math.min(100, table.capacity + 1) })}>+</button>
+        <SeatStepper value={table.capacity} onChange={n => set({ capacity: n })} label="מקומות לשולחן">
           {seated > table.capacity && <span className={styles.over}>יושבים בו {seated} — יותר מהמקומות</span>}
-        </div>
+        </SeatStepper>
 
         <p className={styles.label}>צורה</p>
         <div className={styles.shapes} role="group" aria-label="צורה">

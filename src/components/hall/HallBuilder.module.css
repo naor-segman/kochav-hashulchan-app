@@ -159,7 +159,7 @@
 .trayKind small { font-size: var(--step--3); color: var(--muted); font-weight: 600; }
 .addOther { justify-content: center; border-style: dashed; cursor: pointer; color: var(--text2); }
 .addOther:hover { border-color: var(--text2); }
-.otherKind { gap: 8px; }
+.otherKind { gap: 8px; grid-column: span 2; }
 .otherKind select { width: 100%; }
 
 .stepper { display: flex; align-items: center; }
