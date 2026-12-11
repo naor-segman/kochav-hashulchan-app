@@ -3,6 +3,7 @@ import Icon from "../components/ui/Icon.jsx";
 import { getSideLabel } from "../utils/eventHelpers.js";
 import { buildStep, nextBuildStep, BUILD_STEP_COUNT } from "../data/eventAreas.js";
 import { uid } from "../utils/uid.js";
+import { constraintConflict } from "../logic/constraintConflicts.js";
 import Banner from "../components/feedback/Banner.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import Field from "../components/ui/Field.jsx";
@@ -34,7 +35,7 @@ function HighlightMatch({ name, query }) {
 // ── Searchable guest picker ───────────────────────────────────────────────────
 // value: guest ID (string) | ""
 // onChange: called with guest ID string when a guest is selected, or "" to clear
-function GuestAutocomplete({ guests, value, onChange, exclude, sideLabel, label, inputRef, errorId }) {
+function GuestAutocomplete({ id, guests, value, onChange, exclude, sideLabel, label, inputRef, errorId }) {
   const selectedGuest = guests.find(g => g.id === value) ?? null;
   const [query, setQuery]   = useState(selectedGuest?.name ?? "");
   const [open, setOpen]     = useState(false);
@@ -134,6 +135,19 @@ function GuestAutocomplete({ guests, value, onChange, exclude, sideLabel, label,
 
   const isSelected = !!value && !!selectedGuest;
 
+  /* On a phone the suggestions open below the field, and the field sits in
+     the lower half of the screen: with the keyboard up, all ten matches were
+     under it and none could be seen (192 M-06). Bring the field to the top of
+     the screen (under the sticky bar — scroll-margin on .acWrap), where the
+     list has the rest of the screen to open into. A mouse user is not moved. */
+  const liftOnPhone = () => {
+    if (!window.matchMedia?.("(pointer: coarse)").matches) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    requestAnimationFrame(() => el.scrollIntoView?.({ block: "start", behavior: reduce ? "auto" : "smooth" }));
+  };
+
   return (
     <div ref={containerRef} className={styles.acWrap}>
       <div className={[styles.acInputWrap, isSelected ? styles.acInputSelected : ""].filter(Boolean).join(" ")}>
@@ -147,9 +161,10 @@ function GuestAutocomplete({ guests, value, onChange, exclude, sideLabel, label,
           value={query}
           placeholder="הקלידו שם לחיפוש..."
           autoComplete="off"
-          onFocus={() => setOpen(true)}
+          onFocus={() => { setOpen(true); liftOnPhone(); }}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
+          id={id}
           role="combobox"
           aria-label={label}
           aria-autocomplete="list"
@@ -242,6 +257,41 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
   const sorted    = ev.guests.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'he'));
   const sideLabel = s => getSideLabel(ev, s);
   const gMap = Object.fromEntries(ev.guests.map(g => [g.id, g]));
+  const nameOf = id => gMap[id]?.name || "אורח";
+
+  /* Names the chain, so the host knows which rule to take out. */
+  const conflictText = ({ apart, chain }, type) => {
+    const named = type === "apart" ? apart : [...apart, formA, formB];
+    const via = chain.slice(1, -1).filter(id => !named.includes(id)).map(nameOf);
+    const viaText = via.length ? " דרך " + via.join(", ") : "";
+    return type === "apart"
+      ? `${nameOf(apart[0])} ו${nameOf(apart[1])} כבר חייבים לשבת יחד${viaText}, ולכן אי אפשר להפריד ביניהם. הסירו קודם את אחד מאילוצי "יחד".`
+      : `אם ${nameOf(formA)} ו${nameOf(formB)} ישבו יחד, גם ${nameOf(apart[0])} ו${nameOf(apart[1])} יצטרכו לשבת יחד${viaText} — וביניהם יש אילוץ "בנפרד". הסירו אותו קודם.`;
+  };
+
+  /* Which guest a row means, when the list holds more than one of that name —
+     the picker says it (side · group · phone), the list said only the name
+     (192 SEAT-14). */
+  const nameCount = new Map();
+  for (const g of ev.guests) {
+    const k = (g.name || "").trim();
+    nameCount.set(k, (nameCount.get(k) || 0) + 1);
+  }
+  const who = (g) => (
+    <span className={styles.cstWho}>
+      {/* Dot and name are one box, so a wrapping row cannot leave the dot at
+          the end of one line and the name at the start of the next (SEAT-17). */}
+      <span className={styles.cstWhoName}>
+        <SideDot side={g.side} />
+        <span className={styles.cstName}>{g.name}</span>
+      </span>
+      {nameCount.get((g.name || "").trim()) > 1 && (
+        <span className={styles.cstMeta}>
+          {[sideLabel(g.side), g.group, g.phone].filter(Boolean).join(" · ")}
+        </span>
+      )}
+    </span>
+  );
 
   const addConstraint = () => {
     if (!formA)           { refuse("a", "בחרו את האורח הראשון"); return; }
@@ -259,6 +309,11 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
     // Block contradictions (יחד + בנפרד for the same pair) instead of allowing a
     // guaranteed seating violation — the host must remove the opposite first.
     if (contra) { refuse("both", "לזוג הזה כבר יש אילוץ הפוך. הסירו אותו מהרשימה קודם, ואז הוסיפו את זה."); return; }
+    // The same contradiction through a chain (192 SEAT-07): "יחד" is
+    // transitive — the engine seats a chain of them at one table — so A–B and
+    // B–C together, then A apart from C, is a rule no seating can keep.
+    const clash = constraintConflict(ev.constraints, formType, formA, formB);
+    if (clash) { refuse("both", conflictText(clash, formType)); return; }
     setFormErr(null);
     patchEvent(e => Object.assign({}, e, {
       constraints: e.constraints.concat([{ id: uid(), type: formType, guestA: formA, guestB: formB }])
@@ -273,6 +328,9 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
       : "להסיר את האילוץ \"בנפרד\" בין " + nameA + " ל" + nameB + "?";
     if (!await confirm(label, { danger: true, confirmLabel: "הסירו" })) return;
     patchEvent(e => Object.assign({}, e, { constraints: e.constraints.filter(c => c.id !== id) }));
+    // A refusal under the form ("כבר יש אילוץ הפוך") can be about the very
+    // rule just removed — left on screen it would now be false (192 SEAT-14).
+    setFormErr(null);
     showToast("האילוץ הוסר ✓");
   };
 
@@ -443,11 +501,9 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
                   return (
                     <div key={c.id} className={styles.cRow}>
                       <div className={styles.cRowMain}>
-                        <SideDot side={ga.side} />
-                        <span className={styles.cstName}>{ga.name}</span>
+                        {who(ga)}
                         <span className={styles.cstVerb}>יחד עם</span>
-                        <SideDot side={gb.side} />
-                        <span className={styles.cstName}>{gb.name}</span>
+                        {who(gb)}
                       </div>
                       <button
                         type="button"
@@ -473,11 +529,9 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
                   return (
                     <div key={c.id} className={styles.cRow}>
                       <div className={styles.cRowMain}>
-                        <SideDot side={ga.side} />
-                        <span className={styles.cstName}>{ga.name}</span>
+                        {who(ga)}
                         <span className={[styles.cstVerb, styles.cstVerbApart].join(" ")}>בנפרד מ-</span>
-                        <SideDot side={gb.side} />
-                        <span className={styles.cstName}>{gb.name}</span>
+                        {who(gb)}
                       </div>
                       <button
                         type="button"

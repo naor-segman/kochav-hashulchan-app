@@ -64,6 +64,27 @@
   font-weight: 700;
 }
 
+/* One guest in a list row: the dot and the name never part (192 SEAT-17),
+   and when another guest has the same name, which one it is — the same
+   side · group · phone the picker shows (SEAT-14). */
+.cstWho {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cstWhoName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cstMeta {
+  font-size: var(--step--2);
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
 .cstVerb {
   color: var(--text2);
   font-size: var(--step--1);
@@ -138,6 +159,19 @@
 /* ── Guest autocomplete ── */
 .acWrap {
   position: relative;
+  /* Where liftOnPhone() brings the field: under the 62px sticky bar. */
+  scroll-margin-top: 76px;
+}
+
+/* On a phone the list opens IN the page, not over it (192 M-06): the page
+   grows by the list, so there is always room to bring the field to the top
+   of the screen and show the matches above the keyboard. */
+@media (pointer: coarse) {
+  .acDropdown.acDropdown {
+    position: static;
+    margin-top: 4px;
+    max-height: min(260px, 45vh);
+  }
 }
 
 .acInputWrap {
