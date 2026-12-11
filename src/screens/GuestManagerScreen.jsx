@@ -9,6 +9,7 @@ import { readGuestSheet, sheetRowsFromBuffer, templateSheetRows, templateHelpRow
 import { uid } from "../utils/uid.js";
 import { guestListSheetRows, GUEST_SHEET_COLS } from "../utils/guestListSheet.js";
 import { parseGuestList, countWithPhone, countSeats } from "../utils/parseGuestList.js";
+import { guestSearch } from "../utils/guestSearch.js";
 import { buildImportRows, readyImportRows } from "../utils/importReview.js";
 import ImportReview from "../components/guests/ImportReview.jsx";
 import DuplicatesCard from "../components/guests/DuplicatesCard.jsx";
@@ -495,11 +496,12 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     }));
   });
 
+  const searchHit = guestSearch(filter.search);
   const matchesFilter = (g) => {
     if (filter.side !== "all" && g.side !== filter.side) return false;
     if (filter.group !== "all" && g.group !== filter.group) return false;
     if (filter.rsvp !== "all" && (g.rsvp || "pending") !== filter.rsvp) return false;
-    if (filter.search && !g.name.includes(filter.search)) return false;
+    if (searchHit && !searchHit(g)) return false;
     return true;
   };
   // What the filter picked — the bulk actions act on exactly these.
@@ -631,7 +633,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const onRowWa     = useCallback((g) => rowActions.current.wa(g), []);
   const onRowEdit   = useCallback((g) => rowActions.current.edit(g), []);
   const onRowDelete = useCallback((id, name) => rowActions.current.del(id, name), []);
-  const isFiltered = filter.side !== "all" || filter.group !== "all" || filter.rsvp !== "all" || filter.search;
+  const isFiltered = filter.side !== "all" || filter.group !== "all" || filter.rsvp !== "all" || !!searchHit;
 
   // The side and group every pasted / picked name gets — shared by the paste
   // panel and the contacts panel (152).
@@ -928,9 +930,11 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           <input
             className={base.input}
             style={{ flex: 1, minWidth: 120 }}
+            type="search"
+            enterKeyHint="search"
             value={filter.search}
-            aria-label="חיפוש אורח לפי שם"
-            placeholder="חיפוש לפי שם..."
+            aria-label="חיפוש אורח לפי שם, מצטרף או טלפון"
+            placeholder="חיפוש לפי שם או טלפון..."
             onChange={e => setFilter(p => Object.assign({}, p, { search: e.target.value }))}
           />
           <select className={base.select} aria-label="סינון לפי צד" style={{ minWidth: 130 }} value={filter.side}

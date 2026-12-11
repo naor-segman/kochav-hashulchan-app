@@ -571,3 +571,22 @@ describe("GuestManagerScreen — the header counts people (192)", () => {
     expect(strip[1]).toMatch(/^3 /);
   });
 });
+
+/* 192 — G-14, on the screen: the search box finds a guest by phone and by a
+ * companion's name, and a trailing space does not empty the list. */
+describe("GuestManagerScreen — the search box (192)", () => {
+  it("finds by phone, by companion, and ignores a trailing space", () => {
+    renderGuests({ guests: [
+      { id: "a", name: "מאיה ביטון", phone: "0527768476", side: "bride", group: "משפחה", count: 2, companions: ["זבולון"] },
+      { id: "b", name: "דוד לוי", phone: "0501111111", side: "groom", group: "חברים", count: 1 },
+    ] });
+    const box = screen.getByRole("searchbox", { name: /^חיפוש אורח/ });
+    const shown = () => screen.queryAllByRole("button", { name: /^מחקו: / }).map(b => b.getAttribute("aria-label"));
+    fireEvent.change(box, { target: { value: "052776" } });
+    expect(shown()).toEqual(["מחקו: מאיה ביטון"]);
+    fireEvent.change(box, { target: { value: "זבולון" } });
+    expect(shown()).toEqual(["מחקו: מאיה ביטון"]);
+    fireEvent.change(box, { target: { value: "דוד לוי " } });
+    expect(shown()).toEqual(["מחקו: דוד לוי"]);
+  });
+});

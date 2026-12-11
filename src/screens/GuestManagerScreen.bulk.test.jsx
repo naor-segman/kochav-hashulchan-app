@@ -34,7 +34,7 @@ const confirmDialog = async () => {
   // The primary action — not "ביטול", not the ✕ (labelled "סגירה").
   fireEvent.click(within(dlg).getAllByRole("button").find(b => !/ביטול/.test(b.textContent) && b.getAttribute("aria-label") !== "סגירה"));
 };
-const filterSearch = (q) => fireEvent.change(screen.getByLabelText("חיפוש אורח לפי שם"), { target: { value: q } });
+const filterSearch = (q) => fireEvent.change(screen.getByLabelText(/^חיפוש אורח/), { target: { value: q } });
 
 describe("bulk actions on the filtered guests (192)", () => {
   it("moves every filtered guest to the other side, after one question", async () => {
