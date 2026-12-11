@@ -655,11 +655,18 @@ export const PARENT_EVENT_TYPES = ["בר מצווה", "בת מצווה", "ברי
  * → event-type defaults. Labels adapt so the UI feels personal and event-aware.
  */
 export function getSideLabels(ev) {
-  // Custom per-event override wins for any event type (both must be filled).
+  // A custom name wins for any event type — each side on its own (audit
+  // SS-06, 11.12): a host who named only one side used to see that name
+  // stored and then ignored everywhere, because both had to be filled.
   const custom = ev?.sideLabels;
-  if (custom && custom.bride && custom.groom) {
-    return { bride: custom.bride, groom: custom.groom };
-  }
+  const base = defaultSideLabels(ev);
+  return {
+    bride: (custom && custom.bride) || base.bride,
+    groom: (custom && custom.groom) || base.groom,
+  };
+}
+
+function defaultSideLabels(ev) {
   const type = ev?.type || "חתונה";
   if (type === "חתונה" || type === "אירוס" || type === "חינה") {
     const roles = COUPLE_ROLE_WORDS[ev?.coupleType] || COUPLE_ROLE_WORDS["bride-groom"];
