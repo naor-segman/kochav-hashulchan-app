@@ -12,6 +12,7 @@ import { guestListSheetRows, GUEST_SHEET_COLS } from "../utils/guestListSheet.js
 import { parseGuestList, countWithPhone, countSeats } from "../utils/parseGuestList.js";
 import { buildImportRows, readyImportRows } from "../utils/importReview.js";
 import ImportReview from "../components/guests/ImportReview.jsx";
+import DuplicatesCard from "../components/guests/DuplicatesCard.jsx";
 import {
   emptyGuestForm, guestToForm, applyGuestForm, newGuestFromForm,
   companionsForCount, setCompanionAt, companionSlots,
@@ -1091,6 +1092,10 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           </button>
         </div>
       )}
+
+      {/* Owner 11.12 — the same person from two sources (the shared table and a
+          file), or a companion listed on their own too. */}
+      <DuplicatesCard ev={ev} patchEvent={patchEvent} sideLabel={sideLabel} confirm={confirm} showToast={showToast} />
 
       {isFiltered && visible.length > 0 && (
         <div className={styles.bulkBar}>

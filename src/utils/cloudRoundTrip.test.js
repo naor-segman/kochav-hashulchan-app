@@ -65,6 +65,7 @@ const MAXIMAL = {
   constraints: [{ id: "c1", type: "together", guestA: "g1", guestB: "g2" }],
   lockedGuests: ["g1"],
   lockedTables: ["t2"],
+  dismissedDuplicates: ["g1|g2"],
   customGroups: ["שכנים", "צבא"],
   customTableTypes: ["ילדים"],
   tasks: [{ id: "k1", title: "לסגור אולם", status: "doing", priority: "high",
@@ -310,6 +311,9 @@ describe("full cloud round-trip", () => {
     expect(n2.messageTemplates).toEqual(MAXIMAL.messageTemplates);
     expect(n2.costs).toEqual(MAXIMAL.costs);
     expect(n2.lockedGuests).toEqual(["g1"]);
+    // 11.12 — "two different people", or the possible-duplicate comes back on
+    // the other device (bug class 3).
+    expect(n2.dismissedDuplicates).toEqual(["g1|g2"]);
     expect(n2.lockedTables).toEqual(["t2"]);
     expect(n2.customGroups).toEqual(["שכנים", "צבא"]);
     expect(n2.customTableTypes).toEqual(["ילדים"]);
