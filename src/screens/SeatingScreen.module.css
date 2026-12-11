@@ -1413,6 +1413,19 @@
   page-break-inside: avoid;
 }
 
+.pvCompactOver {
+  border: 2px solid var(--red);
+}
+
+.pvCompactOver .pvCompactHead {
+  background: var(--red);
+}
+
+.pvCompactOver .pvCompactCount {
+  opacity: 1;
+  font-weight: 800;
+}
+
 .pvCompactHead {
   display: flex;
   justify-content: space-between;

@@ -7,7 +7,7 @@ const FIRST = ['טל', 'רון', 'שרה', 'דנה', 'יוסי', 'נועה', 'א
 const LAST = ['כהן', 'לוי', 'מזרחי', 'פרץ', 'ביטון', 'דהן', 'אברהם', 'פרידמן', 'שוורץ', 'אזולאי'];
 const GROUPS = ['משפחה', 'חברים', 'עבודה', 'שכונה', 'צבא', 'לימודים'];
 
-function makeGuests(n) {
+export function makeGuests(n) {
   const out = [];
   for (let i = 0; i < n; i++) {
     // Deterministic: the same fixture every run, so two measurements compare.
@@ -36,7 +36,7 @@ function makeGuests(n) {
 
 const SHAPES = ['round', 'rect', 'square', 'oval'];
 
-function makeTables(n, capacity) {
+export function makeTables(n, capacity) {
   return Array.from({ length: n }, (_, i) => ({
     id: 't' + (i + 1),
     name: 'שולחן ' + (i + 1),
@@ -63,7 +63,7 @@ function seat(guests, tables) {
   return seating;
 }
 
-function build({ id, name, guests, tables }) {
+export function build({ id, name, guests, tables }) {
   return {
     id, name, type: 'חתונה', date: '2027-06-01',
     brideName: 'דנה', groomName: 'יוסי', venue: 'אולמי הגן', startTime: '19:00',

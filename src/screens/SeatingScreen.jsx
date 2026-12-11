@@ -1206,11 +1206,19 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
             {tablesShown.map(t => {
               const tg    = printGuests(t.id);
               const seats = tableSeats(t.id);
+              // The staff sheet is the one the venue works from, so an
+              // over-full table is marked on it too — in words and a shape,
+              // not colour alone, since it is often printed in black and
+              // white (192 SEAT-18).
+              const capOver = seats > t.capacity;
               return (
-                <div key={t.id} className={styles.pvCompactTable}>
+                <div key={t.id} className={[styles.pvCompactTable, capOver ? styles.pvCompactOver : ""].filter(Boolean).join(" ")}>
                   <div className={styles.pvCompactHead}>
                     <span className={styles.pvCompactName}>{t.name}</span>
-                    <span className={styles.pvCompactCount}>{seats}/{t.capacity}</span>
+                    <span className={styles.pvCompactCount}>
+                      {seats}/{t.capacity}
+                      {capOver && <> <Icon name="alert" size={11} /> חריגה</>}
+                    </span>
                   </div>
                   <div className={styles.pvCompactBody}>
                     {tg.length === 0
