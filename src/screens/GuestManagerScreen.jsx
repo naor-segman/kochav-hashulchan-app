@@ -370,10 +370,11 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     XLSX.writeFile(wb, "תבנית-רשימת-אורחים.xlsx");
   };
 
-  const addFromList = () => {
+  const addFromList = (skipDuplicates = false) => {
     // Whatever the host left in the review is what gets added — their
-    // corrections, not our guesses.
-    const allRows = readyImportRows(reviewRows || []);
+    // corrections, not our guesses — less whoever is already on the list,
+    // unless the host unticked that (192, G-04).
+    const allRows = readyImportRows(reviewRows || [], { skipDuplicates });
     if (allRows.length === 0) return;
     if (atCap) {
       showToast(`הגעתם למגבלת ${capLabel} בתוכנית הנוכחית — שדרגו להוספת אורחים נוספים`, "err");
@@ -384,6 +385,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     // would have gone in.
     const rows    = allRows.slice(0, slotsLeft);
     const skipped = allRows.length - rows.length;
+    const alreadyListed = readyImportRows(reviewRows || []).length - allRows.length;
     const newGuests = rows.map(r => ({
       // "ציון ציוני+1 (מיכל ציוני)" is ONE row of TWO seats — count is the seats
       // and companions the other names, exactly as the edit form stores them.
@@ -402,6 +404,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       "נוספו " + newGuests.length + " אורחים" +
       (seats > newGuests.length ? ` · ${seats} מקומות` : "") +
       (withPhone ? ` · ${withPhone} עם טלפון` : "") +
+      (alreadyListed ? ` · ${alreadyListed} שכבר ברשימה לא נוספו שוב` : "") +
       (skipped ? ` · ${skipped} לא נוספו — מגבלת ${capLabel} בתוכנית` : "") + " ✓",
       skipped ? "warn" : undefined
     );

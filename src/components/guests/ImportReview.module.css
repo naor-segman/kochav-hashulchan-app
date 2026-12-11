@@ -42,12 +42,11 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  /* A 300-name paste is 300 cards. Cap the panel and let it scroll inside
-     itself, so the confirm button never ends up a thousand pixels down the
-     page where nobody scrolls to find it. */
-  max-height: 60vh;
-  overflow-y: auto;
-  padding-inline-end: 4px;
+  /* No box of its own to scroll (192, G-03). Capped at 60vh it was 398px on
+     an iPhone — one card at a time, a scroller inside the scrolling page,
+     32,646px of it for 96 rows. The list scrolls with the page; the confirm
+     bar (.actions) stays at the bottom of the screen, which is what the cap
+     was protecting. */
 }
 
 .row {
@@ -189,9 +188,60 @@
   .flags {
     padding-inline-start: 0;
   }
-  .field {
-    flex: 1 1 100%;
-  }
+  /* Phone and seats on ONE line — the seats are two digits (G-03: each was a
+     full-width labelled field, 312–360px a card). */
+  .fieldPhone { flex: 1 1 0; }
+  .fieldSeats { flex: 0 0 72px; }
+  .fieldWide { flex: 1 1 100%; }
+}
+
+.fieldSeats { flex: 0 0 88px; }
+
+/* A row that will not be added (already on the list, and the host kept
+   "לא להוסיף את מי שכבר ברשימה" on). A dashed edge, not faded text: dimming
+   the type would drop it under 4.5:1. */
+.rowSkipped {
+  border-style: dashed;
+  background: var(--bg);
+}
+
+/* A note on the row that is not a problem — "חסרים שמות מצטרפים", "לא
+   יתווסף". Neutral chip: --text2 on --surface. */
+.flagQuiet {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--step--3);
+  font-weight: 700;
+  color: var(--text2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  padding: 2px 8px;
+}
+
+/* The two switches above the list: skip who is already listed, show only the
+   rows that need a look. Full-row labels, 44px for a finger. */
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+.toggle input { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--accent); }
+
+/* The confirm bar stays on screen while the list scrolls under it. */
+.actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 0;
+  padding-block: 10px max(10px, env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 
 /* 153 — the columns were read with AI (164: say so where it does the work). */

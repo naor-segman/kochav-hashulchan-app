@@ -493,3 +493,61 @@ describe("GuestManagerScreen — a phone that is not a number (192)", () => {
     expect(screen.getByRole("button", { name: "וואטסאפ: רון" })).toBeInTheDocument();
   });
 });
+
+/* 192 — G-04 / G-16 / G-03. Re-importing a list already in (the host's own
+ * Excel export, a second paste of the same WhatsApp list) flagged every row
+ * "כבר ברשימה" and then added every row again. */
+describe("GuestManagerScreen — importing a list that is partly in already (192)", () => {
+  const LISTED = [
+    { id: "a", name: "דנה כהן", phone: "0501234567", side: "bride", group: "חברים", count: 1 },
+    { id: "b", name: "יוסי לוי", phone: "", side: "bride", group: "חברים", count: 1 },
+  ];
+  const paste = (text) => {
+    fireEvent.click(screen.getByText("להדביק רשימה שכבר יש לכם"));
+    fireEvent.change(screen.getByLabelText("הדביקו כאן את רשימת השמות"), { target: { value: text } });
+    fireEvent.click(screen.getByText(/בדקו .* לפני ההוספה/));
+  };
+
+  it("leaves out who is already listed by default, and says so on the button and in the toast", () => {
+    const { applyLast, showToast } = renderGuests({ guests: LISTED });
+    paste("דנה כהן 050-1234567\nיוסי לוי\nרון אבן");
+    const skip = screen.getByLabelText(/לא להוסיף את מי שכבר ברשימה \(2\)/);
+    expect(skip.checked).toBe(true);
+    fireEvent.click(screen.getByText(/הוסיפו אורח אחד/));
+    expect(applyLast().guests.map(g => g.name)).toEqual(["דנה כהן", "יוסי לוי", "רון אבן"]);
+    expect(showToast.mock.calls.at(-1)[0]).toMatch(/2 שכבר ברשימה לא נוספו שוב/);
+  });
+
+  it("unticked, everything goes in — the host's call", () => {
+    const { applyLast } = renderGuests({ guests: LISTED });
+    paste("דנה כהן\nרון אבן");
+    fireEvent.click(screen.getByLabelText(/לא להוסיף את מי שכבר ברשימה/));
+    fireEvent.click(screen.getByText(/הוסיפו 2 אורחים/));
+    expect(applyLast().guests).toHaveLength(4);
+  });
+
+  it("all of them listed already: nothing to add, and the button says why", () => {
+    renderGuests({ guests: LISTED });
+    paste("דנה כהן\nיוסי לוי");
+    const btn = screen.getByText("כולם כבר ברשימה").closest("button");
+    expect(btn.disabled).toBe(true);
+  });
+
+  it("a row missing companion names is noted quietly, not painted as a problem (G-16)", () => {
+    renderGuests({ guests: [] });
+    paste("משפחת כהן +3\nדנה לוי\nיוסי לוי");
+    const review = screen.getByText("ככה הבנתי את הרשימה").closest("div").parentElement;
+    expect(review.textContent).not.toMatch(/שורות? מסומנ/);
+    expect(review.textContent).toMatch(/לשורה אחת חסרים שמות של מי שמצטרף/);
+    expect(review.querySelector("[class*='rowWarn']")).toBeNull();
+  });
+
+  it("'only the flagged rows' shows just those (G-03)", () => {
+    renderGuests({ guests: LISTED });
+    paste("דנה כהן\nרון אבן\nטל שמש\nנוי בר");
+    const names = () => screen.getAllByLabelText(/^שם, שורה/).map(i => i.value);
+    expect(names()).toHaveLength(4);
+    fireEvent.click(screen.getByLabelText(/להציג רק את השורות המסומנות \(1\)/));
+    expect(names()).toEqual(["דנה כהן"]);
+  });
+});

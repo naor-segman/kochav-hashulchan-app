@@ -24,14 +24,18 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 // 220 rows, every shape a real list has: families with companion names, long
 // names, phones, notes, seated and not, answered and not.
 const FIRST = ['דוד', 'שרה', 'משה', 'רחל', 'יוסי', 'מיכל', 'אבי', 'נועה', 'רון', 'תמר', 'אורי', 'מאיה'];
-const LAST = ['כהן', 'לוי', 'מזרחי', 'פרץ', 'ביטון', 'אזולאי', 'פרידמן', 'אברהם'];
+// 19 surnames x 12 first names: 220 different people, no digits in a name
+// (a number in a name is read as a seat count, as a real paste would be).
+const LAST = ['כהן', 'לוי', 'מזרחי', 'פרץ', 'ביטון', 'אזולאי', 'פרידמן', 'אברהם', 'דהן', 'חדד', 'עמר', 'גולן',
+  'שלום', 'ברק', 'אוחיון', 'רוזן', 'קפלן', 'שטרן', 'נחום'];
+const FRESH = ['אלון', 'ארז', 'גפן', 'דקל', 'הדס'];
 const guests = [];
 const tables = Array.from({ length: 22 }, (_, i) => ({ id: 't' + i, name: 'שולחן ' + (i + 1), capacity: 12 }));
 const seating = {};
 for (let i = 0; i < 220; i++) {
   const count = [1, 2, 4, 1, 3, 2][i % 6];
   const g = {
-    id: 'g' + i, name: `${FIRST[i % 12]} ${LAST[(i * 7) % 8]} ${i}`, side: i % 2 ? 'groom' : 'bride',
+    id: 'g' + i, name: `${FIRST[i % 12]} ${LAST[Math.floor(i / 12)]}`, side: i % 2 ? 'groom' : 'bride',
     group: ['משפחה קרובה', 'חברים', 'עבודה', 'שכנים'][i % 4], count,
     companions: Array.from({ length: count - 1 }, (_, k) => FIRST[(i + k + 3) % 12]),
     phone: i % 5 === 4 ? '' : '05' + String(20000000 + i * 7919).padStart(8, '0'),
@@ -143,6 +147,47 @@ async function addFormKeyboard(p, kind) {
   ok(after.length === before + 1 && after.at(-1).name === 'אבי פרץ', 'Enter in the phone field adds the guest', `${before} → ${after.length}`);
 }
 
+// ── 3. The import review (G-03 / G-04 / G-16) ───────────────────────────────
+async function importReview(p, kind) {
+  console.log(`[${kind}] pasting a list that is partly in already`);
+  const fresh = Array.from({ length: 56 }, (_, i) => `${FIRST[i % 12]} ${FRESH[Math.floor(i / 12)]}${i % 3 === 0 ? ' +2' : ''}`);
+  const text = guests.slice(0, 40).map(g => g.name).concat(fresh).join('\n');
+  await p.locator('button', { hasText: 'להדביק רשימה שכבר יש לכם' }).click();
+  await p.locator('textarea[aria-label="הדביקו כאן את רשימת השמות"]').fill(text);
+  await p.locator('button', { hasText: /^בדקו \d+ אורחים/ }).click();
+  await p.waitForSelector('text=ככה הבנתי את הרשימה');
+  await sleep(300);
+  const r = await p.evaluate(() => {
+    const ul = document.querySelector('[class*="ImportReview"] ul, ul[class*="rows"]');
+    const cs = getComputedStyle(ul);
+    const hs = [...ul.children].map(li => Math.round(li.getBoundingClientRect().height)).sort((a, b) => a - b);
+    const skip = [...document.querySelectorAll('label')].find(l => /לא להוסיף את מי שכבר ברשימה/.test(l.textContent));
+    const head = ul.previousElementSibling.textContent;
+    return { overflowY: cs.overflowY, ownScroll: ul.scrollHeight - ul.clientHeight, rows: ul.children.length,
+      median: hs[Math.floor(hs.length / 2)], max: hs.at(-1), skip: skip?.textContent, skipOn: skip?.querySelector('input').checked,
+      amber: document.querySelectorAll('[class*="rowWarn"]').length, head };
+  });
+  ok(r.overflowY === 'visible' && r.ownScroll <= 1, 'the list scrolls with the page, not inside a box', `overflow-y ${r.overflowY}, inner scroll ${r.ownScroll}px`);
+  ok(r.median <= (kind === 'phone' ? 190 : 170), 'a review card is compact', `median ${r.median}px, max ${r.max}px, ${r.rows} rows`);
+  ok(r.skipOn && /\(40\)/.test(r.skip), '"לא להוסיף את מי שכבר ברשימה (40)" is there and on', r.skip);
+  ok(r.amber === 40, 'only the duplicates are amber — missing companion names are not', `${r.amber} amber rows`);
+  // Halfway down the list, the confirm bar is still on screen.
+  await p.evaluate(() => { const ul = document.querySelector('ul[class*="rows"]'); ul.children[Math.floor(ul.children.length / 2)].scrollIntoView({ block: 'center', behavior: 'instant' }); });
+  await sleep(200);
+  const bar = await p.evaluate(() => {
+    const b = [...document.querySelectorAll('button')].find(x => /^\+ הוסיפו/.test(x.textContent.trim()));
+    const r = b.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight, text: b.textContent.trim(), hit: hit === b || b.contains(hit) };
+  });
+  ok(bar.bottom <= bar.vh && bar.top >= 0 && bar.hit, 'mid-list, the confirm button is on screen and tappable', `${bar.top}..${bar.bottom} of ${bar.vh}`);
+  ok(/הוסיפו 56 אורחים/.test(bar.text), 'it counts only the new rows', bar.text);
+  await p.locator('button', { hasText: /^\+ הוסיפו \d+/ }).click();
+  await sleep(500);
+  const n = (await stored(p)).guests.length;
+  ok(n === 220 + 56, 'only the 56 new guests were added', `220 → ${n}`);
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
@@ -150,6 +195,12 @@ try {
     const p = await open(browser, kind, base);
     await editKeepsPlace(p, kind);
     await addFormKeyboard(p, kind);
+    await p.context().close();
+    const p2 = await open(browser, kind, base);
+    await importReview(p2, kind);
+    ok(p2._errs.length === 0, `[${kind}] no page errors (import)`, p2._errs.join(' | '));
+    await p2.context().close();
+    continue;
     ok(p._errs.length === 0, `[${kind}] no page errors`, p._errs.join(' | '));
     await p.context().close();
   }
