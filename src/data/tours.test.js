@@ -27,6 +27,8 @@ const declared = new Set([
   // A conditional target — data-tour={cond ? "key" : undefined} — names its
   // key as a string literal inside the expression.
   ...[...SRC.matchAll(/data-tour=\{[^}]*?"([a-z]+\.[A-Za-z]+)"/g)].map(m => m[1]),
+  // A component that sets data-tour from a prop (AccountNeeded's `tour`).
+  ...[...SRC.matchAll(/\btour="([a-z]+\.[A-Za-z]+)"/g)].map(m => m[1]),
 ]);
 // The share screen keys its cards by group: data-tour={"share." + group.id}.
 if (SRC.includes('data-tour={"share." + group.id}')) SHARE_GROUPS.forEach(g => declared.add("share." + g.id));
@@ -43,8 +45,15 @@ describe("tours — every step points at something that exists", () => {
 describe("tours — the copy", () => {
   for (const [screen, steps] of Object.entries(TOURS)) {
     it(`${screen}: 3–7 steps, each with a title and a text, no "!"`, () => {
-      expect(steps.length).toBeGreaterThanOrEqual(3);
-      expect(steps.length).toBeLessThanOrEqual(7);
+      // A step marked `instead` takes another's place in a different state of
+      // the screen (signed out / signed in but not saved yet) — the two are
+      // never on the page together, so it does not lengthen the tour.
+      const shown = steps.filter(s => !s.instead);
+      expect(shown.length).toBeGreaterThanOrEqual(3);
+      expect(shown.length).toBeLessThanOrEqual(7);
+      for (const s of steps.filter(x => x.instead)) {
+        expect(steps.some(x => x.target === s.instead && !x.instead)).toBe(true);
+      }
       for (const s of steps) {
         expect(s.title?.trim()).toBeTruthy();
         expect(s.text?.trim()).toBeTruthy();

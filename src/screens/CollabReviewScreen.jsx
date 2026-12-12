@@ -101,7 +101,7 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
       )}
 
       {notLiveYet && (
-        <div data-tour="collab.offline">
+        <div data-tour="collab.pending">
           <Banner variant="warn">
             האירוע עוד לא נשמר בחשבון שלכם — זה קורה לבד כשיש חיבור. עד אז הקישור לא נפתח אצל מי שתשלחו לו.
           </Banner>
@@ -202,14 +202,14 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
 
       {/* Said at the top now (needsAccount / notLiveYet). What is left here:
           no cloud configured at all, or a signed-in read that failed. */}
+      {/* No tour step here: a failed load is not something to explain, and
+          the "collab.offline" step speaks to a host with no account. */}
       {loadState === "offline" && !needsAccount && !notLiveYet && (
-        <div data-tour="collab.offline">
-          <Banner variant="warn">
-            {isSupabaseConfigured
-              ? "לא הצלחנו לטעון את הטבלה — בדקו את החיבור ופתחו את המסך שוב."
-              : "סנכרון ענן אינו מוגדר בסביבה זו."}
-          </Banner>
-        </div>
+        <Banner variant="warn">
+          {isSupabaseConfigured
+            ? "לא הצלחנו לטעון את הטבלה — בדקו את החיבור ופתחו את המסך שוב."
+            : "סנכרון ענן אינו מוגדר בסביבה זו."}
+        </Banner>
       )}
 
       {/* A placeholder while the rows load: the tour waits for it (124), and

@@ -14,6 +14,7 @@ vi.mock("../utils/publicTokens.js", async (orig) => ({
   fetchCollabGuestsOwner: async () => [],
   subscribeCollabGuests: () => () => {},
 }));
+const { TOURS } = await import("../data/tours.js");
 const { default: CollabReviewScreen } = await import("./CollabReviewScreen.jsx");
 
 const EV = { id: "e1", cloudId: null, name: "החתונה", type: "חתונה", guests: [], tables: [], seating: {}, constraints: [],
@@ -44,5 +45,26 @@ describe("192 DP-07 — the shared table in guest mode", () => {
     mount({ ...EV, cloudId: "c1" });
     expect(screen.getByText("הקישור פעיל")).toBeInTheDocument();
     expect(screen.queryByText(/פתחו חשבון חינם/)).toBeNull();
+  });
+});
+
+/* The verifier, 192: the tour's step on the "not saved yet" note still said
+ * "קודם חשבון … פותחים חשבון מכאן" to a host who is signed in. The tour shows
+ * the steps whose part is on the page — measured the same way here. */
+const liveSteps = () => TOURS.collab.filter(s => !s.target || document.querySelector(`[data-tour="${s.target}"]`));
+describe("192 — the tour says what is true in each state", () => {
+  it("signed out: the step offers an account", async () => {
+    auth.user = null;
+    mount();
+    await screen.findAllByText(/פתחו חשבון חינם/);
+    expect(liveSteps().some(s => /פותחים חשבון/.test(s.text))).toBe(true);
+  });
+  it("signed in, not saved yet: no step tells them to open an account", async () => {
+    auth.user = { id: "u1" };
+    mount();
+    await screen.findAllByText(/עוד לא נשמר בחשבון שלכם/);
+    const live = liveSteps();
+    expect(live.some(s => /עוד לא נשמר בחשבון/.test(s.title))).toBe(true);
+    expect(live.filter(s => /חשבון/.test(s.title + s.text)).every(s => !/פותחים חשבון|קודם חשבון/.test(s.title + s.text))).toBe(true);
   });
 });

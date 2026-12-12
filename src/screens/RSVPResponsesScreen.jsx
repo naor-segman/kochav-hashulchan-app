@@ -443,8 +443,10 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
           text="האורחים עונים בקישור אישור ההגעה, והתשובות נאספות בחשבון שלכם. בלי חשבון הקישור לא נפתח אצל האורחים, ואין לאן שהתשובות יגיעו."
         />
       )}
+      {/* Its own tour key: the "rsvps.offline" step tells a signed-out host
+          to open an account, which this host already has. */}
       {loadState === "offline" && (!isSupabaseConfigured || user) && (
-        <div data-tour="rsvps.offline">
+        <div data-tour={isSupabaseConfigured ? "rsvps.pending" : undefined}>
           <Banner variant="warn">
             {isSupabaseConfigured
               ? "האירוע עוד לא נשמר בחשבון שלכם — זה קורה לבד כשיש חיבור. התשובות יופיעו כאן מיד אחרי זה."
