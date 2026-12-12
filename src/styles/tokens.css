@@ -388,3 +388,14 @@
   --scrim-55:  rgba(0, 0, 0, .55);
   --scrim-60:  rgba(0, 0, 0, .60);
 }
+
+/* ── Room under the Shell's sticky bars ──────────────────────────────────
+   For scroll-margin-top on a part the screen scrolls to (an edit form opened
+   from a row far down). On a desktop two bars stick — the top bar (0–62) and
+   the area bar (62–107); on a phone only the top bar does (Shell.module.css).
+   88px for both left the form's heading under the area bar on 1440x900
+   (192 DP-06, verifier). */
+:root { --sticky-clear: 120px; }
+@media (max-width: 767px) {
+  :root { --sticky-clear: 76px; }
+}

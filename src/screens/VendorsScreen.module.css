@@ -44,8 +44,8 @@
   border-radius: 0;
   padding: 14px 16px;
   margin-bottom: 16px;
-  /* Brought into view under the app's sticky bar when ✎ is tapped (192 DP-06). */
-  scroll-margin-top: 88px;
+  /* Brought into view under the app's sticky bars when ✎ is tapped (192 DP-06). */
+  scroll-margin-top: var(--sticky-clear);
 }
 .formActions { display: flex; gap: 8px; margin-top: 12px; }
 
