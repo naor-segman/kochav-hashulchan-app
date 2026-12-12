@@ -14,7 +14,7 @@ const TableBuilderScreen = (await import("./TableBuilderScreen.jsx")).default;
  * בהכל יוניקה פלאן". The empty hall drew the old logo's table; it shows the
  * words now. */
 describe("tables — the empty hall", () => {
-  it("shows the Unica Plan words, and no table drawing", async () => {
+  it("shows the brand's words, and no table drawing", async () => {
     const ev = normalizeEvent({ id: "e1", name: "x", type: "חתונה", date: "2027-06-01", tables: [], guests: [] });
     const { container } = render(<MemoryRouter><TableBuilderScreen activeEvent={ev} patchEvent={vi.fn()} showToast={() => {}} /></MemoryRouter>);
     // The empty-hall card is on the list tab (the hall tab opens first).
