@@ -163,7 +163,9 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
     // handed the auth-loading flag. Refresh, a bookmark, a PWA cold start and
     // a link mailed to yourself all hit it.
     if (!ready || syncStatus === SYNC_STATUS.SYNCING) return <Loading label="טוענים את האירוע…" />;
-    return <Navigate to="/app" replace />;
+    // Said on arrival, not swallowed: the host could not tell a deleted event
+    // from one in another account or one not synced yet (audit 192 SS-11).
+    return <Navigate to="/app" replace state={{ missingEvent: location.pathname }} />;
   }
 
   // Derive the active screen from the path RELATIVE to this event, not from the

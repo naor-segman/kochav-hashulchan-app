@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { fmtDate, daysUntil } from "../utils/dateFormat.js";
 import { canCreateEvent } from "../utils/featureGates.js";
 import { eventHealth, dashStats, summaryMessages } from "../utils/eventAnalytics.js";
@@ -21,6 +22,14 @@ import { COMPANY } from "../data/company.js";
    did not arrive is worse than one that lets a free user try. */
 export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, loadFailed = false, onRetryLoad, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent }) {
   const { confirm, dialog } = useConfirm();
+  const location = useLocation();
+  const navigate = useNavigate();
+  // An event link this device does not know redirects here (App.jsx).
+  const missingFrom = location.state?.missingEvent || null;
+  const missingNote = missingFrom && (
+    <MissingEventNote signedIn={signedIn} from={missingFrom}
+      onClose={() => navigate(location.pathname + location.search, { replace: true, state: null })} />
+  );
 
   const hasEvents     = events.length > 0;
   const stats         = useMemo(() => dashStats(events), [events]);
@@ -74,7 +83,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
     );
   }
   if (!hasEvents) {
-    return <StartScreen onStart={onStartEvent} signedIn={signedIn} />;
+    return <>{missingNote && <div className={base.pageWide}>{missingNote}</div>}<StartScreen onStart={onStartEvent} signedIn={signedIn} /></>;
   }
 
   return (
@@ -85,6 +94,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           visible heading is the list's own, below, and a second visible title
           would say the same thing twice. */}
       <h1 className="sr-only">האירועים שלי</h1>
+      {missingNote}
 
       {/* ── Compact header ── */}
       <div className={styles.heroBar}>
@@ -384,6 +394,27 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           </div>
       </section>
 
+    </div>
+  );
+}
+
+/* A link to an event this device does not hold (audit 192 SS-11). It used to
+ * land here in silence, and "deleted", "someone else's" and "not synced yet"
+ * all looked like nothing happened. Says which of them it can be, and — signed
+ * out — offers the sign-in that brings an account's events to this device,
+ * returning to the same link. */
+function MissingEventNote({ signedIn, from, onClose }) {
+  return (
+    <div className={styles.missingNote} role="status">
+      <p className={styles.missingText}>
+        {signedIn
+          ? "האירוע שבקישור לא נמצא בחשבון הזה. אולי הוא נמחק, או שהוא שייך לחשבון אחר."
+          : "האירוע שבקישור לא נמצא בדפדפן הזה. אם הוא נוצר במכשיר אחר, היכנסו לאותו חשבון — והוא יופיע כאן."}
+        {!signedIn && <>{" "}<Link to="/login" state={{ from }} className={styles.missingLink}>כניסה לחשבון</Link></>}
+      </p>
+      <button type="button" className={styles.missingClose} onClick={onClose} aria-label="סגרו את ההודעה">
+        <Icon name="close" size={14} />
+      </button>
     </div>
   );
 }

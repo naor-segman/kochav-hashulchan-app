@@ -151,6 +151,21 @@ try {
       ok(new URL(p.url()).pathname === '/events/e1', `${view}: one Back leaves the screen`, new URL(p.url()).pathname);
       await p.context().close();
     }
+    console.log('── nav: a link to an event this device does not hold (SS-11)');
+    const p = await page('iphone');
+    await go(p, '/events/zzz/guests');
+    await p.waitForTimeout(600);
+    const note = await p.evaluate(() => {
+      const s = document.querySelector('main [role="status"]');
+      if (!s) return null;
+      const r = s.getBoundingClientRect();
+      return { text: s.textContent.trim(), top: Math.round(r.top), bottom: Math.round(r.bottom), login: !!s.querySelector('a[href="/login"]') };
+    });
+    ok(new URL(p.url()).pathname === '/app', 'lands on the event list', new URL(p.url()).pathname);
+    ok(!!note && /לא נמצא/.test(note.text), 'and says the event was not found here', note ? note.text.slice(0, 60) : 'no status');
+    ok(!!note && note.bottom <= await vh(p), 'on the first screen', note ? `${note.top}–${note.bottom}` : '');
+    ok(!!note?.login, 'signed out: with a way to sign in');
+    await p.context().close();
   }
 } finally {
   await b.close();

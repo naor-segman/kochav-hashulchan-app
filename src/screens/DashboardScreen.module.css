@@ -1325,3 +1325,43 @@
   .featGlyphs { display: none; }
   .eventCardFeatured .tableStrip { display: flex; }
 }
+
+/* The link to an event this device does not hold (audit 192 SS-11). The warn
+   tint, because something the host expected is not here; its text is --text
+   (the tint is the ground it is measured on). */
+.missingNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-inline-start: 3px solid var(--warn);
+  border-radius: 0;
+}
+.missingText {
+  flex: 1;
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--text);
+  line-height: 1.5;
+}
+.missingLink {
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: underline;
+}
+.missingClose {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--text2);
+  border-radius: 0;
+}
+@media (pointer: coarse) {
+  .missingClose { width: 44px; height: 44px; margin: -6px; }
+}
