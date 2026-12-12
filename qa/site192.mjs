@@ -237,6 +237,16 @@ try {
     const path = await p.evaluate(() => document.querySelector("aside iframe").contentWindow.location.pathname);
     const note = await p.evaluate(() => document.querySelector("aside [role=status]")?.textContent || "");
     check("SI-03 a link clicked in the side preview does not navigate it", path === "/events/e1/preview-site" && /תצוגה בלבד/.test(note), `frame at ${path}, note "${note}"`);
+    // SI-26 follow-up (verifier): the link shown whole is still a named,
+    // read-only text box and a tab stop, and focusing it selects the address.
+    const linkBox = await p.getByRole("textbox", { name: "קישור לאתר האירוע", exact: true }).count();
+    await p.locator('[data-tour="site.link"] [data-link]').evaluate(el => {
+      const all = [...document.querySelectorAll('button, a[href], input, textarea, select, [tabindex="0"]')];
+      (all[all.indexOf(el) - 1] || document.body).focus();
+    });
+    await p.keyboard.press("Tab");
+    const kb = await p.evaluate(() => ({ onLink: document.activeElement?.hasAttribute("data-link"), selected: String(getSelection()) }));
+    check("SI-26 the site link is a named text box, reached by Tab, selected on focus", linkBox === 1 && kb.onLink && /\/invite\//.test(kb.selected), JSON.stringify({ linkBox, ...kb }));
     const sx = await noSideways(p);
     check("B no sideways scroll on /site at 1440", sx === 0, `scrollX ${sx}`);
     await c.close();
