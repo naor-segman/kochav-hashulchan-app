@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, lazy, Suspense } from "react";
 import { useAppUpdate } from "./hooks/useAppUpdate.js";
+import { startDestination } from "./utils/startNext.js";
 import { PageMeta } from "./hooks/usePageMeta.js";
 import {
   Routes, Route, Navigate,
@@ -357,7 +358,13 @@ function AppRoutes() {
     // `created` opens the hub on its one-time "the event is open" moment
     // (136 stage D). Router state, not a query string: nothing to strip from
     // a link someone copies, and a reload of the page does not replay it.
-    navigate(`/events/${ev.id}`, { state: { created: true } });
+    // From a service page's button (192 MP-07): "בנו אתר בחינם" continues to
+    // the site editor, "פתחו דף מתנה" to the links screen where the gift
+    // page's link is — not to the front page, one more step from what they came for.
+    // (utils/startNext.js).
+    const to = startDestination(ev.id, seed.next);
+    if (to !== `/events/${ev.id}`) navigate(to);
+    else navigate(to, { state: { created: true } });
     window.scrollTo(0, 0);
   }, [addEvent, navigate, unpaidEvents, events, showToast]);
 

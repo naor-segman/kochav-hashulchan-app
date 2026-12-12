@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { startNextFromSearch, startNextSay } from "../utils/startNext.js";
 import { EVENT_TYPES, eventTypeHeading } from "../data/constants.js";
 import { AREAS } from "../data/eventAreas.js";
 import { getEventPersonalConfig } from "../utils/eventHelpers.js";
@@ -72,6 +73,7 @@ function typeFromLink() {
 export default function StartScreen({ onStart, hasEvents = false, onCancel, signedIn = false }) {
   const { mainTemplates } = useTemplates();
   const [type,  setType]  = useState(typeFromLink);
+  const [next]            = useState(() => startNextFromSearch(window.location.search));
   const [nameA, setNameA] = useState("");
   const [nameB, setNameB] = useState("");
   const [date,  setDate]  = useState("");
@@ -134,6 +136,7 @@ export default function StartScreen({ onStart, hasEvents = false, onCancel, sign
     if (!ready || busy) return;
     setBusy(true);
     const seed = { type, name: derived, date };
+    if (next) seed.next = next;
     if (two) { seed.brideName = nameA.trim(); seed.groomName = nameB.trim(); }
     else if (kind === "bar" || kind === "bat") seed.celebrantName = nameA.trim();
     else if (kind === "business") seed.organizationName = nameA.trim();
@@ -239,6 +242,11 @@ export default function StartScreen({ onStart, hasEvents = false, onCancel, sign
         {derived && (
           <p className={styles.preview}>
             האירוע ייקרא <strong>{derived}</strong>
+          </p>
+        )}
+        {next && (
+          <p className={styles.preview}>
+            ומיד אחר כך — {startNextSay(next)}.
           </p>
         )}
 

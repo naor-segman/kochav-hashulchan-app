@@ -39,3 +39,51 @@ describe("the home page's cards carry a real stored type each", () => {
     expect(src).toMatch(/to=\{`\/start\?type=\$\{encodeURIComponent\(c\.type\)\}`\}/);
   });
 });
+
+/* 192 MP-07, the rest — the service pages' own buttons. "בנו אתר בחינם" and
+ * "פתחו דף מתנה" opened the generic form and then the event's front page. */
+describe("a service page's button goes on to what it promised", () => {
+  it("the two buttons link to /start with where to go next", async () => {
+    const { MemoryRouter } = await import("react-router-dom");
+    for (const [file, label, href] of [
+      ["./services/EventSiteServiceScreen.jsx", "בנו אתר בחינם ←", "/start?next=site"],
+      ["./services/GiftsServiceScreen.jsx", "פתחו דף מתנה ←", "/start?next=gift"],
+    ]) {
+      const { default: Page } = await import(file);
+      const { unmount } = render(<MemoryRouter><Page user={null} /></MemoryRouter>);
+      expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
+      unmount();
+    }
+  });
+
+  it("the start form says what follows and hands it to the creation", async () => {
+    const { fireEvent } = await import("../test/dom.js");
+    history.replaceState({}, "", "/start?next=site");
+    const onStart = vi.fn();
+    render(<StartScreen onStart={onStart} />);
+    expect(document.body.textContent).toContain("בונים את אתר האירוע");
+    fireEvent.change(screen.getByLabelText("שם ראשון"), { target: { value: "נועה" } });
+    fireEvent.click(screen.getByText(/בואו נתחיל/));
+    expect(onStart.mock.calls[0][0].next).toBe("site");
+  });
+
+  it("junk in ?next is ignored", async () => {
+    const { fireEvent } = await import("../test/dom.js");
+    history.replaceState({}, "", "/start?next=../admin");
+    const onStart = vi.fn();
+    render(<StartScreen onStart={onStart} />);
+    fireEvent.change(screen.getByLabelText("שם ראשון"), { target: { value: "נועה" } });
+    fireEvent.click(screen.getByText(/בואו נתחיל/));
+    expect(onStart.mock.calls[0][0].next).toBeUndefined();
+  });
+
+  it("the new event opens on that screen; App's creation uses the same map", async () => {
+    const { startDestination } = await import("../utils/startNext.js");
+    expect(startDestination("e1", "site")).toBe("/events/e1/site");
+    expect(startDestination("e1", "gift")).toBe("/events/e1/share");
+    expect(startDestination("e1", "")).toBe("/events/e1");
+    expect(startDestination("e1", "__proto__")).toBe("/events/e1");
+    const app = readFileSync("src/App.jsx", "utf8");
+    expect(app).toMatch(/startDestination\(ev\.id, seed\.next\)/);
+  });
+});
