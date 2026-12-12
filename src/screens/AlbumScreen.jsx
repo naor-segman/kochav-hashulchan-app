@@ -51,6 +51,9 @@ export default function AlbumScreen() {
   const [name, setName]     = useState(readName);
   const [busy, setBusy]     = useState(0);
   const [error, setError]   = useState("");
+  // What landed (192 G-20): after an upload the drop zone just went back to
+  // "בחרו תמונות להעלאה" and nothing said it had worked.
+  const [done, setDone]     = useState("");
   // The photo list failing to load is not the same as an empty album (36i):
   // "no photos yet — be the first" over a list that never arrived told a
   // guest the album was empty when it was full.
@@ -115,6 +118,7 @@ export default function AlbumScreen() {
     // the upload loop — so where storage throws, tapping "upload photos" did
     // nothing at all and said nothing about it.
     writeName(name.trim());
+    setDone("");
     setBusy(list.length);
     let failed = 0, lastErr = null;
     for (const f of list) {
@@ -137,6 +141,8 @@ export default function AlbumScreen() {
     }
     // The reason, when the server gave one: "נסו שוב" for a changed link or a
     // full album could never work (fifth review 30.9).
+    const landed = list.length - failed;
+    if (landed > 0) setDone(landed === 1 ? "התמונה הועלתה לאלבום 🎉" : `הועלו ${landed} תמונות לאלבום 🎉`);
     if (failed) {
       const what = failed === 1 ? "תמונה אחת לא הועלתה" : `${failed} תמונות לא הועלו`;
       // A deadline is a SLOW line, not a missing one — and the upload may
@@ -185,7 +191,10 @@ export default function AlbumScreen() {
   return (
     <main className={styles.root}>
       <header className={styles.head}>
-        <h1 className={styles.title}>האלבום של {event.name}</h1>
+        {/* The hosts, not the event's name (192 G-19): "החתונה של דנה ויוסי"
+            made it "האלבום של החתונה של דנה ויוסי". The tab already said it
+            this way. */}
+        <h1 className={styles.title}>האלבום של {guestHosts(event)}</h1>
         <p className={styles.sub}>
           העלו תמונות מהאירוע — כולן נאספות למקום אחד, וכולם יכולים לראות.
         </p>
@@ -220,6 +229,7 @@ export default function AlbumScreen() {
           <span className={styles.dropHint}>אפשר לבחור כמה תמונות יחד</span>
         </label>
 
+        <p className={styles.done} role="status">{done}</p>
         {error && <p className={styles.error} role="alert">{error}</p>}
         <GuestPrivacyNote text="התמונות והשם שתכתבו גלויים לכל מי שיש לו את הקישור לאלבום." />
       </div>
