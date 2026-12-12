@@ -10,6 +10,10 @@ const MARK_H = 22;
 const CHAR_PX = 7;       // a bold step--3 Hebrew letter, measured ≈ 6.4–7px
 const ICON_PX = 18;
 const NUDGE = 6, NUDGE_MAX = 72, EDGE = 12;
+// How far a fixture's NAME may move to get clear of the tables. Further, and
+// the name would point at the wrong place; a small mark goes up to NUDGE_MAX.
+const NAMED_MAX = 36;
+const HIT = 44;
 
 const overlaps = (a, b) =>
   a.left < b.left + b.w - PAD && b.left < a.left + a.w - PAD &&
@@ -63,7 +67,39 @@ export function placeFixtures(fixtures, tableBoxes, roomW, roomH) {
       left: clamp(cx - lb.w / 2, PAD, roomW - lb.w - PAD),
       top: clamp(cy - lb.h / 2, PAD, roomH - lb.h - PAD), w: lb.w, h: lb.h,
     };
-    if (!tableBoxes.some(t => overlaps(full, t))) return { area, box: full, compact: false, labelAt: "center" };
+    // A name that opens is a finger's 44px tall on a touch screen (its
+    // ::after, HallMap.module.css): that whole reach keeps off the tables, or
+    // a tap beside the name lands on the fixture instead of the table.
+    const reach = (b) => ({ left: b.left - Math.max(0, HIT - b.w) / 2, top: b.top - Math.max(0, HIT - b.h) / 2,
+      w: Math.max(HIT, b.w), h: Math.max(HIT, b.h) });
+    if (!tableBoxes.some(t => overlaps(reach(full), t))) return { area, box: full, compact: false, labelAt: "center" };
+    // Strictly clear of every table — not the label's 2px of slack: a mark
+    // that grazes a table's edge is a tap that can land on the table.
+    const clear = (b) => !tableBoxes.some(t => b.left < t.left + t.w && t.left < b.left + b.w && b.top < t.top + t.h && t.top < b.top + b.h);
+    // Nearest first, in rings of NUDGE px up to `max`; null if none is clear.
+    const nearest = (boxAt, max) => {
+      for (let r = NUDGE; r <= max; r += NUDGE) {
+        const steps = Math.max(8, Math.round((2 * Math.PI * r) / NUDGE));
+        for (let k = 0; k < steps; k++) {
+          const a = (2 * Math.PI * k) / steps;
+          const b = boxAt(cx + r * Math.cos(a), cy + r * Math.sin(a));
+          if (clear(b)) return b;
+        }
+      }
+      return null;
+    };
+    // The name, a little off the table, before a nameless mark (192 AV-22):
+    // "בר" beside table 28 was a 22px icon with its name only in a tooltip
+    // a finger never sees.
+    const nameAt = (x, y) => ({
+      left: clamp(x - lb.w / 2, PAD, roomW - lb.w - PAD),
+      top: clamp(y - lb.h / 2, PAD, roomH - lb.h - PAD), w: lb.w, h: lb.h,
+    });
+    const named = nearest((x, y) => reach(nameAt(x, y)), NAMED_MAX);
+    if (named) {
+      const box = { left: named.left + (named.w - lb.w) / 2, top: named.top + (named.h - lb.h) / 2, w: lb.w, h: lb.h };
+      return { area, box, compact: false, labelAt: "center" };
+    }
     const s = MARK_H;
     // EDGE from the walls: room for a finger's 44px around the 22px mark,
     // which the room's own edge would otherwise cut.
@@ -72,20 +108,8 @@ export function placeFixtures(fixtures, tableBoxes, roomW, roomH) {
     // T-13): left where it was, "בר" sat under table 28's "4/10" and a tap on
     // it opened the table. Rings of NUDGE px, nearest first, up to NUDGE_MAX;
     // if the hall is too dense for any, it stays where the map put it.
-    // Strictly clear of every table — not the label's 2px of slack: a mark
-    // that grazes a table's edge is a tap that can land on the table.
-    const clear = (b) => !tableBoxes.some(t => b.left < t.left + t.w && t.left < b.left + b.w && b.top < t.top + t.h && t.top < b.top + b.h);
     let box = at(cx, cy);
-    if (!clear(box)) {
-      search: for (let r = NUDGE; r <= NUDGE_MAX; r += NUDGE) {
-        const steps = Math.max(8, Math.round((2 * Math.PI * r) / NUDGE));
-        for (let k = 0; k < steps; k++) {
-          const a = (2 * Math.PI * k) / steps;
-          const b = at(cx + r * Math.cos(a), cy + r * Math.sin(a));
-          if (clear(b)) { box = b; break search; }
-        }
-      }
-    }
+    if (!clear(box)) box = nearest(at, NUDGE_MAX) || box;
     return { area, compact: true, labelAt: "center", box };
   });
 }

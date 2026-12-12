@@ -124,6 +124,15 @@
 @media (pointer: coarse) {
   .compact.editable::after { content: ""; position: absolute; inset: -12px; }   /* -12 from inside its 1px border */
 }
+/* A fixture drawn with its name and opened by a tap ("בר" beside a table,
+   192 AV-22): 22px tall, so the same 44px reach above and below it. Its text
+   clips itself (.fixtureText), so the box itself need not — overflow hidden
+   would clip the reach too. fixtureLayout keeps the whole reach off the
+   tables. */
+.marker.editable:not(.compact) { overflow: visible; }
+@media (pointer: coarse) {
+  .marker.editable:not(.compact)::after { content: ""; position: absolute; inset: -12px -1px; }
+}
 .marker .fixtureText { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 .fixtureText {

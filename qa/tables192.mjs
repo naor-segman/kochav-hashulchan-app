@@ -296,6 +296,11 @@ try {
     });
     check(`[${view}] fixture: 'בר' is its own at its centre and over its whole mark`, hb.centre && sample.hit === sample.tot, { hb, sample });
     if (view === "iphone") check(`[${view}] fixture: 'בר' hit ≥44`, hb.w >= 44 && hb.h >= 44, hb);
+    // Its name is drawn, not only an icon with a tooltip a finger never sees
+    // (192 AV-22, verifier).
+    const named = await bar.evaluate((el) => ({ text: el.innerText.trim(), visible: el.getBoundingClientRect().width >= 30 }));
+    check(`[${view}] fixture: 'בר' shows its name`, named.text === "בר" && named.visible, named);
+    await bar.screenshot({ path: `${OUT}/fixture-bar-${view}.png` }).catch(() => {});
     await bar.click();
     await p.waitForTimeout(300);
     const dlg = await p.evaluate(() => document.querySelector("dialog[open]")?.getAttribute("aria-label"));
