@@ -197,6 +197,33 @@ block('consent', async () => {
     if (path === '/events/e1/setup') ok(m.saveCovered.length === 0, 'iPhone setup: the save bar is not under it', JSON.stringify(m.saveCovered));
     await ctx.close();
   }
+  /* The strip's "מדיניות הפרטיות" link was 87x18 on touch (verifier). Its
+     hit area is measured as the run of points down its middle that land on
+     it, and the answers' top edge must still be theirs. */
+  for (const width of [320, 360, 390, 430]) {
+    const { ctx, p } = await page('iphone', { firstVisit: true, extra: { viewport: { width, height: 700 } } });
+    await p.goto(base + '/pricing'); await sleep(1500);
+    const m = await p.evaluate(() => {
+      const bn = document.querySelector('[data-consent-pending]'); if (!bn) return null;
+      const a = bn.querySelector('a[href^="/privacy"]'); const q = a.getBoundingClientRect();
+      let run = 0, best = 0;
+      for (let y = q.top - 40; y <= q.bottom + 40; y++) {
+        const e = document.elementFromPoint(q.left + q.width / 2, y);
+        if (e === a) { run++; best = Math.max(best, run); } else run = 0;
+      }
+      const stolen = [...bn.querySelectorAll('button')].filter(b => {
+        const r = b.getBoundingClientRect();
+        return [0.1, 0.5, 0.9].some(f => { const e = document.elementFromPoint(r.left + r.width * f, r.top + 1); return !b.contains(e); });
+      }).map(b => b.textContent.trim());
+      const top = bn.getBoundingClientRect().top;
+      const above = document.elementFromPoint(q.left + q.width / 2, top - 2);
+      return { tall: best, wide: Math.round(q.width), stolen, aboveIsBanner: !!above && bn.contains(above) };
+    });
+    if (!m) { ok(false, `${width}: the cookie question is asked`); await ctx.close(); continue; }
+    ok(m.tall >= 44 && m.wide >= 44, `${width}: the privacy link takes a 44px tap`, `${m.wide}x${m.tall}`);
+    ok(m.stolen.length === 0 && !m.aboveIsBanner, `${width}: and takes no tap from the answers or the page above`, JSON.stringify(m));
+    await ctx.close();
+  }
 });
 
 try {
