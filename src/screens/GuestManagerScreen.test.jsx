@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { render, screen, fireEvent, within, waitFor } from "../test/dom.js";
 import { AuthProvider } from "../hooks/useAuth.js";
 import GuestManagerScreen from "./GuestManagerScreen.jsx";
@@ -693,5 +694,63 @@ describe("GuestManagerScreen — coming back to saved contacts (192)", () => {
     const ph = screen.getByLabelText("הדביקו כאן את רשימת השמות").getAttribute("placeholder");
     expect(ph.split("\n")[0]).toMatch(/0521234567$/);
     expect(ph).not.toMatch(/\d-\d/);
+  });
+});
+
+/* 192 — G-02 (second pass). Rows on an iPhone 13 were still 104–127px: the
+ * name, the companions, the meta, the table chip and a line of three buttons.
+ * A phone row is now the name and one wrapping line of details, with two
+ * buttons beside it; deleting is in the edit form. And the guest just added is
+ * shown, as stored, where the host is typing. */
+describe("GuestManagerScreen — a phone row, and the guest just added (192)", () => {
+  const css = () => readFileSync("src/screens/GuestManagerScreen.module.css", "utf8");
+  const phoneBlock = () => {
+    const c = css();
+    const at = c.indexOf("@media (max-width: 560px) {\n  .gRow {");
+    return c.slice(at, c.indexOf("\n}\n", at));
+  };
+
+  it("on a phone the row is two columns, without the delete button or the table chip", () => {
+    const b = phoneBlock();
+    expect(b).toMatch(/\.gRow \{[^}]*display: grid;/);
+    expect(b).toMatch(/\.rowDelete \{ display: none; \}/);
+    expect(b).toMatch(/\.tableChip \{ display: none; \}/);
+    expect(b).toMatch(/\.tableInline \{[^}]*display: inline;/);
+  });
+
+  it("the table is named inside the row's details too, for the phone layout", () => {
+    renderGuests({ guests: [
+      { id: "a", name: "אבי", side: "bride", group: "חברים", count: 1 },
+      { id: "b", name: "רון", side: "bride", group: "חברים", count: 1 },
+    ], seating: { a: "t1" }, tables: [{ id: "t1", name: "שולחן 4", capacity: 10 }] });
+    const rowA = screen.getByRole("button", { name: "עריכה: אבי" }).closest("[data-gid]");
+    const rowB = screen.getByRole("button", { name: "עריכה: רון" }).closest("[data-gid]");
+    expect([...rowA.querySelectorAll("[class*='tableInline']")].map(x => x.textContent)).toEqual(["שולחן 4"]);
+    expect([...rowB.querySelectorAll("[class*='tableInline']")].map(x => x.textContent)).toEqual(["טרם שובץ"]);
+  });
+
+  it("the edit form can delete the guest, after the same confirm as the row's button", async () => {
+    const { applyLast } = renderGuests({ guests: [
+      { id: "a", name: "אבי", side: "bride", group: "חברים", count: 1 },
+      { id: "b", name: "רון", side: "bride", group: "חברים", count: 1 },
+    ] });
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: רון" }));
+    fireEvent.click(within(editor()).getByRole("button", { name: "מחקו את האורח" }));
+    const dlg = await screen.findByRole("alertdialog");
+    expect(dlg.textContent).toMatch(/למחוק את "רון"/);
+    fireEvent.click(within(dlg).getByRole("button", { name: "מחקו" }));
+    await waitFor(() => expect(applyLast().guests.map(g => g.id)).toEqual(["a"]));
+  });
+
+  it("the guest just added is shown under the form as stored: seats, side, group, phone, companions", () => {
+    const { syncTo, applyLast } = renderGuests({ guests: [] });
+    fireEvent.change(screen.getByPlaceholderText("שם ושם משפחה"), { target: { value: "נוי לוי" } });
+    fireEvent.change(screen.getByPlaceholderText("052-1234567"), { target: { value: "+972 52-123-4567" } });
+    fireEvent.keyDown(screen.getByPlaceholderText("שם ושם משפחה"), { key: "Enter" });
+    syncTo({ guests: applyLast().guests });
+    const line = screen.getByRole("status");
+    expect(line.textContent).toMatch(/נוסף\/ה לרשימה: נוי לוי/);
+    expect(line.textContent).toContain("0521234567");
+    expect(line.textContent).toMatch(/· חברים|· משפחה/);
   });
 });

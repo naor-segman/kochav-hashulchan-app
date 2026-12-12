@@ -39,3 +39,7 @@
 @media (pointer: coarse) {
   .enterHint { display: none; }
 }
+
+/* "מחקו את האורח" — at the far end of the edit form's actions, away from
+   "שמרו שינויים". */
+.deleteBtn { margin-inline-start: auto; }

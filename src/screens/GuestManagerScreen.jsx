@@ -72,27 +72,39 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideTex
             </span>
           )}
         </span>
-        {/* The names were being stored and never shown. A pasted row
-            of "ישראל ישראלי (מיכל,אורי,תמר) 052…" parsed
-            correctly — companions and all — and then the list drew
-            "+3" and nothing else, so the only way to find out whether
-            the paste had understood anything was to open the edit
-            form row by row. The seating screen and the table card had
-            shown these all along; the guest list was the one place
-            that hadn't. */}
-        {companions.length > 0 && (
-          <span className={[base.gCompanions, styles.wrapLine].join(" ")}>
-            {companions.join(" · ")}
+        {/* The details under the name. At a desk: the companions on their
+            line, the meta on its own (display: contents). On a phone they run
+            as ONE wrapping line, with the table in it — a row is the name and
+            one or two short lines, not five stacked blocks (192, G-02: rows
+            were 104–127px, four guests to a screen). */}
+        <span className={styles.details}>
+          {/* The names were being stored and never shown. A pasted row
+              of "ישראל ישראלי (מיכל,אורי,תמר) 052…" parsed
+              correctly — companions and all — and then the list drew
+              "+3" and nothing else, so the only way to find out whether
+              the paste had understood anything was to open the edit
+              form row by row. The seating screen and the table card had
+              shown these all along; the guest list was the one place
+              that hadn't. */}
+          {companions.length > 0 && (
+            <span className={[base.gCompanions, styles.wrapLine, styles.detailPart].join(" ")}>
+              {companions.join(" · ")}
+            </span>
+          )}
+          {/* Wraps instead of cutting (AV-23): at 320px or 200% zoom the phone
+              and the notes were behind an ellipsis that nothing could open. */}
+          <span className={[base.gMeta, styles.wrapLine, styles.detailPart].join(" ")}>
+            {sideText} · {g.group}
+            {/* Said by the "+N" beside the name; a phone row skips it. */}
+            {(g.count || 1) > 1 && <span className={styles.seatsPart}>{" · " + g.count + " מקומות"}</span>}
+            {mealText ? " · " + mealText : ""}
+            {g.phone ? " · " + g.phone : ""}
+            {g.notes ? " · " + g.notes : ""}
           </span>
-        )}
-        {/* Wraps instead of cutting (AV-23): at 320px or 200% zoom the phone
-            and the notes were behind an ellipsis that nothing could open. */}
-        <span className={[base.gMeta, styles.wrapLine].join(" ")}>
-          {sideText} · {g.group}
-          {(g.count || 1) > 1 ? " · " + (g.count) + " מקומות" : ""}
-          {mealText ? " · " + mealText : ""}
-          {g.phone ? " · " + g.phone : ""}
-          {g.notes ? " · " + g.notes : ""}
+          {/* The table, inside the line — phone only; a desk has the chip. */}
+          <span className={[styles.tableInline, t ? "" : styles.tableInlineNone].filter(Boolean).join(" ")}>
+            {t ? t.name : "טרם שובץ"}
+          </span>
         </span>
       </div>
       {/* The table and the actions: one line under the name on a phone, in
@@ -100,12 +112,12 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideTex
       <div className={styles.rowEnd}>
       {t
         ? (
-          <span className={[base.tagSeated, base.tagFlexible].join(" ")} title={t.name}>
+          <span className={[base.tagSeated, base.tagFlexible, styles.tableChip].join(" ")} title={t.name}>
             <Icon name="hexagon" size={12} />
             <span className={base.tagFlexibleText}>{t.name}</span>
           </span>
         )
-        : <span className={base.tagUnseated}>טרם שובץ לשולחן</span>
+        : <span className={[base.tagUnseated, styles.tableChip].join(" ")}>טרם שובץ לשולחן</span>
       }
       <div className={styles.rowActions}>
         {/* Only a number WhatsApp can open (G-08): "abc" or "050" got a button
@@ -118,7 +130,8 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideTex
             aria-label={`וואטסאפ: ${g.name}`}
             onClick={() => onWa(g)}
           >
-            וואטסאפ
+            <Icon name="chat" size={14} className={styles.waIcon} />
+            <span className={styles.waText}>וואטסאפ</span>
           </button>
         )}
         {/* Named with the guest (AX8): a list of 300 "עריכה" and 300
@@ -132,7 +145,9 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideTex
           onClick={() => onEdit(g)}>
           עריכה
         </button>
-        <button type="button" className={[base.btnSm, base.btnDanger].join(" ")} aria-label={`מחקו: ${g.name}`} onClick={() => onDelete(g.id, g.name)}>
+        {/* Not on a phone row: there it is in the guest's edit form, so a row
+            holds two buttons beside the name (192, G-02). */}
+        <button type="button" className={[base.btnSm, base.btnDanger, styles.rowDelete].join(" ")} aria-label={`מחקו: ${g.name}`} onClick={() => onDelete(g.id, g.name)}>
           מחקו
         </button>
       </div>
@@ -209,6 +224,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   // row — it went in as row 1,001 at y=106,752 and the host saw only a toast.
   const [justAdded, setJustAdded] = useState(null);   // { id, name }
   const [flashId, setFlashId]     = useState(null);
+  const addedGuest = justAdded ? ev.guests.find(g => g.id === justAdded.id) || null : null;
   // The add form's name field (the form itself is components/guests/GuestForm).
   const nameRef                   = useRef(null);
 
@@ -1025,6 +1041,28 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         {/* Mounted while the paste / contacts panel is open, only hidden: a
             half-typed guest is still there when the host comes back. */}
         <div hidden={showList || showContacts}>
+          {/* What was SAVED, read back from the stored row — the side, the
+              group, the seats, the phone as it was stored, the companions —
+              right where the host is typing — ABOVE the form, next to the name
+              field the cursor goes back to (under it, on a phone it was 600px
+              down, below the fold); the row itself is at the far end of the
+              list (192, G-02). */}
+          {addedGuest && (
+            <p className={styles.justAdded} role="status">
+              <span>
+                נוסף/ה לרשימה: <b>{addedGuest.name}</b>
+                {(addedGuest.count || 1) > 1 ? ` +${(addedGuest.count || 1) - 1}` : ""}
+                <span className={styles.justAddedMeta}>
+                  {" · " + sideLabel(addedGuest.side) + " · " + addedGuest.group}
+                  {addedGuest.phone ? " · " + addedGuest.phone : ""}
+                  {guestCompanionNames(addedGuest).length ? " · עם " + guestCompanionNames(addedGuest).join(", ") : ""}
+                </span>
+              </span>
+              <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => revealGuest(justAdded.id)}>
+                הראו ברשימה
+              </button>
+            </p>
+          )}
           <GuestForm
             mode="add"
             initial={EF}
@@ -1036,14 +1074,6 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
             disabledTitle={`הגעתם למגבלת ${capLabel} — שדרגו את התוכנית`}
             nameRef={nameRef}
           />
-          {justAdded && ev.guests.some(g => g.id === justAdded.id) && (
-            <p className={styles.justAdded} role="status">
-              <span>נוסף/ה לרשימה: <b>{justAdded.name}</b></span>
-              <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => revealGuest(justAdded.id)}>
-                הראו ברשימה
-              </button>
-            </p>
-          )}
         </div>
       </div>
 
@@ -1215,6 +1245,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                   sideLabel={sideLabel}
                   onSubmit={saveEdit}
                   onCancel={() => closeEditor(g.id)}
+                  onDelete={() => onRowDelete(g.id, g.name)}
                   focusOnMount
                 />
               </div>
@@ -1223,7 +1254,6 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           ))}
         </div>
       )}
-
       {ev.guests.length === 0 && (
         <EmptyState mark="guests" illustration="list" title="כל אירוע מתחיל ברשימה"
           text={`כל מי שאתם רוצים לראות באירוע. בחרו למעלה איך להתחיל: להקליד שורה-שורה, להדביק רשימה שכבר יש לכם, או לשלוח קישור ${collabWhoTo} שימלאו במקומכם.`} />

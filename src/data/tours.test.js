@@ -118,4 +118,14 @@ describe("tours — the texts keep up with the screens", () => {
     expect(help).toContain("מי שכבר ברשימה לא נוסף שוב");
     expect(help).toContain("עם השולחן של כל אורח");
   });
+
+  // 192 G-02 (second pass): on a phone a row has no delete button — it is in
+  // the edit form — and the guest just added is shown above the form.
+  it("guests: where deleting is, and what the row and the add form show", () => {
+    const list = step("guests", "guests.list").text;
+    expect(list).toContain("מתוך טופס העריכה");
+    expect(list).toContain("והשולחן");
+    expect(step("guests", "guests.form").text).toContain("מעל הטופס רואים מה נשמר");
+    expect(readFileSync("src/screens/HelpScreen.jsx", "utf8")).toContain("אורח מוחקים מתוך טופס העריכה שלו");
+  });
 });

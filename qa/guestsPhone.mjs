@@ -271,7 +271,14 @@ async function theList(p, kind) {
     const nameEl = [...first.querySelectorAll('span')].find(x => x.textContent === name)
       || [...first.querySelectorAll('span')].find(x => x.textContent.startsWith(name));
     const nr = nameEl.getBoundingClientRect();
+    // The buttons a finger sees in a row on screen.
+    first.scrollIntoView({ block: 'center', behavior: 'instant' });
+    await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const btns = [...first.querySelectorAll('button')].filter(x => x.offsetParent);
     return {
+      btnsInRow: btns.length,
+      btnHits: btns.every(x => { const q = x.getBoundingClientRect(); const h = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return x.contains(h); }),
+      tableInRow: [...first.querySelectorAll('span')].some(x => x.offsetParent && /^(שולחן \d+|טרם שובץ)/.test(x.textContent.trim())),
       avg: Math.round(hs.reduce((a, c) => a + c, 0) / hs.length), max: Math.max(...hs),
       barTop: Math.round(b.top), barH: Math.round(b.height), searchReachable: hit === search,
       dotOnNameLine: dot.top >= nr.top - 4 && dot.bottom <= nr.bottom + 4,
@@ -285,7 +292,11 @@ async function theList(p, kind) {
   } else {
     ok(r.barTop >= 60 && r.barTop <= 64 && r.searchReachable, 'deep in the list, the search is still at the top and answers a tap', `bar top ${r.barTop}, height ${r.barH}`);
     ok(r.barH <= 70, 'the sticky bar is one line', `${r.barH}px`);
-    ok(r.avg <= 130, 'a guest row is compact', `average ${r.avg}px, max ${r.max}px`);
+    // One or two lines per guest (192, G-02): the name, and the details in
+    // one wrapping line — it was 104–127px, about four guests to a screen.
+    ok(r.avg <= 78, 'a guest row is the name and one or two lines', `average ${r.avg}px, max ${r.max}px`);
+    ok(r.btnsInRow <= 2 && r.btnHits, 'a phone row holds two buttons, and each answers a tap', `${r.btnsInRow} buttons`);
+    ok(r.tableInRow, 'the row still says its table (or that it has none)');
   }
   ok(r.dotOnNameLine, 'the side dot is on the name\'s line');
   ok(r.sorts >= 3, 'the list can be sorted', `${r.sorts} orders`);
@@ -302,6 +313,15 @@ async function theList(p, kind) {
   await p.locator('[data-tour="guests.form"] input[placeholder="שם ושם משפחה"]').fill('נוי חדשה');
   await p.locator('[data-tour="guests.form"] input[placeholder="שם ושם משפחה"]').press('Enter');
   await sleep(400);
+  // Shown as stored, on screen, with no tap: where the host is typing.
+  const echo = await p.evaluate(() => {
+    const st = [...document.querySelectorAll('[data-tour="guests.form"] [role="status"]')].find(x => /נוסף\/ה לרשימה/.test(x.textContent));
+    if (!st) return null;
+    const r = st.getBoundingClientRect();
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight, text: st.textContent };
+  });
+  ok(echo && echo.top >= 0 && echo.bottom <= echo.vh && /נוי חדשה/.test(echo.text) && / · /.test(echo.text),
+    'the guest just added is on screen as stored, without a tap', echo ? `${echo.top}..${echo.bottom}: ${echo.text.slice(0, 80)}` : 'none');
   await p.locator('[data-tour="guests.form"] button', { hasText: 'הראו ברשימה' }).click();
   await sleep(1500);
   const shown = await p.evaluate(() => {
@@ -370,7 +390,13 @@ async function deleteConfirm(p, kind) {
   await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center', behavior: 'instant' }), editSel(id));
   await sleep(300);
   const del = p.locator(editSel(id).replace('עריכה: ', 'מחקו: '));
-  await del.tap();
+  // A phone row has no delete button since 192 (G-02): it is in the edit form.
+  if (await del.isVisible()) await del.tap();
+  else {
+    await p.locator(editSel(id)).tap();
+    await sleep(500);
+    await p.locator('[role="group"][aria-label^="עריכת אורח"] button', { hasText: 'מחקו את האורח' }).tap();
+  }
   const dlg = p.locator('[role="alertdialog"]');
   await dlg.waitFor();
   const text = await dlg.textContent();
@@ -389,6 +415,25 @@ async function deleteConfirm(p, kind) {
   const y1 = await p.evaluate(() => Math.round(scrollY));
   ok(Math.abs(y1 - y0) <= 2, 'the page behind the confirm does not scroll', `scrollY ${y0} → ${y1}`);
   await p.locator('[role="alertdialog"] button', { hasText: 'ביטול' }).click();
+}
+
+// ── 6b. Deleting from a phone: in the guest's edit form (192, G-02) ───────
+async function deleteFromEditor(p, kind) {
+  console.log(`[${kind}] deleting from the edit form`);
+  const id = 'g121';
+  await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center', behavior: 'instant' }), editSel(id));
+  await sleep(300);
+  const n0 = (await stored(p)).guests.length;
+  await p.locator(editSel(id)).tap();
+  await sleep(500);
+  const inForm = p.locator('[role="group"][aria-label^="עריכת אורח"] button', { hasText: 'מחקו את האורח' });
+  if (!(await inForm.count())) { ok(false, 'the edit form has "מחקו את האורח"'); await p.keyboard.press('Escape'); return; }
+  await inForm.tap();
+  await p.locator('[role="alertdialog"] button', { hasText: /^מחקו$/ }).tap();
+  await sleep(600);
+  const ev = await stored(p);
+  ok(ev.guests.length === n0 - 1 && !ev.guests.some(g => g.id === id), 'the guest is deleted from the edit form', `${n0} → ${ev.guests.length}`);
+  ok(!(await p.locator('[role="alert"]', { hasText: 'נמחק מהרשימה בזמן העריכה' }).count()), 'no "deleted while editing" alert for your own delete');
 }
 
 // ── 7. The ways in, and the contacts picker (G-20 / AV-25 / G-10 / G-19) ───
@@ -436,7 +481,7 @@ try {
     await pick(p, 'סינון לפי סטטוס הגעה', 'all');
     if (await p.locator('button[aria-controls="guest-filter-more"][aria-expanded="true"]').count()) await p.locator('button[aria-controls="guest-filter-more"]').click();
     await theList(p, kind);
-    if (kind === 'phone') await deleteConfirm(p, kind);
+    if (kind === 'phone') { await deleteConfirm(p, kind); await deleteFromEditor(p, kind); }
     ok(p._errs.length === 0, `[${kind}] no page errors`, p._errs.join(' | '));
     await p.context().close();
     const p2 = await open(browser, kind, base);

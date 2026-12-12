@@ -423,18 +423,53 @@
   flex-shrink: 0;
 }
 
+/* The details: at a desk each part is its own line of .gInfo, as before. */
+.details { display: contents; }
+.tableInline { display: none; }
+.waIcon { display: none; }
+
+/* A phone: the name, and beside it the two buttons a row needs most
+   (WhatsApp as an icon, "עריכה"); under both, across the whole row, ONE
+   wrapping line of details — the companions, the meta and the table run
+   together. Deleting moved into the edit form. Rows were 104–127px: five stacked blocks (name, the
+   companions, the meta, the table chip, a line of three buttons) — four
+   guests to a screen (192, G-02). */
 @media (max-width: 560px) {
-  .gRow { padding: 10px 12px; row-gap: 6px; }
-  .rowEnd {
-    display: flex;
-    flex: 1 1 100%;
+  .gRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-width: 0;
+    column-gap: 8px;
+    row-gap: 2px;
+    padding: 8px 10px;
   }
-  .rowActions { margin-inline-start: auto; }
-  .rsvpChip { margin-inline-start: auto; }
+  .gInfo { display: contents; }
+  .nameLine { grid-column: 1; grid-row: 1; }
+  .details { grid-column: 1 / -1; grid-row: 2; }
+  .rowEnd { display: contents; }
+  .tableChip { display: none; }
+  .rowDelete { display: none; }
+  .rowActions { grid-column: 2; grid-row: 1; gap: 8px; }
+  /* As tall as the name's line; the finger still gets 44px (the ::after of
+     .btnSm on a coarse pointer). */
+  .rowActions > button { min-height: 30px; padding-block: 2px; }
+  .waText { display: none; }
+  .seatsPart { display: none; }
+  .waIcon { display: inline-block; }
+  .waBtn { min-width: 34px; }
+  .details { display: block; line-height: 1.45; }
+  .detailPart { display: inline; }
+  .detailPart + .detailPart::before,
+  .detailPart + .tableInline::before { content: " · "; }
+  .tableInline {
+    display: inline;
+    font-size: var(--step--1);
+    color: var(--text2);
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+  }
+  /* Not seated yet is the state that needs doing — say it in ink, not grey. */
+  .tableInlineNone { color: var(--text); font-weight: var(--font-weight-bold); }
 }
 
 /* "הראו ברשימה" lands here: the row is marked for a moment. */
@@ -450,10 +485,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 12px 0 0;
+  margin: 0 0 12px;
   font-size: var(--step--1);
   color: var(--text);
 }
+
+.justAdded b { font-weight: var(--font-weight-bold); }
+.justAddedMeta { color: var(--text2); }
 
 /* ── The filter bar (192, G-02 / G-12) ─────────────────────────────────── */
 .searchInput {

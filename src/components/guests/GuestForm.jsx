@@ -36,6 +36,8 @@ import styles from "./GuestForm.module.css";
  * @param {(side: string) => string} sideLabel
  * @param {(v: {form: object, group: string, newCustom: string|null}) => boolean} onSubmit
  * @param {() => void} [onCancel] edit mode
+ * @param {() => void} [onDelete] edit mode: "מחקו את האורח" (the row's own
+ *        delete button is not on a phone row — 192, G-02)
  * @param {boolean} [disabled]    the add button, at a plan cap
  * @param {string} [disabledTitle]
  * @param {{current: HTMLInputElement|null}} [nameRef] the screen focuses the add form's name field
@@ -44,7 +46,7 @@ import styles from "./GuestForm.module.css";
  *        heading included, into view)
  */
 export default function GuestForm({
-  mode, initial, groupOptions, defaultGroup, sideLabel, onSubmit, onCancel,
+  mode, initial, groupOptions, defaultGroup, sideLabel, onSubmit, onCancel, onDelete,
   disabled = false, disabledTitle, nameRef: outerNameRef, focusOnMount = false,
 }) {
   const editing = mode === "edit";
@@ -382,6 +384,13 @@ export default function GuestForm({
           {editing ? "שמרו שינויים" : "+ הוסיפו אורח"}
         </button>
         {editing && <button type="button" className={base.btnSecondary} onClick={onCancel}>ביטול</button>}
+        {/* A phone row has room for two buttons, so deleting lives here —
+            behind the edit, with its own confirm (192, G-02). */}
+        {editing && onDelete && (
+          <button type="button" className={[base.btnSm, base.btnDanger, styles.deleteBtn].join(" ")} onClick={onDelete}>
+            מחקו את האורח
+          </button>
+        )}
         {/* A keyboard's key, named for a keyboard — so not on a phone (M-23),
             where the action key already says what it does. */}
         {!editing && <span className={[base.fieldHint, styles.enterHint].join(" ")}>Enter בכל שדה = הוספה ומעבר לאורח הבא</span>}
