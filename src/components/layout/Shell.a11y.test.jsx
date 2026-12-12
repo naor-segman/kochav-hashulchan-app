@@ -30,10 +30,13 @@ describe("Shell — where you are", () => {
   it("the current rail item is aria-current, and its name is words", () => {
     render(ui("guests"));
     const nav = screen.getByRole("navigation", { name: "הרשימה וההושבה" });
-    const current = nav.querySelector('[aria-current="page"]');
+    // "step": the area tab is the page. Two aria-current="page" marks on one
+    // screen gave a screen reader two "current page" items (192 AV-09 follow-up).
+    const current = nav.querySelector('[aria-current="step"]');
     expect(current.getAttribute("data-nav")).toBe("guests");
     expect(current.getAttribute("aria-label")).toBe("אורחים — שלב 2, בוצע — 2 רשומות");
     expect(nav.querySelectorAll('[aria-current]')).toHaveLength(1);
+    expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     // A finished step says so.
     expect(nav.querySelector('[data-nav="tables"]').getAttribute("aria-label")).toBe("שולחנות — שלב 3, בוצע — שולחן אחד");
     expect(nav.querySelector('[data-nav="seating"]').getAttribute("aria-label")).toBe("הושבה — שלב 5");

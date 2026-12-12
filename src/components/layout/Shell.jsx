@@ -360,7 +360,9 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
                   // The current screen says so, as the area tabs above do, and
                   // the step number and the count are words, not "2אורחים220"
                   // (audit 192 AV-09). The visible label leads the name.
-                  aria-current={isActive ? "page" : undefined}
+                  // "step", not "page": the area tab above is the page, and two
+                  // "current page" marks on one screen said it twice.
+                  aria-current={isActive ? "step" : undefined}
                   aria-label={subnavName(n, { done, count: badgeCount(n.id, activeEvent), viol: showViol ? violationCount : 0 })}
                 >
                   {n.num ? (

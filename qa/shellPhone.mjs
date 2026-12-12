@@ -371,7 +371,7 @@ try {
     });
     ok(cards.on === 'solid' && cards.off !== 'solid', 'guests: the chosen way of adding stands out from the others', JSON.stringify(cards));
     const step = await p.evaluate(() => {
-      const el = document.querySelector('nav [aria-current="page"][data-nav]');
+      const el = document.querySelector('nav [aria-current="step"][data-nav]');
       return el ? getComputedStyle(el).outlineStyle : 'no aria-current on the rail';
     });
     ok(step === 'solid', 'the current rail item is outlined', step);
