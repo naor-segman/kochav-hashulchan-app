@@ -386,6 +386,8 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
               className={[styles.themeSwatch, site.themeKey === t.key ? styles.themeActive : ""].filter(Boolean).join(" ")}
               onClick={() => set({ themeKey: t.key })}
               type="button"
+              /* The chosen one is said, not only drawn (192 AV-09) — like the font buttons. */
+              aria-pressed={site.themeKey === t.key}
             >
               <span className={styles.themeColors}>
                 <span style={{ background: t.bg }} />
