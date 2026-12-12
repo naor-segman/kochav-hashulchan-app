@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { render, fireEvent, act } from "../test/dom.js";
 import NameTagsScreen from "./NameTagsScreen.jsx";
 import { pageFitter } from "../utils/nameTagCards.js";
