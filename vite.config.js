@@ -100,6 +100,58 @@ function seoPages() {
   }
 }
 
+/**
+ * Ask for the first screen's chunks from the HTML, by address (192 r3, the
+ * P-11 regression — the reasoning is in src/routeChunks.js).
+ *
+ * After the bundle is generated this resolves every name in CHUNK_SOURCES to
+ * its emitted chunk, the chunks that chunk imports statically (transitively)
+ * and their CSS, and writes one inline script into index.html that preloads
+ * the set for `location.pathname`. Done in generateBundle, before the files
+ * are written, so the service worker's precache revision of index.html and
+ * the SEO copies seoPages() makes from it all carry the script.
+ */
+function routePreload() {
+  let root = ''
+  return {
+    name: 'route-preload',
+    apply: 'build',
+    enforce: 'post',
+    configResolved(config) { root = config.root.replace(/\\/g, '/').replace(/\/?$/, '/') },
+    async generateBundle(_options, bundle) {
+      const { CHUNK_SOURCES, preloadScript } = await import('./src/routeChunks.js')
+      const html = bundle['index.html']
+      if (!html) return
+      const chunks = Object.values(bundle).filter(c => c.type === 'chunk')
+      const byFile = new Map(chunks.map(c => [c.fileName, c]))
+      const entry = chunks.filter(c => c.isEntry).map(c => c.fileName)
+      const files = {}
+      for (const [name, src] of Object.entries(CHUNK_SOURCES)) {
+        const own = chunks.find(c => c.facadeModuleId && c.facadeModuleId.replace(/\\/g, '/') === root + src)
+        if (!own) this.error(`routePreload: no chunk for ${name} (${src}) — is it still loaded lazily?`)
+        const out = new Set()
+        const walk = (c) => {
+          if (!c || out.has(c.fileName) || entry.includes(c.fileName)) return
+          out.add(c.fileName)
+          for (const css of c.viteMetadata?.importedCss || []) out.add(css)
+          for (const f of c.imports) walk(byFile.get(f))
+        }
+        walk(own)
+        files[name] = [...out]
+      }
+      const tag = `<script>${preloadScript(files)}</script>`
+      // Right AFTER the entry's <script>: the entry is the one request
+      // everything waits on, and over HTTP/1.1 (six connections) the script
+      // placed first queued it behind 17 preloads. And BEFORE the stylesheet:
+      // an inline script after a stylesheet waits for it to load, which held
+      // every preload back by a whole round trip.
+      const entryTag = /<script type="module"[^>]*><\/script>/
+      if (!entryTag.test(String(html.source))) this.error('routePreload: no entry <script> in index.html')
+      html.source = String(html.source).replace(entryTag, (m) => `${m}\n    ${tag}`)
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   test: {
@@ -273,6 +325,7 @@ export default defineConfig({
         ],
       },
     }),
+    routePreload(),
     seoPages(),
   ],
 })

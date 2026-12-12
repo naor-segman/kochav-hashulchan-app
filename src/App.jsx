@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, lazy, Suspense } from "react";
+import { useCallback, useEffect, useRef, Suspense } from "react";
+// Every lazy() below is React.lazy plus .ready() (192 r3): main.jsx loads the
+// first screen before the first render, so it commits without a fallback that
+// React would hold up for 300 ms. See utils/lazyReady.js and screenReady at the
+// end of this file.
+import { lazyReady as lazy } from "./utils/lazyReady.js";
+import { chunksFor } from "./routeChunks.js";
 import { useAppUpdate } from "./hooks/useAppUpdate.js";
 import { startDestination } from "./utils/startNext.js";
 import { PageMeta } from "./hooks/usePageMeta.js";
@@ -627,3 +633,24 @@ function AppRoutes() {
     </>
   );
 }
+
+/* The screens a first load can open, by their name in routeChunks.js. A
+   static on App rather than an export: this file exports components only. */
+const FIRST_SCREENS = {
+  Shell, Landing: LandingScreen, Pricing: PricingScreen, SampleInvitation: SampleInvitationScreen,
+  Login: LoginScreen, Signup: SignupScreen, ResetPassword: ResetPasswordScreen,
+  AuthCallback: AuthCallbackScreen, Account: AccountScreen, Dashboard: DashboardScreen,
+  Start: StartScreen, Help: HelpScreen, Privacy: PrivacyScreen, Terms: TermsScreen,
+  Refunds: RefundScreen, Accessibility: AccessibilityScreen, Feedback: FeedbackScreen,
+  SeatingService: SeatingServiceScreen, EventSiteService: EventSiteServiceScreen,
+  PlanningService: PlanningServiceScreen, RsvpService: RsvpServiceScreen,
+  EventDayService: EventDayServiceScreen, GiftsService: GiftsServiceScreen,
+  EventHub: EventHubScreen, EventSetup: EventSetupScreen, TableBuilder: TableBuilderScreen,
+  GuestManager: GuestManagerScreen, Constraints: ConstraintsScreen, Seating: SeatingScreen,
+  SiteEditor: EventSiteEditorScreen, ShareLinks: ShareLinksScreen,
+  RSVPResponses: RSVPResponsesScreen, CollabReview: CollabReviewScreen, Costs: CostScreen,
+  Tasks: TasksScreen, AnnounceEditor: AnnouncementsEditorScreen, Vendors: VendorsScreen,
+  Messages: MessagesScreen, NameTags: NameTagsScreen, Entrance: EntranceScreen,
+};
+App.screenReady = (pathname) =>
+  Promise.all(chunksFor(pathname).filter(n => FIRST_SCREENS[n]).map(n => FIRST_SCREENS[n].ready()));

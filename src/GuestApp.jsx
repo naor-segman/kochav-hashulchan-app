@@ -1,10 +1,11 @@
 import { lazy, Suspense, useState } from "react";
+import { lazyReady } from "./utils/lazyReady.js";
+import { chunksFor } from "./routeChunks.js";
 import { Routes, Route, useLocation } from "react-router-dom";
 import { PageMeta } from "./hooks/usePageMeta.js";
 import { usePageAnalytics } from "./hooks/usePageAnalytics.js";
 import { useAppUpdate, useGuestPageUpdate, holdsHostApp } from "./hooks/useAppUpdate.js";
 import Loading from "./components/feedback/Loading.jsx";
-import NotFoundScreen from "./screens/NotFoundScreen.jsx";
 
 /* The pages a GUEST opens — `/<prefix>/<token>` (utils/guestRoutes.js), each
  * reached from a link the host sent (192 P-11). Root.jsx renders this table
@@ -14,22 +15,41 @@ import NotFoundScreen from "./screens/NotFoundScreen.jsx";
  *
  * `/events/:eventId/entrance` is the host's own door screen and stays in
  * App.jsx; the greeter's are `/entrance/:token` and `/hostess/:token`. */
-const RSVPScreen         = lazy(() => import("./screens/RSVPScreen.jsx"));
-const EventSiteScreen    = lazy(() => import("./screens/EventSiteScreen.jsx"));
-const CollabScreen       = lazy(() => import("./screens/CollabScreen.jsx"));
-const InviteScreen       = lazy(() => import("./screens/InviteScreen.jsx"));
-const GiftScreen         = lazy(() => import("./screens/GiftScreen.jsx"));
-const GiftWallScreen     = lazy(() => import("./screens/GiftWallScreen.jsx"));
-const AlbumScreen        = lazy(() => import("./screens/AlbumScreen.jsx"));
-const AnnouncementScreen = lazy(() => import("./screens/AnnouncementScreen.jsx"));
+const RSVPScreen         = lazyReady(() => import("./screens/RSVPScreen.jsx"));
+const EventSiteScreen    = lazyReady(() => import("./screens/EventSiteScreen.jsx"));
+const CollabScreen       = lazyReady(() => import("./screens/CollabScreen.jsx"));
+const InviteScreen       = lazyReady(() => import("./screens/InviteScreen.jsx"));
+const GiftScreen         = lazyReady(() => import("./screens/GiftScreen.jsx"));
+const GiftWallScreen     = lazyReady(() => import("./screens/GiftWallScreen.jsx"));
+const AlbumScreen        = lazyReady(() => import("./screens/AlbumScreen.jsx"));
+const AnnouncementScreen = lazyReady(() => import("./screens/AnnouncementScreen.jsx"));
 // The greeter's door screen, wrapped in the auth provider it needs (see GuestEntrance.jsx).
-const GuestEntrance      = lazy(() => import("./GuestEntrance.jsx"));
+const GuestEntrance      = lazyReady(() => import("./GuestEntrance.jsx"));
+// Lazy here (192 r3): a mistyped guest link is rare, and as a static import it
+// was a chunk every guest page fetched — 6 KB and a stylesheet before the RSVP.
+const NotFoundScreen     = lazy(() => import("./screens/NotFoundScreen.jsx"));
 
 // Keeping the page current across a deploy (see useAppUpdate.js). The device
 // that runs the host app keeps its service worker up to date from here too;
 // a guest's phone installs nothing (192 PWA-07).
 function HostDeviceUpdates() { useAppUpdate(); return null; }
 function GuestDeviceUpdates() { useGuestPageUpdate(); return null; }
+
+/* The screen each guest address opens, by its name in routeChunks.js. */
+const SCREENS = {
+  RSVP: RSVPScreen, EventSite: EventSiteScreen, Invite: InviteScreen, Gift: GiftScreen,
+  GiftWall: GiftWallScreen, Album: AlbumScreen, Announcement: AnnouncementScreen,
+  Collab: CollabScreen, GuestEntrance,
+};
+
+/** Load the first screen of `pathname` before the first render, so it
+ *  renders without a fallback (utils/lazyReady.js, 192 r3). main.jsx waits
+ *  for it — briefly: its chunks are already on the way from index.html.
+ *  A static on the component, not an export: this file exports components
+ *  only (react-refresh). */
+function screenReady(pathname) {
+  return Promise.all(chunksFor(pathname).filter(n => SCREENS[n]).map(n => SCREENS[n].ready()));
+}
 
 export default function GuestApp() {
   const [hostDevice] = useState(() => holdsHostApp());
@@ -55,8 +75,9 @@ export default function GuestApp() {
             printed on QR codes that are already out in the world. */}
         <Route path="/entrance/:token"  element={<Suspense fallback={<Loading />}><GuestEntrance /></Suspense>} />
         <Route path="/hostess/:token"   element={<Suspense fallback={<Loading />}><GuestEntrance /></Suspense>} />
-        <Route path="*" element={<NotFoundScreen hasApp={hostDevice} />} />
+        <Route path="*" element={<Suspense fallback={<Loading />}><NotFoundScreen hasApp={hostDevice} /></Suspense>} />
       </Routes>
     </>
   );
 }
+GuestApp.screenReady = screenReady;

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import './styles/global.css'
 import Root from './Root.jsx'
+import { firstScreenReady } from './firstScreen.js'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import ScrollToTop from './components/layout/ScrollToTop.jsx'
 import { SampleLinkGuard } from './components/guest/SampleDemo.jsx'
@@ -18,7 +19,14 @@ installGlobalErrorReporting();
 // cookie question (ConsentBanner): no key or no yes — no load, no requests.
 initAnalytics();
 
-createRoot(document.getElementById('root')).render(
+/* The first render waits until the address's app and first screen are loaded
+ * (192 r3): their chunks left with the entry (index.html, routeChunks.js), and
+ * rendering before they are evaluated commits a spinner that React then keeps
+ * up for 300 ms after they arrive. Never longer than FIRST_RENDER_WAIT_MS: on a
+ * slow line the spinner is better than a blank page. A failed load renders
+ * anyway, and the app's own lazy() meets the error and shows it. */
+const FIRST_RENDER_WAIT_MS = 1000;
+const render = () => createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
       <ErrorBoundary>
@@ -34,4 +42,8 @@ createRoot(document.getElementById('root')).render(
       </ErrorBoundary>
     </BrowserRouter>
   </StrictMode>,
-)
+);
+Promise.race([
+  firstScreenReady(window.location.pathname),
+  new Promise((resolve) => setTimeout(resolve, FIRST_RENDER_WAIT_MS)),
+]).catch(() => {}).then(render);

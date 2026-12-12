@@ -59,7 +59,7 @@ describe("a guest screen that reads the account has its provider (192 P-11)", ()
   // screen — found in the browser, not by the suite.
   it("every lazy screen in GuestApp that imports useAuth renders inside an AuthProvider", () => {
     const app = readFileSync("src/GuestApp.jsx", "utf8");
-    const mods = [...app.matchAll(/lazy\(\(\) => import\("\.\/([^"]+)"\)\)/g)].map(m => `src/${m[1]}`);
+    const mods = [...app.matchAll(/lazy(?:Ready)?\(\(\) => import\("\.\/([^"]+)"\)\)/g)].map(m => `src/${m[1]}`);
     expect(mods.length).toBeGreaterThan(8);
     const bad = mods.filter(f => closure(f).includes("src/hooks/useAuth.js") && !/<AuthProvider>/.test(readFileSync(f, "utf8")));
     expect(bad).toEqual([]);
