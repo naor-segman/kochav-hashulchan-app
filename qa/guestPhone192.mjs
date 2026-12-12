@@ -239,6 +239,32 @@ try {
       await ctx.close();
     }
   }
+
+  /* ── personal card: G-05 share, G-07 first screen ─────────────────────── */
+  if (want('card')) {
+    console.log('card (G-05, G-07)');
+    const path = '/card/tok12345?g=g1&n=' + encodeURIComponent('יעל כהן') + '&t=' + encodeURIComponent('שולחן 4');
+    for (const dev of ['phone', 'se', 'desk']) {
+      const { ctx, p } = await open(path, {
+        dev, init: () => { window.__shared = []; navigator.share = async (d) => { window.__shared.push(d); }; },
+      });
+      await p.waitForSelector('img[alt="קוד כניסה אישי"]');
+      await p.waitForTimeout(300);
+      const m = await p.evaluate(() => {
+        const q = document.querySelector('img[alt="קוד כניסה אישי"]').getBoundingClientRect();
+        const n = [...document.querySelectorAll('p')].find(x => x.textContent.trim() === 'יעל כהן').getBoundingClientRect();
+        return { qrTop: Math.round(q.top), qrBottom: Math.round(q.bottom), qrW: Math.round(q.width), nameTop: Math.round(n.top), vh: innerHeight };
+      });
+      ok(m.qrBottom <= m.vh && m.nameTop >= 0, `${dev}: name, table and the whole entry code are on the first screen`, JSON.stringify(m));
+      ok(m.qrW >= 150, `${dev}: the code is large enough to scan at arm's length`, `${m.qrW}px`);
+      const share = p.getByRole('button', { name: /שתפו/ });
+      await share.click();
+      const sent = await p.evaluate(() => window.__shared[0]?.url || '');
+      ok(sent && !/[?&](g|n|t)=/.test(sent), `${dev}: "share" sends the general invitation, not this guest's card`, sent);
+      ok(await noSideways(p), `${dev}: no sideways scroll`);
+      await ctx.close();
+    }
+  }
 } finally {
   await browser.close();
   await server.stop();

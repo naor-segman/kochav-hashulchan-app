@@ -124,7 +124,12 @@ export default function InviteScreen() {
   }, [token]);
 
   async function handleShare() {
-    const url = window.location.href;
+    // The GENERAL invitation, never the address bar. On a personal card the
+    // address carries ?g=&n=&t= — the guest's name, table and the id their
+    // entry QR encodes — and "שתפו הזמנה" forwarded all of it: the friend's
+    // page showed the guest's card, and either phone at the door checked the
+    // guest in (192 G-05).
+    const url = personal ? `${window.location.origin}/card/${token}` : window.location.href;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -216,6 +221,33 @@ export default function InviteScreen() {
   const occasionLine = OCCASION[eventType] || OCCASION["אחר"];
   const formattedDate = formatHebrewDate(event.date);
 
+  // Personal entry card — name, table, and the QR the door scans (the guest
+  // id, which is what the entrance scanner reads).
+  const entryCard = personal && (
+    <div className={styles.entry}>
+      <div className={styles.personalBox}>
+        {personal.name && <p className={styles.personalName}>{personal.name}</p>}
+        {/* tableLabel, not `שולחן {name}`. The default names from
+            nextTableNames() already ARE "שולחן 1", "שולחן 2", so this
+            line printed "שולחן שולחן 2" — the exact bug tableLabel.js
+            was written to remove from six other call sites, surviving in
+            the one place a stranger reads it. The WhatsApp message that
+            carries this link gets it right, one tap earlier. */}
+        {personal.table
+          ? <p className={styles.personalTable}><b>{tableLabel({ name: personal.table })}</b></p>
+          : <p className={styles.personalTableNone}>מספר השולחן יעודכן בהמשך</p>}
+      </div>
+      {qrUrl && (
+        <div className={styles.qrSection}>
+          <div className={[styles.qrBox, styles.qrBoxLarge].join(" ")}>
+            <img className={styles.qrImg} src={qrUrl} alt="קוד כניסה אישי" width="200" height="200" />
+          </div>
+          <p className={styles.qrCaption}>הציגו את הקוד בכניסה לאירוע</p>
+        </div>
+      )}
+    </div>
+  );
+
   // ── Invitation ─────────────────────────────────────────────────────────────
   return (
     <div className={styles.root}>
@@ -236,7 +268,7 @@ export default function InviteScreen() {
 
       {/* Invitation card */}
       <main className={styles.main}>
-        <article className={styles.card}>
+        <article className={[styles.card, personal && styles.cardPersonal].filter(Boolean).join(" ")}>
           {/* Event type tag */}
           {/* "אחר" is a real, selectable event type, and "הזמנה לאחר" is not a
               sentence. TasksScreen:114 and announcementTemplates already guard
@@ -257,6 +289,13 @@ export default function InviteScreen() {
               <span className={styles.coupleName}>{soloName}</span>
             </h1>
           ) : null}
+
+          {/* A personal card is opened in the queue at the door: the guest's
+              name, table and the code the greeter scans come straight after
+              the hosts' names, on the first screen. They sat under the whole
+              invitation and an "אשרו הגעה" button, the QR at 793px of a 664px
+              phone (192 G-07). */}
+          {personal && entryCard}
 
           {/* Ornamental gold divider */}
           <div className={styles.divider} aria-hidden="true">
@@ -287,9 +326,11 @@ export default function InviteScreen() {
             </div>
           )}
 
-          {/* Actions */}
+          {/* Actions. On a personal card both are secondary: the card's job
+              at the door is the code above, and what is shared is the
+              general invitation, never this guest's card (192 G-05). */}
           <div className={styles.actions}>
-            <Link to={`/rsvp/${event?.rsvpToken || token}`} className={styles.btnPrimary}>
+            <Link to={`/rsvp/${event?.rsvpToken || token}`} className={personal ? styles.btnOutline : styles.btnPrimary}>
               אשרו הגעה ←
             </Link>
             <button
@@ -297,42 +338,17 @@ export default function InviteScreen() {
               className={styles.btnOutline}
               onClick={handleShare}
             >
-              {copied ? "הועתק ✓" : "שתפו הזמנה"}
+              {copied ? "הועתק ✓" : personal ? "שתפו את ההזמנה הכללית" : "שתפו הזמנה"}
             </button>
           </div>
 
-          {/* Personal entry card — name, table, and the QR the door scans */}
-          {personal && (
-            <div className={styles.personalBox}>
-              {personal.name && <p className={styles.personalName}>{personal.name}</p>}
-              {/* tableLabel, not `שולחן {name}`. The default names from
-                  nextTableNames() already ARE "שולחן 1", "שולחן 2", so this
-                  line printed "שולחן שולחן 2" — the exact bug tableLabel.js
-                  was written to remove from six other call sites, surviving in
-                  the one place a stranger reads it. The WhatsApp message that
-                  carries this link gets it right, one tap earlier. */}
-              {personal.table
-                ? <p className={styles.personalTable}><b>{tableLabel({ name: personal.table })}</b></p>
-                : <p className={styles.personalTableNone}>מספר השולחן יעודכן בהמשך</p>}
-            </div>
-          )}
-
-          {/* QR — personal card: the guest id for the entrance scanner.
-              Plain invitation: a link to the RSVP page. */}
-          {qrUrl && (
+          {/* QR on the plain invitation: a link to the RSVP page. */}
+          {!personal && qrUrl && (
             <div className={styles.qrSection}>
-              <div className={[styles.qrBox, personal ? styles.qrBoxLarge : ""].filter(Boolean).join(" ")}>
-                <img
-                  className={styles.qrImg}
-                  src={qrUrl}
-                  alt={personal ? "קוד כניסה אישי" : "QR קוד לאישור הגעה"}
-                  width={personal ? "170" : "110"}
-                  height={personal ? "170" : "110"}
-                />
+              <div className={styles.qrBox}>
+                <img className={styles.qrImg} src={qrUrl} alt="QR קוד לאישור הגעה" width="110" height="110" />
               </div>
-              <p className={styles.qrCaption}>
-                {personal ? "הציגו את הקוד בכניסה לאירוע" : "סרקו לאישור הגעה"}
-              </p>
+              <p className={styles.qrCaption}>סרקו לאישור הגעה</p>
             </div>
           )}
         </article>
