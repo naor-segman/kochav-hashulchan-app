@@ -1400,7 +1400,7 @@
   text-decoration: underline;
 }
 @media (pointer: coarse) {
-  .guestLink { display: inline-block; padding-block: 11px; margin-block: -11px; }
+  .guestLink { display: inline-block; padding-block: 12px; margin-block: -12px; }
 }
 
 /* Forced colours (audit 192 AV-18): the progress fill is a background, which
