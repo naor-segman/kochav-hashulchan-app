@@ -60,8 +60,9 @@ describe("vendor files — signed in", () => {
     expect(state().vendors[0].files.map(f => f.name)).toEqual(["חוזה.pdf", "תפריט.jpg"]);
     const list = screen.getByRole("list", { name: /הקבצים של v1/ });
     expect(within(list).getByText("חוזה.pdf")).toBeTruthy();
-    expect(within(list).getByText(/PDF · 293 KB · /)).toBeTruthy();
-    expect(within(list).getByText(/תמונה · 2\.0 MB · /)).toBeTruthy();
+    const metas = within(list).getAllByRole("listitem").map(li => li.textContent);
+    expect(metas[0]).toMatch(/PDF · 293 KB · \d/);
+    expect(metas[1]).toMatch(/תמונה · 2\.0 MB · \d/);
     expect(screen.getByRole("button", { name: /קבצים \(2\)/ })).toBeTruthy();
     expect(toast).toHaveBeenCalledWith("2 קבצים צורפו ✓");
   });

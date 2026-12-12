@@ -126,8 +126,13 @@ export default function VendorFiles({ ev, vendor, onFiles, showToast, confirm, i
                 <Icon name={f.type === "application/pdf" ? "file" : "camera"} size={16} />
                 <span className={styles.fileText}>
                   <span className={styles.fileName}>{f.name}</span>
+                  {/* Each part isolated: joined as one string, "PDF · 1 KB · 12"
+                      formed one left-to-right run and the day number was
+                      painted away from its month (bug class 7, seen on an
+                      iPhone 13 render). */}
                   <span className={styles.fileMeta}>
-                    {[kindLabel(f.type), formatBytes(f.size), fmtDateTime(f.addedAt)].filter(Boolean).join(" · ")}
+                    {[kindLabel(f.type), formatBytes(f.size), fmtDateTime(f.addedAt)].filter(Boolean)
+                      .map((part, i) => <span key={i}>{i > 0 && " · "}<bdi>{part}</bdi></span>)}
                   </span>
                 </span>
               </button>
@@ -147,7 +152,7 @@ export default function VendorFiles({ ev, vendor, onFiles, showToast, confirm, i
         <span className={styles.hint} aria-live="polite">
           {busy || (full
             ? `הגעתם ל-${VENDOR_FILES_PER_VENDOR} קבצים לספק הזה — מחקו קובץ כדי לצרף חדש.`
-            : "הצעת מחיר, חוזה או תפריט — PDF או תמונה, עד 10 MB. רק אתם רואים אותם.")}
+            : "הצעת מחיר, חוזה או תפריט — PDF או תמונה, עד 10\u00a0MB. רק אתם רואים אותם.")}
         </span>
       </div>
       {err && <p role="alert" className={[base.fieldError, styles.err].join(" ")}>{err}</p>}
