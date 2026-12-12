@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useCallback } from "react";
+import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import Icon from "../ui/Icon.jsx";
 import { canUseAI } from "../../utils/featureGates.js";
 import { usePlan } from "../../hooks/usePlan.js";
@@ -254,13 +254,14 @@ function VenueMarker({ element, containerRef, onMove, onRemove }) {
       onMove(c(element.x + d[0]), c(element.y + d[1]));
     } else if ((e.key === "Delete" || e.key === "Backspace") && e.target === e.currentTarget) {
       e.preventDefault();
-      onRemove();
+      onRemove({ refocus: true });
     }
   };
 
   return (
     <div
       className={styles.venueMarker}
+      data-venue-id={element.id}
       style={{ left: element.x * 100 + "%", top: element.y * 100 + "%" }}
       onClick={e => e.stopPropagation()}
       onPointerDown={startDrag}
@@ -275,7 +276,9 @@ function VenueMarker({ element, containerRef, onMove, onRemove }) {
       <button
         className={styles.venueRemove}
         onPointerDown={e => e.stopPropagation()}
-        onClick={e => { e.stopPropagation(); onRemove(); }}
+        // Focus was on the ✕ (a keyboard Enter, or a click that focused it):
+        // it goes on to the next landmark rather than to <body> (192 AV-17).
+        onClick={e => { e.stopPropagation(); onRemove({ refocus: document.activeElement === e.currentTarget }); }}
         title={"הסירו " + meta.label}
         aria-label={"הסירו " + meta.label}
       >✕</button>
@@ -575,7 +578,18 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
     }));
   };
 
-  const removeElement = (id) => {
+  // A landmark removed while it held focus (Delete, or Enter on its ✕) hands
+  // focus to the next landmark, or the one before, or the first button of
+  // the landmark palette — the node it was on is gone, and focus fell to
+  // <body>, back at the top of the page (192 AV-17, verifier).
+  const fixturesRef = useRef(null);
+  const focusAfterRemove = useRef(null);
+  const removeElement = (id, { refocus = false } = {}) => {
+    if (refocus) {
+      const els = floorPlan.elements ?? [];
+      const i = els.findIndex(el => el.id === id);
+      focusAfterRemove.current = { next: (els[i + 1] ?? els[i - 1])?.id ?? null };
+    }
     patchEvent(e => ({
       ...e,
       floorPlan: {
@@ -584,6 +598,14 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       },
     }));
   };
+
+  useEffect(() => {
+    const want = focusAfterRemove.current;
+    if (!want) return;
+    focusAfterRemove.current = null;
+    const next = want.next && containerRef.current?.querySelector(`[data-venue-id="${want.next}"]`);
+    (next || fixturesRef.current?.querySelector("button"))?.focus();
+  }, [floorPlan.elements]);
 
   // Every table on the sketch a step bigger or smaller at once (157) — a
   // sketch photographed from far away needs all of them smaller, not one.
@@ -813,7 +835,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
             element={el}
             containerRef={containerRef}
             onMove={(x, y) => moveElement(el.id, x, y)}
-            onRemove={() => removeElement(el.id)}
+            onRemove={(o) => removeElement(el.id, o)}
           />
         ))}
 
@@ -849,7 +871,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       )}
 
       {/* Venue fixtures — chuppah, stage, bar… */}
-      <div data-tour="tables.fixtures" className={styles.unplacedStrip}>
+      <div data-tour="tables.fixtures" className={styles.unplacedStrip} ref={fixturesRef}>
         <div className={styles.unplacedLabel}>
           {placingKind
             ? "לחצו על הסקיצה כדי למקם: " + venueElement(placingKind).label

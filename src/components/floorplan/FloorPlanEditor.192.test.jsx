@@ -65,3 +65,22 @@ describe("a landmark on the sketch answers the keyboard (192 AV-17)", () => {
     expect(state().floorPlan.elements).toEqual([]);
   });
 });
+
+describe("a landmark removed from the keyboard hands focus on (192 AV-17, verifier)", () => {
+  const els = [{ id: "f1", kind: "stage", x: 0.3, y: 0.5 }, { id: "f2", kind: "bar", x: 0.7, y: 0.5 }];
+  it("Delete on one moves focus to the next landmark, not to <body>", () => {
+    mount({ floorPlan: { image: IMG, tablePositions: {}, elements: els } });
+    const m = screen.getByRole("group", { name: "במה — הזיזו עם החצים" });
+    m.focus();
+    fireEvent.keyDown(m, { key: "Delete" });
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "בר — הזיזו עם החצים" }));
+  });
+  it("the last one gone, focus goes to the landmark palette", () => {
+    mount({ floorPlan: { image: IMG, tablePositions: {}, elements: [els[1]] } });
+    const x = screen.getByRole("button", { name: "הסירו בר" });
+    x.focus();
+    fireEvent.click(x);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement.closest('[data-tour="tables.fixtures"]')).toBeTruthy();
+  });
+});
