@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { uid } from "../utils/uid.js";
 import { uploadSitePhoto, deleteSitePhoto } from "../utils/sitePhotos.js";
 import { compressImage, blobToDataUrl } from "../utils/imageCompress.js";
@@ -13,6 +13,9 @@ import base from "../styles/screenBase.module.css";
 import styles from "./EventSiteEditorScreen.module.css";
 import { useShareGate } from "../components/share/useShareGate.jsx";
 import { prefixed } from "../utils/hebrewPrefix.js";
+import DraftText from "../components/ui/DraftText.jsx";
+import LinkText from "../components/share/LinkText.jsx";
+import { faqShown, scheduleShown, shuttlesShown, externalUrl } from "../utils/siteContent.js";
 
 // `compressImage` and `blobToDataUrl` moved to utils/imageCompress.js, where
 // the cover, the gallery and the invitation photo now share one implementation
@@ -55,7 +58,7 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
   // Sharing is the moment guest mode stops being free. A guest event has no
   // cloud row, so the link resolves to nothing for everyone it is sent to —
   // withholding it is honest; showing it and letting it be copied is not.
-  const { guard, copyGuard, gate } = useShareGate();
+  const { guard, copyGuard, gate, isGuest } = useShareGate();
   const site = ev.eventSite;
   const fileRef = useRef(null);
   const [copied, setCopied] = useState(false);
@@ -105,20 +108,43 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
   const setSection = (key, val) =>
     patchEvent(e => ({ ...e, eventSite: { ...e.eventSite, sections: { ...e.eventSite.sections, [key]: val } } }));
 
-  // Schedule editing
-  const addSchedule = () => set({ schedule: [...site.schedule, { id: uid(), time: "", title: "", icon: "•" }] });
-  const editSchedule = (id, patch) => set({ schedule: site.schedule.map(s => s.id === id ? { ...s, ...patch } : s) });
-  const delSchedule = (id) => set({ schedule: site.schedule.filter(s => s.id !== id) });
+  // A list edit reads the list as it is when it applies, not as it was when
+  // the field rendered: text fields now hand their value over after a pause
+  // (DraftText), and two of them can land in the same tick.
+  const editList = (key, fn) =>
+    patchEvent(e => ({ ...e, eventSite: { ...e.eventSite, [key]: fn(e.eventSite?.[key] || []) } }));
 
-  // Shuttle editing
-  const addShuttle = () => set({ shuttles: [...(site.shuttles || []), { id: uid(), direction: "הלוך", place: "", time: "" }] });
-  const editShuttle = (id, patch) => set({ shuttles: site.shuttles.map(s => s.id === id ? { ...s, ...patch } : s) });
-  const delShuttle = (id) => set({ shuttles: site.shuttles.filter(s => s.id !== id) });
+  // Schedule editing
+  const addSchedule = () => editList("schedule", l => [...l, { id: uid(), time: "", title: "", icon: "•" }]);
+  const editSchedule = (id, patch) => editList("schedule", l => l.map(s => s.id === id ? { ...s, ...patch } : s));
+  const delSchedule = (id) => editList("schedule", l => l.filter(s => s.id !== id));
+
+  // Shuttle editing. Adding the first shuttle switches the section on (192
+  // SI-05): the host who taps "+ הוסיפו הסעה" wants it on the site, and the
+  // only cue that it was off was a grey switch at the far end of the card.
+  const addShuttle = () => patchEvent(e => {
+    const cur = e.eventSite?.shuttles || [];
+    return { ...e, eventSite: {
+      ...e.eventSite,
+      shuttles: [...cur, { id: uid(), direction: "הלוך", place: "", time: "" }],
+      sections: cur.length ? e.eventSite.sections : { ...e.eventSite.sections, shuttles: true },
+    } };
+  });
+  const editShuttle = (id, patch) => editList("shuttles", l => l.map(s => s.id === id ? { ...s, ...patch } : s));
+  const delShuttle = (id) => editList("shuttles", l => l.filter(s => s.id !== id));
+
+  // The dress code switches its section on when it goes from empty to
+  // written (192 SI-05) — the same reason.
+  const setDressCode = (v) => patchEvent(e => {
+    const was = String(e.eventSite?.dressCode ?? "").trim();
+    const on = !was && v.trim() ? { sections: { ...e.eventSite.sections, dressCode: true } } : {};
+    return { ...e, eventSite: { ...e.eventSite, dressCode: v, ...on } };
+  });
 
   // FAQ editing
-  const addFaq = () => set({ faq: [...site.faq, { id: uid(), q: "", a: "" }] });
-  const editFaq = (id, patch) => set({ faq: site.faq.map(f => f.id === id ? { ...f, ...patch } : f) });
-  const delFaq = (id) => set({ faq: site.faq.filter(f => f.id !== id) });
+  const addFaq = () => editList("faq", l => [...l, { id: uid(), q: "", a: "" }]);
+  const editFaq = (id, patch) => editList("faq", l => l.map(f => f.id === id ? { ...f, ...patch } : f));
+  const delFaq = (id) => editList("faq", l => l.filter(f => f.id !== id));
 
   /* Upload problems are said under the button that started them (136 stage
      D) — they were toasts, and "saved on this device only" is the one thing a
@@ -214,9 +240,35 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
       }
     } catch { setGalleryErr("שגיאה בעיבוד התמונות"); }
   };
+  /* Removing a gallery photo can be undone for a few seconds (192 SI-12): the
+     ✕ was a 24px target on a phone, and a tap deleted the file from storage
+     at once. The photo leaves the gallery now; the FILE is deleted only when
+     the undo is gone — the next removal, the timer, or leaving the screen. */
+  const [removed, setRemoved] = useState(null);   // { src, index }
+  const removedRef = useRef(null);
+  const undoTimer = useRef(0);
+  const finishRemoval = useCallback(() => {
+    clearTimeout(undoTimer.current);
+    if (removedRef.current) deleteSitePhoto(removedRef.current.src);
+    removedRef.current = null;
+  }, []);
+  useEffect(() => finishRemoval, [finishRemoval]);
   const delGalleryPhoto = (i) => {
-    deleteSitePhoto((site.gallery || [])[i]);
-    set({ gallery: (site.gallery || []).filter((_, idx) => idx !== i) });
+    const src = (site.gallery || [])[i];
+    if (!src) return;
+    finishRemoval();
+    removedRef.current = { src, index: i };
+    setRemoved(removedRef.current);
+    editList("gallery", l => l.filter((_, idx) => idx !== i));
+    undoTimer.current = setTimeout(() => { finishRemoval(); setRemoved(null); }, 8000);
+  };
+  const undoRemoval = () => {
+    const r = removedRef.current;
+    if (!r) return;
+    clearTimeout(undoTimer.current);
+    removedRef.current = null;
+    setRemoved(null);
+    editList("gallery", l => [...l.slice(0, r.index), r.src, ...l.slice(r.index)].slice(0, GALLERY_MAX));
   };
 
   const siteUrl = window.location.origin + "/invite/" + (ev.tokens?.invite || "");
@@ -243,13 +295,26 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
       <PhotoRetentionNotice ev={ev} patchEvent={patchEvent} showToast={showToast} showPurged />
 
       {/* ── Publish + share ── */}
-      <div data-tour="site.publish" className={[base.card, site.enabled ? "" : base.cardDirty].filter(Boolean).join(" ")}>
+      {/* Without an account the site exists only in this browser: "published"
+          would be a promise the link cannot keep — every guest gets "הקישור
+          אינו פעיל" (192 SI-04). Said here as the share screen says it. */}
+      <div data-tour="site.publish" className={[base.card, site.enabled && !isGuest ? "" : base.cardDirty].filter(Boolean).join(" ")}>
         <div className={styles.publishRow}>
           <div>
-            <div className={styles.publishTitle}>{site.enabled ? "האתר מפורסם ✓" : "האתר עדיין לא מפורסם"}</div>
-            <div className={styles.publishSub}>
-              {site.enabled ? "האורחים שנכנסים לקישור רואים את האתר המלא." : "פרסמו כדי שהאורחים יראו את האתר בקישור."}
+            <div className={styles.publishTitle}>
+              {!site.enabled ? "האתר עדיין לא מפורסם" : isGuest ? "מוכן לפרסום — עוד לא נפתח לאורחים" : "האתר מפורסם ✓"}
             </div>
+            <div className={styles.publishSub}>
+              {!site.enabled
+                ? "פרסמו כדי שהאורחים יראו את האתר בקישור."
+                : isGuest
+                  ? "האירוע נשמר רק בדפדפן הזה, ולכן הקישור לא ייפתח אצל האורחים. אחרי פתיחת חשבון האתר עולה כמו שהוא."
+                  : "האורחים שנכנסים לקישור רואים את האתר המלא."}
+            </div>
+            {site.enabled && isGuest && (
+              <button type="button" className={[base.btnSm, styles.guestCta].join(" ")}
+                onClick={() => guard("הקישור לאתר האירוע")}>לפתיחת חשבון חינם</button>
+            )}
           </div>
           <button
             className={site.enabled ? [base.btnSecondary].join(" ") : base.btnPrimary}
@@ -259,9 +324,8 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
           </button>
         </div>
         <div data-tour="site.link" className={styles.shareRow}>
-          <input className={[base.input, styles.shareInput].join(" ")} readOnly value={siteUrl} dir="ltr" aria-label="קישור לאתר האירוע"
-            onCopy={copyGuard("הקישור לאתר האירוע")} />
-          <button className={base.btnSm} onClick={() => guard("הקישור לאתר האירוע", copyLink)}>{copied ? "הועתק ✓" : "העתיקו"}</button>
+          <LinkText url={siteUrl} label="קישור לאתר האירוע" onCopy={copyGuard("הקישור לאתר האירוע")} />
+          <button className={[base.btnSm, styles.copyBtn].join(" ")} onClick={() => guard("הקישור לאתר האירוע", copyLink)}>{copied ? "הועתק ✓" : "העתיקו"}</button>
           <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => window.open("/events/" + ev.id + "/preview-site", "_blank")}>פתחו בלשונית</button>
         </div>
 
@@ -377,14 +441,14 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
         {coverErr && <p role="alert" className={base.fieldError}>{coverErr}</p>}
         <div className={base.grid2}>
           <Field label="כותרת באנגלית" hint="מופיע מתחת לשמות (למשל OUR WEDDING DAY)">
-            <input className={base.input} value={site.heroEn} dir="ltr"
-              onChange={e => set({ heroEn: e.target.value })} />
+            <DraftText className={base.input} value={site.heroEn} dir="ltr"
+              onCommit={v => set({ heroEn: v })} />
           </Field>
         </div>
         <Field label="כמה מילים עליכם (אופציונלי)">
-          <textarea className={base.textarea} rows={3} value={site.story}
+          <DraftText as="textarea" className={base.textarea} rows={3} value={site.story}
             placeholder="ספרו לאורחים קצת על האירוע…"
-            onChange={e => set({ story: e.target.value })} />
+            onCommit={v => set({ story: v })} />
         </Field>
       </div>
 
@@ -395,12 +459,14 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
           <Toggle label="גלריית תמונות" on={site.sections.gallery !== false} onChange={v => setSection("gallery", v)} />
         </div>
         <Fold label={`התמונות (${(site.gallery || []).length})`}>
+        <OffHint off={site.sections.gallery === false} has={(site.gallery || []).length > 0} />
         <p className={base.fieldHint}>עד {GALLERY_MAX} תמונות. הראשונה תוצג גדולה יותר.</p>
         {(site.gallery || []).length > 0 && (
           <div className={styles.galleryEdit}>
             {(site.gallery || []).map((src, i) => (
               <div key={i} className={styles.galleryEditItem} style={{ backgroundImage: `url(${src})` }}>
-                <button className={styles.galleryDel} onClick={() => delGalleryPhoto(i)} title="הסרה">✕</button>
+                <button type="button" className={styles.galleryDel} onClick={() => delGalleryPhoto(i)}
+                  aria-label={`הסרת תמונה ${i + 1}`} title="הסרה">✕</button>
               </div>
             ))}
           </div>
@@ -412,6 +478,14 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
         </label>
         {galleryErr && <p role="alert" className={base.fieldError}>{galleryErr}</p>}
         </Fold>
+        <p className={styles.undoLine} role="status">
+          {removed && (
+            <>
+              התמונה הוסרה מהגלריה.{" "}
+              <button type="button" className={styles.undoBtn} onClick={undoRemoval}>ביטול</button>
+            </>
+          )}
+        </p>
       </div>
 
       {/* ── Countdown + Dress code ── */}
@@ -426,10 +500,11 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
           <Toggle label="קוד לבוש" on={site.sections.dressCode === true} onChange={v => setSection("dressCode", v)} />
         </div>
         <Fold label="ההנחיה לאורחים">
+        <OffHint off={site.sections.dressCode !== true} has={!!String(site.dressCode ?? "").trim()} />
         <Field label="הנחיית לבוש לאורחים (אופציונלי)">
-          <textarea className={base.textarea} rows={2} value={site.dressCode}
+          <DraftText as="textarea" className={base.textarea} rows={2} value={site.dressCode}
             placeholder="למשל: לבוש חגיגי · צבעים בהירים מומלצים"
-            onChange={e => set({ dressCode: e.target.value })} />
+            onCommit={setDressCode} />
         </Field>
         </Fold>
       </div>
@@ -441,6 +516,7 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
           <Toggle label="לוז האירוע" on={site.sections.schedule} onChange={v => setSection("schedule", v)} />
         </div>
         <Fold label={`שלבי הלו״ז (${site.schedule.length})`}>
+        <OffHint off={!site.sections.schedule} has={scheduleShown(site.schedule).length > 0} />
         {site.schedule.map(item => (
           <div key={item.id} className={styles.scheduleRow}>
             {/* A time input can't carry a placeholder, so without aria-label a
@@ -448,14 +524,17 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
             <input className={[base.input, styles.timeInput].join(" ")} type="time" value={item.time}
               aria-label="שעת השלב"
               onChange={e => editSchedule(item.id, { time: e.target.value })} />
-            <input className={[base.input, styles.iconInput].join(" ")} value={item.icon} placeholder="💍"
-              aria-label="אייקון" onChange={e => editSchedule(item.id, { icon: e.target.value })} />
-            <input className={[base.input, styles.schedTitleInput].join(" ")} value={item.title} placeholder="חופה"
-              aria-label="שם השלב" onChange={e => editSchedule(item.id, { title: e.target.value })} />
+            <DraftText className={[base.input, styles.iconInput].join(" ")} value={item.icon} placeholder="💍"
+              aria-label="אייקון" onCommit={v => editSchedule(item.id, { icon: v })} />
+            <DraftText className={[base.input, styles.schedTitleInput].join(" ")} value={item.title} placeholder="חופה"
+              aria-label="שם השלב" onCommit={v => editSchedule(item.id, { title: v })} />
             <button className={[base.btnSm, base.btnDanger].join(" ")} onClick={() => delSchedule(item.id)}
               aria-label={`מחקו את השלב ${item.title || item.time || ""}`.trim()}>✕</button>
           </div>
         ))}
+        {site.schedule.length > scheduleShown(site.schedule).length && (
+          <p className={base.fieldHint}>שלב בלי שעה ובלי שם לא מוצג באתר.</p>
+        )}
         <button className={base.btnSecondary} onClick={addSchedule}>+ הוסיפו שלב</button>
         </Fold>
       </div>
@@ -473,17 +552,19 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
         <Field label="כתובת מלאה" hint={!site.address?.trim() && ev.venue?.trim()
           ? `ריק — האתר מציג את המקום מפרטי האירוע. אפשר לכתוב כאן כתובת מדויקת במקום.`
           : undefined}>
-          <input className={base.input} value={site.address} placeholder={ev.venue?.trim() || "רחוב, מספר, עיר"}
-            onChange={e => set({ address: e.target.value })} />
+          <DraftText className={base.input} value={site.address} placeholder={ev.venue?.trim() || "רחוב, מספר, עיר"}
+            onCommit={v => set({ address: v })} />
         </Field>
         <div className={base.grid2}>
           <Field label="קישור Waze (אופציונלי)" hint="אם ריק — ניצור אוטומטית מהכתובת">
-            <input className={base.input} value={site.wazeUrl} dir="ltr" placeholder="https://waze.com/ul?q=..."
-              onChange={e => set({ wazeUrl: e.target.value })} />
+            {/* Stored as the link a browser opens: "waze.com/ul?…" without
+                https:// was a relative link to the app's 404 (192 SI-19). */}
+            <DraftText className={base.input} value={site.wazeUrl} dir="ltr" placeholder="https://waze.com/ul?q=..."
+              inputMode="url" onCommit={v => set({ wazeUrl: externalUrl(v) || v.trim() })} />
           </Field>
           <Field label="הערת חניה (אופציונלי)">
-            <input className={base.input} value={site.parkingNote} placeholder="חניה חינם בחניון..."
-              onChange={e => set({ parkingNote: e.target.value })} />
+            <DraftText className={base.input} value={site.parkingNote} placeholder="חניה חינם בחניון..."
+              onCommit={v => set({ parkingNote: v })} />
           </Field>
         </div>
         </Fold>
@@ -496,28 +577,47 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
           <Toggle label="הסעות" on={site.sections.shuttles} onChange={v => setSection("shuttles", v)} />
         </div>
         <Fold label={`ההסעות (${(site.shuttles || []).length})`}>
+        <OffHint off={!site.sections.shuttles} has={shuttlesShown(site.shuttles).length > 0} />
         <p className={[base.fieldHint, base.fieldHintSep].join(" ")}>הוסיפו מסלולי הסעה הלוך וחזור עם שעות ונקודות איסוף.</p>
-        {(site.shuttles || []).map(s => (
-          <div key={s.id} className={styles.scheduleRow}>
-            <input className={[base.input, styles.timeInput].join(" ")} type="time" value={s.time}
-              aria-label="שעת ההסעה"
-              onChange={e => editShuttle(s.id, { time: e.target.value })} />
-            <select className={[base.select, styles.dirSelect].join(" ")} value={s.direction}
-              aria-label="כיוון ההסעה"
-              onChange={e => editShuttle(s.id, { direction: e.target.value })}>
-              <option>הלוך</option>
-              <option>חזור</option>
-            </select>
-            <input className={base.input} value={s.place} placeholder="נקודת איסוף — נס ציונה"
-              aria-label="נקודת איסוף" onChange={e => editShuttle(s.id, { place: e.target.value })} />
-            <button className={[base.btnSm, base.btnDanger].join(" ")} onClick={() => delShuttle(s.id)}
-              aria-label={`מחקו את ההסעה ${s.place || s.time || ""}`.trim()}>✕</button>
-            <input className={base.input} value={s.contactName || ""} placeholder="איש קשר (אופציונלי)"
-              onChange={e => editShuttle(s.id, { contactName: e.target.value })} />
-            <input className={base.input} value={s.contactPhone || ""} placeholder="טלפון איש קשר" dir="ltr"
-              onChange={e => editShuttle(s.id, { contactPhone: e.target.value })} />
-            <input className={base.input} value={s.note || ""} placeholder="הערה (אופציונלי) — למשל: יש להירשם מראש"
-              onChange={e => editShuttle(s.id, { note: e.target.value })} />
+        {/* One block per shuttle, its delete at the top beside its name, every
+            field labelled (192 SI-11). It was one wrapping row of seven
+            controls: on a phone the ✕ landed alone between the place and the
+            contact, two shuttles ran into each other, and three fields had
+            only placeholders — their meaning gone once something was typed. */}
+        {(site.shuttles || []).map((s, i) => (
+          <div key={s.id} className={styles.itemEdit} role="group" aria-label={`הסעה ${i + 1}`}>
+            <div className={styles.itemHead}>
+              <span className={styles.itemTitle}>הסעה {i + 1}</span>
+              <button className={[base.btnSm, base.btnDanger].join(" ")} onClick={() => delShuttle(s.id)}
+                aria-label={`מחקו את ההסעה ${s.place || s.time || i + 1}`.trim()}>✕</button>
+            </div>
+            <div className={styles.scheduleRow}>
+              <input className={[base.input, styles.timeInput].join(" ")} type="time" value={s.time}
+                aria-label="שעת ההסעה"
+                onChange={e => editShuttle(s.id, { time: e.target.value })} />
+              <select className={[base.select, styles.dirSelect].join(" ")} value={s.direction}
+                aria-label="כיוון ההסעה"
+                onChange={e => editShuttle(s.id, { direction: e.target.value })}>
+                <option>הלוך</option>
+                <option>חזור</option>
+              </select>
+              <DraftText className={[base.input, styles.schedTitleInput].join(" ")} value={s.place} placeholder="נס ציונה"
+                aria-label="נקודת איסוף" onCommit={v => editShuttle(s.id, { place: v })} />
+            </div>
+            <div className={base.grid2}>
+              <Field label="איש קשר (אופציונלי)">
+                <DraftText className={base.input} value={s.contactName || ""}
+                  onCommit={v => editShuttle(s.id, { contactName: v })} />
+              </Field>
+              <Field label="טלפון איש הקשר">
+                <DraftText className={base.input} value={s.contactPhone || ""} dir="ltr" inputMode="tel"
+                  onCommit={v => editShuttle(s.id, { contactPhone: v })} />
+              </Field>
+            </div>
+            <Field label="הערה (אופציונלי)">
+              <DraftText className={base.input} value={s.note || ""} placeholder="למשל: יש להירשם מראש"
+                onCommit={v => editShuttle(s.id, { note: v })} />
+            </Field>
           </div>
         ))}
         <button className={base.btnSecondary} onClick={addShuttle}>+ הוסיפו הסעה</button>
@@ -545,17 +645,28 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
           <SectionLabel>שאלות נפוצות</SectionLabel>
           <Toggle label="שאלות נפוצות" on={site.sections.faq} onChange={v => setSection("faq", v)} />
         </div>
-        <Fold label={`השאלות (${site.faq.length})`}>
+        {/* "4 questions" in the editor, 2 on the site: a question without an
+            answer is not shown to guests, and the editor now says which and
+            how many (192 SI-09). */}
+        <Fold label={faqShown(site.faq).length === site.faq.length
+          ? `השאלות (${site.faq.length})`
+          : `השאלות (${faqShown(site.faq).length} מתוך ${site.faq.length} מוצגות)`}>
+        <OffHint off={!site.sections.faq} has={faqShown(site.faq).length > 0} />
         {site.faq.map(f => (
           <div key={f.id} className={styles.faqEdit}>
             <div className={styles.faqEditTop}>
-              <input className={base.input} value={f.q} placeholder="השאלה" aria-label="שאלה"
-                onChange={e => editFaq(f.id, { q: e.target.value })} />
+              <DraftText className={base.input} value={f.q} placeholder="השאלה" aria-label="שאלה"
+                onCommit={v => editFaq(f.id, { q: v })} />
               <button className={[base.btnSm, base.btnDanger].join(" ")} onClick={() => delFaq(f.id)}
                 aria-label={f.q.trim() ? `מחיקת השאלה: ${f.q.trim()}` : "מחיקת השאלה"}>✕</button>
             </div>
-            <textarea className={base.textarea} rows={2} value={f.a} placeholder="התשובה" aria-label="תשובה"
-              onChange={e => editFaq(f.id, { a: e.target.value })} />
+            <DraftText as="textarea" className={base.textarea} rows={2} value={f.a} placeholder="התשובה" aria-label="תשובה"
+              onCommit={v => editFaq(f.id, { a: v })} />
+            {!faqShown([f]).length && (
+              <p className={base.fieldHint}>
+                {String(f.q ?? "").trim() ? "השאלה לא תוצג באתר עד שתכתבו לה תשובה." : "שאלה ריקה לא מוצגת באתר."}
+              </p>
+            )}
           </div>
         ))}
         <button className={base.btnSecondary} onClick={addFaq}>+ הוסיפו שאלה</button>
@@ -567,13 +678,13 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
         <SectionLabel>הודעה אישית ויצירת קשר</SectionLabel>
         <Fold label="ההודעה והטלפון">
         <Field label="הודעה אישית מכם (אופציונלי)" hint='תוצג לאורח אחרי אישור ההגעה. למשל: "היי, כאן ישראל ומיכל — כיף שאתם באים לחגוג איתנו!"'>
-          <textarea className={base.textarea} rows={2} value={site.rsvpMessage}
+          <DraftText as="textarea" className={base.textarea} rows={2} value={site.rsvpMessage}
             placeholder="כמה מילים חמות מכם לאורחים…"
-            onChange={e => set({ rsvpMessage: e.target.value })} />
+            onCommit={v => set({ rsvpMessage: v })} />
         </Field>
         <Field label="טלפון לוואטסאפ (אופציונלי)" hint="אורחים יוכלו לפנות אליכם ישירות מהאתר">
-          <input className={base.input} value={site.contactPhone} placeholder="052-1234567" inputMode="tel"
-            onChange={e => set({ contactPhone: e.target.value })} />
+          <DraftText className={base.input} value={site.contactPhone} placeholder="052-1234567" inputMode="tel"
+            onCommit={v => set({ contactPhone: v })} />
         </Field>
         </Fold>
       </div>
@@ -598,6 +709,18 @@ function Fold({ label, children }) {
       <summary>{label}</summary>
       <div className={styles.foldBody}>{children}</div>
     </details>
+  );
+}
+
+/* A section that is switched off but has content: said inside its fold, where
+ * the host is typing (192 SI-05). The only cue was the grey switch at the far
+ * end of the card head. */
+function OffHint({ off, has }) {
+  if (!off || !has) return null;
+  return (
+    <p className={styles.offHint} role="note">
+      המקטע כבוי, ולכן הוא לא מופיע באתר. הדליקו את המתג שליד הכותרת.
+    </p>
   );
 }
 

@@ -1,0 +1,21 @@
+/* A share link, whole. Drawn like the read-only field it replaced (the
+   screenBase .input ground and hairline), but it wraps. --text2 on --bg. */
+.link {
+  margin: 0;
+  flex: 1 1 220px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  font-family: monospace;
+  font-size: var(--step--2);
+  line-height: 1.5;
+  color: var(--text2);
+  direction: ltr;
+  text-align: left;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
