@@ -28,3 +28,11 @@ describe("LivePreview (148)", () => {
     expect(document.querySelector("dialog iframe").getAttribute("src")).toBe("/events/e1/preview-site");
   });
 });
+
+describe("LivePreview — the preview is for looking (192)", () => {
+  it("the frame is not a tab stop (AV-20)", () => {
+    setWide(true);
+    render(<LivePreview src="/events/e1/preview-site" title="תצוגה" />);
+    expect(document.querySelector("iframe").getAttribute("tabindex")).toBe("-1");
+  });
+});
