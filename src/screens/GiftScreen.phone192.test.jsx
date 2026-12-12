@@ -56,14 +56,14 @@ describe("the gift page on a phone (192)", () => {
   });
 
   it("G-17: a decimal comma is agorot, a thousands comma is not, leading zeros go", async () => {
-    let amt = await sendAs("150,50");
+    await sendAs("150,50");
     expect(screen.getByRole("button", { name: /שלחו מתנה ← ₪150$/ })).toBeTruthy();
     cleanup();
-    amt = await sendAs("1,200");
+    await sendAs("1,200");
     expect(screen.getByRole("button", { name: /שלחו מתנה ← ₪1,200/ })).toBeTruthy();
     expect(screen.queryByText(/בשקלים שלמים/)).toBeNull();
     cleanup();
-    amt = await sendAs("0050");
+    const amt = await sendAs("0050");
     expect(amt.value).toBe("50");
     fireEvent.change(amt, { target: { value: "₪ 1,200" } });     // pasted
     expect(amt.value).toBe("1,200");
