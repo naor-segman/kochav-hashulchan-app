@@ -258,7 +258,72 @@ try {
         phone: !!document.querySelector('[data-tour="messages.guests"] [dir="ltr"]'),
       }));
       check(`[${view}] messages: a long stage has a search box and shows phones`, tools.search && tools.phone, tools);
+      // The verifier: with the list in the page flow, an open 126-row stage
+      // was ~7,800px on a phone. The first 25 rows, the rest behind a button.
+      const tall = await p.evaluate(() => {
+        const l = document.querySelector('[data-tour="messages.guests"]');
+        const more = [...document.querySelectorAll("button")].find(b => b.textContent.includes("הציגו את כל הרשימה"));
+        if (more) { more.setAttribute("data-probe-more", ""); more.scrollIntoView({ block: "center", behavior: "instant" }); }
+        return { rows: l.children.length, listH: Math.round(l.getBoundingClientRect().height), more: !!more };
+      });
+      const moreHit = tall.more ? await hitBox(p, "[data-probe-more]") : null;
+      check(`[${view}] messages: a long stage shows 25 rows and a button for the rest`, tall.rows === 25 && tall.more, tall);
+      if (view === "phone") check(`[${view}] messages: 'הציגו את כל הרשימה' is at least 44px tall`, moreHit && moreHit.h >= 44, moreHit);
+      if (tall.more) {
+        await p.click("[data-probe-more]");
+        await sleep(200);
+        const all = await p.evaluate(() => document.querySelector('[data-tour="messages.guests"]').children.length);
+        check(`[${view}] messages: the button shows the whole list`, all > 25, all);
+      }
       check(`[${view}] messages: no sideways scroll`, (await sideways(p)) === 0);
+      await c.close();
+    }
+
+    // ── Tasks and vendors: ✎ far down brings the form in BELOW the sticky
+    //    bars (DP-06; the verifier found 88px left it under the desktop's
+    //    area bar) ──
+    {
+      const c = await ctxFor(browser, view);
+      const p = await c.newPage();
+      for (const [path, ready] of [["/events/e1/tasks", "tasks"], ["/events/e1/vendors", "vendors"]]) {
+        await p.goto(base + path);
+        await p.waitForSelector("h1");
+        await sleep(400);
+        // Enough rows to scroll: tasks load the starter list, vendors get 12.
+        if (ready === "tasks") {
+          const starter = p.locator('[data-tour="tasks.starter"]');
+          if (await starter.count()) { await starter.click(); await sleep(300); }
+        } else {
+          await p.evaluate(() => {
+            const s = JSON.parse(localStorage.getItem("kochav_hashulchan_v1"));
+            const ev = s.events.find(e => e.id === "e1");
+            ev.vendors = Array.from({ length: 12 }, (_, i) => ({ id: `v${i}`, name: `ספק ${i}`, category: "אחר", status: "booked", phone: "", price: "", paid: "", notes: "" }));
+            localStorage.setItem("kochav_hashulchan_v1", JSON.stringify(s));
+          });
+          await p.reload(); await p.waitForSelector("h1"); await sleep(400);
+        }
+        const edits = p.locator('button[aria-label^="עריכת"]:visible');
+        const n = await edits.count();
+        if (n < 2) { check(`[${view}] ${ready}: found ✎ buttons to press`, false, n); continue; }
+        await edits.nth(n - 1).click();
+        await sleep(200);
+        await p.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+        await sleep(200);
+        await edits.nth(Math.max(0, n - 2)).click();
+        await sleep(1500);   // reset.css scrolls smoothly; ~3,000px takes a while
+        const m = await p.evaluate(() => {
+          let bottom = 0;
+          const bars = [...document.querySelectorAll("header, nav")]
+            .map(el => ({ el, r: el.getBoundingClientRect() }))
+            .filter(({ el, r }) => r.height > 0 && /sticky|fixed/.test(getComputedStyle(el).position))
+            .sort((a, b) => a.r.top - b.r.top);
+          for (const { r } of bars) if (r.top <= bottom + 2) bottom = Math.max(bottom, r.bottom);
+          const form = document.querySelector("[class*='formCard']");
+          const r = form?.getBoundingClientRect();
+          return { sticky: Math.round(bottom), formTop: r && Math.round(r.top), vh: innerHeight };
+        });
+        check(`[${view}] ${ready}: the edit form opens below the sticky bars`, m.formTop !== undefined && m.formTop >= m.sticky && m.formTop < m.vh, m);
+      }
       await c.close();
     }
 
@@ -319,6 +384,12 @@ try {
       if (dlg) { await p.getByRole("button", { name: "ביטול" }).click(); await sleep(300); }
       const stored = await p.evaluate(() => JSON.parse(localStorage.getItem("kochav_hashulchan_v1")).events.find(e => e.id === "e1").costs.categories.map(c => c.name));
       check(`[${view}] costs: cancel keeps the row`, stored.includes("אולם"), stored);
+      // An empty row goes without a question — and focus must not land in a
+      // text field, or a phone raises its keyboard over the table (verifier).
+      await p.getByRole("button", { name: "הסירו את מוזיקה" }).click();
+      await sleep(250);
+      const after = await p.evaluate(() => ({ tag: document.activeElement?.tagName, label: document.activeElement?.getAttribute("aria-label") }));
+      check(`[${view}] costs: removing an empty row leaves focus on a button, not a text field`, after.tag === "BUTTON", after);
       check(`[${view}] costs: no sideways scroll`, (await sideways(p)) === 0);
       await c.close();
     }
