@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
-import { render, screen, fireEvent, act, cleanup } from "../test/dom.js";
+import { render, screen, fireEvent, act, cleanup, within } from "../test/dom.js";
 
 /* 192 G-02 / G-14 (audit, measured in a browser):
  *  - an edit whose save failed lived only in React state. The page said "מה
@@ -296,5 +296,70 @@ describe("a refused row after a reload (192 r3)", () => {
     await tick(700);
     expect(server.get("r1").phone).toBe("0528888889");
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+/* 192 r3: typing lost to a closed link stayed in localStorage for good and was
+ * listed — a guest's name and phone — on every later visit to the dead link. */
+describe("typing lost to a closed link does not stay on the device for good (192 r3)", () => {
+  const CLOSED = "collab_closed:tok12345";
+  // A dead link on a fresh load shows the design mock in a dev build.
+  beforeEach(() => { vi.stubEnv("DEV", false); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const loseTyping = async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "closed";
+    fireEvent.change(phoneOf(), { target: { value: "0529999990" } });
+    await tick(700);
+    linkOpen = false;
+    await tick(3100);
+    expect(document.body.textContent).toMatch(/משפחת כהן · 0529999990/);
+  };
+
+  it("the closed page clears it on request, after asking", async () => {
+    await loseTyping();
+    expect(document.body.textContent).toMatch(/יימחק ממנו לבד אחרי 30 יום/);
+    fireEvent.click(screen.getByRole("button", { name: "מחקו מהמכשיר" }));
+    await tick(0);
+    const dlg = screen.getByRole("alertdialog");
+    fireEvent.click(within(dlg).getByRole("button", { name: "ביטול" }));
+    await tick(0);
+    expect(localStorage.getItem(KEY)).not.toBeNull();            // cancel keeps it
+    fireEvent.click(screen.getByRole("button", { name: "מחקו מהמכשיר" }));
+    await tick(0);
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "מחיקה" }));
+    await tick(0);
+    expect(document.body.textContent).not.toMatch(/0529999990/);
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(localStorage.getItem(CLOSED)).toBeNull();
+    cleanup();
+    await open();
+    expect(screen.getByText("הקישור אינו פעיל")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/0529999990/);
+  });
+
+  it("clears itself 30 days after this device first found the link closed", async () => {
+    await loseTyping();
+    cleanup();
+    vi.setSystemTime(Date.now() + 29 * 86_400_000);
+    await open();
+    expect(document.body.textContent).toMatch(/משפחת כהן · 0529999990/);   // 29 days: still listed
+    cleanup();
+    vi.setSystemTime(Date.now() + 2 * 86_400_000);
+    await open();
+    expect(screen.getByText("הקישור אינו פעיל")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/0529999990/);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("a stash on a live link is never aged out, and a link that opens again stops the clock", async () => {
+    await loseTyping();
+    expect(localStorage.getItem(CLOSED)).not.toBeNull();
+    cleanup();
+    linkOpen = true; upsertMode = "offline"; listFails = false;
+    await open();                                                 // the host opened it again
+    expect(localStorage.getItem(CLOSED)).toBeNull();
+    expect(localStorage.getItem(KEY)).not.toBeNull();
   });
 });

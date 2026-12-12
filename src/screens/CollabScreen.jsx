@@ -77,6 +77,28 @@ function writeUnsaved(token, map) {
   } catch { /* storage refused — the row is still held on screen */ }
 }
 
+/* 192 r3 — typing that never reached the table before the link closed was
+ * kept on the device for good: every later visit to the dead link listed the
+ * guest's name and phone, and nothing ever cleared it. The closed page now
+ * offers to clear it, and it clears itself LOST_DAYS after this device first
+ * found the link closed. The clock starts at that first sight — not at the
+ * typing — so a stash on a live link is never dropped by it, and a link that
+ * opens again stops it. */
+const LOST_DAYS = 30;
+const closedKey = (token) => "collab_closed:" + token;
+function forgetLost(token) {
+  try { localStorage.removeItem(unsavedKey(token)); localStorage.removeItem(closedKey(token)); }
+  catch { /* nothing more to do */ }
+}
+/** Notes when this device first saw the link closed; true once that is LOST_DAYS ago. */
+function lostExpired(token, now = Date.now()) {
+  try {
+    const since = Number(localStorage.getItem(closedKey(token)));
+    if (!since) { localStorage.setItem(closedKey(token), String(now)); return false; }
+    return now - since >= LOST_DAYS * 86_400_000;
+  } catch { return false; }
+}
+
 /* 192 G-04 — what this device folded, per link, so a reload does not open
  * every row of a long list again. `seen` is every row this device has shown:
  * a COMPLETE row it has never seen (a fresh load of someone else's list, rows
@@ -205,6 +227,8 @@ export default function CollabScreen() {
   // while it waited — said, with what was typed, instead of re-creating it.
   const [deletedElsewhere, setDeletedElsewhere] = useState([]);
   const goneIds = useRef(new Set());
+  // The closed page's list of unsaved typing, cleared by the person or by age (192 r3).
+  const [lostCleared, setLostCleared] = useState(false);
   useEffect(() => { rowsRef.current = rows; failedRef.current = failed; meRef.current = me; });
 
   // Merge a freshly-polled full list into local state without clobbering rows
@@ -259,6 +283,11 @@ export default function CollabScreen() {
     let cancelled = false;
     let poll = null;
     let check = null;           // one look at the table; true when it answered
+    // A dead link: start (or check) the clock on the typing it still holds (192 r3).
+    const linkClosed = () => {
+      if (Object.keys(readUnsaved(token)).length && lostExpired(token)) { forgetLost(token); setLostCleared(true); }
+      setState("notfound");
+    };
     (async () => {
       let data, list;
       try {
@@ -273,6 +302,7 @@ export default function CollabScreen() {
       }
       if (cancelled) return;
       if (data) {
+        try { localStorage.removeItem(closedKey(token)); } catch { /* ignore */ }
         evRef.current = data;
         setEv(data); setState("ready");
         list.forEach(r => serverIds.current.add(r.id));
@@ -322,7 +352,7 @@ export default function CollabScreen() {
               if (fresh.length === 0 && serverIds.current.size > 0) {
                 const still = await fetchCollabEvent(token);
                 if (cancelled) return true;
-                if (!still) { clearInterval(poll); setState("notfound"); return true; }
+                if (!still) { clearInterval(poll); linkClosed(); return true; }
               }
               mergePolled(fresh);
               // The table answered, so the line is back: anything still
@@ -337,7 +367,7 @@ export default function CollabScreen() {
       } else if (import.meta.env.DEV) {             // dev only (106)
         setEv(MOCK); setState("ready");
       } else {
-        setState("notfound");
+        linkClosed();
       }
     })();
     const pending = timers.current;
@@ -488,10 +518,19 @@ export default function CollabScreen() {
     // Typing that never reached the table before the link closed (192 G-14).
     // The page used to swap to this screen and the typing was simply gone;
     // now it is listed, so it can be sent to the host another way.
-    const lost = (failed.size
+    const lost = lostCleared ? [] : (failed.size
       ? rows.filter(r => failed.has(r.id))
       : Object.values(readUnsaved(token)).map(e => e?.row).filter(Boolean)
     ).filter(r => (r.name || "").trim());
+    const clearLost = async () => {
+      const ok = await confirm(
+        "למחוק מהמכשיר הזה את מה שהקלדתם ולא נשמר?\nאחרי המחיקה לא יהיה אפשר לראות את זה שוב.",
+        { danger: true, confirmLabel: "מחיקה" },
+      );
+      if (!ok) return;
+      forgetLost(token);
+      setLostCleared(true);
+    };
     return (
       <main className={styles.state}>
         <span className={styles.star} aria-hidden="true"><Icon name="alert" size={26} /></span>
@@ -507,9 +546,12 @@ export default function CollabScreen() {
                 </li>
               ))}
             </ul>
+            <p className={styles.lostNote}>זה שמור רק במכשיר הזה, ויימחק ממנו לבד אחרי {LOST_DAYS} יום.</p>
+            <button type="button" className={styles.lostClear} onClick={clearLost}>מחקו מהמכשיר</button>
           </div>
         )}
         <Link to="/" className={styles.homeLink}>לדף הבית</Link>
+        {dialog}
       </main>
     );
   }
