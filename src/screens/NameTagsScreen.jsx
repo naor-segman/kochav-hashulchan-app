@@ -3,7 +3,8 @@ import Icon from "../components/ui/Icon.jsx";
 import { guestSeatNames } from "../utils/eventHelpers.js";
 import { bigLabel, bigLabelTier } from "../utils/tableCardLabel.js";
 import { seatsOf } from "../utils/arrival.js";
-import { tableLabel } from "../components/seating/tableLabel.js";
+import { isReserve } from "../utils/tableOrder.js";
+import { fitAll, cardTableLabel } from "../utils/nameTagCards.js";
 import { fitTentNames } from "../utils/tentNames.js";
 import { compressImage, blobToDataUrl } from "../utils/imageCompress.js";
 import { uploadSitePhoto, deleteSitePhoto } from "../utils/sitePhotos.js";
@@ -13,6 +14,7 @@ import {
   normalizeCardDesign, cardSize, presetOf, pageFit, cardScale, cmLabel,
 } from "../data/cardDesign.js";
 import EmptyState from "../components/ui/EmptyState.jsx";
+import DraftText from "../components/ui/DraftText.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
 import base from "../styles/screenBase.module.css";
@@ -77,16 +79,7 @@ function useFitText(rootRef, deps) {
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return undefined;
-    const run = () => {
-      for (const el of root.querySelectorAll("[data-fit]")) {
-        let f = 1;
-        el.style.setProperty("--fit", "1");
-        while (f > 0.55 && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
-          f = Math.round((f - 0.05) * 100) / 100;
-          el.style.setProperty("--fit", String(f));
-        }
-      }
-    };
+    const run = () => fitAll([...root.querySelectorAll("[data-fit]")]);
     run();
     // A face that arrives late changes every width; measure again when it does.
     let live = true;
@@ -154,7 +147,11 @@ function TentFace({ card, showNames, design, flip = false }) {
 
 export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast }) {
   const [size, setSize]           = useState("table");
-  const [scope, setScope]         = useState("seated");
+  // The audience is kept per kind of card (192 SI-16). One shared value
+  // carried "רק שאישרו" into table cards, where it is not an option (neither
+  // button pressed), and "כל השולחנות" into place cards as "כל האורחים" — 220
+  // cards became 345, unseated and pending guests included, unasked.
+  const [scopes, setScopes]       = useState({ table: "seated", seat: "seated" });
   const [showTable, setShowTable] = useState(true);
   const [showNames, setShowNames] = useState(true);
   const [customOpen, setCustomOpen] = useState(false);
@@ -167,6 +164,8 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
   const setDesign = patch => patchEvent?.(e => ({ ...e, cardDesign: { ...normalizeCardDesign(e.cardDesign), ...patch } }));
 
   const isTableMode = size === "table";
+  const scope = scopes[isTableMode ? "table" : "seat"];
+  const setScope = v => setScopes(s => ({ ...s, [isTableMode ? "table" : "seat"]: v }));
   const dims  = cardSize(design, size);
   const fit   = pageFit(size, dims);
   const scale = cardScale(size, dims);
@@ -192,7 +191,7 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
         name: seatName,
         // The printed card said "שולחן שולחן 1" for every default-named
         // table — TableBuilderScreen already uses "שולחן" as the name prefix.
-        table: table ? tableLabel(table) : "",
+        table: table ? cardTableLabel(table) : "",
       }));
     }).sort((a, b) => a.name.localeCompare(b.name, "he"));
   }, [ev.guests, ev.seating, scope, tableOf]);
@@ -210,7 +209,10 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
     return (ev.tables || [])
       .map(t => {
         const rows = active.filter(g => ev.seating?.[g.id] === t.id);
-        const big  = bigLabel(t);
+        // A reserve table is "רזרבה 1" — not "שולחן רזרבה 1", and not a big
+        // "1" that reads as table 1 (192 SI-24).
+        const reserve = isReserve(t);
+        const big  = reserve ? cardTableLabel(t) : bigLabel(t);
         // Every person at the table by name, in the same order the place
         // cards are printed in, so the two artefacts agree.
         const names = rows.flatMap(g => guestSeatNames(g)).sort((a, b) => a.localeCompare(b, "he"));
@@ -221,7 +223,7 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
           // name gets the size that keeps it on one line and leaves the guests
           // their room. See utils/tableCardLabel.js; scaled to the card.
           bigMm: CARD_REF.table.big[bigLabelTier(big)] * tentScale,
-          full: tableLabel(t),
+          full: cardTableLabel(t),
           seats: rows.reduce((s, g) => s + seatsOf(g), 0),
           names,
           fit: fitTentNames(names, room),
@@ -416,16 +418,6 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
               </label>
             )}
 
-            <div data-tour="nametags.print" className={styles.actions}>
-              <button className={base.btnPrimary} onClick={() => window.print()} disabled={cards.length === 0}>
-                <Icon name="print" /> הדפיסו {cards.length} {isTableMode ? "כרטיסי שולחן" : "כרטיסים"}
-              </button>
-              <span className={styles.count}>
-                {/* Exact for every size — the place-card line said "בערך". */}
-                {`${fit.perPage} בעמוד · ${pages.length === 1 ? "דף אחד" : pages.length + " דפים"}`}
-              </span>
-            </div>
-
             {cards.length === 0 && (
               <EmptyState
                 mark="nameTags"
@@ -477,9 +469,11 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
               </label>
               <label className={styles.field}>
                 <span className={base.fieldHint}>שורה משלכם (אופציונלי)</span>
-                <input className={base.input} value={design.topLine} maxLength={60}
+                {/* Handed to the cards after a pause in typing, not per key:
+                    every change re-fits every card (192 SI-17, P-06). */}
+                <DraftText className={base.input} value={design.topLine} maxLength={60}
                   placeholder={ev.name ? `למשל: ${ev.name}` : "למשל: החתונה של דנה ויוסי"}
-                  onChange={e => setDesign({ topLine: e.target.value })} />
+                  onCommit={v => setDesign({ topLine: v })} />
               </label>
             </div>
 
@@ -515,6 +509,21 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
               </>
             )}
           </div>
+        </div>
+
+        {/* Print comes after the design, not before it (192 M-22): on a phone
+            the button sat above "עיצוב" and the order read choose → print →
+            design. A bar of its own: under the controls on a wide screen, and
+            pinned to the bottom of a phone's screen, so it is in reach while
+            the host scrolls the design and the fifteen screens of pages. */}
+        <div data-tour="nametags.print" className={[styles.screenOnly, styles.printBar].join(" ")}>
+          <button className={base.btnPrimary} onClick={() => window.print()} disabled={cards.length === 0}>
+            <Icon name="print" /> הדפיסו {cards.length} {isTableMode ? "כרטיסי שולחן" : "כרטיסים"}
+          </button>
+          <span className={styles.count}>
+            {/* Exact for every size — the place-card line said "בערך". */}
+            {`${fit.perPage} בעמוד · ${pages.length === 1 ? "דף אחד" : pages.length + " דפים"}`}
+          </span>
         </div>
 
         {/* The print surface: the pages, to scale. On screen a preview; in

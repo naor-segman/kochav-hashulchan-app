@@ -72,7 +72,23 @@
   line-height: 1.5;
 }
 
-.actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+/* Print, after the design (192 M-22). On a phone: pinned to the bottom of the
+   screen for as long as the controls and the pages are on it. */
+.printBar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+@media (max-width: 1099px) {
+  .printBar {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 5;
+    padding-block-end: calc(12px + env(safe-area-inset-bottom, 0px));
+    box-shadow: var(--shadow-lg);
+  }
+}
 .count { font-size: var(--step--2); color: var(--muted); }
 
 .previewNote { font-size: var(--step--2); color: var(--muted); margin: 0 0 8px; }
@@ -86,7 +102,8 @@
   /* The pages need the width more than a reading column does. */
   div.root { max-width: min(1400px, 100%); }
   .layout { display: grid; grid-template-columns: minmax(360px, 420px) 1fr; align-items: start; }
-  .previewCol { position: sticky; top: 16px; }
+  .controls, .printBar { grid-column: 1; }
+  .previewCol { position: sticky; top: 16px; grid-column: 2; grid-row: 1 / span 2; }
 }
 
 .groupGap { margin-top: 14px; }
@@ -163,6 +180,9 @@
   cursor: pointer;
 }
 .inkOn { outline: 2px solid var(--text); outline-offset: 1px; }
+/* The keyboard's place among the swatches (192 AV-08): the resting hairline
+   and the chosen one's outline both looked the same focused or not. */
+.ink:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
 .logoRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .logoThumb { width: 56px; height: 56px; object-fit: contain; border: 1px solid var(--border); background: var(--bg); }
