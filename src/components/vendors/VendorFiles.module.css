@@ -1,0 +1,120 @@
+/* 169 — a vendor's files, opened under the vendor's row. The row is a wrapping
+   flex line; the panel takes a line of its own. */
+.panel {
+  flex-basis: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.file {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The whole name is the button that opens the file. */
+.open {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  font-family: inherit;
+  text-align: start;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--text2);
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+.open:hover { border-color: var(--text2); background: var(--surface); }
+.open:focus-visible,
+.del:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+
+.fileText { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+
+.fileName {
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: var(--border2);
+  text-underline-offset: 2px;
+}
+
+.fileMeta { font-size: var(--step--1); color: var(--muted); }
+
+.del {
+  flex-shrink: 0;
+  width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+.del:hover { background: var(--red); color: var(--on-accent); border-color: var(--red); }
+
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.hint { font-size: var(--step--1); color: var(--muted); line-height: 1.45; }
+
+.err { white-space: pre-line; margin: 0; }
+
+/* Signed out / not saved yet: one short line, with the way forward. */
+.need {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--text2);
+  line-height: 1.6;
+}
+.need > svg { flex-shrink: 0; margin-top: 3px; color: var(--muted); }
+
+.link {
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The links sit inside a sentence; on a finger their hit area is the 44px
+   line, not the glyphs. */
+@media (pointer: coarse) {
+  .link {
+    display: inline-block;
+    min-height: 44px;
+    line-height: 44px;
+  }
+}
