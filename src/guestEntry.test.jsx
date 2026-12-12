@@ -84,6 +84,7 @@ vi.mock("virtual:pwa-register/react", () => ({
 vi.mock("./screens/RSVPScreen.jsx", () => ({ default: () => <main>rsvp page</main> }));
 vi.mock("./lib/analytics.js", () => ({ trackPageview: () => {}, identifyUser: () => {} }));
 const { default: GuestApp } = await import("./GuestApp.jsx");
+const { SITE_WORKER_MARK, mayRemoveGuestWorker } = await import("./hooks/useAppUpdate.js");
 
 const unregister = vi.fn(async () => true);
 beforeEach(() => {
@@ -113,6 +114,23 @@ describe("a guest page installs nothing on a guest's phone (192 PWA-07)", () => 
     await open();
     expect(registered).toHaveBeenCalled();
     expect(unregister).not.toHaveBeenCalled();
+  });
+
+  it("leaves alone a worker the site's own pages registered (verifier, PWA-07 regression)", async () => {
+    // A visitor on the landing page: no events, no session, but the site's
+    // pages registered the worker. Opening a guest link must not remove it.
+    localStorage.setItem(SITE_WORKER_MARK, "1");
+    await open();
+    expect(registered).not.toHaveBeenCalled();
+    expect(unregister).not.toHaveBeenCalled();
+  });
+
+  it("a guest page inside a frame never removes the worker of the page around it", () => {
+    // /sample-invitation shows /invite/sample in an iframe.
+    const framed = { self: {}, top: {} };
+    expect(mayRemoveGuestWorker(framed, localStorage)).toBe(false);
+    const top = {}; top.self = top; top.top = top;
+    expect(mayRemoveGuestWorker(top, localStorage)).toBe(true);
   });
 
   it("a signed-in host with no events yet counts as the host's device too", async () => {

@@ -222,6 +222,9 @@ export function useAppUpdate() {
     onRegisteredSW(_swUrl, registration) {
       if (!registration) return;
       registrationRef.current = registration;
+      // This worker was placed by the site's own pages, not by a guest link of
+      // an earlier build: a guest page must leave it alone (see below).
+      try { globalThis.localStorage?.setItem(SITE_WORKER_MARK, "1"); } catch { /* blocked */ }
       // The browser's own update check is far too lazy for a link handed out to
       // hundreds of people. `registration.update()` is cheap — one conditional
       // request for the service worker file.
@@ -324,13 +327,30 @@ export function holdsHostApp(storage = globalThis.localStorage) {
   return false;
 }
 
+/* Which worker a guest page may remove. Only one an EARLIER build's guest
+   link installed. The first version removed any worker on a device with no
+   events and no session — including the one the landing page had just
+   registered: /sample-invitation shows /invite/sample in a frame, and that
+   frame unregistered its own parent's worker (verifier, 192 PWA-07). So a
+   worker the site's own pages register is marked (onRegisteredSW above), and
+   a guest page inside a frame never touches the worker at all — the page
+   around it owns it. */
+export const SITE_WORKER_MARK = "unica_site_worker";
+
+export function mayRemoveGuestWorker(win = globalThis.window, storage = globalThis.localStorage) {
+  try { if (win && win.self !== win.top) return false; } catch { return false; /* cross-origin parent */ }
+  if (holdsHostApp(storage)) return false;
+  try { if (storage?.getItem(SITE_WORKER_MARK)) return false; } catch { /* blocked: a guest */ }
+  return true;
+}
+
 /** Hook for the guest pages: no service worker of their own. */
 export function useGuestPageUpdate() {
   const touchedRef = useRef(false);
   usePageKeeping(touchedRef);
   useEffect(() => {
     const sw = globalThis.navigator?.serviceWorker;
-    if (!sw?.getRegistrations || holdsHostApp()) return;
+    if (!sw?.getRegistrations || !mayRemoveGuestWorker()) return;
     sw.getRegistrations().then(regs => regs.forEach(r => r.unregister())).catch(() => {});
   }, []);
 }
