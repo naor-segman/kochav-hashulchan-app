@@ -147,11 +147,42 @@ async function justAdded(browser, base) {
   }
 }
 
+// ── rows: a guest drawn far down does not mount every row up to them (P-05) ─
+async function rowsDrawn(browser, base) {
+  const p = await open(browser, 'phone', base, 1000);
+  const count = () => p.evaluate(() => document.querySelectorAll('[data-gid]').length);
+  const name = p.locator('input[placeholder="שם ושם משפחה"]').first();
+  await name.fill('אורח חדש בדיקה'); await name.press('Enter'); await sleep(900);
+  ok(await count() === 200, 'a 1,001-guest list draws 200 rows', String(await count()));
+  await p.locator('[role="status"] button', { hasText: 'הראו ברשימה' }).tap(); await sleep(1500);
+  const shown = await p.evaluate(() => {
+    const btn = document.activeElement;
+    const r = btn?.getBoundingClientRect();
+    const h = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { label: btn?.getAttribute('aria-label'), hit: !!h && btn.contains(h), top: r && Math.round(r.top),
+      skipped: [...document.querySelectorAll('p')].find(x => /לא מוצגות כאן/.test(x.textContent))?.textContent };
+  });
+  ok(shown.label === 'עריכה: אורח חדש בדיקה' && shown.hit, '"הראו ברשימה" lands on the new guest, its "עריכה" focused and under a finger', JSON.stringify(shown));
+  ok(/800 רשומות לא מוצגות כאן/.test(shown.skipped || ''), 'the rows passed over are counted', shown.skipped);
+  ok(await count() === 201, 'after "הראו ברשימה" 201 rows are drawn, not 1,001', String(await count()));
+  await p.fill('input[type=search]', 'כהן'); await sleep(600); await p.fill('input[type=search]', ''); await sleep(800);
+  ok(await count() <= 201, 'still at most 201 after a search and clear', String(await count()));
+  // Editing a deep row found by search, then clearing the search.
+  await p.fill('input[type=search]', 'אורח חדש בדיקה'); await sleep(800);
+  await p.locator('[data-tour="guests.list"] button[aria-label="עריכה: אורח חדש בדיקה"]').tap(); await sleep(900);
+  await p.fill('input[type=search]', ''); await sleep(900);
+  const ed = await p.evaluate(() => !!document.querySelector('[role="group"][aria-label="עריכת אורח — אורח חדש בדיקה"]'));
+  ok(ed && await count() <= 201, 'editing a deep row, the search cleared: the form stays, at most 201 rows', `editor ${ed}, rows ${await count()}`);
+  ok(p._errs.length === 0, 'no page errors', p._errs.join(' | '));
+  await p.context().close();
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
   if (ONLY.includes('editor')) await editorBars(browser, base);
   if (ONLY.includes('added')) await justAdded(browser, base);
+  if (ONLY.includes('rows')) await rowsDrawn(browser, base);
 } finally {
   await browser.close();
   await stop();

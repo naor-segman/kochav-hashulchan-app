@@ -32,6 +32,7 @@ import { useConfirm } from "../components/ui/useConfirm.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./GuestManagerScreen.module.css";
 import { revealBelowBars } from "../components/guests/revealBelowBars.js";
+import { rowWindow } from "../components/guests/rowWindow.js";
 import { requestSheetMapping } from "../utils/guestSheetAI.js";
 import { loadXlsx, xlsxLoadMessage } from "../utils/loadXlsx.js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
@@ -654,15 +655,13 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       : shownRows.filter(g => !seated[g.id]).concat(shownRows.filter(g => seated[g.id]));
     return { matchesFilter, matching, visible };
   }, [ev.guests, ev.seating, filter.side, filter.group, filter.rsvp, search, sort, editId]);
-  // What is DRAWN: the first rowLimit of them, stretched to reach the row
-  // being edited or revealed.
-  const drawn = useMemo(() => {
-    const reach = [editId, pinId].reduce((n, id) => {
-      const i = id ? visible.findIndex(g => g.id === id) : -1;
-      return Math.max(n, i + 1);
-    }, rowLimit);
-    return reach >= visible.length ? visible : visible.slice(0, reach);
-  }, [visible, rowLimit, editId, pinId]);
+  // What is DRAWN: the first rowLimit of them, and on their own after those
+  // the row being edited or revealed (components/guests/rowWindow.js).
+  const { head: drawn, tail: drawnFar } = useMemo(
+    () => rowWindow(visible, rowLimit, [editId, pinId]),
+    [visible, rowLimit, editId, pinId],
+  );
+  const drawnCount = drawn.length + drawnFar.length;
   /* What was SAVED, read back from the stored row — the side, the group, the
      seats, the phone as it was stored, the companions — right where the host
      is typing: inside the form, directly above the name field the cursor goes
@@ -847,6 +846,42 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         <option value="__addgroup__">+ קבוצה חדשה…</option>
       </select>
     </div>
+  );
+
+  /* One guest's row — and their edit form under it while it is open. */
+  const renderRow = (g) => (
+    <Fragment key={g.id}>
+      <GuestRow
+        g={g}
+        table={tableOf(g.id)}
+        isEditing={editId === g.id}
+        flash={flashId === g.id}
+        sideText={sideLabel(g.side)}
+        mealText={g.meal && g.meal !== MEAL_DEFAULT ? mealLabel(g.meal) : ""}
+        rsvpText={rsvpLabel(g.rsvp)}
+        onWa={onRowWa}
+        onEdit={onRowEdit}
+        onDelete={onRowDelete}
+      />
+      {g.id === editId && (
+        <div ref={editorRef} className={[base.card, base.cardEdit, styles.inlineEditor].join(" ")}
+          role="group" aria-label={"עריכת אורח — " + g.name}>
+          <SectionLabel>{"עריכת אורח — " + g.name}</SectionLabel>
+          <GuestForm
+            key={g.id}
+            mode="edit"
+            initial={guestToForm(g, defaultGroup)}
+            groupOptions={allGroupOptions}
+            defaultGroup={defaultGroup}
+            sideLabel={sideLabel}
+            onSubmit={saveEdit}
+            onCancel={() => closeEditor(g.id)}
+            onDelete={() => onRowDelete(g.id, g.name)}
+            focusOnMount
+          />
+        </div>
+      )}
+    </Fragment>
   );
 
   return (
@@ -1250,50 +1285,27 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
 
       {visible.length > 0 && (
         <div className={base.gList} data-tour="guests.list">
-          {drawn.map(g => (
-            <Fragment key={g.id}>
-            <GuestRow
-              g={g}
-              table={tableOf(g.id)}
-              isEditing={editId === g.id}
-              flash={flashId === g.id}
-              sideText={sideLabel(g.side)}
-              mealText={g.meal && g.meal !== MEAL_DEFAULT ? mealLabel(g.meal) : ""}
-              rsvpText={rsvpLabel(g.rsvp)}
-              onWa={onRowWa}
-              onEdit={onRowEdit}
-              onDelete={onRowDelete}
-            />
-            {g.id === editId && (
-              <div ref={editorRef} className={[base.card, base.cardEdit, styles.inlineEditor].join(" ")}
-                role="group" aria-label={"עריכת אורח — " + g.name}>
-                <SectionLabel>{"עריכת אורח — " + g.name}</SectionLabel>
-                <GuestForm
-                  key={g.id}
-                  mode="edit"
-                  initial={guestToForm(g, defaultGroup)}
-                  groupOptions={allGroupOptions}
-                  defaultGroup={defaultGroup}
-                  sideLabel={sideLabel}
-                  onSubmit={saveEdit}
-                  onCancel={() => closeEditor(g.id)}
-                  onDelete={() => onRowDelete(g.id, g.name)}
-                  focusOnMount
-                />
-              </div>
-            )}
+          {drawn.map(renderRow)}
+          {drawnFar.map(({ g, skipped }) => (
+            <Fragment key={"far-" + g.id}>
+              {skipped > 0 && (
+                <p className={styles.rowsSkipped}>
+                  {skipped === 1 ? "רשומה אחת לא מוצגת כאן" : `${skipped} רשומות לא מוצגות כאן`} — {"\"הציגו עוד\""} בסוף הרשימה
+                </p>
+              )}
+              {renderRow(g)}
             </Fragment>
           ))}
         </div>
       )}
-      {visible.length > drawn.length && (
+      {visible.length > drawnCount && (
         <div className={styles.moreRows}>
           <span className={base.filterCount}>
-            מוצגים {drawn.length} מתוך {visible.length} — חיפוש מוצא כל אורח ברשימה.
+            מוצגים {drawnCount} מתוך {visible.length} — חיפוש מוצא כל אורח ברשימה.
           </span>
           <button type="button" className={[base.btnSm, base.btnGhost].join(" ")}
             onClick={() => setRowLimit(drawn.length + ROW_PAGE)}>
-            {`הציגו עוד ${Math.min(ROW_PAGE, visible.length - drawn.length)} (מתוך ${visible.length - drawn.length} שנותרו)`}
+            {`הציגו עוד ${Math.min(ROW_PAGE, visible.length - drawn.length)} (מתוך ${visible.length - drawnCount} שנותרו)`}
           </button>
         </div>
       )}
