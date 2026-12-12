@@ -12,6 +12,7 @@ import { COMPANY } from "../data/company.js";
 import { guestHosts, guestEventType } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
+import { rsvpSuccessLinks } from "../utils/rsvpLinks.js";
 
 const MOCK_EVENT = {
   name: "חתונת נועה וטל",
@@ -76,6 +77,13 @@ export default function GiftScreen() {
     return () => { cancelled = true; };
   }, [token]);
 
+  // Whole shekels, typed on the digit keypad (192 G-17). The field was
+  // type=number with no inputmode, so iOS showed the symbols keyboard, and
+  // "150.75" went out as ₪150 with nothing said. Anything after a decimal
+  // point is dropped AS IT IS TYPED, so the field always shows the amount
+  // that will be sent. A comma is the Israeli thousands mark: "1,200" is
+  // 1200.
+  const wholeShekels = (v) => String(v).split(".")[0].replace(/\D/g, "").slice(0, 6);
   const finalAmount = amount === "custom"
     ? (parseInt(customAmt, 10) || 0)
     : (amount || 0);
@@ -212,6 +220,16 @@ export default function GiftScreen() {
                 they round-trip through the cloud mappers. */}
             <p className={styles.successClosing}>את המתנה עצמה אפשר להעניק ביום האירוע</p>
             <p className={styles.successClosing}>שיהיה בשעה טובה</p>
+
+            {/* A way on (192 G-18): the only link on this screen was the
+                logo, to the product's home page. The wall is where the
+                blessing just went; the site, when it is published. */}
+            <div className={styles.successLinks}>
+              <Link to={`/gift/${token}/wall`} className={styles.successLink}>לקיר הברכות ←</Link>
+              {rsvpSuccessLinks(ev).inviteUrl && (
+                <Link to={rsvpSuccessLinks(ev).inviteUrl} className={styles.successLinkGhost}>לאתר האירוע</Link>
+              )}
+            </div>
           </div>
         </main>
       </div>
@@ -298,16 +316,17 @@ export default function GiftScreen() {
                   amount === "custom" ? styles.inputActive : "",
                 ].filter(Boolean).join(" ")}
                 id="gift-amount"
-                type="number"
-                min="50"
-                max={GIFT_MAX_ILS}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="off"
                 // The minimum was stated only in the error after pressing send
                 // (106). Said up front, where the amount is typed.
                 placeholder="₪50 ומעלה"
                 aria-describedby={errors.amount ? "gift-amount-err" : undefined}
                 value={customAmt}
                 onChange={e => {
-                  setCustomAmt(e.target.value);
+                  setCustomAmt(wholeShekels(e.target.value));
                   setAmount("custom");
                   setErrors(p => { const n = { ...p }; delete n.amount; return n; });
                 }}

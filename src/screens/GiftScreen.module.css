@@ -635,6 +635,18 @@
   letter-spacing: 0.02em;
 }
 
+/* 192 G-18 — onward from the thank-you card. */
+.successLinks { display: flex; flex-direction: column; gap: 10px; margin-top: 24px; }
+.successLink, .successLinkGhost {
+  display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 20px;
+  border-radius: var(--radius); font-size: var(--step-0); font-weight: 700; text-decoration: none;
+}
+.successLink { background: var(--cta); color: var(--on-accent); }
+.successLink:hover { background: var(--cta-dark); }
+.successLinkGhost { border: 1px solid var(--border2); color: var(--text); background: var(--surface); }
+.successLinkGhost:hover { border-color: var(--text2); }
+.successLink:focus-visible, .successLinkGhost:focus-visible { outline: 2px solid var(--cta); outline-offset: 3px; }
+
 /* ── Responsive ───────────────────────────────────────────────────────────── */
 
 @media (max-width: 480px) {
