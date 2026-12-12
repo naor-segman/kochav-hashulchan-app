@@ -307,6 +307,35 @@ try {
     check(`[${view}] fixture: a tap on 'בר' opens the bar, not a table`, dlg === "בר", { dialog: dlg });
     await ctx.close();
   });
+  // ── 192 r3: a dense hall (150 tables) — the bar finds no free spot and
+  //    stays a small mark beside table 64. Its finger reach took 36 of 121
+  //    points of table 64's drawing on a phone; a tap there opened "בר". ────
+  if (want("dense")) for (const view of ["iphone", "desk"]) await section(`[${view}] dense`, async () => {
+    const { ctx, p } = await open(b, base, view, { mutate: (s) => {
+      const e = s.events[0], n = 150, cols = Math.ceil(Math.sqrt(n * 1.6));
+      e.tables = Array.from({ length: n }, (_, i) => ({ id: `e1-t${i}`, name: i === n - 1 ? "רזרבה 1" : `שולחן ${i + 1}`,
+        capacity: i % 7 === 0 ? 12 : 10, shape: i % 7 === 0 ? "rect" : "round", reserve: i === n - 1, type: i === 0 ? "knight" : "regular" }));
+      e.floorPlan.tablePositions = Object.fromEntries(e.tables.map((t, i) => [t.id, { x: 0.06 + (i % cols) * (0.88 / (cols - 1)), y: 0.1 + Math.floor(i / cols) * 0.12, len: 0.05 }]));
+      e.seating = {};
+    } });
+    const r = await p.evaluate(() => {
+      const t = document.querySelector('button[aria-label^="שולחן 64,"]');
+      t.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const svg = t.querySelector("svg").getBoundingClientRect();
+      const f = document.querySelector('[aria-label="בר — לחצו לעריכה"]'); const fq = f.getBoundingClientRect();
+      let onBar = 0;
+      for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) { const h = document.elementFromPoint(svg.left + svg.width * i / 10, svg.top + svg.height * j / 10); if (h && f.contains(h)) onBar++; }
+      const c = document.elementFromPoint(fq.left + fq.width / 2, fq.top + fq.height / 2);
+      return { onBar, compact: fq.width < 30, barOwnCentre: !!c && f.contains(c), cx: fq.left + fq.width / 2, cy: fq.top + fq.height / 2 };
+    });
+    check(`[${view}] dense: no point of table 64's drawing lands on the bar`, r.onBar === 0, { onBar: r.onBar, of: 121, compact: r.compact });
+    check(`[${view}] dense: the bar's mark is its own at its centre`, r.barOwnCentre, {});
+    if (view === "desk") await p.mouse.click(r.cx, r.cy); else await p.touchscreen.tap(r.cx, r.cy);
+    await p.waitForTimeout(400);
+    const dlg = await p.evaluate(() => document.querySelector("dialog[open]")?.getAttribute("aria-label"));
+    check(`[${view}] dense: a tap on the mark opens the bar`, dlg === "בר", { dialog: dlg });
+    await ctx.close();
+  });
   // ── T-13 / M-17 / 192 r3: a landmark's ✕ on the sketch ──────────────────
   //    r3: the ✕ was always there on a touch screen with a finger's reach over
   //    table 28 — 42 of 121 of the table's points removed the bar, silently.
