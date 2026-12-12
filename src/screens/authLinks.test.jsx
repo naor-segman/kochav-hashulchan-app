@@ -187,6 +187,17 @@ describe("a link is judged by itself (192 ACC-12)", () => {
     expect(document.body.textContent).toMatch(/הקישור הזה כבר לא פעיל/);
   });
 
+  it("signed in already, a bare link does not tell them to sign in — it names the account they are in (verifier)", async () => {
+    auth.getSession.mockResolvedValue(bob);
+    at("/auth/callback", <AuthCallbackScreen />);
+    await flush();
+    expect(document.body.textContent).toMatch(/הקישור הזה כבר לא פעיל/);
+    expect(document.body.textContent).toMatch(/מחוברים כ־bob@example\.com/);
+    expect(document.body.textContent).not.toMatch(/פשוט היכנסו לחשבון/);
+    expect(screen.getByRole("link", { name: "לאירועים שלי ←" })).toHaveAttribute("href", "/app");
+    expect(screen.getByRole("link", { name: "כניסה לחשבון אחר" })).toHaveAttribute("href", "/login");
+  });
+
   it("an old link the client accepted still confirms", async () => {
     auth.getSession.mockResolvedValue(bob);
     at("/auth/callback#access_token=tok&type=signup", <AuthCallbackScreen />);

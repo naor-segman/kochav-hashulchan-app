@@ -45,6 +45,20 @@ export default function AuthCallbackScreen() {
   const [state, setState] = useState(() =>
     link.tokenHash ? "confirm" : (!supabase || link.failed || !link.accessToken) ? "failed" : "checking");
   const [busy, setBusy] = useState(false);
+  // Who is signed in here when the link failed. A signed-in person opening a
+  // spent or bare link was told "פשוט היכנסו לחשבון" — while already in one
+  // (verifier, 192 ACC-12). The link still failed; the way on is the account
+  // this browser is in, named, so a link meant for another address does not
+  // pass for this one.
+  const [signedInAs, setSignedInAs] = useState("");
+  useEffect(() => {
+    if (state !== "failed" || !supabase) return undefined;
+    let live = true;
+    supabase.auth.getSession()
+      .then(({ data }) => { if (live) setSignedInAs(data?.session?.user?.email || ""); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [state]);
 
   // The old link: Supabase verified it on the way here and left a session.
   // No client, or a request that fails, is "failed" — it was neither, and the
@@ -139,7 +153,7 @@ export default function AuthCallbackScreen() {
               </a>
             </>
           )}
-          {state === "failed" && (
+          {state === "failed" && !signedInAs && (
             <>
               <div className={styles.noticeWarn} role="status">
                 הקישור הזה כבר לא פעיל. אם כבר אישרתם את האימייל — פשוט היכנסו לחשבון.
@@ -147,6 +161,19 @@ export default function AuthCallbackScreen() {
               <Link to="/login" className={styles.submitBtn} style={{ textAlign: "center", textDecoration: "none" }}>
                 לכניסה לחשבון
               </Link>
+            </>
+          )}
+          {state === "failed" && signedInAs && (
+            <>
+              <div className={styles.noticeWarn} role="status">
+                הקישור הזה כבר לא פעיל. בדפדפן הזה אתם מחוברים כ־<bdi dir="ltr">{signedInAs}</bdi>.
+              </div>
+              <a href="/app" className={styles.submitBtn} style={{ textAlign: "center", textDecoration: "none" }}>
+                לאירועים שלי ←
+              </a>
+              <p className={styles.switchLine}>
+                הקישור נשלח לכתובת אחרת? <Link to="/login" className={styles.switchLink}>כניסה לחשבון אחר</Link>
+              </p>
             </>
           )}
           <SupportLine className={styles.help} />
