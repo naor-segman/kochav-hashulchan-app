@@ -100,11 +100,27 @@ async function subLine(browser, base) {
   }
 }
 
+// ── chip: the save chip's name opens with the words it shows (WCAG 2.5.3) ──
+async function chip(browser, base) {
+  for (const [label, opts] of [['1440', at(1440, 900, false)], ['1024', at(1024, 768, false)], ['390', at(390, 664)]]) {
+    const c = await context(browser, opts);
+    const p = await c.newPage();
+    await p.goto(base + '/events/e1/guests'); await sleep(900);
+    const r = await p.evaluate(() => {
+      const b = document.querySelector('header [data-save]');
+      return b && { shown: b.innerText.trim(), name: b.getAttribute('aria-label') };
+    });
+    ok(r && r.name && (r.shown === '' || r.name.startsWith(r.shown)), `[${label}] the save chip's name opens with what it shows`, JSON.stringify(r));
+    await c.close();
+  }
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
   if (ONLY.includes('name')) await eventName(browser, base);
   if (ONLY.includes('sub')) await subLine(browser, base);
+  if (ONLY.includes('chip')) await chip(browser, base);
 } finally {
   await browser.close();
   await stop();

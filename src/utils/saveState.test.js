@@ -40,4 +40,18 @@ describe("eventSaveState", () => {
     expect(eventSaveState({ signedIn: true, cloudPaused: true, syncStatus: SYNC_STATUS.SYNCED, event: inCloud }).text)
       .toBe("לא מחובר — נשמר רק כאן");
   });
+
+  it("every name opens with the chip's visible words — label in name (192 r3, WCAG 2.5.3)", () => {
+    const all = [
+      eventSaveState({ signedIn: false, syncStatus: SYNC_STATUS.SYNCED, event: inCloud }),
+      eventSaveState({ signedIn: true, cloudPaused: true, syncStatus: SYNC_STATUS.SYNCED, event: inCloud }),
+      eventSaveState({ signedIn: true, syncStatus: SYNC_STATUS.SYNCED, event: inCloud }),
+      eventSaveState({ signedIn: true, syncStatus: SYNC_STATUS.SYNCING, event: edited }),
+      eventSaveState({ signedIn: true, syncStatus: SYNC_STATUS.ERROR, event: edited }),
+      eventSaveState({ signedIn: true, syncStatus: SYNC_STATUS.SYNCED, event: neverSent }),
+      eventSaveState({ signedIn: true, syncStatus: SYNC_STATUS.SYNCED, event: edited }),
+    ];
+    expect(new Set(all.map(s => s.key))).toEqual(new Set(["device", "error", "synced", "saving", "pending"]));
+    for (const s of all) expect(s.label.startsWith(s.text)).toBe(true);
+  });
 });

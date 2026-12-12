@@ -18,29 +18,33 @@ import { cloudHoldsEventData } from "./storage.js";
  * `key` picks the look (synced · saving · pending · device · error), `text` is
  * the chip's words, `label` the full sentence for the accessible name, the
  * tooltip and the tap-to-explain on a phone.
+ *
+ * Every `label` OPENS with its `text` (192 r3, WCAG 2.5.3 label in name): a
+ * voice-control user says the words they see — "שגיאה בשמירה" — and the chip
+ * was named "השמירה בענן נכשלה…", so nothing answered.
  */
 export function eventSaveState({ signedIn, cloudPaused = false, syncStatus, event }) {
   if (!signedIn) {
     return { key: "device", text: "רק בדפדפן הזה",
-             label: "לא מחוברים לחשבון — האירוע שמור רק בדפדפן הזה. כניסה לחשבון שומרת אותו בענן." };
+             label: "רק בדפדפן הזה — לא מחוברים לחשבון, והאירוע שמור רק כאן. כניסה לחשבון שומרת אותו בענן." };
   }
   if (cloudPaused) {
     return { key: "error", text: "לא מחובר — נשמר רק כאן",
-             label: "החיבור לחשבון נותק — השינויים נשמרים רק במכשיר הזה עד שתתחברו שוב." };
+             label: "לא מחובר — נשמר רק כאן: החיבור לחשבון נותק, והשינויים נשמרים רק במכשיר הזה עד שתתחברו שוב." };
   }
   if (cloudHoldsEventData(event)) {
-    return { key: "synced", text: "נשמר בענן", label: "האירוע נשמר בענן — אותו דבר בכל מכשיר שמחובר לחשבון." };
+    return { key: "synced", text: "נשמר בענן", label: "נשמר בענן — האירוע זהה בכל מכשיר שמחובר לחשבון." };
   }
   if (syncStatus === SYNC_STATUS.SYNCING) {
-    return { key: "saving", text: "שומר...", label: "שומרים את השינויים בענן…" };
+    return { key: "saving", text: "שומר...", label: "שומר... את השינויים בענן" };
   }
   if (syncStatus === SYNC_STATUS.ERROR) {
     return { key: "error", text: "שגיאה בשמירה",
-             label: "השמירה בענן נכשלה — השינויים שמורים במכשיר הזה, ובמכשיר אחר הם עוד לא יופיעו." };
+             label: "שגיאה בשמירה — השמירה בענן נכשלה. השינויים שמורים במכשיר הזה, ובמכשיר אחר הם עוד לא יופיעו." };
   }
   if (!event?.cloudId) {
     return { key: "error", text: "עוד לא בענן",
-             label: "האירוע עוד לא נשמר בענן — הוא שמור רק במכשיר הזה, ובמכשיר אחר הוא עוד לא יופיע." };
+             label: "עוד לא בענן — האירוע שמור רק במכשיר הזה, ובמכשיר אחר הוא עוד לא יופיע." };
   }
-  return { key: "pending", text: "ממתין לשמירה", label: "יש שינויים שעוד לא נשמרו בענן — הם יישמרו בעוד רגע." };
+  return { key: "pending", text: "ממתין לשמירה", label: "ממתין לשמירה — יש שינויים שעוד לא נשמרו בענן, והם יישמרו בעוד רגע." };
 }
