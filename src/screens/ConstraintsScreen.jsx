@@ -76,7 +76,13 @@ function GuestAutocomplete({ id, guests, value, onChange, exclude, sideLabel, la
     setQuery(g ? g.name : "");
   }, [value, guests]);
 
-  // Close and restore on outside click
+  // Close and restore on an outside CLICK — not on mousedown. On a phone the
+  // list opens in the page (the CSS below, 192 M-06), so closing it on
+  // mousedown moved everything under it up before the click landed: a tap on
+  // "הסירו" or "הוסיפו" under an open list hit whatever slid into its place
+  // (pointerdown BUTTON, click DIV) and did nothing (192 r3). On click, the
+  // target's own handler runs first (React listens at the root, below the
+  // document), then the list closes.
   useEffect(() => {
     const handler = e => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
@@ -86,8 +92,8 @@ function GuestAutocomplete({ id, guests, value, onChange, exclude, sideLabel, la
         setQuery(g ? g.name : "");
       }
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    document.addEventListener("click", handler);
+    return () => document.removeEventListener("click", handler);
   }, []);
 
   const lquery  = query.toLowerCase();

@@ -108,6 +108,29 @@ console.log('\n3 · "together" and "apart" are told apart at 16px');
   await p.context().close();
 }
 
+console.log('\n4 · iPhone 13: a tap on a control under an OPEN list lands (192 r3)');
+{
+  // The list opens in the page on a phone. It closed on mousedown, so what
+  // was under it moved up before the click: a tap on "הוסיפו" under the
+  // open list hit something else and did nothing.
+  const p = await open(devices['iPhone 13']);
+  const input = p.locator('[role=combobox]').first();
+  await input.tap();
+  await input.fill('מאיה');
+  await p.waitForTimeout(900);
+  const n = await p.locator('[role=option]').count();
+  const add = p.locator('button', { hasText: /^הוסיפו$/ });
+  await add.scrollIntoViewIfNeeded();
+  await p.waitForTimeout(300);
+  const bx = await add.boundingBox();
+  await p.touchscreen.tap(bx.x + bx.width / 2, bx.y + bx.height / 2);
+  await p.waitForTimeout(500);
+  const err = await p.evaluate(() => document.getElementById('cst-form-err')?.innerText || '');
+  n > 0 && /בחרו/.test(err) ? ok('the tap reached "הוסיפו" (it says what is missing)', JSON.stringify({ options: n, err }))
+    : bad('the tap reached "הוסיפו" (it says what is missing)', JSON.stringify({ options: n, err }));
+  await p.context().close();
+}
+
 await b.close();
 console.log(fail ? `\n${fail} failed` : '\nall passed');
 process.exit(fail);
