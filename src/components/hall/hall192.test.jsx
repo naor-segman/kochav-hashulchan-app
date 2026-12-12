@@ -53,6 +53,24 @@ describe("tray '−' and the venue's reserve (192 T-07)", () => {
     await flush();
     expect(state().tables).toEqual([]);
   });
+  it("the question about a table people sit at says how many once", async () => {
+    mount({ guests: guests(5), tables: [T("t1", "שולחן 1")], seating: { g0: "t1", g1: "t1" } });
+    fireEvent.click(screen.getByRole("button", { name: "הורידו עגול ל-10" }));
+    await flush();
+    const text = screen.getByText(/כבר יושבים 2/).closest("dialog, [role=dialog], [role=alertdialog]")?.textContent
+      || screen.getByText(/כבר יושבים 2/).textContent;
+    expect(text.match(/יושבים/g)).toHaveLength(1);
+    expect(text).toMatch(/הם יחזרו לרשימת הממתינים להושבה/);
+  });
+  it("the reserve's question adds the count when people sit at it", async () => {
+    mount({ guests: guests(3), tables: [T("r1", "רזרבה 1", { reserve: true })], seating: { g0: "r1" } });
+    fireEvent.click(screen.getByRole("button", { name: "הורידו עגול ל-10" }));
+    await flush();
+    const el = screen.getByText(/שולחן הרזרבה של האולם/);
+    const text = el.closest("dialog, [role=dialog], [role=alertdialog]")?.textContent || el.textContent;
+    expect(text.match(/יושבים/g)).toHaveLength(1);
+    expect(text).toMatch(/יושבים בו 1/);
+  });
   it("the tray names a long table the way its sheet does (192 T-16)", () => {
     mount({ guests: guests(3), tables: [T("k1", "שולחן 1", { shape: "rect", capacity: 12, type: "knight" })] });
     expect(screen.getByRole("button", { name: "הוסיפו מלבן ל-12" })).toBeTruthy();

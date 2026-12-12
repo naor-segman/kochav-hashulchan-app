@@ -86,10 +86,14 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
     const t = tables.find(x => x.id === r.id);
     // Only the venue's reserve is left of this kind: it was put aside on
     // purpose, so it does not go on a "−" without a word (192 T-07).
+    // The count is said once: the ordinary question already names it, so
+    // only the reserve's question adds it.
     const ask = r.seated > 0 || r.reserve;
+    const back = "הם יחזרו לרשימת הממתינים להושבה.";
     if (ask && !await confirm(
-      (r.reserve ? `"${t.name}" הוא שולחן הרזרבה של האולם — להוריד אותו?` : `ב"${t.name}" כבר יושבים ${r.seated}. להוריד אותו?`)
-        + (r.seated > 0 ? `\nיושבים בו ${r.seated} — הם יחזרו לרשימת הממתינים להושבה.` : ""),
+      r.reserve
+        ? `"${t.name}" הוא שולחן הרזרבה של האולם — להוריד אותו?` + (r.seated > 0 ? `\nיושבים בו ${r.seated} — ${back}` : "")
+        : `ב"${t.name}" כבר יושבים ${r.seated}. להוריד אותו?\n${back}`,
       { danger: true, confirmLabel: "הורידו" },
     )) return;
     removeTable(r.id);
