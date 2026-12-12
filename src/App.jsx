@@ -128,9 +128,14 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
   const go = useCallback((screen, newEventId) => {
     window.scrollTo(0, 0);
     const id = newEventId || eventId;
-    if (screen === "dashboard") navigate("/app");
-    else if (!screen || screen === "hub") navigate(`/events/${id}`);
-    else navigate(`/events/${id}/${screen}`);
+    const to = screen === "dashboard" ? "/app"
+      : !screen || screen === "hub" ? `/events/${id}`
+      : `/events/${id}/${screen}`;
+    // Tapping the tab you are already on used to push a second entry for the
+    // same page, so the next Back did nothing (audit 192 SS-07). It still
+    // brings you to the top of the screen; it just is not a step in history.
+    if (to === window.location.pathname) return;
+    navigate(to);
   }, [navigate, eventId]);
 
   // Keep the shared collaborative table and this event's guest list in sync,
@@ -384,9 +389,10 @@ function AppRoutes() {
   // so only the wordmark click and "new event" reach this.
   const dashGo = useCallback((screen, id) => {
     window.scrollTo(0, 0);
-    if (screen === "dashboard") navigate("/app");
-    else if (screen === "start") navigate("/start");
-    else if (id) navigate(`/events/${id}/${screen}`);
+    const to = screen === "dashboard" ? "/app" : screen === "start" ? "/start" : id ? `/events/${id}/${screen}` : null;
+    // The logo on /app is a tap on the page you are on — no history entry
+    // (audit 192 SS-07, as in EventRoutes.go).
+    if (to && to !== window.location.pathname) navigate(to);
   }, [navigate]);
 
   return (

@@ -132,6 +132,26 @@ try {
     ok(firstOpen.found && firstOpen.bottom <= 900, 'desktop: the first "פתחו לניהול" is on the first screen', `${firstOpen.top}–${firstOpen.bottom}`);
     await d.context().close();
   }
+  // ── Back after tapping the tab you are on (SS-07) ─────────────────────────
+  if (want('nav')) {
+    console.log('── nav: the current tab is not a step in history (SS-07)');
+    for (const view of ['iphone', 'desk']) {
+      const p = await page(view);
+      await go(p, '/events/e1');
+      const len0 = await p.evaluate(() => history.length);
+      const area = p.locator('nav[data-tour="shell.areas"] button', { hasText: 'ההכנות' });
+      await area.click(); await p.waitForTimeout(500);
+      const at = new URL(p.url()).pathname;
+      // Tap the open screen's own rail item, then its area tab again.
+      await p.locator('nav[data-tour="shell.steps"] button[data-nav="tasks"]').click(); await p.waitForTimeout(300);
+      await area.click(); await p.waitForTimeout(300);
+      const len1 = await p.evaluate(() => history.length);
+      ok(len1 - len0 === 1, `${view}: one entry for one screen`, `history grew by ${len1 - len0}, at ${at}`);
+      await p.goBack(); await p.waitForTimeout(500);
+      ok(new URL(p.url()).pathname === '/events/e1', `${view}: one Back leaves the screen`, new URL(p.url()).pathname);
+      await p.context().close();
+    }
+  }
 } finally {
   await b.close();
   stop();
