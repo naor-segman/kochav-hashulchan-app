@@ -6,6 +6,7 @@
 //
 //   node qa/guestPhone192.mjs                 every section
 //   node qa/guestPhone192.mjs collab card     just those
+//   (sections: collab contacts card site rsvp down gift)
 //
 // Builds the app with VITE_SUPABASE_URL pointed at a host this harness answers
 // itself, so the real guest code path runs. GUEST_OUT=<dir> reuses a build
@@ -391,6 +392,30 @@ try {
         ok(still === 0, `${base}: once the server answers, the tap loads the page`);
       }
       await ctx.close();
+    }
+  }
+
+  /* ── gift: G-17 the amount, typed one key at a time ───────────────────── */
+  if (want('gift')) {
+    console.log('gift (G-17)');
+    for (const dev of ['phone', 'desk']) {
+      for (const [typed, shekels] of [['150.75', 150], ['150,50', 150], ['1,200', 1200], ['0050', 50]]) {
+        const { ctx, p, calls } = await open('/gift/tok12345', { dev });
+        const inp = p.locator('#gift-amount');
+        await inp.click();
+        await p.keyboard.type(typed, { delay: 30 });     // key by key, as a guest types
+        await p.fill('#gift-name', 'משפחת לוי');
+        const btn = p.getByRole('button', { name: /שלחו מתנה/ });
+        const label = (await btn.innerText()).replace(/\s+/g, ' ');
+        const note = await p.locator('#gift-amount-whole').count();
+        await btn.click(); await p.waitForTimeout(600);
+        const sent = calls.filter(c => c.name === 'submit_gift_by_token').map(c => c.args.amount);
+        const cut = /[.]|,\d{1,2}$/.test(typed);
+        ok(sent.length === 1 && sent[0] === shekels * 100 && label.includes(`₪${shekels.toLocaleString('he-IL')}`) && (note === 1) === cut,
+          `${dev}: "${typed}" typed key by key sends ₪${shekels}${cut ? ', and says agorot are not sent' : ''}`,
+          `button "${label}", sent ${JSON.stringify(sent)}, note ${note}`);
+        await ctx.close();
+      }
     }
   }
 } finally {
