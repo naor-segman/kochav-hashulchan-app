@@ -68,7 +68,9 @@ async function scenario(name, { method = "POST", body = "{}", origin = ORIGIN, h
   }));
 }
 
-const img = JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg" });
+// Every request names its event since 12.12 (164: the per-user path is gone).
+const img = JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg", eventId: "33333333-3333-4333-8333-333333333333" });
+const imgNoEvent = JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg" });
 const anthropicOk = (text) => json({ content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
 // 158: Opus 5.5 thinks first, so the answer is NOT content[0].
 const anthropicThought = (text) => json({ content: [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
@@ -91,19 +93,20 @@ if (fnName === "detect-floor-plan") {
   await scenario("too-large", { body: JSON.stringify({ imageBase64: "A".repeat(8_000_001), mimeType: "image/jpeg" }) });
   await scenario("bad-mime", { body: JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "text/html" }) });
   await scenario("ok", { body: img, routes: (k) => k.includes("anthropic") ? anthropicOk('{"tables":[{"index":1,"seats":10,"x":10,"y":10}]}') : null });
-  await scenario("ok-rich", { body: JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg", width: 1000, height: 800 }),
+  await scenario("ok-rich", { body: JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg", width: 1000, height: 800, eventId: "33333333-3333-4333-8333-333333333333" }),
     routes: (k) => k.includes("anthropic") ? anthropicThought(RICH) : null });
   await scenario("refusal", { body: img, routes: (k) => k.includes("anthropic")
     ? json({ content: [], stop_reason: "refusal", stop_details: { type: "refusal", category: null, explanation: SECRET }, usage: {} }) : null });
-  await scenario("user-limit", { body: img, routes: (k) => k.includes("claim_ai_call") ? json({ code: "53400", message: "rate limit reached" }, 400) : null });
+  await scenario("user-limit", { body: img, routes: (k) => k.includes("claim_ai_event_call") ? json({ code: "53400", message: "rate limit reached" }, 400) : null });
   // 164 — the claim per event
   const EV = "33333333-3333-4333-8333-333333333333";
   const imgEv = JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg", eventId: EV });
   await scenario("event-ok", { body: imgEv, routes: (k) => k.includes("anthropic") ? anthropicOk('{"tables":[]}') : null });
   await scenario("event-limit", { body: imgEv, routes: (k) => k.includes("claim_ai_event_call") ? json({ code: "53400", message: "event ai limit reached" }, 400) : null });
   await scenario("event-not-found", { body: imgEv, routes: (k) => k.includes("claim_ai_event_call") ? json({ code: "P0002", message: "event not found" }, 400) : null });
+  await scenario("no-event", { body: imgNoEvent, routes: (k) => k.includes("anthropic") ? anthropicOk('{"tables":[]}') : null });
   await scenario("event-bad-id", { body: JSON.stringify({ imageBase64: "aGVsbG8=", mimeType: "image/jpeg", eventId: "x'; drop" }) });
-  await scenario("global-limit", { body: img, routes: (k) => k.includes("claim_ai_call") ? json({ code: "53400", message: "global ai limit reached" }, 400) : null });
+  await scenario("global-limit", { body: img, routes: (k) => k.includes("claim_ai_event_call") ? json({ code: "53400", message: "global ai limit reached" }, 400) : null });
   await scenario("model-garbage", { body: img, routes: (k) => k.includes("anthropic") ? anthropicOk(`not json ${SECRET}`) : null });
   await scenario("model-down", { body: img, routes: (k) => k.includes("anthropic") ? json({ error: { message: SECRET } }, 401) : null });
   await scenario("throws", { body: img, routes: (k) => k.includes("anthropic") ? new Error(SECRET) : null });

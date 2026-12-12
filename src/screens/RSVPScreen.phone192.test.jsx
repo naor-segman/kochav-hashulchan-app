@@ -51,12 +51,14 @@ describe("RSVP on a phone (192)", () => {
   it("G-13: every new step, the thank-you screen included, starts at the top", async () => {
     open();
     fireEvent.click(await screen.findByRole("button", { name: /כן, אגיע בשמחה/ }));
-    expect(scrolls.at(-1)).toMatchObject({ top: 0 });
+    await waitFor(() => expect(scrolls.at(-1)).toMatchObject({ top: 0 }));
     fireEvent.change(screen.getByLabelText("שם מלא *"), { target: { value: "רון לוי" } });
     scrolls.length = 0;
     fireEvent.submit(screen.getByLabelText("שם מלא *").closest("form"));
     await screen.findByText(/תודה! אישור ההגעה נשלח/);
-    expect(scrolls.at(-1)).toMatchObject({ top: 0 });
+    // The scroll is in an effect after the step's render; under a loaded CI
+    // run the text was found before the effect had run (failed on #139).
+    await waitFor(() => expect(scrolls.at(-1)).toMatchObject({ top: 0 }));
   });
 
   it("G-16: more than 20 says the limit, under the field, and goes when the number does", async () => {

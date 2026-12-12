@@ -10,7 +10,7 @@ import { DETECT_MODEL, DETECTION_SCHEMA, detectionPrompt, normalizeDetection } f
 // floor, stage, bar…) — so the app can redraw the hall 1:1 in its own symbols
 // (WORKPLAN 158). Prompt, schema and normalizer: ../_shared/floorPlanDetect.js.
 //
-// Request  (POST, JSON): { imageBase64, mimeType, width?, height?, eventId? } —
+// Request  (POST, JSON): { imageBase64, mimeType, width?, height?, eventId } —
 //          the pixel size of the image as sent (without it positions are asked
 //          in percent), and the cloud id of the event it is for: AI use is
 //          capped per event (WORKPLAN 164, claim_ai_event_call).
@@ -103,22 +103,26 @@ Deno.serve(async (req: Request) => {
   // would rate-limit the response and still pay for the request.
   //
   // WORKPLAN 164 (owner, 10.12): the cap is per EVENT, for its whole life — 30
-  // detections — never per day. A client from before that change sends no
-  // event and gets the old per-user claim (10 an hour, 30 a day) until it is
-  // gone; then this falls back to nothing and the old function is dropped.
+  // detections — never per day. Every request names its event; the old
+  // per-user path (claim_ai_call) is gone (12.12 — the app that sends the
+  // event has been live since 10.12, and nothing has used the old path since
+  // 9.12). A request without one is told the event is not saved yet.
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (eventId !== undefined && eventId !== null && !(typeof eventId === "string" && UUID.test(eventId))) {
+  if (eventId === undefined || eventId === null || eventId === "") {
+    return reply({ error: "event_not_found",
+      note: "האירוע עוד לא נשמר בחשבון. חכו רגע ונסו שוב." }, 404);
+  }
+  if (!(typeof eventId === "string" && UUID.test(eventId))) {
     return reply({ error: "invalid eventId" }, 400);
   }
-  const { data: remaining, error: limitError } = typeof eventId === "string"
-    ? await supabaseUser.rpc("claim_ai_event_call", { call_kind: "detect-floor-plan", for_event: eventId })
-    : await supabaseUser.rpc("claim_ai_call", { call_kind: "detect-floor-plan" });
+  const { data: remaining, error: limitError } =
+    await supabaseUser.rpc("claim_ai_event_call", { call_kind: "detect-floor-plan", for_event: eventId });
   if (limitError && /event not found/i.test(limitError.message ?? "")) {
     return reply({ error: "event_not_found",
       note: "האירוע עוד לא נשמר בחשבון. חכו רגע ונסו שוב." }, 404);
   }
   if (limitError) {
-    // 53400 is the code claim_ai_call raises at a ceiling. Anything else is a
+    // 53400 is the code claim_ai_event_call raises at a ceiling. Anything else is a
     // real failure (function not deployed, database down) and must not be
     // reported to the host as "you have used your quota".
     const atLimit = limitError.code === "53400" ||
@@ -138,7 +142,7 @@ Deno.serve(async (req: Request) => {
         ? "שירות הזיהוי האוטומטי עמוס היום. נסו שוב מחר, או מקמו את השולחנות ידנית."
         : "יותר מדי בקשות זיהוי. נסו שוב בעוד שעה." }, 429);
     }
-    console.error("claim_ai_call failed:", limitError);
+    console.error("claim_ai_event_call failed:", limitError);
     return reply({ error: "Rate limit check failed" }, 503);
   }
 

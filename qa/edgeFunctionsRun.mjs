@@ -82,7 +82,9 @@ try {
   ok(ev?.status === 200 && ev.calls.some(c => c.includes('/rpc/claim_ai_event_call')) && !ev.calls.some(c => c.includes('/rpc/claim_ai_call'))
      && ev.rpc?.for_event === '33333333-3333-4333-8333-333333333333' && ev.rpc?.call_kind === 'detect-floor-plan',
      '164: a request with an event claims against THAT event', JSON.stringify(ev?.rpc));
-  ok(d.ok?.calls?.some(c => c.includes('/rpc/claim_ai_call')), '164: a request without an event still gets the old claim (clients from before)');
+  ok(d['no-event']?.status === 404 && /[֐-׿]/.test(note(d['no-event'])) && !claimed(d['no-event']) && !d['no-event'].calls.some(c => c.includes('anthropic')),
+     '164: a request without an event: 404 with a Hebrew note, nothing claimed, no model call (the per-user path is gone, 12.12)', note(d['no-event']));
+  ok(!Object.values(d).some(r => r?.calls?.some(c => c.includes('/rpc/claim_ai_call'))), '164: nothing calls the old per-user claim_ai_call');
   ok(d['event-limit']?.status === 429 && /כתבו לנו/.test(note(d['event-limit'])) && !/שלמו|תשלום/.test(note(d['event-limit'])) && !d['event-limit'].calls.some(c => c.includes('anthropic')),
      '164: the event\'s cap: 429 "כתבו לנו", no payment asked, no model call', note(d['event-limit']));
   ok(d['event-not-found']?.status === 404 && /[֐-׿]/.test(note(d['event-not-found'])) && !d['event-not-found'].calls.some(c => c.includes('anthropic')),

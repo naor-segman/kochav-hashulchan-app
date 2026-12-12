@@ -50,28 +50,33 @@ else {
   await p.waitForTimeout(600);
   const t = (await store()).tables.find(t => t.id === 't1');
   is('the new name is in ev.tables[].name', t.name, 'שולחן משפחת כהן');
-  const headText = await p.$eval('[class*="tCardNameText"]', el => el.textContent);
-  is('the card shows the new name', headText, 'שולחן משפחת כהן');
+  // The cards are in table-number order (since 187), so a table renamed away
+  // from its number moves: look for it by name, not by position.
+  const names = await p.$$eval('[class*="tCardNameText"]', els => els.map(e => e.textContent));
+  is('a card shows the new name, and none the old one', names.includes('שולחן משפחת כהן') && !names.includes('שולחן 1'), true);
 }
 
 /* ── 2. …and the tables screen shows it. Same field, so there is nothing to
       sync — this is the proof of that claim, not of a sync mechanism. ────── */
 console.log('\n2 · הכיוון השני — מסך השולחנות');
 await go('/events/e1/tables');
+// Since 159 the tables screen opens on the hall; the list is its own tab.
+await p.getByRole('button', { name: /רשימת שולחנות/ }).first().click();
+await p.waitForTimeout(400);
 const rowNames = await p.$$eval('[class*="rowNameText"]', els => els.map(e => e.textContent));
-is('the tables screen lists the renamed table', rowNames[0], 'שולחן משפחת כהן');
+is('the tables screen lists the renamed table', rowNames.includes('שולחן משפחת כהן'), true);
 
 // Now rename it back from the tables screen and check the seating card follows.
-const editBtns = await p.$$('text=עריכה');
-await editBtns[0].click();
+await p.locator('[class*="tRowNamed"]', { hasText: 'שולחן משפחת כהן' }).getByRole('button', { name: 'עריכה', exact: true }).click();
 await p.waitForTimeout(200);
-const tblInput = await p.$('[class*="tRowEdit"] input');
+const tblInput = await p.$('[class*="tRowEdit"] input[aria-label="שם השולחן"]');
 await tblInput.fill('שולחן הכלה');
 await p.keyboard.press('Enter');
 await p.waitForTimeout(600);
+is('the tables screen saved the name', (await store()).tables.find(t => t.id === 't1').name, 'שולחן הכלה');
 await go('/events/e1/seating');
-const backText = await p.$eval('[class*="tCardNameText"]', el => el.textContent);
-is('a rename on the tables screen shows up on the seating card', backText, 'שולחן הכלה');
+const backNames = await p.$$eval('[class*="tCardNameText"]', els => els.map(e => e.textContent));
+is('a rename on the tables screen shows up on the seating card', backNames.includes('שולחן הכלה'), true);
 
 /* ── 3. A name that another table already answers to is refused ─────────── */
 console.log('\n3 · שם כפול נדחה');
@@ -178,7 +183,16 @@ const pick = await p.evaluate(() => {
   });
   let from = -1;
   for (let i = cards.length - 1; i >= 0; i--) if (seats[i].used > 0) { from = i; break; }
-  const to = seats.findIndex((s, i) => i !== from && s.used + 2 <= s.cap);
+  // The nearest card with room — on the page, not in the list: the cards
+  // are in table-number order (187), so "the one after it in the list" can
+  // be a screen away (the probe once dragged onto a card at y = -375).
+  const top = (c) => c.getBoundingClientRect().top + window.scrollY;
+  let to = -1, best = Infinity;
+  seats.forEach((s, i) => {
+    if (i === from || s.used + 2 > s.cap || from < 0) return;
+    const d = Math.abs(top(cards[i]) - top(cards[from]));
+    if (d < best) { best = d; to = i; }
+  });
   return { from, to };
 });
 is('found an occupied table and a table with room', pick.from >= 0 && pick.to >= 0, true);
@@ -193,10 +207,16 @@ await p.waitForTimeout(800);
 // 900px viewport, drove the mouse nowhere, and looked exactly like a broken
 // drag; it failed identically on the BASELINE build, which is how it was told
 // apart from a regression.
-await p.evaluate((i) => {
+// Both on screen at once: the target card's top just under the sticky bars,
+// the source card (the nearest one with a guest, so right after it) below.
+// Centring the source — what this did before 187 — put an open card's
+// neighbour above the screen.
+await p.evaluate(([from, to]) => {
   document.documentElement.style.scrollBehavior = 'auto';
-  document.querySelectorAll('[class*="tCard_"]')[i].scrollIntoView({ block: 'center' });
-}, pick.from);
+  const cards = document.querySelectorAll('[class*="tCard_"]');
+  const top = Math.min(cards[from].getBoundingClientRect().top, cards[to].getBoundingClientRect().top) + window.scrollY;
+  window.scrollTo(0, top - 140);
+}, [pick.from, pick.to]);
 await p.waitForTimeout(400);
 
 const dragged = await p.evaluate((i) => {
@@ -212,7 +232,11 @@ const dragged = await p.evaluate((i) => {
 
 const target = await p.evaluate((i) => {
   const r = document.querySelectorAll('[class*="tCard_"]')[i].getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  // A point of the card that is ON the screen: an open card is taller than
+  // the viewport, and its centre can sit above it.
+  const y = Math.min(Math.max(r.top + 40, 90), Math.min(r.bottom - 10, innerHeight - 10));
+  const name = document.querySelectorAll('[class*="tCard_"]')[i].querySelector('[class*="tCardNameText"]')?.textContent;
+  return { x: r.left + r.width / 2, y, name };
 }, pick.to);
 console.log(`      (dragging "${dragged.name}" from card #${pick.from + 1} at ${dragged.x | 0},${dragged.y | 0} onto card #${pick.to + 1} at ${target.x | 0},${target.y | 0})`);
 
@@ -234,7 +258,9 @@ else {
   const g = after.guests.find(g => g.id === movedId);
   ok('a guest moved between tables',
      `${g.name}: ${before.seating[movedId]} → ${after.seating[movedId]}`);
-  is('it landed on the table it was dropped on', after.seating[movedId], 't' + (pick.to + 1));
+  // By the card's name, not its place in the list: the cards are in
+  // table-number order (187), and table 1 was renamed above.
+  is('it landed on the table it was dropped on', after.seating[movedId], after.tables.find(t => t.name === target.name)?.id);
 }
 
 console.log(`\n${pass} עברו · ${fail} נכשלו\n`);
