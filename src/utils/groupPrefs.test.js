@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeGroupPrefs, toggleFill, setPlace, canFill, hasGroupPrefs, seatingPrefsOf, placeOptions } from "./groupPrefs.js";
+import { normalizeGroupPrefs, toggleFill, setPlace, canFill, hasGroupPrefs, seatingPrefsOf, placeOptions, wishOf } from "./groupPrefs.js";
 import { normalizeEvent, duplicateEvent } from "./eventHelpers.js";
 import { mapLocalEventToCloudPayload, mapCloudEventToLocalEvent } from "./cloudSync.js";
 import { syncBaseOf } from "./syncBase.js";
@@ -19,6 +19,14 @@ describe("normalizeGroupPrefs", () => {
       "עבודה": { want: "far", kind: "pool" }, " חברים ": { want: "far", kind: "bar" }, "": { want: "far", kind: "bar" } } });
     expect(p.place).toEqual({ "משפחה": { want: "near", kind: "dancefloor" }, "חברים": { want: "far", kind: "bar" } });
   });
+  it("a group called '__proto__' is not a way to replace the object's prototype", () => {
+    const p = normalizeGroupPrefs(JSON.parse('{"place":{"__proto__":{"want":"near","kind":"stage"},"צבא":{"want":"far","kind":"bar"}}}'));
+    expect(Object.getPrototypeOf(p.place)).toBe(Object.prototype);
+    expect(p.place).toEqual({ "צבא": { want: "far", kind: "bar" } });
+    expect(wishOf(p, "constructor")).toBeNull();
+    expect(wishOf(p, "צבא")).toEqual({ want: "far", kind: "bar" });
+  });
+
   it("anything else is no preference", () => {
     for (const bad of [null, undefined, "x", 3, [], { fill: "x", place: [] }]) {
       expect(normalizeGroupPrefs(bad)).toEqual({ fill: [], place: {} });

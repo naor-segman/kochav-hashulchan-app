@@ -42,12 +42,21 @@ export function normalizeGroupPrefs(p) {
   const rawPlace = src.place && typeof src.place === "object" && !Array.isArray(src.place) ? src.place : {};
   for (const [g, v] of Object.entries(rawPlace)) {
     const gr = name(g);
-    if (!gr || !v || typeof v !== "object") continue;
+    // "__proto__" as a key would replace the object's prototype, not add a group.
+    if (!gr || gr === "__proto__" || !v || typeof v !== "object") continue;
     if (!PLACE_WANTS.includes(v.want) || !KINDS.has(v.kind)) continue;
     place[gr] = { want: v.want, kind: v.kind };
   }
   return { fill, place };
 }
+
+/**
+ * A group's wish, or null. Own keys only: a group may be called anything,
+ * and `place["constructor"]` is Object's constructor — a "wish" that put
+ * that group first in line (found 12.12).
+ */
+export const wishOf = (prefs, group) =>
+  (prefs?.place && Object.hasOwn(prefs.place, group) ? prefs.place[group] : null);
 
 /** Is this pair allowed? */
 export function canFill(prefs, a, b) {
@@ -67,7 +76,7 @@ export function toggleFill(prefs, a, b) {
 export function setPlace(prefs, group, wish) {
   const n = normalizeGroupPrefs(prefs);
   const place = { ...n.place };
-  delete place[name(group)];
+  if (Object.hasOwn(place, name(group))) delete place[name(group)];
   if (wish) place[name(group)] = wish;
   return normalizeGroupPrefs({ ...n, place });
 }

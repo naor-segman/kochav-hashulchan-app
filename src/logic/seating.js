@@ -1,5 +1,5 @@
 // V1 seating algorithm and violation engine — copied verbatim from legacy/v1-seating-app.jsx
-import { normalizeGroupPrefs } from "../utils/groupPrefs.js";
+import { normalizeGroupPrefs, wishOf } from "../utils/groupPrefs.js";
 
 function buildClusters(guests, constraints) {
   const parent = {};
@@ -504,7 +504,7 @@ function seatByGroups(ctx) {
     if (!key) continue;
     if (!units.has(key)) {
       const sample = guestMap[c.find(id => unitOfId(id) === key)];
-      units.set(key, { key, group: unitGroup(key), side: sample?.side, pending: [], wish: gp.place[unitGroup(key)] || null });
+      units.set(key, { key, group: unitGroup(key), side: sample?.side, pending: [], wish: wishOf(gp, unitGroup(key)) });
     }
     units.get(key).pending.push(c);
   }

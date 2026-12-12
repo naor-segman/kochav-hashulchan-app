@@ -238,6 +238,21 @@ describe("near / far from a fixture", () => {
   });
 });
 
+describe("a group may be called anything", () => {
+  // `place["constructor"]` is Object's constructor: read as a wish, it put
+  // the group first in line and changed everyone's tables (12.12).
+  it("'constructor' or 'toString' is a group like any other", () => {
+    const tables = row(3, 10);
+    for (const odd of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      const guests = [...many("c", 5, odd), ...many("a", 8, "צבא")];
+      const plain = [...many("c", 5, "קבוצה"), ...many("a", 8, "צבא")];
+      const s = autoAssign(guests, tables, [], {}, null, [], {});
+      const p = autoAssign(plain, tables, [], {}, null, [], {});
+      expect(s, odd).toEqual(p);
+    }
+  });
+});
+
 /* ── Fuzz: every rule at once, against the plan the engine made before 160 ──
  * A fuzz once cleared this engine on capacity and locks while a broken
  * "together" went straight through, because nothing checked it. This one

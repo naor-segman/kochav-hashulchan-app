@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
 import InfoTip from "../ui/InfoTip.jsx";
 import {
-  normalizeGroupPrefs, toggleFill, setPlace, canFill, placeOptions, placeText, GROUP_PREFS_HELP,
+  normalizeGroupPrefs, toggleFill, setPlace, canFill, placeOptions, placeText, wishOf, GROUP_PREFS_HELP,
 } from "../../utils/groupPrefs.js";
 import base from "../../styles/screenBase.module.css";
 import sheet from "./TableSheet.module.css";
@@ -44,7 +44,7 @@ export default function GroupPrefs({ ev, patchEvent }) {
       <ul className={styles.chips}>
         {groups.map(({ name, seats }) => {
           const partners = partnersOf(name);
-          const wish = placeText(prefs.place[name]);
+          const wish = placeText(wishOf(prefs, name));
           return (
             <li key={name}>
               <button type="button" className={[styles.group, partners.length || wish ? styles.groupSet : ""].filter(Boolean).join(" ")}
@@ -80,7 +80,7 @@ function GroupSheet({ group, groups, prefs, options, onFill, onPlace, onClose })
     if (d && !d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
   }, []);
   const others = groups.filter(g => g.name !== group.name);
-  const wish = prefs.place[group.name] || null;
+  const wish = wishOf(prefs, group.name);
   const usable = !options.reason;
   const same = (w) => !!wish && !!w && wish.want === w.want && wish.kind === w.kind;
   const chip = (on) => [styles.chip, on ? styles.on : ""].filter(Boolean).join(" ");
