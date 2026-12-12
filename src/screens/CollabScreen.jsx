@@ -161,6 +161,11 @@ export default function CollabScreen() {
   // type into. On a phone it landed below the fold with focus left on the
   // button: nothing visibly happened, so relatives tapped again and again.
   const newRowId = useRef(null);
+  const loadIds = useRef(null);         // the table's rows at load, for the first resend
+  // Rows whose held edit was dropped because another relative deleted the row
+  // while it waited — said, with what was typed, instead of re-creating it.
+  const [deletedElsewhere, setDeletedElsewhere] = useState([]);
+  const goneIds = useRef(new Set());
   useEffect(() => { rowsRef.current = rows; failedRef.current = failed; meRef.current = me; });
 
   // Merge a freshly-polled full list into local state without clobbering rows
@@ -214,6 +219,7 @@ export default function CollabScreen() {
   useEffect(() => {
     let cancelled = false;
     let poll = null;
+    let check = null;           // one look at the table; true when it answered
     (async () => {
       let data, list;
       try {
@@ -258,15 +264,16 @@ export default function CollabScreen() {
         seenRows.current = new Set([...(savedFold?.seen || []), ...merged.map(r => r.id)]);
         if (restored.size) {
           setFailed(restored);
+          loadIds.current = new Set(list.map(r => r.id));
           setRetryNudge(n => n + 1);               // sent once this render has landed
         }
         // Poll for others' changes (anon has no direct table read for security,
         // so Realtime isn't available — the token RPC is the safe channel).
         if (data.cloudId) {
-          poll = setInterval(async () => {
+          check = async () => {
             try {
               const fresh = await fetchCollabGuests(token);
-              if (cancelled || !Array.isArray(fresh)) return;
+              if (cancelled || !Array.isArray(fresh)) return true;
               // A closed or changed link answers with an empty list, not an
               // error — and merged, it emptied the table in front of the family,
               // who were then told to check their connection when they added a
@@ -274,15 +281,18 @@ export default function CollabScreen() {
               // is checked against the link itself.
               if (fresh.length === 0 && serverIds.current.size > 0) {
                 const still = await fetchCollabEvent(token);
-                if (cancelled) return;
-                if (!still) { clearInterval(poll); setState("notfound"); return; }
+                if (cancelled) return true;
+                if (!still) { clearInterval(poll); setState("notfound"); return true; }
               }
               mergePolled(fresh);
               // The table answered, so the line is back: anything still
-              // waiting goes again (192 G-02).
-              retryRef.current();
-            } catch { /* a failed poll changes nothing; the next one retries */ }
-          }, 3000);
+              // waiting goes again (192 G-02) — checked against THIS answer,
+              // so a row another relative deleted meanwhile is not re-created.
+              retryRef.current(new Set(fresh.map(r => r.id)));
+              return true;
+            } catch { return false; /* a failed poll changes nothing; the next one retries */ }
+          };
+          poll = setInterval(check, 3000);
         }
       } else if (import.meta.env.DEV) {             // dev only (106)
         setEv(MOCK); setState("ready");
@@ -291,7 +301,13 @@ export default function CollabScreen() {
       }
     })();
     const pending = timers.current;
-    const onOnline = () => retryRef.current();
+    // Back online: look at the table at once rather than at the next poll.
+    // If it does not answer yet, only rows it never had are sent; a row it
+    // had waits for an answer that says it is still there.
+    const onOnline = async () => {
+      if (check && await check()) return;
+      if (!cancelled) retryRef.current(null);
+    };
     window.addEventListener("online", onOnline);
     return () => {
       cancelled = true; if (poll) clearInterval(poll); pending.forEach(clearTimeout);
@@ -357,17 +373,40 @@ export default function CollabScreen() {
   // Every held row the reason allows, sent again: on 'online', after each
   // poll the table answered, and once on load for typing restored from the
   // device. A row with a newer edit already on its way is left to it.
-  const retryFailed = () => {
+  //
+  // `tableIds` is what the table holds right now (null: not known — it did
+  // not answer). A row the table HAD and no longer has was deleted by another
+  // relative while this edit waited; sending it re-created the guest, and it
+  // came back into the hosts' list (192 round 2). It is dropped and said
+  // instead. With no answer, such a row waits for one.
+  const retryFailed = (tableIds) => {
     const now = Date.now();
+    const gone = [];
     for (const [id, f] of failedRef.current) {
-      if (f.retryAt === null || now < f.retryAt || timers.current.has(id)) continue;
+      if (goneIds.current.has(id)) continue;     // already dropped; the state has not caught up
       const row = rowsRef.current.find(r => r.id === id);
+      if (serverIds.current.has(id)) {
+        if (!tableIds) continue;
+        if (!tableIds.has(id)) { if (row) gone.push(row); continue; }
+      }
+      if (f.retryAt === null || now < f.retryAt || timers.current.has(id)) continue;
       if (row) scheduleWrite(row);
     }
+    if (!gone.length) return;
+    const ids = new Set(gone.map(r => r.id));
+    for (const id of ids) {
+      goneIds.current.add(id);
+      if (timers.current.has(id)) { clearTimeout(timers.current.get(id)); timers.current.delete(id); }
+      editing.current.delete(id);
+      forgetRow(id);
+    }
+    setRows(prev => prev.filter(r => !ids.has(r.id)));
+    setFailed(prev => { const n = new Map(prev); ids.forEach(id => n.delete(id)); return n; });
+    setDeletedElsewhere(prev => [...prev, ...gone.filter(r => (r.name || "").trim())]);
   };
   useEffect(() => { retryRef.current = retryFailed; });
   // After the refs above are current — effects run in the order declared.
-  useEffect(() => { if (retryNudge) retryRef.current(); }, [retryNudge]);
+  useEffect(() => { if (retryNudge) retryRef.current(loadIds.current); }, [retryNudge]);
   useEffect(() => {
     if (!newRowId.current) return;
     const input = document.getElementById(`collab-name-${newRowId.current}`);
@@ -672,6 +711,21 @@ export default function CollabScreen() {
           <p className={styles.saveWarn} role="alert">
             המחיקה של {deleteFailed} לא נשמרה — בדקו חיבור ונסו שוב.
           </p>
+        )}
+        {deletedElsewhere.length > 0 && (
+          <div className={styles.saveWarn} role="status">
+            <p className={styles.goneText}>
+              {deletedElsewhere.length === 1 ? "שורה נמחקה" : "שורות נמחקו"} מהטבלה על ידי מישהו אחר בזמן שהשינוי שלכם חיכה לחיבור, ולכן הוא לא נשלח:
+            </p>
+            <ul className={styles.goneList}>
+              {deletedElsewhere.map(r => (
+                <li key={r.id}>
+                  {r.name.trim()}{(r.phone || "").trim() && <> · <bdi dir="ltr">{r.phone.trim()}</bdi></>}
+                </li>
+              ))}
+            </ul>
+            <button type="button" className={styles.goneOk} onClick={() => setDeletedElsewhere([])}>הבנתי</button>
+          </div>
         )}
         <div className={styles.rowsList}>
           {rows.map(r => {

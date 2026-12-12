@@ -234,6 +234,11 @@
   padding: 6px 12px;
   border-radius: 0;
 }
+/* Held edits dropped because another relative deleted the row meanwhile —
+   what was typed is listed, in the warning's own colour on its own ground. */
+.goneText { margin: 0; }
+.goneList { margin: 4px 0 0; padding-inline-start: 18px; font-weight: 400; line-height: 1.7; }
+.goneOk { composes: linkBtn; color: inherit; }
 
 /* On a narrow phone three native selects on one line leave each of them about
    eleven characters wide, which is where "קבוצה" gets truncated to "קבו…". */

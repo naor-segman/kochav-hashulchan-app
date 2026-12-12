@@ -69,18 +69,55 @@ describe("a save that failed (192 G-02)", () => {
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
-  it("the browser's 'online' sends it again even while the poll is still failing", async () => {
+  it("the browser's 'online' looks at the table at once and sends it again, without waiting for the next poll", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
     upsertMode = "offline"; listFails = true;
     fireEvent.change(phoneOf(), { target: { value: "0522222222" } });
     await tick(700);
-    upsertMode = "ok";
+    upsertMode = "ok"; listFails = false;
     const before = upsert.mock.calls.length;
     act(() => { window.dispatchEvent(new Event("online")); });
-    await tick(700);
+    await tick(700);                                    // well before the 3s poll
     expect(upsert.mock.calls.length).toBe(before + 1);
     expect(server.get("r1").phone).toBe("0522222222");
+  });
+
+  it("'online' with the table still silent sends a row it never had, and holds one it had until it answers", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "offline"; listFails = true;
+    fireEvent.change(phoneOf(), { target: { value: "0524444444" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ הוסיפו שורה" }));
+    fireEvent.change(screen.getAllByLabelText("שם מלא")[0], { target: { value: "רינה" } });
+    await tick(700);
+    upsertMode = "ok";
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await tick(700);
+    expect(upsert.mock.calls.slice(-1)[0][1].name).toBe("רינה");
+    expect(server.get("r1").phone).toBe("0501234500");  // not yet: the table has not said r1 is still there
+    listFails = false;
+    await tick(3100);
+    expect(server.get("r1").phone).toBe("0524444444");
+  });
+
+  it("a row another relative deleted while the edit waited is not re-created when the line returns, and the person is told", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "offline"; listFails = true;
+    fireEvent.change(phoneOf(), { target: { value: "0525555555" } });
+    await tick(700);
+    server.delete("r1");                                // someone else deletes it
+    upsertMode = "ok"; listFails = false;
+    const before = upsert.mock.calls.length;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await tick(3100 + 700);
+    expect(upsert.mock.calls.length).toBe(before);
+    expect(server.has("r1")).toBe(false);
+    expect(screen.queryByDisplayValue("0525555555")).toBeNull();
+    expect(screen.getByText(/נמחקה מהטבלה על ידי מישהו אחר/)).toBeTruthy();
+    expect(screen.getAllByText(/משפחת כהן/).map(e => e.textContent)).toEqual(["משפחת כהן · 0525555555"]);
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 
   it("survives a reload: the field shows the typing and it is sent", async () => {
