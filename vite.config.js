@@ -155,7 +155,14 @@ export default defineConfig({
         theme_color: '#14161A',
         background_color: '#FFFFFF',
         display: 'standalone',
-        start_url: '/',
+        // The installed app opens on the host's events, not on the marketing
+        // page (192 PWA-04): a host working without an account met "מתכננים
+        // אירוע?" and "התחילו חינם" on every launch, with nothing saying
+        // "האירועים שלי". /app is the event list, or the start form when there
+        // are none. `id` keeps the identity existing installs were given by
+        // the old start_url, so they update instead of becoming a second app.
+        id: '/',
+        start_url: '/app',
         lang: 'he',
         dir: 'rtl',
         icons: [
@@ -190,10 +197,17 @@ export default defineConfig({
         // Facebook — and no page of the app ever displays it, yet the png glob
         // put it in every install. jsQR stays: the door screen scans offline.
         //
-        // fonts/*.woff2: the serif was TTF until audit 3.10 (H7) and so never
-        // matched the woff2 glob; as WOFF2 it would have slipped into the
-        // precache. It stays runtime-cached below, as it always was.
-        globIgnores: ['**/AdminApp-*.{js,css}', '**/xlsx-*.js', '**/og-image.png', 'fonts/*.woff2'],
+        // fonts/frl-*.woff2: the serif was TTF until audit 3.10 (H7) and so
+        // never matched the woff2 glob; as WOFF2 it would have slipped into
+        // the precache. It is the landing page's display face and stays
+        // runtime-cached below, as it always was.
+        //
+        // The UI face (Open Sans, os-*.woff2, 8 files, ~105 KB) IS precached
+        // (192 PWA-10). Runtime caching never caught it: four of the files are
+        // preloaded by index.html, i.e. fetched before the service worker
+        // controls the page, so after the first visit every one of them failed
+        // offline and the installed app fell back to another font.
+        globIgnores: ['**/AdminApp-*.{js,css}', '**/xlsx-*.js', '**/og-image.png', 'fonts/frl-*.woff2'],
         // The self-hosted serif and the hero are what the landing page IS. They
         // are not matched by the glob (ignored above, or mp4/jpg), so the
         // installed app fell back to a system font and a blank hero offline.

@@ -102,10 +102,25 @@ describe("vite.config.js: precache (סב58)", () => {
      It was always runtime-cached (the `fonts` rule below); measured on a
      build, dropping this ignore puts all three files into sw.js. */
   it("the self-hosted serif stays out of the precache, and the runtime rule still serves it", () => {
-    expect(ignores).toContain("'fonts/*.woff2'");
+    expect(ignores).toContain("'fonts/frl-*.woff2'");
     const media = vite.match(/urlPattern:\s*\/(\\\/\(fonts\|hero\)[^\n]*?)\/i,/)?.[1];
     expect(media, "the fonts|hero runtime rule").toBeTruthy();
     const pattern = new RegExp(media, "i");
     expect(pattern.test("https://plan.example/fonts/frl-700.woff2")).toBe(true);
+  });
+
+  /* 192 PWA-10: the UI face is preloaded by index.html — fetched before the
+     worker controls the page — so the runtime rule never cached it, and the
+     installed app lost its font offline. It is precached now. */
+  it("the UI face (Open Sans, os-*) is not ignored — it is precached", () => {
+    expect(ignores).not.toContain("'fonts/*.woff2'");
+    expect(ignores).not.toMatch(/fonts\/(os|\*)/);
+  });
+});
+
+describe("vite.config.js: the installed app opens on the events (192 PWA-04)", () => {
+  it("start_url is /app, and the id keeps existing installs one app", () => {
+    expect(vite).toMatch(/start_url:\s*'\/app'/);
+    expect(vite).toMatch(/\bid:\s*'\/'/);
   });
 });
