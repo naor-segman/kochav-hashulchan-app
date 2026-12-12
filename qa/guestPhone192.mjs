@@ -286,6 +286,16 @@ try {
       ok(q.side && !q.picker && q.sideBottom <= q.vh, `${dev}: side and group are asked first, on screen`, JSON.stringify(q));
       const sideBox = await tapBox(p, '[aria-label="מאיזה צד אתם"] button');
       ok(sideBox && sideBox.h >= 44 && sideBox.w >= 44, `${dev}: a side is a 44px target`, JSON.stringify(sideBox));
+      // 192 r3 verifier: "ביטול" was 42px across and dropped focus to <body>.
+      const cancelSel = '[aria-labelledby="collab-who-q"] > button';
+      const cancelBox = await tapBox(p, cancelSel);
+      ok(cancelBox && cancelBox.h >= 44 && cancelBox.w >= 44, `${dev}: "ביטול" under the question is a 44px target`, JSON.stringify(cancelBox));
+      await p.locator(cancelSel).click();
+      await p.waitForTimeout(150);
+      const back = await p.evaluate(() => document.activeElement?.textContent.trim());
+      ok(back === 'מאנשי הקשר בטלפון', `${dev}: "ביטול" gives focus back to the contacts button`, back);
+      await p.getByRole('button', { name: 'מאנשי הקשר בטלפון' }).click();
+      await p.waitForTimeout(150);
       await p.locator('[aria-label="מאיזה צד אתם"] button').first().click();
       await p.locator('select[aria-label="הקבוצה של מי שתבחרו"]').selectOption({ index: 1 });
       await p.waitForTimeout(200);
@@ -304,10 +314,22 @@ try {
       });
       // d3d46d7 (before G-15) measured 212px at 320x568.
       ok(f.line && !f.disabled && f.footerH <= 212 && f.footerH / f.vh <= 0.4, `${dev}: the picker's footer is one line of side/group and the add button, at most 40% of the screen`, JSON.stringify(f));
+      const changeBox = await tapBox(p, '[data-who-change]');
+      ok(changeBox && changeBox.h >= 44 && changeBox.w >= 44, `${dev}: "שינוי" is a 44px target`, JSON.stringify(changeBox));
       await p.getByRole('button', { name: 'שינוי' }).click();
       await p.waitForTimeout(150);
       const ch = await p.evaluate(() => { const side = document.querySelector('[aria-label="מאיזה צד אתם"]'); const add = [...document.querySelectorAll('button')].find(x => x.textContent.includes('הוסיפו לטבלה')); return { inFooter: !!side && add.parentElement.contains(side) }; });
       ok(ch.inFooter, `${dev}: "שינוי" opens the choice in the footer, beside the button`, JSON.stringify(ch));
+      // The other side, from the footer: focus stays in the footer, on its
+      // "שינוי" — it used to jump to "להתחיל מחדש", off screen above it.
+      await p.locator('[aria-label="מאיזה צד אתם"] button[aria-pressed="false"]').click();
+      await p.waitForTimeout(150);
+      const fa = await p.evaluate(() => {
+        const a = document.activeElement; const r = a.getBoundingClientRect();
+        const add = [...document.querySelectorAll('button')].find(x => x.textContent.includes('הוסיפו לטבלה'));
+        return { text: a.textContent.trim(), inFooter: add.parentElement.contains(a), onScreen: r.top >= 0 && r.bottom <= innerHeight };
+      });
+      ok(fa.text === 'שינוי' && fa.inFooter && fa.onScreen, `${dev}: a side changed in the footer keeps focus there, on "שינוי"`, JSON.stringify(fa));
       ok(await noSideways(p), `${dev}: no sideways scroll`);
       await ctx.close();
     }

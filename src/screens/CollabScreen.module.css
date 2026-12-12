@@ -118,8 +118,10 @@
 .linkBtn:hover:not(:disabled) { color: var(--text); }
 .linkBtn:disabled { opacity: .5; cursor: default; }
 .linkBtn:focus-visible { outline: 2px solid var(--cta); outline-offset: 3px; }
-/* "ביטול" under the side/group question (192 r3). */
-.whoCancel { composes: linkBtn; justify-self: start; }
+/* "ביטול" under the side/group question, and "שינוי" in the picker's footer
+   (192 r3): short words, so the 44px is held across as well as down. */
+.whoCancel { composes: linkBtn; justify-self: start; justify-content: center; min-inline-size: 44px; padding-inline: 8px; }
+.whoChange { composes: linkBtn; justify-content: center; min-inline-size: 44px; padding-inline: 8px; }
 .ok   { color: var(--green); font-weight: 700; }
 .warn { color: var(--warn);  font-weight: 700; }
 

@@ -124,6 +124,37 @@ describe("shared table — from the phone's contacts (152b)", () => {
     expect(add.disabled).toBe(false);
   });
 
+  // 192 r3 verifier: focus followed the pressed control into nowhere — a
+  // footer change landed on the picker's "להתחיל מחדש" off screen, and
+  // "ביטול" / "סגירה" dropped to <body>.
+  it("changing side in the footer keeps focus in the footer, on 'שינוי'", async () => {
+    const { container } = open();
+    await openContacts();
+    await chooseWho();
+    await pickTwo(container);
+    fireEvent.click(screen.getByRole("button", { name: "שינוי" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "צד יוסי" }));
+    fireEvent.click(screen.getByRole("button", { name: "צד דנה" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "שינוי" }));
+  });
+
+  it("'ביטול' on the question and 'סגירה' in the picker give focus back to the contacts button", async () => {
+    const { container } = open();
+    await openContacts();
+    fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+    expect(document.activeElement).toBe(btn(/מאנשי הקשר בטלפון/));
+    fireEvent.click(btn(/מאנשי הקשר בטלפון/));
+    await chooseWho();
+    fireEvent.click(btn(/^ביטול$/));                    // the picker's own, before a file
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(document.activeElement).toBe(btn(/מאנשי הקשר בטלפון/));
+    fireEvent.click(btn(/מאנשי הקשר בטלפון/));
+    await pickTwo(container);
+    fireEvent.click(btn(/^סגירה$/));
+    expect(screen.queryByText("3 אנשי קשר")).toBeNull();
+    expect(document.activeElement).toBe(btn(/מאנשי הקשר בטלפון/));
+  });
+
   it("a side remembered from an earlier visit is kept; only the group is asked", async () => {
     localStorage.setItem("collab_side:tok12345", "bride");
     const { container } = open();

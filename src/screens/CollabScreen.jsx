@@ -210,7 +210,14 @@ export default function CollabScreen() {
   const [myGroup, setMyGroup] = useState("");
   const [whoOpen, setWhoOpen] = useState(false);   // "change" pressed on the side/group line
   const contactsRef = useRef(null);
-  const focusContacts = useRef(false);   // the side/group step just closed
+  const contactsToggle = useRef(null);
+  // Where focus goes once the contacts panel has re-rendered (192 r3): the
+  // control that was pressed is gone, and without this it fell to <body>.
+  //   "contacts" — the side/group question answered: into the picker
+  //   "who"      — "שינוי" pressed: the chosen side, in the footer
+  //   "change"   — side/group changed in the footer: back to its "שינוי"
+  //   "toggle"   — the panel closed: back to "מאנשי הקשר בטלפון"
+  const focusNext = useRef(null);
   const dropped = useRef(new Set());    // rows deleted while a contacts batch is still writing
   const { confirm, dialog } = useConfirm();
   const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
@@ -510,9 +517,16 @@ export default function CollabScreen() {
   // After the refs above are current — effects run in the order declared.
   useEffect(() => { if (retryNudge) retryRef.current(loadIds.current); }, [retryNudge]);
   useEffect(() => {
-    if (!focusContacts.current || !contactsRef.current) return;
-    focusContacts.current = false;
-    contactsRef.current.querySelector("button:not([disabled]), input:not([type=hidden]), select")?.focus({ preventScroll: true });
+    const want = focusNext.current;
+    if (!want) return;
+    focusNext.current = null;
+    if (want === "toggle") { contactsToggle.current?.focus(); return; }
+    const box = contactsRef.current;
+    if (!box) return;
+    const el = want === "change" ? box.querySelector("[data-who-change]")
+      : want === "who" ? (box.querySelector('[data-who-side][aria-pressed="true"]') || box.querySelector("[data-who-side]"))
+      : box.querySelector("button:not([disabled]), input:not([type=hidden]), select");
+    el?.focus({ preventScroll: true });
   });
   useEffect(() => {
     if (!newRowId.current) return;
@@ -672,8 +686,12 @@ export default function CollabScreen() {
 
   const chooseSide = (s) => { setMySide(s); try { localStorage.setItem("collab_side:" + token, s); } catch { /* ignore */ } };
   // Both answered: the choice closes, and the control that was pressed goes
-  // with it — focus moves into the contacts rather than falling to <body>.
-  const whoDone = () => { setWhoOpen(false); focusContacts.current = true; };
+  // with it. Asked before the contacts, focus moves into them; changed from
+  // the footer, it goes back to that footer's "שינוי" — not to the picker's
+  // first button ("להתחיל מחדש"), off screen above it.
+  const whoDone = () => { focusNext.current = whoOpen ? "change" : "contacts"; setWhoOpen(false); };
+  const openWho = () => { focusNext.current = "who"; setWhoOpen(true); };
+  const closeContacts = () => { focusNext.current = "toggle"; setContactsOpen(false); };
 
   // Contacts picked on this phone → rows of the shared table. Written one
   // after another, not 200 requests at once. A row the person edits or deletes
@@ -741,7 +759,7 @@ export default function CollabScreen() {
     <div className={styles.whoRow}>
       <div className={styles.sidePick} role="group" aria-label="מאיזה צד אתם">
         {["bride", "groom"].map(s => (
-          <button key={s} type="button" aria-pressed={mySide === s}
+          <button key={s} type="button" aria-pressed={mySide === s} data-who-side
             className={[styles.sideBtn, mySide === s ? styles.sideOn : ""].filter(Boolean).join(" ")}
             onClick={() => { chooseSide(s); if (myGroup) whoDone(); }}>{sides[s]}</button>
         ))}
@@ -781,7 +799,7 @@ export default function CollabScreen() {
 
           <div className={styles.toolbar}>
             <button className={styles.btn} onClick={addRow}>+ הוסיפו שורה</button>
-            <button className={styles.btnGhost} onClick={() => setContactsOpen(o => !o)} aria-expanded={contactsOpen}>
+            <button ref={contactsToggle} className={styles.btnGhost} onClick={() => setContactsOpen(o => !o)} aria-expanded={contactsOpen}>
               <Icon name="phone" /> מאנשי הקשר בטלפון
             </button>
           </div>
@@ -799,21 +817,21 @@ export default function CollabScreen() {
                   <span id="collab-who-q" className={styles.whoLabel}>קודם, מאיזה צד אתם ולאיזו קבוצה?</span>
                   <span className={styles.whoHint}>כל מי שתבחרו מאנשי הקשר יתווסף לשם. אפשר לשנות אחר כך.</span>
                   {whoPicker}
-                  <button type="button" className={styles.whoCancel} onClick={() => setContactsOpen(false)}>ביטול</button>
+                  <button type="button" className={styles.whoCancel} onClick={closeContacts}>ביטול</button>
                 </div>
               ) : (
                 <ContactsPicker
                   draftKey={collabDraftKey(token)}
                   existingGuests={rows.map(r => ({ name: (r.name || "").trim(), phone: r.phone }))}
                   continueLabel="הוסיפו לטבלה"
-                  onCancel={() => setContactsOpen(false)}
+                  onCancel={closeContacts}
                   onPicked={addFromContacts}
                   // One line, with a way to change it (G-15); "שינוי" opens
                   // the choice in place, by the person's own hand.
                   footerExtra={!whoOpen ? (
                     <div className={styles.whoLine}>
                       <span>יתווספו ל{sides[mySide]} · {myGroup}</span>
-                      <button type="button" className={styles.linkBtn} onClick={() => setWhoOpen(true)}>שינוי</button>
+                      <button type="button" className={styles.whoChange} data-who-change onClick={openWho}>שינוי</button>
                     </div>
                   ) : (
                     <div className={styles.contactsWho}>
