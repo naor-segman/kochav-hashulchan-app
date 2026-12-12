@@ -301,10 +301,13 @@ export default function AnnouncementScreen({ kind, localEvent }) {
  * not scroll; WhatsApp's in-app browser follows its platform's webview. So the
  * PDF is drawn inline only where the pointer is a mouse — a desktop — and
  * EVERY browser gets the "פתחו את ההזמנה" button, which opens the file in the
- * phone's own viewer (full screen on iPhone, the PDF app on Android). */
+ * phone's own viewer (full screen on iPhone, the PDF app on Android).
+ * And only on a wide screen: the host's live preview is a phone-sized frame
+ * on a desktop, and it has to show what a phone shows. */
+const PDF_INLINE_QUERY = "(pointer: fine) and (min-width: 700px)";
 function canEmbedPdf() {
   if (typeof navigator === "undefined" || navigator.pdfViewerEnabled !== true) return false;
-  try { return window.matchMedia("(pointer: fine)").matches; } catch { return false; }
+  try { return window.matchMedia(PDF_INLINE_QUERY).matches; } catch { return false; }
 }
 
 /** The host's own invitation, and nothing else (151). */

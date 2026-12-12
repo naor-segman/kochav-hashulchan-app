@@ -22,7 +22,7 @@ afterEach(() => {
 });
 function browser({ pdfViewer, fine }) {
   Object.defineProperty(Navigator.prototype, "pdfViewerEnabled", { configurable: true, get: () => pdfViewer });
-  window.matchMedia = (q) => ({ matches: q === "(pointer: fine)" ? fine : false, media: q, addEventListener() {}, removeEventListener() {} });
+  window.matchMedia = (q) => ({ matches: q === "(pointer: fine) and (min-width: 700px)" ? fine : false, media: q, addEventListener() {}, removeEventListener() {} });
 }
 
 function page(kind, ann) {
