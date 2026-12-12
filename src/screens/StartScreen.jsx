@@ -56,9 +56,22 @@ const DEMO_TABLES = [
   { shape: "round", capacity: 8,  taken: 0  },
 ];
 
+/* The type a link asked for — /start?type=אירוע עסקי from the home page's
+   "אז מה אתם חוגגים?" cards (192 MP-07), which all opened the wedding form.
+   Only a stored EVENT_TYPES value (Hebrew — bug class 1); anything else is
+   the default. */
+function typeFromLink() {
+  try {
+    const t = new URLSearchParams(window.location.search).get("type");
+    return t && EVENT_TYPES.includes(t) ? t : "חתונה";
+  } catch {
+    return "חתונה";
+  }
+}
+
 export default function StartScreen({ onStart, hasEvents = false, onCancel, signedIn = false }) {
   const { mainTemplates } = useTemplates();
-  const [type,  setType]  = useState("חתונה");
+  const [type,  setType]  = useState(typeFromLink);
   const [nameA, setNameA] = useState("");
   const [nameB, setNameB] = useState("");
   const [date,  setDate]  = useState("");

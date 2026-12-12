@@ -40,6 +40,9 @@ const FALSE = [
   // the door "מדפיס … מפת הושבה לאולם" (audit 3.10, C22). What prints is the
   // seating LIST — full, or the compact one for the venue staff.
   [/מפת הושבה (לאולם|להדפסה)|מדפיס[^"\n]{0,40}מפת הושבה/, "a printed seating map"],
+  // "מפת אולם אמיתית: רואים מי יושב איפה, ומדפיסים לאולם" read as printing
+  // the map, and slipped past both rules above (192 MP-11).
+  [/מפת אולם[^"\n]{0,40}(ומדפיסים|מדפיסים|להדפיס)/, "the hall map, printed"],
   // Event-site photos are purged 30 days after the event.
   [/ההושבה והתמונות/, "photos stay with you after the event"],
   // There are three xlsx exports, not "everything".

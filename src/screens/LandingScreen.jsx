@@ -54,7 +54,9 @@ const FEELINGS = [
       "לחיצה אחת — וכל האולם מסודר, גם במאות אורחים",
       "מי שחייבים יחד יושבים יחד. מי שאסור — רחוק",
       "ביטול ברגע האחרון? לוחצים שוב, והכל מסתדר מחדש",
-      "מפת אולם אמיתית: רואים מי יושב איפה, ומדפיסים לאולם",
+      // Not "…ומדפיסים לאולם" after the map (192 MP-11): the map has no print
+      // view; what prints is the seating list.
+      "מפת אולם אמיתית: רואים מי יושב איפה — ואת סידור ההושבה מדפיסים לאולם",
     ],
     visual: "laptop",
   },
@@ -63,9 +65,15 @@ const FEELINGS = [
     title: "יודעים מי מגיע, בלי לרדוף אחרי אף אחד",
     // Owner, 12.10: show how RSVPs really work — the decided two-way WhatsApp
     // (WORKPLAN 29): the guest answers with a button inside WhatsApp. It is
-    // sold in the packages (pricing.js); the free tier is the link, said here.
-    body: "ההזמנה מגיעה לאורחים בוואטסאפ, והם עונים בלחיצה על כפתור — בלי לצאת מהוואטסאפ, בלי הרשמה ובלי אפליקציה. התשובה נכנסת לרשימה שלכם לבד: מי מגיע וכמה.",
-    points: ["מי אישר, מי סירב ומי עוד שותק — במבט אחד", "למי שלא ענה — סבב נוסף, לבד", "בחינם: קישור לאישור הגעה, שאתם שולחים מהוואטסאפ שלכם"],
+    // sold in the packages (pricing.js) and not built yet, so it says
+    // "בחבילות" — the body was the button, unqualified, and a free host
+    // expected it (192 MP-04). The body is what the link does today.
+    body: "האורחים מקבלים בוואטסאפ קישור לאישור הגעה ועונים בלחיצה — בלי הרשמה ובלי אפליקציה. התשובה נכנסת לרשימה שלכם לבד: מי מגיע וכמה.",
+    points: [
+      "מי אישר, מי סירב ומי עוד שותק — במבט אחד",
+      "בחינם: קישור לאישור הגעה, שאתם שולחים מהוואטסאפ שלכם",
+      "בחבילות: עונים בכפתור בתוך הוואטסאפ, ולמי שלא ענה — סבב נוסף, לבד",
+    ],
     // The sample invitation's door, moved here from the hero (owner, 8.12).
     link: { to: "/sample-invitation", label: "צפו בהזמנה לדוגמה ←" },
     visual: "chat",
@@ -105,11 +113,11 @@ const STEPS = [
    זה חיבר אותי לאירוע שלי". His photos; `pos` keeps the faces in the crop.
    Birthday left the home page by his choice (6.10) — the type stays in the app. */
 const CELEBRATIONS = [
-  { k: "wedding",  t: "חתונה",        d: "התארסתם? מזל טוב. מכאן לוקחים את הרשימה, האישורים והשולחנות.", img: "/celebrate/wedding.jpg", pos: "50% 22%" },
-  { k: "mitzvah",  t: "בר ובת מצווה", d: "חברים מהכיתה, דודים מכל הארץ — כולם במקום הנכון.", img: "/celebrate/mitzvah.jpg", pos: "50% 25%" },
-  { k: "brit",     t: "ברית ובריתה",  d: "הכל קורה בתוך שבוע. מקימים אירוע בכמה דקות.", img: "/celebrate/brit.jpg", pos: "50% 50%" },
-  { k: "henna",    t: "חינה",         d: "רשימה משותפת לשתי המשפחות, ואישורים בוואטסאפ.", img: "/celebrate/henna.jpg", pos: "50% 30%" },
-  { k: "business", t: "אירוע עסקי",   d: "מאה עובדים או אלף — רשימה, אישורים וכניסה מסודרת.", img: "/celebrate/business.jpg", pos: "50% 60%" },
+  { k: "wedding",  type: "חתונה",       t: "חתונה",        d: "התארסתם? מזל טוב. מכאן לוקחים את הרשימה, האישורים והשולחנות.", img: "/celebrate/wedding.jpg", pos: "50% 22%" },
+  { k: "mitzvah",  type: "בר מצווה",    t: "בר ובת מצווה", d: "חברים מהכיתה, דודים מכל הארץ — כולם במקום הנכון.", img: "/celebrate/mitzvah.jpg", pos: "50% 25%" },
+  { k: "brit",     type: "ברית",        t: "ברית ובריתה",  d: "הכל קורה בתוך שבוע. מקימים אירוע בכמה דקות.", img: "/celebrate/brit.jpg", pos: "50% 50%" },
+  { k: "henna",    type: "חינה",        t: "חינה",         d: "רשימה משותפת לשתי המשפחות, ואישורים בוואטסאפ.", img: "/celebrate/henna.jpg", pos: "50% 30%" },
+  { k: "business", type: "אירוע עסקי",  t: "אירוע עסקי",   d: "מאה עובדים או אלף — רשימה, אישורים וכניסה מסודרת.", img: "/celebrate/business.jpg", pos: "50% 60%" },
 ];
 
 const quoteHref = () => `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent("היי, אשמח להצעת מחיר לשירות באירוע")}`;
@@ -268,7 +276,11 @@ export default function LandingScreen({ user = null }) {
             </div>
             <div className={styles.celebrateGrid}>
               {CELEBRATIONS.map(c => (
-                <Link key={c.t} to="/app" className={styles.celebrateCard}>
+                /* Into the start form with this type already chosen (192
+                   MP-07): every card opened the generic wedding form ("מי הזוג
+                   המאושר?"), the business one included. The type is the
+                   Hebrew string an event stores (bug class 1). */
+                <Link key={c.t} to={`/start?type=${encodeURIComponent(c.type)}`} className={styles.celebrateCard}>
                   {/* The card's words name it; the photo is the feeling, not information. */}
                   <span className={styles.celebratePhoto} aria-hidden="true">
                     <img src={c.img} alt="" loading="lazy" style={{ objectPosition: c.pos }} />
