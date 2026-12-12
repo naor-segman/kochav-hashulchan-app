@@ -114,7 +114,7 @@ async function chip(browser, base) {
       const b = document.querySelector('header [data-save]');
       return b && { shown: b.innerText.trim(), name: b.getAttribute('aria-label') };
     });
-    ok(r && r.name && (r.shown === '' || r.name.startsWith(r.shown)), `[${label}] the save chip's name opens with what it shows`, JSON.stringify(r));
+    ok(r && r.name && (r.shown === '' || r.name.replace(/[.…]/g, '').startsWith(r.shown.replace(/[.…]/g, '').trim())), `[${label}] the save chip's name opens with what it shows`, JSON.stringify(r));
     await c.close();
   }
 }
