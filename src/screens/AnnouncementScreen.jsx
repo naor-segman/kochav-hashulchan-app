@@ -180,7 +180,16 @@ export default function AnnouncementScreen({ kind, localEvent }) {
              // ברית, בריתה, יום הולדת, אירוע משפחתי and אחר keep their one
              // name here — without it a birthday invitation named nobody and
              // the page had no h1 at all (second review, סב20).
-             || event.ownerName || "";
+             || event.ownerName
+             // …and with no person's name at all, the event's own: a business
+             // event with an empty organisation field had no h1 and named no
+             // event (192 SI-15) — the event site already falls back this way.
+             || event.name || "";
+  // A business or "other" event is known by its own name ("כנס לקוחות 2027"),
+  // which the organisation in the h1 does not say (192 SI-15).
+  const eventLine = ["אירוע עסקי", "אחר"].includes(event.type)
+    && String(event.name ?? "").trim() && String(event.name).trim() !== names
+    ? String(event.name).trim() : "";
 
   /* After the day (Israel's date), the page stops announcing. It went on
      saying "שמרו את התאריך" with "הוסיפו ליומן" under it about a date that
@@ -217,6 +226,7 @@ export default function AnnouncementScreen({ kind, localEvent }) {
           {ann.subheadline && !passed && <p className={styles.eyebrow}>{ann.subheadline}</p>}
 
           {names && <h1 className={styles.names}>{names}</h1>}
+          {eventLine && <p className={styles.eventName}>{eventLine}</p>}
 
           <h2 className={styles.headline}>{passed ? "האירוע התקיים" : ann.headline}</h2>
 
