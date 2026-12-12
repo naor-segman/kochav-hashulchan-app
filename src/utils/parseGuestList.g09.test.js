@@ -38,6 +38,20 @@ describe("parseGuestList — G-09", () => {
     expect(review("אריאל כהן, נועה לוי").map(r => r.name)).toEqual(["אריאל כהן", "נועה לוי"]);
   });
 
+  it("a city that is also a first name is a guest, unless it stands alone (192 r3 verify)", () => {
+    expect(review("דוד כהן, אילת לוי").map(r => r.name)).toEqual(["דוד כהן", "אילת לוי"]);
+    expect(review("דנה לוי, שוהם כהן").map(r => r.name)).toEqual(["דנה לוי", "שוהם כהן"]);
+    expect(review("רון לוי, ירוחם כהן").map(r => r.name)).toEqual(["רון לוי", "ירוחם כהן"]);
+    expect(review("דוד כהן, אילת לוי, משה פרץ").map(r => r.name)).toEqual(["דוד כהן", "אילת לוי", "משה פרץ"]);
+    expect(one("שרה לוי, אילת")).toMatchObject({ name: "שרה לוי", notes: "אילת" });
+  });
+
+  it('a place that opens with "גבעת", "כפר", "קרית"… is a note, not a guest (192 r3 verify)', () => {
+    expect(one("עדי לוי, גבעת עדה")).toMatchObject({ name: "עדי לוי", notes: "גבעת עדה" });
+    expect(one("עדי לוי, כפר ורדים")).toMatchObject({ name: "עדי לוי", notes: "כפר ורדים" });
+    expect(one("עדי לוי, קיבוץ יגור")).toMatchObject({ name: "עדי לוי", notes: "קיבוץ יגור" });
+  });
+
   it("a name that opens with a kinship word, or a description first, is a guest like the others (192 r3)", () => {
     expect(review("אבא אבן, דוד כהן").map(r => r.name)).toEqual(["אבא אבן", "דוד כהן"]);
     expect(review("סבא משה, סבתא רחל").map(r => r.name)).toEqual(["סבא משה", "סבתא רחל"]);

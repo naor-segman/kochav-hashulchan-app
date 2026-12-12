@@ -621,15 +621,28 @@ const PLACES = new Set([
 ]);
 /* One-word cities (192 r3). "עדי לוי, חיפה הדר" split into a second, fake
  * guest "חיפה הדר", and "שרה לוי, ירושלים" became the guest "שרה לוי
- * ירושלים": a city is never a name, wherever it stands in the item. Cities
- * that are also first names (אריאל, אלעד) are left out on purpose. */
+ * ירושלים": a city is never a name, wherever it stands in the item. */
 const CITIES = new Set([
-  "ירושלים", "חיפה", "אילת", "נתניה", "חולון", "אשדוד", "אשקלון", "רחובות",
+  "ירושלים", "חיפה", "חולון", "אשדוד", "אשקלון", "רחובות",
   "הרצליה", "רעננה", "מודיעין", "טבריה", "נצרת", "עפולה", "צפת", "עכו", "נהריה",
-  "כרמיאל", "דימונה", "ערד", "אופקים", "נתיבות", "שדרות", "יבנה", "לוד", "רמלה",
-  "גדרה", "קיסריה", "חדרה", "יקנעם", "סחנין", "טייבה", "רהט", "קצרין", "מעלות",
-  "בנימינה", "פרדסיה", "שוהם", "גבעתיים", "תל-אביב", "ירוחם", "מצפה", "חריש",
+  "דימונה", "אופקים", "נתיבות", "שדרות", "יבנה", "לוד", "רמלה",
+  "גדרה", "קיסריה", "חדרה", "יקנעם", "סחנין", "רהט", "קצרין", "מעלות",
+  "בנימינה", "פרדסיה", "גבעתיים", "תל-אביב", "מצפה",
   "בירושלים", "בחיפה", "בתל-אביב", "מירושלים", "מחיפה", "מאילת", "מנתניה",
+]);
+/* Cities that are also first names count only when they ARE the whole item.
+ * Inside CITIES, "דוד כהן, אילת לוי" became one guest with the note "אילת
+ * לוי" — Ayelet dropped out of the list unflagged — and three names with
+ * her in the middle merged into one (192 r3 verify). "שרה לוי, אילת" is
+ * still a note: a lone word is never a full name. */
+const CITY_NAMES = new Set([
+  "אילת", "שוהם", "ירוחם", "ערד", "נתניה", "כרמיאל", "אריאל", "אלעד", "טייבה", "חריש",
+]);
+/* A place named "גבעת …", "כפר …", "קרית …" — the first word says it is a
+ * place, whatever follows ("עדי לוי, גבעת עדה" made a fake guest, 192 r3). None
+ * of these opens a person's name. */
+const PLACE_OPENERS = new Set([
+  "גבעת", "כפר", "קרית", "קריית", "רמת", "מושב", "קיבוץ", "מעלה", "מצפה", "נאות",
 ]);
 /* A kinship word OPENING an item that goes on with a name is how people are
  * listed, not described: "סבא משה, סבתא רחל" are two guests, and "אבא אבן"
@@ -640,6 +653,8 @@ const describes = (p) => {
   if (PLACES.has(p)) return true;
   const w = p.split(/\s+/);
   if (w.some(x => CITIES.has(x))) return true;
+  if (w.length === 1 && CITY_NAMES.has(w[0])) return true;
+  if (w.length > 1 && PLACE_OPENERS.has(w[0])) return true;
   return w.some((x, i) => DESCRIBES.has(x) && !(i === 0 && w.length > 1 && KIN_TITLES.has(x)));
 };
 
