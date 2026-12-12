@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { computeViolations } from "../../logic/seating.js";
 import SessionLostBanner from "./SessionLostBanner.jsx";
@@ -18,6 +18,7 @@ import SaveNudge from "./SaveNudge.jsx";
 import GuidedTour from "../tour/GuidedTour.jsx";
 import { TOURS } from "../../data/tours.js";
 import { useScreenTour } from "../../hooks/useScreenTour.js";
+import { setPageTitle } from "../../hooks/usePageMeta.js";
 
 // ── Two tiers, because there are two questions ────────────────────────────────
 //
@@ -33,6 +34,21 @@ import { useScreenTour } from "../../hooks/useScreenTour.js";
 // single source of truth, so a screen that gets renamed or added is one edit.
 // A screen id the model does not know about simply shows no active tab rather
 // than throwing — other people are renaming routes in parallel.
+
+/* The rail item's accessible name: what it says, which step, how many. */
+const COUNT_WORDS = { tables: "שולחנות", guests: "רשומות", constraints: "אילוצים" };
+const COUNT_ONE   = { tables: "שולחן אחד", guests: "רשומה אחת", constraints: "אילוץ אחד" };
+function badgeCount(id, ev) {
+  if (!ev || !COUNT_WORDS[id]) return 0;
+  return (ev[id] || []).length;
+}
+function subnavName(n, { done, count, viol }) {
+  const parts = [n.short || n.label];
+  if (n.num) parts.push(`שלב ${n.num}${done ? ", בוצע" : ""}`);
+  if (count > 0) parts.push(count === 1 ? COUNT_ONE[n.id] : `${count} ${COUNT_WORDS[n.id]}`);
+  if (viol > 0) parts.push(viol === 1 ? "הפרה אחת" : `${viol} הפרות`);
+  return parts.join(" — ");
+}
 
 const SAVE_ICON = { synced: "cloudCheck", saving: "refresh", pending: "cloud", device: "cloudOff", error: "alert" };
 const SAVE_LOOK = { saving: "autoSaving", pending: "autoSaving", device: "autoSaveDevice", error: "autoSaveErr" };
@@ -123,6 +139,35 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
       window.removeEventListener("resize", syncNavFade);
     };
   }, [area, inEvent, syncNavFade]);
+
+  // ── Where you are, for the tab and for a screen reader (audit 192 AV-10) ──
+  // Every host screen had the site's one title, so tabs, history and a
+  // screen reader all said the same thing on all seventeen; and moving
+  // between screens announced nothing. The screen and the event, in the tab;
+  // the screen's name in a polite live region when it changes (not on the
+  // first load — the page itself is read then). PageMeta (App.jsx) writes the
+  // route default first; this, deeper in the tree, writes on top of it.
+  const screenLabel = inEvent
+    ? (isHub ? "מפת האירוע" : area?.items.find(i => i.id === screen)?.label || null)
+    : null;
+  const eventName = activeEvent?.name || "";
+  useEffect(() => {
+    if (!inEvent) {
+      // The event list and the start form — the app's two front doors.
+      if (pathname === "/app") setPageTitle("האירועים שלי");
+      else if (pathname === "/start") setPageTitle("אירוע חדש");
+      return;
+    }
+    if (isHub) setPageTitle(eventName || "אירוע חדש");
+    else setPageTitle(screenLabel, eventName);
+  }, [inEvent, isHub, screenLabel, eventName, pathname]);
+  const [announce, setAnnounce] = useState("");
+  const firstScreen = useRef(true);
+  useEffect(() => {
+    if (firstScreen.current) { firstScreen.current = false; return; }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- an announcement is a reaction to navigation, not derived state
+    if (screenLabel) setAnnounce(screenLabel);
+  }, [screenLabel]);
 
   // A tool is only reachable once the event has a name — the whole product
   // keys off it. The start screen now collects it before the event exists, so
@@ -312,6 +357,11 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
                   data-firsttool={firstTool ? "1" : undefined}
                   className={[styles.subnavBtn, isActive && styles.subnavActive].filter(Boolean).join(" ")}
                   onClick={() => openScreen(n.id)}
+                  // The current screen says so, as the area tabs above do, and
+                  // the step number and the count are words, not "2אורחים220"
+                  // (audit 192 AV-09). The visible label leads the name.
+                  aria-current={isActive ? "page" : undefined}
+                  aria-label={subnavName(n, { done, count: badgeCount(n.id, activeEvent), viol: showViol ? violationCount : 0 })}
                 >
                   {n.num ? (
                     <span className={[
@@ -338,6 +388,8 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
 
       {/* 178: after real work without an account, one line offering to keep it. */}
       {inEvent && !authLoading && !user && <SaveNudge event={activeEvent} />}
+
+      <p className="sr-only" aria-live="polite">{announce}</p>
 
       <main id="main" tabIndex={-1} ref={mainRef} className={styles.main}>
         {sessionLost && <SessionLostBanner onDismiss={dismissSessionLost} />}
