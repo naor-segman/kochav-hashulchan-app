@@ -112,3 +112,30 @@ export function placeOptions(ev) {
   if (!kinds.length) return { kinds, reason: "noFixtures" };
   return { kinds, reason: null };
 }
+
+/* "קרוב לרחבת הריקודים" / "רחוק מהבמה" — the preposition joins the word,
+   with its article, so each fixture carries both forms. */
+const PLACE_WORDS = {
+  chuppah:    ["לחופה", "מהחופה"],
+  stage:      ["לבמה", "מהבמה"],
+  buffet:     ["לבופה", "מהבופה"],
+  bar:        ["לבר", "מהבר"],
+  dancefloor: ["לרחבת הריקודים", "מרחבת הריקודים"],
+  dj:         ["לעמדת ה-DJ", "מעמדת ה-DJ"],
+  entrance:   ["לכניסה", "מהכניסה"],
+  giftbox:    ["לקופסת המתנות", "מקופסת המתנות"],
+};
+
+/** "קרוב לבמה" / "רחוק מהבמה", or null. */
+export function placeText(wish) {
+  const w = PLACE_WORDS[wish?.kind];
+  if (!w || !PLACE_WANTS.includes(wish.want)) return null;
+  return wish.want === "near" ? `קרוב ${w[0]}` : `רחוק ${w[1]}`;
+}
+
+/** Said once, behind an ⓘ. */
+export const GROUP_PREFS_HELP =
+  "ההושבה האוטומטית מושיבה כל קבוצה יחד, בכמה שפחות שולחנות, אחד ליד השני. " +
+  "כשנשארים מקומות פנויים בשולחן, היא משלימה אותם רק מקבוצה שסימנתם — למשל חברים מהצבא וחברים מהלימודים. " +
+  "בלי סימון, קבוצה מצטרפת לאחרת רק כשחסרים שולחנות. " +
+  "הכללים שלכם קודמים להעדפות: מי שנעול נשאר במקומו, \"יחד\" ו\"לא יחד\" נשמרים, ואף אחד לא נשאר בלי מקום בגלל העדפה.";

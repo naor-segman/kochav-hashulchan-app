@@ -135,7 +135,8 @@ describe("a table's seating preference (159/160)", () => {
   it("the ⓘ explains it is a wish, not a placement, with two examples", () => {
     mount({ guests: army, tables: [T("t1", "שולחן 1")] });
     fireEvent.click(screen.getByRole("button", { name: /^שולחן 1, / }));
-    fireEvent.click(screen.getByRole("button", { name: "הסבר" }));
+    // The sheet's own ⓘ — the groups strip under the hall has one too (160).
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "הסבר" }));
     const text = document.body.textContent;
     expect(text).toContain("זו העדפה, לא שיבוץ");
     expect(text).toContain("לא צריך לסמן בכל שולחן");

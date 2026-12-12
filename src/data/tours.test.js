@@ -116,6 +116,14 @@ describe("tours — the texts keep up with the screens", () => {
     for (const word of ["מגדילים", "בשתי אצבעות", "בגרירה", "התאמה למסך"]) expect(hall).toContain(word);
   });
 
+  it("tables explains the groups: together, fill-ins only from a group the host marked, near or far (160)", () => {
+    const s = step("tables", "tables.groups").text;
+    for (const word of ["יושבת יחד", "להשלים", "רק כשחסרים שולחנות", "קרוב", "רחוק", "לבד"]) expect(s).toContain(word);
+    expect(step("seating", "seating.run").text).toContain("כל קבוצה יחד");
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    for (const word of ["הקבוצות שלכם", "רק כשחסרים שולחנות", "קרוב או רחוק", "כל קבוצה יושבת יחד"]) expect(help).toContain(word);
+  });
+
   it("the duplicates card has its step", () => {
     expect(step("guests", "guests.dups")).toBeTruthy();
   });
