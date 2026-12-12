@@ -305,6 +305,40 @@ try {
     ok(rsvp === 0, 'after the event: no "אישור הגעה" on the site', `${rsvp} links`);
     await ctx.close();
   }
+
+  /* ── RSVP: G-10 back button, G-11 Enter on "no", G-13 top of the thanks ── */
+  if (want('rsvp')) {
+    console.log('rsvp (G-10, G-11, G-13)');
+    {
+      const { ctx, p } = await open('/rsvp/tok12345');
+      await p.getByRole('button', { name: /כן, אגיע בשמחה/ }).tap();
+      const b1 = await tapBox(p, 'button[class*=backBtn]');
+      ok(b1 && b1.h >= 44, 'G-10: "→ חזרו" on the yes step is a 44px target', JSON.stringify(b1));
+      await p.locator('#rsvp-name').fill('רון לוי');
+      await p.locator('#rsvp-count').fill('8');
+      await p.getByRole('button', { name: /שלחו אישור הגעה/ }).scrollIntoViewIfNeeded();
+      const before = await p.evaluate(() => Math.round(scrollY));
+      await p.getByRole('button', { name: /שלחו אישור הגעה/ }).tap();
+      await p.waitForSelector('text=תודה! אישור ההגעה נשלח');
+      await p.waitForTimeout(300);
+      const m = await p.evaluate(() => ({ scrollY: Math.round(scrollY), circleTop: Math.round(document.querySelector('[class*=checkCircle]').getBoundingClientRect().top) }));
+      ok(before > 0 && m.scrollY === 0 && m.circleTop >= 0, 'G-13: the thank-you screen starts at its top', JSON.stringify({ before, ...m }));
+      await ctx.close();
+    }
+    {
+      const { ctx, p, calls } = await open('/rsvp/tok12345');
+      await p.getByRole('button', { name: /לא אוכל להגיע/ }).tap();
+      const b2 = await tapBox(p, 'button[class*=backBtn]');
+      ok(b2 && b2.h >= 44, 'G-10: "→ חזרו — שיניתי את דעתי" is a 44px target', JSON.stringify(b2));
+      await p.locator('#rsvp-no-name').fill('רון לוי');
+      await p.locator('#rsvp-no-name').press('Enter');
+      await p.waitForTimeout(600);
+      const sent = calls.filter(c => c.name === 'submit_rsvp_by_token').length;
+      ok(sent === 1, 'G-11: Enter on the "no" step sends it', `${sent} sent`);
+      ok(await noSideways(p), 'no sideways scroll');
+      await ctx.close();
+    }
+  }
 } finally {
   await browser.close();
   await server.stop();

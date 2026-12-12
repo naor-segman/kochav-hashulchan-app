@@ -96,9 +96,14 @@ export default function RSVPScreen() {
   // first render: that is a page load) focus moves to the new step's h1.
   const stepHeading = useRef(null);
   const firstStep = useRef(true);
+  //
+  // And the new step starts at its top (192 G-13). The page was scrolled down
+  // to reach the submit button, the step was replaced in place, and the guest
+  // landed mid-card: the thank-you photo above the screen, the check cut off.
   useEffect(() => {
     if (firstStep.current) { firstStep.current = false; return; }
-    stepHeading.current?.focus();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    stepHeading.current?.focus({ preventScroll: true });
   }, [step]);
 
   useEffect(() => {
@@ -175,7 +180,11 @@ export default function RSVPScreen() {
     }
   };
 
-  const handleSubmitNo = async () => {
+  // A <form> now (192 G-11): Go / Enter on the phone keyboard did nothing on
+  // this step, while it sent the yes/maybe form.
+  const handleSubmitNo = async (e) => {
+    e?.preventDefault();
+    if (!name.trim()) return;
     setSubmitError("");
     setSubmitting(true);
     try {
@@ -455,8 +464,16 @@ export default function RSVPScreen() {
                   onChange={e => setCountText((String(e.target.value).match(/^\d+/) || [""])[0].slice(0, 2))}
                   onBlur={() => setCountText(String(guestsCount))}
                   dir="ltr"
+                  aria-describedby={Number(countText) > 20 ? "rsvp-count-max" : undefined}
                   disabled={submitting}
                 />
+                {/* Said, not done silently (192 G-16): 25 showed in the field
+                    and 20 was sent, with nothing on the page about a limit. */}
+                {Number(countText) > 20 && (
+                  <p className={styles.fieldHelp} id="rsvp-count-max" role="status">
+                    אפשר לאשר כאן עד 20 — לקבוצה גדולה יותר פנו לבעלי האירוע.
+                  </p>
+                )}
               </div>
 
               {/* Every extra seat should carry a name (12.8) — but this form is
@@ -615,6 +632,7 @@ export default function RSVPScreen() {
               <p className={styles.noConfirmBody}>נשמח אם תשאיר/י שם, כדי שנדע לעדכן את הרשימה.</p>
             </div>
 
+            <form onSubmit={handleSubmitNo} noValidate>
             <div className={styles.field}>
               <label className={styles.fieldLabel} htmlFor="rsvp-no-name">שם מלא *</label>
               <input
@@ -625,6 +643,7 @@ export default function RSVPScreen() {
                 onChange={e => setName(e.target.value)}
                 placeholder="ישראל ישראלי"
                 autoComplete="name"
+                enterKeyHint="send"
                 disabled={submitting}
               />
             </div>
@@ -634,12 +653,13 @@ export default function RSVPScreen() {
             )}
 
             <button
+              type="submit"
               className={styles.btnSubmitNo}
-              onClick={handleSubmitNo}
               disabled={submitting || !name.trim()}
             >
               {submitting ? "שולח…" : "שלחו"}
             </button>
+            </form>
             <GuestPrivacyNote />
 
             <button
