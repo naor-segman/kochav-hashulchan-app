@@ -291,6 +291,13 @@
   width: auto;
 }
 
+/* Agorot typed into the amount are not sent: said under the field, with the
+   amount that is (192 G-17). --text2 on the card's --surface. */
+.amountNote {
+  font-size: var(--step-0);
+  color: var(--text2);
+}
+
 /* ── Text inputs ──────────────────────────────────────────────────────────── */
 /* 16px minimum: anything smaller makes iOS Safari zoom the page on focus, and
    this form is filled in one-handed on a phone. */

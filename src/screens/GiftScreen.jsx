@@ -83,13 +83,23 @@ export default function GiftScreen() {
 
   // Whole shekels, typed on the digit keypad (192 G-17). The field was
   // type=number with no inputmode, so iOS showed the symbols keyboard, and
-  // "150.75" went out as ₪150 with nothing said. Anything after a decimal
-  // point is dropped AS IT IS TYPED, so the field always shows the amount
-  // that will be sent. A comma is the Israeli thousands mark: "1,200" is
-  // 1200.
-  const wholeShekels = (v) => String(v).split(".")[0].replace(/\D/g, "").slice(0, 6);
+  // "150.75" went out as ₪150 with nothing said.
+  // The field keeps what was typed (digits, "." and ","), because it is
+  // typed ONE KEY AT A TIME: cutting at "." on every keystroke turned
+  // "150" "." "7" "5" into 15075 and sent a hundred times the amount
+  // (192 round 2). A comma followed by three digits is the Israeli
+  // thousands mark ("1,200" is 1200); any other comma or a "." starts
+  // agorot, which are not sent, and a line under the field says so with
+  // the amount that will be sent.
+  const cleanAmount = (v) => String(v).replace(/[^\d.,]/g, "").replace(/^0+(?=\d)/, "").slice(0, 10);
+  const splitAmount = (v) => {
+    const s = String(v).replace(/,(?=\d{3}(?!\d))/g, "").replace(/,/g, ".");
+    const [whole, ...rest] = s.split(".");
+    return { whole: parseInt(whole, 10) || 0, cut: rest.length > 0 };
+  };
+  const custom = splitAmount(customAmt);
   const finalAmount = amount === "custom"
-    ? (parseInt(customAmt, 10) || 0)
+    ? custom.whole
     : (amount || 0);
 
   const validate = () => {
@@ -328,10 +338,13 @@ export default function GiftScreen() {
                 // The minimum was stated only in the error after pressing send
                 // (106). Said up front, where the amount is typed.
                 placeholder="₪50 ומעלה"
-                aria-describedby={errors.amount ? "gift-amount-err" : undefined}
+                aria-describedby={[
+                  errors.amount ? "gift-amount-err" : "",
+                  amount === "custom" && custom.cut && custom.whole > 0 ? "gift-amount-whole" : "",
+                ].filter(Boolean).join(" ") || undefined}
                 value={customAmt}
                 onChange={e => {
-                  setCustomAmt(wholeShekels(e.target.value));
+                  setCustomAmt(cleanAmount(e.target.value));
                   setAmount("custom");
                   setErrors(p => { const n = { ...p }; delete n.amount; return n; });
                 }}
@@ -340,6 +353,11 @@ export default function GiftScreen() {
             {/* Under the field, not above the chips: on a phone the amount's
                 message sat above the screen when the send button was pressed
                 (sixth review 30.9, measured at 390px). */}
+            {amount === "custom" && custom.cut && custom.whole > 0 && (
+              <span className={styles.amountNote} id="gift-amount-whole" role="status">
+                {`המתנה נשלחת בשקלים שלמים — יישלחו ₪${shekels(custom.whole)}`}
+              </span>
+            )}
             {errors.amount && (
               <span className={styles.fieldErr} id="gift-amount-err" role="alert">{errors.amount}</span>
             )}

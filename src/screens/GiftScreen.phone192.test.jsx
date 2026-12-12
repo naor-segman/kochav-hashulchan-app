@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
-import { render, screen, fireEvent, waitFor } from "../test/dom.js";
+import { render, screen, fireEvent, waitFor, cleanup } from "../test/dom.js";
 
 /* 192 audit, the gift page on a phone:
  *  G-17 the custom amount was type=number with no inputmode (iOS showed the
@@ -29,16 +29,46 @@ describe("the gift page on a phone (192)", () => {
     expect(amt.getAttribute("type")).toBe("text");
   });
 
-  it("G-17: what the field shows is what is sent — no agorot dropped behind the guest's back", async () => {
+  // Typed the way a guest types it: one key at a time, each key appended to
+  // what the field shows NOW. A single change event with the whole string
+  // cannot see a field that drops the "." as it is typed and then glues the
+  // agorot onto the shekels ("150.75" -> 15075, 192 round 2).
+  const typeKeys = (el, text) => {
+    for (const ch of text) fireEvent.change(el, { target: { value: el.value + ch } });
+  };
+  const sendAs = async (amountText) => {
     await open();
     const amt = screen.getByLabelText(/סכום המתנה/);
-    fireEvent.change(amt, { target: { value: "150.75" } });
-    expect(amt.value).toBe("150");
-    fireEvent.change(amt, { target: { value: "₪ 1,200" } });
-    expect(amt.value).toBe("1200");                    // the Israeli thousands comma
-    expect(screen.getByRole("button", { name: /שלחו מתנה ← ₪1,200/ })).toBeTruthy();
+    typeKeys(amt, amountText);
     fireEvent.change(screen.getByLabelText(/שמכם המלא/), { target: { value: "רון" } });
-    fireEvent.click(screen.getByRole("button", { name: /שלחו מתנה/ }));
+    return amt;
+  };
+
+  it("G-17: agorot typed key by key are not glued onto the shekels, and the guest is told what is sent", async () => {
+    submitGift.mockClear();
+    const amt = await sendAs("150.75");
+    expect(amt.value).toBe("150.75");
+    expect(screen.getByRole("status")).toHaveTextContent("המתנה נשלחת בשקלים שלמים — יישלחו ₪150");
+    expect(amt.getAttribute("aria-describedby")).toContain("gift-amount-whole");
+    fireEvent.click(screen.getByRole("button", { name: /שלחו מתנה ← ₪150$/ }));
+    await waitFor(() => expect(submitGift).toHaveBeenCalledTimes(1));
+    expect(submitGift.mock.calls[0][1].amountILS).toBe(150);
+  });
+
+  it("G-17: a decimal comma is agorot, a thousands comma is not, leading zeros go", async () => {
+    let amt = await sendAs("150,50");
+    expect(screen.getByRole("button", { name: /שלחו מתנה ← ₪150$/ })).toBeTruthy();
+    cleanup();
+    amt = await sendAs("1,200");
+    expect(screen.getByRole("button", { name: /שלחו מתנה ← ₪1,200/ })).toBeTruthy();
+    expect(screen.queryByText(/בשקלים שלמים/)).toBeNull();
+    cleanup();
+    amt = await sendAs("0050");
+    expect(amt.value).toBe("50");
+    fireEvent.change(amt, { target: { value: "₪ 1,200" } });     // pasted
+    expect(amt.value).toBe("1,200");
+    submitGift.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /שלחו מתנה ← ₪1,200/ }));
     await waitFor(() => expect(submitGift).toHaveBeenCalledTimes(1));
     expect(submitGift.mock.calls[0][1].amountILS).toBe(1200);
   });
