@@ -293,6 +293,23 @@ describe("useAuth — signing out, and a session that ends on its own (11.12)", 
     expect(localStorage.getItem("unica_session_lost")).toBeNull();
   });
 
+  it("leaving the admin panel (it calls supabase signOut directly) is a chosen sign-out, not a lost session", async () => {
+    sessionResult = { user: { id: "u1" } };
+    pruneSpy.mockClear();
+    localStorage.removeItem("unica_signout_at");
+    window.history.pushState({}, "", "/admin/users");
+    try {
+      render(<AuthProvider><LostProbe /></AuthProvider>);
+      await waitFor(() => expect(text()).toBe("u1"));
+      act(() => { authCallback("SIGNED_OUT", null); });
+      expect(text()).toBe("anon");
+      expect(lost()).toBe("ok");
+      expect(pruneSpy).toHaveBeenCalled();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
   it("signing out while the session is lost leaves the account on this device for real", async () => {
     sessionResult = { user: { id: "u1" } };
     pruneSpy.mockClear();

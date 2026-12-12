@@ -99,6 +99,11 @@ const SIGNOUT_AT_KEY = "unica_signout_at";
 let lostUserId = null;
 const markChosenSignOut = () => { try { localStorage.setItem(SIGNOUT_AT_KEY, String(Date.now())); } catch { /* blocked */ } };
 const chosenSignOutJustNow = () => {
+  // The admin panel signs out with supabase.auth.signOut() directly (its own
+  // useAdminLogout, which this hook does not own) — that is the operator's
+  // choice, not a lost session. Without this, leaving the panel kept the
+  // account on screen with the "sign in again" banner and pruned nothing.
+  try { if (window.location.pathname.startsWith("/admin")) return true; } catch { /* no window */ }
   try { return Date.now() - Number(localStorage.getItem(SIGNOUT_AT_KEY) || 0) < 15000; } catch { return false; }
 };
 const writeSessionLost = (on, who = null) => {
