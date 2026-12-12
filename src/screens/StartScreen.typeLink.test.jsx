@@ -30,13 +30,14 @@ describe("the start form opens on the type a link asked for", () => {
 describe("the home page's cards carry a real stored type each", () => {
   const src = readFileSync("src/screens/LandingScreen.jsx", "utf8");
   const block = src.slice(src.indexOf("const CELEBRATIONS"), src.indexOf("];", src.indexOf("const CELEBRATIONS")));
-  const types = [...block.matchAll(/type:\s*"([^"]+)"/g)].map(m => m[1]);
-  it("five cards, five EVENT_TYPES values", () => {
-    expect(types).toHaveLength(5);
-    for (const t of types) expect(EVENT_TYPES).toContain(t);
+  // Each card's `types` (192 r3: a card naming two celebrations carries both).
+  const cards = [...block.matchAll(/types:\s*\[([^\]]+)\]/g)].map(m => [...m[1].matchAll(/"([^"]+)"/g)].map(x => x[1]));
+  it("five cards, every type an EVENT_TYPES value", () => {
+    expect(cards).toHaveLength(5);
+    for (const t of cards.flat()) expect(EVENT_TYPES).toContain(t);
   });
   it("and the card links to /start with it", () => {
-    expect(src).toMatch(/to=\{`\/start\?type=\$\{encodeURIComponent\(c\.type\)\}`\}/);
+    expect(src).toMatch(/const startHref = \(type\) => `\/start\?type=\$\{encodeURIComponent\(type\)\}`/);
   });
 });
 

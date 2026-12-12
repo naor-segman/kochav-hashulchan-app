@@ -113,13 +113,20 @@ const STEPS = [
 /* Owner, 6.10: a photo per event type — "זה החלק שגרם לי כנאור להיכנס… כי
    זה חיבר אותי לאירוע שלי". His photos; `pos` keeps the faces in the crop.
    Birthday left the home page by his choice (6.10) — the type stays in the app. */
+/* `types`: the Hebrew strings an event stores (bug class 1). A card that names
+   two celebrations offers both (192 r3): "בר ובת מצווה" opened the bar-mitzvah
+   form and "ברית ובריתה" the brit's, so the other half of each card landed on
+   the wrong type and had to change it in the select. */
 const CELEBRATIONS = [
-  { k: "wedding",  type: "חתונה",       t: "חתונה",        d: "התארסתם? מזל טוב. מכאן לוקחים את הרשימה, האישורים והשולחנות.", img: "/celebrate/wedding.jpg", pos: "50% 22%" },
-  { k: "mitzvah",  type: "בר מצווה",    t: "בר ובת מצווה", d: "חברים מהכיתה, דודים מכל הארץ — כולם במקום הנכון.", img: "/celebrate/mitzvah.jpg", pos: "50% 25%" },
-  { k: "brit",     type: "ברית",        t: "ברית ובריתה",  d: "הכל קורה בתוך שבוע. מקימים אירוע בכמה דקות.", img: "/celebrate/brit.jpg", pos: "50% 50%" },
-  { k: "henna",    type: "חינה",        t: "חינה",         d: "רשימה משותפת לשתי המשפחות, ואישורים בוואטסאפ.", img: "/celebrate/henna.jpg", pos: "50% 30%" },
-  { k: "business", type: "אירוע עסקי",  t: "אירוע עסקי",   d: "מאה עובדים או אלף — רשימה, אישורים וכניסה מסודרת.", img: "/celebrate/business.jpg", pos: "50% 60%" },
+  { k: "wedding",  types: ["חתונה"],                t: "חתונה",        d: "התארסתם? מזל טוב. מכאן לוקחים את הרשימה, האישורים והשולחנות.", img: "/celebrate/wedding.jpg", pos: "50% 22%" },
+  { k: "mitzvah",  types: ["בר מצווה", "בת מצווה"], t: "בר ובת מצווה", d: "חברים מהכיתה, דודים מכל הארץ — כולם במקום הנכון.", img: "/celebrate/mitzvah.jpg", pos: "50% 25%" },
+  { k: "brit",     types: ["ברית", "בריתה"],         t: "ברית ובריתה",  d: "הכל קורה בתוך שבוע. מקימים אירוע בכמה דקות.", img: "/celebrate/brit.jpg", pos: "50% 50%" },
+  { k: "henna",    types: ["חינה"],                 t: "חינה",         d: "רשימה משותפת לשתי המשפחות, ואישורים בוואטסאפ.", img: "/celebrate/henna.jpg", pos: "50% 30%" },
+  { k: "business", types: ["אירוע עסקי"],           t: "אירוע עסקי",   d: "מאה עובדים או אלף — רשימה, אישורים וכניסה מסודרת.", img: "/celebrate/business.jpg", pos: "50% 60%" },
 ];
+
+/** Into the start form with this type already chosen (192 MP-07). */
+const startHref = (type) => `/start?type=${encodeURIComponent(type)}`;
 
 const quoteHref = () => `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent("היי, אשמח להצעת מחיר לשירות באירוע")}`;
 
@@ -291,21 +298,36 @@ export default function LandingScreen({ user = null }) {
               <p className={styles.sub}>לכל סוג אירוע מחכה בפנים רשימת משימות מוכנה.</p>
             </div>
             <div className={styles.celebrateGrid}>
-              {CELEBRATIONS.map(c => (
+              {CELEBRATIONS.map(c => {
                 /* Into the start form with this type already chosen (192
                    MP-07): every card opened the generic wedding form ("מי הזוג
-                   המאושר?"), the business one included. The type is the
-                   Hebrew string an event stores (bug class 1). */
-                <Link key={c.t} to={`/start?type=${encodeURIComponent(c.type)}`} className={styles.celebrateCard}>
-                  {/* The card's words name it; the photo is the feeling, not information. */}
-                  <span className={styles.celebratePhoto} aria-hidden="true">
-                    <img src={c.img} alt="" loading="lazy" style={{ objectPosition: c.pos }} />
-                  </span>
-                  <span className={styles.celebrateName}>{c.t}</span>
-                  <span className={styles.celebrateText}>{c.d}</span>
-                  <span className={styles.celebrateGo}>מתחילים ←</span>
-                </Link>
-              ))}
+                   המאושר?"), the business one included. */
+                const body = (
+                  <>
+                    {/* The card's words name it; the photo is the feeling, not information. */}
+                    <span className={styles.celebratePhoto} aria-hidden="true">
+                      <img src={c.img} alt="" loading="lazy" style={{ objectPosition: c.pos }} />
+                    </span>
+                    <span className={styles.celebrateName}>{c.t}</span>
+                    <span className={styles.celebrateText}>{c.d}</span>
+                  </>
+                );
+                return c.types.length === 1 ? (
+                  <Link key={c.k} to={startHref(c.types[0])} className={styles.celebrateCard}>
+                    {body}
+                    <span className={styles.celebrateGo}>מתחילים ←</span>
+                  </Link>
+                ) : (
+                  <div key={c.k} className={[styles.celebrateCard, styles.celebrateCardPair].join(" ")}>
+                    {body}
+                    <span className={styles.celebratePair}>
+                      {c.types.map(type => (
+                        <Link key={type} to={startHref(type)} className={styles.celebratePairLink}>{type} ←</Link>
+                      ))}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </section>
