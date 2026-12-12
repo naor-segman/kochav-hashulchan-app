@@ -152,7 +152,9 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
             className={ann.enabled ? base.btnSecondary : base.btnPrimary}
             onClick={() => set({ enabled: !ann.enabled })}
           >
-            {ann.enabled ? "בטלו פרסום" : `פרסמו ${meta.label} ←`}
+            {/* Guest mode: "ready, not yet open" pairs with a way back to a
+                draft, not with "unpublish" (192 SI-04, verifier). */}
+            {!ann.enabled ? `פרסמו ${meta.label} ←` : isGuest ? "החזירו לטיוטה" : "בטלו פרסום"}
           </button>
           {ann.enabled && isGuest && (
             <button type="button" className={base.btnSm} onClick={() => guard("קישור ההזמנה")}>לפתיחת חשבון חינם</button>

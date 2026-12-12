@@ -321,7 +321,10 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
             className={site.enabled ? [base.btnSecondary].join(" ") : base.btnPrimary}
             onClick={() => set({ enabled: !site.enabled })}
           >
-            {site.enabled ? "בטלו פרסום" : "פרסמו אתר ←"}
+            {/* Guest mode: the title says "ready, not yet open", so the way
+                back is to a draft, not an "unpublish" of something that was
+                never out (192 SI-04, verifier). Same action either way. */}
+            {!site.enabled ? "פרסמו אתר ←" : isGuest ? "החזירו לטיוטה" : "בטלו פרסום"}
           </button>
         </div>
         <div data-tour="site.link" className={styles.shareRow}>

@@ -72,9 +72,17 @@ describe("SI-04 — guest mode does not say the site is open to guests", () => {
     expect(document.body.textContent).toContain("הקישור לא ייפתח אצל האורחים");
     expect(screen.getByRole("button", { name: "לפתיחת חשבון חינם" })).toBeTruthy();
   });
+  it("…and the way back is 'to a draft', not 'unpublish' something never out", () => {
+    signedIn = false;
+    const st = mount(makeEvent({ enabled: true }));
+    expect(screen.queryByRole("button", { name: "בטלו פרסום" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "החזירו לטיוטה" }));
+    expect(st.ev.eventSite.enabled).toBe(false);
+  });
   it("with an account it is published", () => {
     mount(makeEvent({ enabled: true }));
     expect(document.body.textContent).toContain("האתר מפורסם ✓");
+    expect(screen.getByRole("button", { name: "בטלו פרסום" })).toBeTruthy();
   });
 });
 

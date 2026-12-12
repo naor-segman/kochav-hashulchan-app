@@ -51,6 +51,17 @@ describe("SI-04 — guest mode does not call the page published", () => {
     expect(document.body.textContent).toContain("הקישור לא ייפתח אצלם");
     expect(screen.getByRole("button", { name: "לפתיחת חשבון חינם" })).toBeTruthy();
   });
+  it("…and the way back is 'to a draft', not 'unpublish'", () => {
+    signedIn = false;
+    const st = mount(makeEvent({ announcements: { saveTheDate: { enabled: true } } }));
+    expect(screen.queryByRole("button", { name: "בטלו פרסום" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "החזירו לטיוטה" }));
+    expect(st.ev.announcements.saveTheDate.enabled).toBe(false);
+  });
+  it("with an account it is 'בטלו פרסום'", () => {
+    mount(makeEvent({ announcements: { saveTheDate: { enabled: true } } }));
+    expect(screen.getByRole("button", { name: "בטלו פרסום" })).toBeTruthy();
+  });
 });
 
 describe("SI-14 — the site button that will not show yet says why", () => {
