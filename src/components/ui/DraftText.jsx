@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 /**
  * A text field that keeps what is being typed to itself and hands it to the
@@ -38,21 +39,28 @@ export default function DraftText({ as: Tag = "input", value, onCommit, delay = 
 
   const flushRef = useRef(null);
   useEffect(() => {
-    flushRef.current = () => {
+    flushRef.current = (now = false) => {
       clearTimeout(timer.current);
       if (pending.current === null) return;
       const v = pending.current;
       pending.current = null;
-      setDirty(false);
-      commitRef.current?.(v);
+      const commit = () => { setDirty(false); commitRef.current?.(v); };
+      // The page is going away (reload, full navigation, tab closed). The
+      // event reaches localStorage in useEvents' effect on [events], and a
+      // plain setState here would schedule that render for after the unload,
+      // i.e. never: the last words typed were lost (192 CD-06, verifier).
+      // flushSync renders AND runs the passive effects of a sync update before
+      // it returns, so the write happens inside this handler.
+      if (now) flushSync(commit); else commit();
     };
   });
 
-  // Hidden (tab switched, phone locked, app closed) and unmounted (the host
-  // moved to another screen inside the pause): nothing typed is left behind.
+  // Hidden (tab switched, phone locked, app closed), the page unloading, and
+  // unmounted (the host moved to another screen inside the pause): nothing
+  // typed is left behind.
   useEffect(() => {
-    const onHidden = () => { if (document.visibilityState === "hidden") flushRef.current?.(); };
-    const onPageHide = () => flushRef.current?.();
+    const onHidden = () => { if (document.visibilityState === "hidden") flushRef.current?.(true); };
+    const onPageHide = () => flushRef.current?.(true);
     document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", onPageHide);
     return () => {
