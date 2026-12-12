@@ -31,6 +31,22 @@ describe("parseGuestList — G-09", () => {
     expect(review("דוד לוי, שרה כהן").map(r => r.name)).toEqual(["דוד לוי", "שרה כהן"]);
   });
 
+  it("a city after the comma is a note, whatever words stand with it (192 r3)", () => {
+    expect(one("עדי לוי, חיפה הדר")).toMatchObject({ name: "עדי לוי", notes: "חיפה הדר" });
+    expect(one("שרה לוי, ירושלים")).toMatchObject({ name: "שרה לוי", notes: "ירושלים" });
+    // A city that is also a first name is a name.
+    expect(review("אריאל כהן, נועה לוי").map(r => r.name)).toEqual(["אריאל כהן", "נועה לוי"]);
+  });
+
+  it("a name that opens with a kinship word, or a description first, is a guest like the others (192 r3)", () => {
+    expect(review("אבא אבן, דוד כהן").map(r => r.name)).toEqual(["אבא אבן", "דוד כהן"]);
+    expect(review("סבא משה, סבתא רחל").map(r => r.name)).toEqual(["סבא משה", "סבתא רחל"]);
+    expect(review("השכן דוד, שרה כהן").map(r => r.name)).toEqual(["השכן דוד", "שרה כהן"]);
+    // …while a kinship word alone, or with "של"/"שלי", still describes.
+    expect(one("רונית לוי, אמא")).toMatchObject({ name: "רונית לוי", notes: "אמא" });
+    expect(one("רונית לוי, אמא שלי")).toMatchObject({ name: "רונית לוי", notes: "אמא שלי" });
+  });
+
   it("…but a name and its phone, or a surname written first, stay one guest", () => {
     expect(one("שרה כהן, 054-7654321")).toMatchObject({ name: "שרה כהן", phone: "0547654321" });
     expect(one("כהן, דוד").name).toBe("כהן דוד");

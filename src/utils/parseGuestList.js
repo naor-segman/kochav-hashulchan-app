@@ -597,7 +597,7 @@ const stripChatHeader = (line) => line.replace(CHAT_HEADER, "");
 // Words that describe a person rather than name one. Whole words only, so a
 // name that merely starts the same way ("חברון", "אמאל") is not caught.
 const DESCRIBES = new Set([
-  "של", "עם", "גם", "בלי", "ועוד",
+  "של", "עם", "גם", "בלי", "ועוד", "שלי", "שלו", "שלה", "שלנו", "שלהם", "שלהן",
   "שכן", "שכנה", "שכנים", "שכנות", "השכן", "השכנה", "השכנים",
   "חבר", "חברה", "חברים", "חברות", "החבר", "החברה", "חברו", "חברתו", "חברתה",
   "אמא", "אבא", "סבא", "סבתא", "דודה", "הדוד", "הדודה", "בעל", "אשת", "אישה",
@@ -619,7 +619,29 @@ const PLACES = new Set([
   "גני תקווה", "כוכב יאיר", "צור יגאל", "רמת השרון", "נוף הגליל", "מודיעין עילית",
   "גבעת זאב", "אלפי מנשה", "קרני שומרון", "שערי תקווה", "בית אל", "עמק חפר",
 ]);
-const describes = (p) => PLACES.has(p) || p.split(/\s+/).some(w => DESCRIBES.has(w));
+/* One-word cities (192 r3). "עדי לוי, חיפה הדר" split into a second, fake
+ * guest "חיפה הדר", and "שרה לוי, ירושלים" became the guest "שרה לוי
+ * ירושלים": a city is never a name, wherever it stands in the item. Cities
+ * that are also first names (אריאל, אלעד) are left out on purpose. */
+const CITIES = new Set([
+  "ירושלים", "חיפה", "אילת", "נתניה", "חולון", "אשדוד", "אשקלון", "רחובות",
+  "הרצליה", "רעננה", "מודיעין", "טבריה", "נצרת", "עפולה", "צפת", "עכו", "נהריה",
+  "כרמיאל", "דימונה", "ערד", "אופקים", "נתיבות", "שדרות", "יבנה", "לוד", "רמלה",
+  "גדרה", "קיסריה", "חדרה", "יקנעם", "סחנין", "טייבה", "רהט", "קצרין", "מעלות",
+  "בנימינה", "פרדסיה", "שוהם", "גבעתיים", "תל-אביב", "ירוחם", "מצפה", "חריש",
+  "בירושלים", "בחיפה", "בתל-אביב", "מירושלים", "מחיפה", "מאילת", "מנתניה",
+]);
+/* A kinship word OPENING an item that goes on with a name is how people are
+ * listed, not described: "סבא משה, סבתא רחל" are two guests, and "אבא אבן"
+ * is a name (192 r3: "אבא אבן, דוד כהן" became one guest "אבא אבן דוד
+ * כהן", unflagged). Alone, or with "של"/"שלי" after it, it describes. */
+const KIN_TITLES = new Set(["אמא", "אבא", "סבא", "סבתא", "דודה"]);
+const describes = (p) => {
+  if (PLACES.has(p)) return true;
+  const w = p.split(/\s+/);
+  if (w.some(x => CITIES.has(x))) return true;
+  return w.some((x, i) => DESCRIBES.has(x) && !(i === 0 && w.length > 1 && KIN_TITLES.has(x)));
+};
 
 function commaNames(line) {
   if (/[\d()+]/.test(line) || !line.includes(",")) return null;
@@ -629,9 +651,13 @@ function commaNames(line) {
     const w = p.split(/\s+/);
     return w.length >= 2 && w.length <= 4 && w.every(x => /^\p{L}[\p{L}'"״׳-]*$/u.test(x));
   };
-  if (!isName(parts[0]) || describes(parts[0])) return null;
+  if (!isName(parts[0])) return null;
   const rest = parts.slice(1);
+  // A description FIRST is the way that guest is known ("השכן דוד, שרה
+  // כהן"): a guest like the others. Read whole, it merged two guests into one
+  // four-word name that nothing flagged (192 r3).
   if (rest.every(p => isName(p) && !describes(p))) return { names: parts, note: "" };
+  if (describes(parts[0])) return null;
   // "רונית לוי, אמא של הכלה" / "דוד לוי, תל אביב": one guest, the rest a note.
   if (rest.every(p => describes(p))) return { names: [parts[0]], note: rest.join(", ") };
   return null;
