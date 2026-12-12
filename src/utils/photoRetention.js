@@ -110,7 +110,12 @@ export function eventPhotoUrls(ev) {
   // while reporting the event as purged.
   const ann = ev?.announcements;
   if (ann && typeof ann === "object") {
-    for (const k of Object.keys(ann)) push(ann[k]?.photo);
+    for (const k of Object.keys(ann)) {
+      push(ann[k]?.photo);
+      // 151 — the host's own finished invitation (image or PDF). Same bucket,
+      // same folder; the server's photo_purge_due lists it too (20261212000000).
+      push(ann[k]?.ready?.src);
+    }
   }
   // 171 — the printed cards' logo / background. Same bucket, same folder.
   push(ev?.cardDesign?.logo);

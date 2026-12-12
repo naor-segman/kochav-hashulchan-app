@@ -129,11 +129,17 @@ const MAXIMAL = {
                   headline: "בואו לחגוג איתנו", subheadline: "בשעה טובה",
                   message: "נשמח לראותכם",
                   photo: "data:image/png;base64,PH",
+                  // 151: the host's own finished invitation, shown instead.
+                  mode: "ready",
+                  ready: { kind: "pdf", src: "https://x.supabase.co/storage/v1/object/public/event-site/c/inv.pdf",
+                           name: "הזמנה.pdf", width: null, height: null },
                   showCountdown: true, showRsvp: false, showSite: false, showLocation: false },
     saveTheDate: { enabled: true, themeKey: "sand", fontKey: "display", layout: "card",
                    headline: "תשמרו לנו את הערב", subheadline: "יוני 2027",
                    message: "הזמנה בהמשך",
                    photo: "data:image/png;base64,STD",
+                   mode: "ready",
+                   ready: { kind: "image", src: "data:image/webp;base64,UklG", name: "std.png", width: 1080, height: 1920 },
                    showCountdown: false, showRsvp: true, showSite: false, showLocation: true },
   },
   floorPlan: {

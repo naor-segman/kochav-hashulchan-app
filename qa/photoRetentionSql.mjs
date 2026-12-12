@@ -290,6 +290,34 @@ console.log('\n── the name cards\' logo (171)');
   ok(!dueIds().has(b64), 'a base64 logo has no object behind it — not due');
 }
 
+// ── 151: the host's ready-made invitation (image or PDF) ─────────────────────
+console.log('\n── a ready-made invitation goes with the photos (151)');
+{
+  const PDF = 'https://x.supabase.co/storage/v1/object/public/event-site/e/ready.pdf';
+  const id = makeEvent({ date: rel(-40), site: { coverPhoto: null, gallery: [] },
+    announcements: {
+      invitation:  { mode: 'ready', headline: 'אתם מוזמנים', ready: { kind: 'pdf', src: PDF, name: 'הזמנה.pdf' } },
+      saveTheDate: { mode: 'ready', ready: { kind: 'image', src: U('std-ready') } },
+      broken:      'not an object',
+    } });
+  const row = due().find(r => r.startsWith(id));
+  const urls = row ? row.split(' :: ')[1].split(',') : [];
+  ok(urls.includes(PDF) && urls.includes(U('std-ready')), 'photo_purge_due lists both ready files', urls.join(' '));
+
+  const r = psqlMayFail(`select public.photo_purge_finalize('${id}')`);
+  ok(r.ok, 'finalize runs over an announcements object with a non-object entry', r.ok ? '' : r.out.split('\n')[0]);
+  const after = JSON.parse(psql(`select payload from public.events where id='${id}'`));
+  const inv = after.announcements.invitation;
+  ok(inv.ready === null && inv.mode === 'design', 'finalize clears the file and returns the page to the designed one');
+  ok(inv.headline === 'אתם מוזמנים', 'and keeps what the host wrote for it');
+  ok(after.announcements.broken === 'not an object', 'and leaves a non-object entry as it was');
+  ok(!dueIds().has(id), 'and the event is no longer due');
+
+  const b64 = makeEvent({ date: rel(-40), site: { coverPhoto: null, gallery: [] },
+    announcements: { invitation: { mode: 'ready', ready: { kind: 'image', src: 'data:image/webp;base64,AA' } } } });
+  ok(!dueIds().has(b64), 'an embedded ready image has no object behind it — not due');
+}
+
 // ── Reachability ─────────────────────────────────────────────────────────────
 //
 // Both functions are SECURITY DEFINER. photo_purge_due reads across every

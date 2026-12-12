@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mapLocalEventToCloudPayload, mapCloudEventToLocalEvent } from "./cloudSync.js";
+import { normalizeEvent } from "./eventHelpers.js";
 
 // Simulate the DB round-trip: local → cloud payload → (DB assigns id/created_at)
 // → back to local. Any field written but not read (the customTableTypes-class
@@ -165,6 +166,22 @@ describe("cloud round-trip — announcements", () => {
       payload: mapLocalEventToCloudPayload(local, "u1").payload,
     });
     expect(back.announcements).toEqual(announcements);
+  });
+  // 151 — the host's ready-made invitation: the choice and the file. Lost on
+  // the way, the guest gets the designed page the host chose to replace.
+  it("carries a ready-made invitation (mode + file) to the cloud and back, through normalizeEvent", () => {
+    const ready = { kind: "pdf", src: "https://x.supabase.co/storage/v1/object/public/event-site/c1/a.pdf", name: "הזמנה.pdf", width: null, height: null };
+    const local = normalizeEvent({
+      id: "e1", name: "אירוע", type: "חתונה", date: "2026-09-01",
+      announcements: { invitation: { enabled: true, mode: "ready", ready } },
+    });
+    const back = normalizeEvent(mapCloudEventToLocalEvent({
+      id: "c1", user_id: "u1", name: local.name, event_date: local.date,
+      payload: mapLocalEventToCloudPayload(local, "u1").payload,
+    }));
+    expect(back.announcements.invitation.mode).toBe("ready");
+    expect(back.announcements.invitation.ready).toEqual(ready);
+    expect(back.announcements.saveTheDate.mode).toBe("design");
   });
 });
 

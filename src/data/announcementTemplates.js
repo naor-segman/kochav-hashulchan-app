@@ -72,6 +72,13 @@ export function defaultAnnouncement(kind, type) {
     fontKey:     "serif",
     layout:      isSave ? "center" : "card",
     photo:       null,
+    // 151 — the host's own finished invitation (Canva and the like), instead
+    // of the page designed here. `mode` is the host's choice; `ready` is the
+    // file. The guest sees the file ONLY while both say so (readyInvitation),
+    // so switching back to "design here" keeps the upload for a change of
+    // mind and nothing the host typed is lost either way.
+    mode:        "design",
+    ready:       null,
     // Kept short on purpose: these pages are read in two seconds on a phone.
     headline:    isSave ? t.b : (INVITE_HE[type] || INVITE_HE["אחר"]),
     subheadline: isSave ? t.a : "",
@@ -92,6 +99,55 @@ export function defaultAnnouncements(type) {
   };
 }
 
+/* ── 151: a ready-made invitation the host uploads ───────────────────────── */
+
+/** What the host may upload, and how big. The image is re-encoded before it
+ *  is stored (longest edge READY_IMAGE_MAX_PX), so its limit is on what the
+ *  phone can decode, not on what is kept; a PDF is stored as it is, so its
+ *  limit is the bucket's (supabase/migrations/20261212000000). */
+export const READY_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+export const READY_PDF_TYPE = "application/pdf";
+export const READY_IMAGE_MAX_BYTES = 25 * 1024 * 1024;
+export const READY_PDF_MAX_BYTES = 10 * 1024 * 1024;
+export const READY_IMAGE_MAX_PX = 2400;
+
+/** "image" | "pdf" | null — by the type the browser reports, then by the
+ *  name (some phones hand a PDF from the Files app over with an empty type). */
+export function readyKindOf(file) {
+  const type = String(file?.type || "").toLowerCase();
+  const name = String(file?.name || "").toLowerCase();
+  if (type === READY_PDF_TYPE || (!type && name.endsWith(".pdf"))) return "pdf";
+  if (READY_IMAGE_TYPES.includes(type) || (!type && /\.(jpe?g|png|webp)$/.test(name))) return "image";
+  return null;
+}
+
+/* The address a guest's browser is handed. Host-controlled, and it ends up in
+   an <a href> — so only a web address, or (for an image kept on the device
+   before the event reached the cloud) an embedded image. Never `javascript:`. */
+const WEB_URL = /^https?:\/\/[^\s"'<>]+$/i;
+const DATA_IMAGE = /^data:image\/(jpeg|png|webp);base64,[a-z0-9+/=]+$/i;
+
+/** A stored ready file, or null for anything that is not one. */
+export function normalizeReadyFile(r) {
+  if (!r || typeof r !== "object") return null;
+  const kind = r.kind === "pdf" ? "pdf" : r.kind === "image" ? "image" : null;
+  const src = typeof r.src === "string" ? r.src.trim() : "";
+  if (!kind || !src) return null;
+  if (!(WEB_URL.test(src) || (kind === "image" && DATA_IMAGE.test(src)))) return null;
+  const dim = (v) => (Number.isInteger(v) && v > 0 && v < 100000 ? v : null);
+  return {
+    kind, src,
+    name: typeof r.name === "string" ? r.name.slice(0, 120) : "",
+    width: dim(r.width), height: dim(r.height),
+  };
+}
+
+/** The file the guest sees instead of the designed page, or null. */
+export function readyInvitation(ann) {
+  if (!ann || ann.mode !== "ready") return null;
+  return normalizeReadyFile(ann.ready);
+}
+
 /** Fill gaps on a stored announcement without overwriting real values. */
 export function normalizeAnnouncement(a, kind, type) {
   const def = defaultAnnouncement(kind, type);
@@ -103,6 +159,8 @@ export function normalizeAnnouncement(a, kind, type) {
     fontKey:       a.fontKey ?? def.fontKey,
     layout:        ANNOUNCEMENT_LAYOUTS.some(l => l.key === a.layout) ? a.layout : def.layout,
     photo:         a.photo ?? null,
+    mode:          a.mode === "ready" ? "ready" : "design",
+    ready:         normalizeReadyFile(a.ready),
     headline:      a.headline    ?? def.headline,
     subheadline:   a.subheadline ?? def.subheadline,
     message:       a.message     ?? def.message,

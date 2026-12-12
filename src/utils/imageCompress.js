@@ -82,7 +82,7 @@ function decode(file) {
  * through at 1400×1867, which is the tallest and heaviest image on the page —
  * the opposite of what the limit is for. The invitation path did exactly that.
  *
- * @returns {Promise<{blob: Blob, ext: string}>} — `ext` is what the storage
+ * @returns {Promise<{blob: Blob, ext: string, width: number, height: number}>} — `ext` is what the storage
  *   object should be named, so the key and the content type never disagree.
  */
 export async function compressImage(file, maxPx = 1200, quality = 0.72) {
@@ -123,7 +123,9 @@ export async function compressImage(file, maxPx = 1200, quality = 0.72) {
                : blob.type === "image/png"  ? "png"
                : blob.type === "image/jpeg" ? "jpg"
                : ext;
-  return { blob, ext: actual };
+  // The size it came out at, for a caller that has to describe the image
+  // without decoding it again (151: the invitation's OG image dimensions).
+  return { blob, ext: actual, width: w, height: h };
 }
 
 /**

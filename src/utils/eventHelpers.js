@@ -453,6 +453,9 @@ function stripSharedPhotos(node, kind) {
   } else {
     for (const k of Object.keys(node)) {
       if (node[k] && isStoredPhoto(node[k].photo)) node[k].photo = null;
+      // 151 — the uploaded ready-made invitation is the original's object too.
+      // The copy goes back to the designed page; its design came along.
+      if (node[k] && isStoredPhoto(node[k].ready?.src)) { node[k].ready = null; node[k].mode = "design"; }
     }
   }
   return node;
