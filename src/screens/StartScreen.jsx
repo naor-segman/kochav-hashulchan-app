@@ -98,12 +98,20 @@ export default function StartScreen({ onStart, hasEvents = false, onCancel, sign
     kind === "business" ? "שם הארגון" :
     cfg.label || "שם";
 
+  // The single-name types take the example their own config gives, so the
+  // example asks for what the label asks for. A fixed "דניאל" sat under "שם
+  // המשפחה" for a brit — a first name, where the field wants a family name
+  // (audit 192 SS-10). A config whose placeholder is not an example ("אחר")
+  // keeps a neutral name. The company example is not the retired brand's
+  // word (CD-08).
+  const ownExample = (cfg.placeholder || "").startsWith("לדוגמה: ")
+    ? cfg.placeholder.slice("לדוגמה: ".length) : "";
   const placeholderA =
     two              ? "דנה" :
     kind === "bar"   ? "עידו" :
     kind === "bat"   ? "תמר" :
-    kind === "business" ? 'חברת כוכב בע"מ' :
-    "דניאל";
+    kind === "business" ? 'חברת אורן בע"מ' :
+    ownExample || "דניאל";
 
   const derived = deriveEventName(type, nameA, nameB);
   const ready   = !!derived;

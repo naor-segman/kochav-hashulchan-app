@@ -826,7 +826,10 @@ export function getEventPersonalConfig(type) {
     return { kind: "owner", divider: "למי חוגגים", label: "שם המחוגג/ת", placeholder: "לדוגמה: דניאל" };
   }
   if (type === "אירוע משפחתי") {
-    return { kind: "owner", divider: "המשפחה שמתכנסת", label: "שם הגיבור/ה של האירוע", placeholder: "לדוגמה: משפחת כהן" };
+    // The heading asks "איזו משפחה חוגגת?" and the divider says "המשפחה
+    // שמתכנסת", so the field asks for the family (audit 192 SS-10). It asked
+    // for "שם הגיבור/ה של האירוע" over a family-name example.
+    return { kind: "owner", divider: "המשפחה שמתכנסת", label: "שם המשפחה", placeholder: "לדוגמה: משפחת כהן" };
   }
   return { kind: "owner", divider: "לכבוד מי האירוע", label: "שם הגיבור/ה", placeholder: "שם הגיבור/ה של האירוע" };
 }
@@ -844,11 +847,12 @@ export function getEventNamePlaceholder(type) {
     "בת מצווה":       "לדוגמה: בת המצווה של תמר",
     "ברית":           "לדוגמה: הברית של איתי",
     "בריתה":          "לדוגמה: הבריתה של אלה",
-    "אירוע עסקי":    "לדוגמה: כנס שנתי 2025",
+    // No year: "2025" read as last year's example by December 2026 (CD-08).
+    "אירוע עסקי":    "לדוגמה: כנס הלקוחות השנתי",
     "אירוע משפחתי":  "לדוגמה: חגיגת יובל למשפחת כהן",
     "יום הולדת":     "לדוגמה: יום הולדת 40 לדניאל",
   };
-  return map[type] || "לדוגמה: אירוע סיום 2025";
+  return map[type] || "לדוגמה: מסיבת סיום השנה";
 }
 
 /**

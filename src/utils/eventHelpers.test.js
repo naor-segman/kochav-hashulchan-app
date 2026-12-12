@@ -581,6 +581,13 @@ describe("ברית and בריתה are real event types, not 'אחר'", () => {
     }
   });
 
+  // Audit 192 CD-08: "כנס שנתי 2025" was last year's example by December 2026.
+  it("no event-name example carries a year, which would only go stale", () => {
+    for (const type of [...EVENT_TYPES, "סוג לא מוכר"]) {
+      expect(getEventNamePlaceholder(type)).not.toMatch(/\b(19|20)\d\d\b/);
+    }
+  });
+
   it.each(["ברית", "בריתה"])("%s has an event-name example of its own", (type) => {
     expect(getEventNamePlaceholder(type)).not.toBe(getEventNamePlaceholder(OTHER));
   });
