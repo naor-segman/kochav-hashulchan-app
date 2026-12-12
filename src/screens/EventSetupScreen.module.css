@@ -54,7 +54,8 @@
 @media (max-width: 599px) {
   .actionsBar {
     position: sticky;
-    inset-block-end: 0;
+    /* Above the cookie strip while it asks (192 G4-02) — it sat under it. */
+    inset-block-end: var(--consent-space, 0px);
     z-index: 5;
     margin-inline: -16px;
     margin-block-end: -18px;

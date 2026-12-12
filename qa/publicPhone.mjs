@@ -172,6 +172,33 @@ block('sample', async () => {
   await ctx.close();
 });
 
+/* ── MP-09 / G4-02: the cookie question takes little room on a phone ──────
+   Needs a build with VITE_GA_ID set (the default build here sets a dummy). */
+block('consent', async () => {
+  const EV = { events: [{ id: 'e1', name: 'החתונה של נועה וטל', type: 'חתונה', date: '', venue: '', brideName: 'נועה', groomName: 'טל',
+    tables: [], guests: [], seating: {}, constraints: [], createdAt: 1, updatedAt: 1, version: 1 }] };
+  for (const path of ['/', '/pricing', '/start', '/events/e1/setup']) {
+    const { ctx, p } = await page('iphone', { firstVisit: true });
+    await ctx.addInitScript((ev) => { try { if (!localStorage.getItem('kochav_hashulchan_v1')) localStorage.setItem('kochav_hashulchan_v1', JSON.stringify(ev)); localStorage.setItem('kochav_tour_v1', '{}'); } catch { /* */ } }, EV);
+    await p.goto(base + path); await sleep(1800);
+    const m = await p.evaluate(() => {
+      const bn = document.querySelector('[data-consent-pending]'); if (!bn) return null;
+      const r = bn.getBoundingClientRect();
+      const hitBy = (sel) => [...document.querySelectorAll(sel)].filter(e => !bn.contains(e)).filter(e => {
+        const q = e.getBoundingClientRect(); if (!q.width || q.bottom < 0 || q.top > innerHeight) return false;
+        const h = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return h && bn.contains(h);
+      }).map(e => e.textContent.trim().slice(0, 24));
+      return { h: Math.round(r.height), vh: innerHeight, heroCovered: hitBy('main section:first-of-type a, main section:first-of-type button'),
+        saveCovered: hitBy('button[type="submit"], [class*="actionsBar"] button') };
+    });
+    if (!m) { ok(false, `iPhone ${path}: the cookie question is asked (needs VITE_GA_ID in the build)`); await ctx.close(); continue; }
+    ok(m.h <= m.vh * 0.2, `iPhone ${path}: the question is a strip — at most 20% of the screen`, `${m.h} of ${m.vh}`);
+    if (path === '/') ok(m.heroCovered.length === 0, 'iPhone /: the hero\'s buttons are not under it', JSON.stringify(m.heroCovered));
+    if (path === '/events/e1/setup') ok(m.saveCovered.length === 0, 'iPhone setup: the save bar is not under it', JSON.stringify(m.saveCovered));
+    await ctx.close();
+  }
+});
+
 try {
   for (const [name, fn] of blocks) {
     if (ONLY && !ONLY.has(name)) continue;

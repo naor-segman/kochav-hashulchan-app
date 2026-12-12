@@ -5,6 +5,7 @@ import { isAuthFormRoute } from "../../utils/authRoutes.js";
 import { readConsent, saveConsent, CONSENT_KEY, CONSENT_OPEN } from "../../utils/consent.js";
 import { analyticsConfigured, applyConsent } from "../../lib/analytics.js";
 import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
+import { useMediaQuery } from "../../hooks/useMediaQuery.js";
 import Icon from "../ui/Icon.jsx";
 import base from "../../styles/screenBase.module.css";
 import styles from "./ConsentBanner.module.css";
@@ -30,6 +31,10 @@ import styles from "./ConsentBanner.module.css";
  *   • No id, no banner: with VITE_GA_ID unset there is nothing optional
  *     on the site at all.
  */
+/** The host's own screens: the event list, the start form, the account, an event. */
+export const isHostAppRoute = (pathname) =>
+  /^\/(app|start|account)\/?$|^\/events\/[^/]+/i.test(String(pathname || ""));
+
 export default function ConsentBanner() {
   const { pathname } = useLocation();
   const [answer, setAnswer] = useState(() => readConsent());
@@ -66,7 +71,14 @@ export default function ConsentBanner() {
      wrote down as one not to repeat. Same answers, same equal buttons, the same
      "ניהול העדפות" and privacy link; only the explanation is shorter, and the
      full one is one tap away in the preferences. */
-  const compact = isAuthFormRoute(pathname);
+  /* And everywhere on a phone, and on every host screen (192 MP-09, G4-02).
+     The full sheet was 260px of an iPhone 13's 664 (39%; 44% at 360x640):
+     over the home page's "התחילו חינם", the pricing stepper, the whole /start
+     form, the setup screen's save bar and the tables screen's view tabs — on
+     a first visit, before a single thing was done. The strip is ~112px; the
+     long explanation stays one tap away in "ניהול העדפות". */
+  const narrow = useMediaQuery("(max-width: 599px)");
+  const compact = isAuthFormRoute(pathname) || isHostAppRoute(pathname) || narrow;
 
   /* And the page makes room for it: its height goes into --consent-space,
      which the sign-in page pads its bottom with, so every control can be

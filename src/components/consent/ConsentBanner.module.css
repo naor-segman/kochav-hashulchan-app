@@ -33,6 +33,13 @@
   display: none;
 }
 
+/* One first-visit interruption at a time (192 G4-02): at 360x640 the
+   screen held the bars, the "save your work" nudge, a heading and the cookie
+   question — and no work at all. The nudge waits for the answer. */
+:global(body):has([data-consent-pending]) :global([role="region"][aria-label="שמירת העבודה"]) {
+  display: none;
+}
+
 .title {
   margin: 0 0 6px;
   font-size: var(--step-1);
