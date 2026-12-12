@@ -6,6 +6,7 @@ import { normalizeAnnouncements } from "../data/announcementTemplates.js";
 import { isStoredPhoto } from "./sitePhotos.js";
 import { normalizeCardDesign } from "../data/cardDesign.js";
 import { vendorFileRefs } from "./vendorFileRefs.js";
+import { normalizeGroupPrefs } from "./groupPrefs.js";
 
 // ── Event schema helpers ──────────────────────────────────────────────────────
 //
@@ -223,6 +224,9 @@ export function normalizeEvent(ev) {
     // Custom table types created by the user (strings, e.g. "שולחן ילדים").
     // Standard types live in constants.js TABLE_TYPES; this holds only extras.
     customTableTypes: Array.isArray(ev.customTableTypes) ? ev.customTableTypes : [],
+    // 160 — which groups may fill each other's empty seats, and a group's
+    // near/far wish about a fixture in the hall (utils/groupPrefs.js).
+    groupPrefs: normalizeGroupPrefs(ev.groupPrefs),
     // Collections — default to empty arrays/objects
     tables,
     guests,
@@ -597,6 +601,7 @@ export function duplicateEvent(ev) {
     messageTemplates: ev.messageTemplates ? JSON.parse(JSON.stringify(ev.messageTemplates)) : (ev.messageTemplates ?? null),
     customGroups:     Array.isArray(ev.customGroups) ? [...ev.customGroups] : [],
     customTableTypes: Array.isArray(ev.customTableTypes) ? [...ev.customTableTypes] : [],
+    groupPrefs:       normalizeGroupPrefs(ev.groupPrefs),
     sideLabels:       ev.sideLabels ? { ...ev.sideLabels } : (ev.sideLabels ?? null),
     cardDesign:       copyCardDesign(ev.cardDesign),
     eventSite:        stripSharedPhotos(ev.eventSite ? JSON.parse(JSON.stringify(ev.eventSite)) : (ev.eventSite ?? null), "eventSite"),

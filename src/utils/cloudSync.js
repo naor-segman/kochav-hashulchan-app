@@ -66,6 +66,8 @@ export function mapLocalEventToCloudPayload(localEvent, userId) {
       receptionTime:    localEvent.receptionTime    ?? "",
       customGroups:     Array.isArray(localEvent.customGroups) ? localEvent.customGroups : [],
       customTableTypes: Array.isArray(localEvent.customTableTypes) ? localEvent.customTableTypes : [],
+      // 160 — group pairs and near/far wishes. In BOTH mappers (bug class 3).
+      groupPrefs:       localEvent.groupPrefs ?? null,
       createdAt:        localEvent.createdAt        ?? Date.now(),
       updatedAt:        localEvent.updatedAt        ?? Date.now(),
       version:          localEvent.version          ?? 1,
@@ -139,6 +141,7 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     receptionTime:    p.receptionTime    ?? "",
     customGroups:     Array.isArray(p.customGroups) ? p.customGroups : [],
     customTableTypes: Array.isArray(p.customTableTypes) ? p.customTableTypes : [],
+    groupPrefs:       p.groupPrefs ?? null,
     tables:           Array.isArray(p.tables)        ? p.tables       : [],
     guests:           Array.isArray(p.guests)        ? p.guests       : [],
     seating:          (p.seating && typeof p.seating === "object") ? p.seating : {},

@@ -68,6 +68,8 @@ const MAXIMAL = {
   dismissedDuplicates: ["g1|g2"],
   customGroups: ["שכנים", "צבא"],
   customTableTypes: ["ילדים"],
+  // 160 — a pair and a near/far wish.
+  groupPrefs: { fill: [["לימודים", "צבא"]], place: { "משפחה": { want: "far", kind: "stage" } } },
   tasks: [{ id: "k1", title: "לסגור אולם", status: "doing", priority: "high",
             due: "2027-05-01", note: "לבקש הנחה" }],
   vendors: [{ id: "v1", name: "להקת הכוכבים", category: "music", status: "booked",

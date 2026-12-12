@@ -40,6 +40,9 @@ export const SCALAR_FIELDS = [
   // and the logo it replaced kept a reference the retention could never
   // clear (review, 8.12).
   "cardDesign",
+  // 160 — the host's group pairs and near/far wishes. Missing, a stale
+  // laptop's unrelated edit put back a pair the phone had just removed.
+  "groupPrefs",
   // Lists and maps the merge UNIONS but that keep no record of deletions. A
   // union brings back what the other device removed — a custom group, a
   // "sent" mark the host reset, an edited template put back to default — and
