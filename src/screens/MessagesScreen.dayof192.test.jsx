@@ -134,3 +134,30 @@ describe("192 DP-05 — a long stage can be searched and filtered, and shows the
     expect(names()).not.toContain("אורח 0");
   });
 });
+
+/* The verifier, 192: with the list no longer a box, an open invitation stage
+ * was ~7,800px tall on a phone and the later stages sat below all of it. */
+describe("192 DP-05 follow-up — a long stage shows its first rows, the rest on request", () => {
+  const many = Array.from({ length: 60 }, (_, i) => ({
+    id: `m${i}`, name: i === 50 ? "שושנה רוזן" : `מוזמן ${i}`, rsvp: "pending", phone: `05212345${String(i).padStart(2, "0")}`,
+  }));
+  const names = () => [...document.querySelectorAll('[data-tour="messages.guests"] [class*="guestName"]')].map(n => n.textContent);
+
+  it("25 rows, a button for the other 35, and a search still finds any guest", () => {
+    mount({ ...EV, guests: many });
+    expect(names()).toHaveLength(25);
+    expect(names()).not.toContain("שושנה רוזן");
+    fireEvent.change(screen.getByLabelText("חיפוש אורח ברשימת השליחה"), { target: { value: "שושנה" } });
+    expect(names()).toEqual(["שושנה רוזן"]);
+    fireEvent.change(screen.getByLabelText("חיפוש אורח ברשימת השליחה"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /הציגו את כל הרשימה · עוד 35 אורחים/ }));
+    expect(names()).toHaveLength(60);
+    expect(screen.queryByRole("button", { name: /הציגו את כל הרשימה/ })).toBeNull();
+  });
+
+  it("a short list is shown whole, with no button", () => {
+    mount({ ...EV, guests: many.slice(0, 28) });
+    expect(names()).toHaveLength(28);
+    expect(screen.queryByRole("button", { name: /הציגו את כל הרשימה/ })).toBeNull();
+  });
+});

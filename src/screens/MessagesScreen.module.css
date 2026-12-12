@@ -84,6 +84,12 @@
   gap: 6px;
 }
 
+/* "הציגו את כל הרשימה" under the first rows of a long stage. */
+.moreBtn {
+  margin-top: 10px;
+  inline-size: 100%;
+}
+
 .listTools {
   display: flex;
   flex-wrap: wrap;

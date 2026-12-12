@@ -194,6 +194,13 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
   const [query, setQuery] = useState("");
   const [onlyPending, setOnlyPending] = useState(false);
   const LONG_LIST = 8;
+  /* …but a list that scrolls with the page made an open invitation stage
+     ~7,800px tall on a phone, with the later stages below all of it (192,
+     verifier). The first LIST_PAGE rows show; the rest are one tap away. The
+     guests still to send come first and a sent one moves to the end, so
+     working down from the top never needs the rest. A search shows every match. */
+  const LIST_PAGE = 25;
+  const [fullList, setFullList] = useState({});
 
   const tableOf = g => {
     const tid = ev.seating?.[g.id];
@@ -277,6 +284,9 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
           .filter(g => !q || norm(g.name).includes(q) || (digits && String(g.phone || "").replace(/\D/g, "").includes(digits)))
           .filter(g => !(long && onlyPending && isSent(g)));
         const ordered = [...shown.filter(g => !isSent(g)), ...shown.filter(isSent)];
+        const capped  = !q && !fullList[stage.key] && ordered.length > LIST_PAGE + 5;
+        const rows    = capped ? ordered.slice(0, LIST_PAGE) : ordered;
+        const rest    = ordered.length - rows.length;
         const noPhone = stage.audience.length - stage.withPhone.length;
 
         return (
@@ -402,7 +412,7 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
 
                     <div data-tour={stage.withPhone.length ? "messages.guests" : undefined} className={styles.guestList}>
                       {ordered.length === 0 && <p className={styles.empty}>אין אורח שמתאים לחיפוש.</p>}
-                      {ordered.map(g => {
+                      {rows.map(g => {
                         const already = !!sent[stage.key]?.[g.id];
                         const asking  = !!opened[stage.key]?.[g.id];
                         const url = whatsappLink(g.phone, textFor(stage, g));
@@ -446,6 +456,15 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                         );
                       })}
                     </div>
+                    {capped && (
+                      <button
+                        type="button"
+                        className={[base.btnSecondary, styles.moreBtn].join(" ")}
+                        onClick={() => setFullList(f => ({ ...f, [stage.key]: true }))}
+                      >
+                        הציגו את כל הרשימה · עוד {rest} אורחים
+                      </button>
+                    )}
 
                     {pending.length > 0 && (
                       <p className={styles.hint}>
