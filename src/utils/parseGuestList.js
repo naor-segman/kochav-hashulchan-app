@@ -88,6 +88,24 @@ export function normalizePhone(raw) {
   return digits.length === 9 && !international ? "0" + digits : digits;
 }
 
+/**
+ * The phone as it is STORED on a guest (192): the local 0XXXXXXXXX form for an
+ * Israeli number, and "+<digits>" for one dialled with a country code.
+ *
+ * normalizePhone is the KEY two numbers are compared by, and it drops the "+".
+ * Stored that way, "+44 7911 123" became "447911123" — and read back, nine
+ * bare digits are a local number missing its zero (normalizePhone gave
+ * 0447911123, whatsappLink wa.me/972447911123: a stranger in Israel). The "+"
+ * is what says "foreign"; it is also how the host wrote it. Idempotent, and
+ * normalizePhone(storedPhone(x)) === normalizePhone(x), so every comparison
+ * is unchanged.
+ */
+export function storedPhone(raw) {
+  const n = normalizePhone(raw);
+  if (!n) return "";
+  return /^\s*(?:\+|00)/.test(String(raw || "")) && !n.startsWith("0") ? "+" + n : n;
+}
+
 /** Strip decoration the source added rather than the person's actual name. */
 function cleanName(s) {
   return String(s || "")
@@ -355,7 +373,7 @@ function parseColumns(line) {
   const morePhones = [];
   for (const cell of cells) {
     const pm = cell.match(PHONE_RE) || cell.match(INTL_PHONE_RE) || cell.match(BARE_MOBILE_RE);
-    if (!phone && pm && pm[0].trim() === cell.trim()) { phone = normalizePhone(pm[0]); continue; }
+    if (!phone && pm && pm[0].trim() === cell.trim()) { phone = storedPhone(pm[0]); continue; }
     // "050-1234567, 052-7654321" in one cell — a household's two numbers. Not
     // a whole-cell match, so it fell through to "a stray number column" and
     // BOTH numbers were lost (91). The first is the guest's phone; the rest
@@ -400,7 +418,7 @@ function phonesIn(cell) {
   const ms = [...String(cell).matchAll(PHONE_ANY_G)];
   if (ms.length < 2) return null;
   if (String(cell).replace(PHONE_ANY_G, "").replace(/[\s,;/|\-–—]+/g, "")) return null;
-  return ms.map(m => normalizePhone(m[0]));
+  return ms.map(m => storedPhone(m[0]));
 }
 
 /** The note an extra number is kept in: one string the host reads as written. */
@@ -415,7 +433,7 @@ function parseOnePerson(segment, { bareCount = true } = {}) {
   // Only if that misses do we look for a foreign number, and only then for a
   // local number whose leading zero was eaten by a spreadsheet.
   const m = segment.match(PHONE_RE) || segment.match(INTL_PHONE_RE) || segment.match(BARE_MOBILE_RE);
-  const phone = m ? normalizePhone(m[0]) : "";
+  const phone = m ? storedPhone(m[0]) : "";
   // The phone comes out FIRST, before the "+N" is read: "+1 212 555 1234" is a
   // foreign number, and reading its "+1" as a companion count would both invent
   // a seat and destroy the number.
@@ -641,7 +659,7 @@ export function parseGuestList(text) {
     if (waitingForPhone >= 0 && !/\p{L}/u.test(raw)) {
       const pm = raw.match(PHONE_RE) || raw.match(INTL_PHONE_RE) || raw.match(BARE_MOBILE_RE);
       if (pm && !raw.replace(pm[0], "").replace(/[\s\-–—.,;:|()]/g, "")) {
-        out[waitingForPhone] = { ...out[waitingForPhone], phone: normalizePhone(pm[0]) };
+        out[waitingForPhone] = { ...out[waitingForPhone], phone: storedPhone(pm[0]) };
         waitingForPhone = -1;
         continue;
       }
@@ -660,7 +678,7 @@ export function parseGuestList(text) {
       const last = made[made.length - 1];
       const pm = !/\p{L}/u.test(segment) && (segment.match(PHONE_RE) || segment.match(BARE_MOBILE_RE));
       if (last && pm && !segment.replace(pm[0], "").replace(/[\s,;/|\-–—]+/g, "")) {
-        const p = normalizePhone(pm[0]);
+        const p = storedPhone(pm[0]);
         const g = out[last.i];
         if (p !== g.phone) {
           const prev = String(g.notes || "").match(/^(?:טלפון נוסף|טלפונים נוספים): (.*)$/u);

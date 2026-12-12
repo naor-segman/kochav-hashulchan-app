@@ -54,7 +54,7 @@ describe("the review's phone box", () => {
     for (const ch of "+44 7911 123456") type(phone, phone.value + ch);
     expect(phone.value).toBe("+44 7911 123456");
     fireEvent.blur(phone);
-    expect(store.rows[0].phone).toBe("447911123456");
+    expect(store.rows[0].phone).toBe("+447911123456");
   });
 
   it("a dash typed into a number stays where it was typed", () => {

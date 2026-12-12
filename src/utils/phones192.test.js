@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { normalizePhone, parseGuestList } from "./parseGuestList.js";
+import { normalizePhone, parseGuestList, storedPhone } from "./parseGuestList.js";
+import { whatsappLink } from "../data/messageSequence.js";
 import { applyGuestForm, newGuestFromForm, phoneProblem, emptyGuestForm } from "./guestForm.js";
 import { findDuplicates } from "./guestDuplicates.js";
 import { buildImportRows, editImportRow } from "./importReview.js";
@@ -61,7 +62,33 @@ describe("a foreign number keeps its country code (G-07)", () => {
       expect(rows[0].phoneDraft).toBe(shown);
     }
     rows = editImportRow(rows, rows[0].id, { phone: rows[0].phoneDraft });   // blur
-    expect(rows[0].phone).toBe("447911123456");
+    expect(rows[0].phone).toBe("+447911123456");
     expect(rows[0].phoneDraft).toBeUndefined();
+  });
+});
+
+describe("a foreign number is stored with its + (192 regression)", () => {
+  /* Stored as bare digits, "+44 7911 123" became "447911123", and nine bare
+     digits read back as a local number: normalizePhone gave 0447911123 and
+     the WhatsApp button opened wa.me/972447911123 — a stranger in Israel. */
+  it("the add / edit form keeps the + of a foreign number, and an Israeli one stays local", () => {
+    expect(newGuestFromForm({ ...emptyGuestForm("משפחה"), name: "דוד", phone: "+1 (212) 555-0123" }, "n1").phone).toBe("+12125550123");
+    expect(newGuestFromForm({ ...emptyGuestForm("משפחה"), name: "דוד", phone: "+44 7911 123" }, "n1").phone).toBe("+447911123");
+    expect(newGuestFromForm({ ...emptyGuestForm("משפחה"), name: "דוד", phone: "+972 54-765-4321" }, "n1").phone).toBe("0547654321");
+  });
+
+  it("read back, a short foreign number is still foreign — and the WhatsApp link goes abroad", () => {
+    const stored = newGuestFromForm({ ...emptyGuestForm("משפחה"), name: "דוד", phone: "+44 7911 123" }, "n1").phone;
+    expect(normalizePhone(stored)).toBe("447911123");
+    expect(storedPhone(stored)).toBe(stored);
+    expect(whatsappLink(stored, "")).toBe("https://wa.me/447911123?text=");
+    // A bare nine-digit local number is still read as local.
+    expect(whatsappLink("521234567", "")).toBe("https://wa.me/972521234567?text=");
+  });
+
+  it("a pasted foreign number is stored the same way, and compares equal to its other forms", () => {
+    const [row] = parseGuestList("Uncle Dave 0044 7911 123");
+    expect(row.phone).toBe("+447911123");
+    expect(normalizePhone(row.phone)).toBe(normalizePhone("+44 7911 123"));
   });
 });

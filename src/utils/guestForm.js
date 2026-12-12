@@ -27,7 +27,7 @@
  */
 
 import { MEAL_DEFAULT } from "../data/constants.js";
-import { normalizePhone } from "./parseGuestList.js";
+import { storedPhone } from "./parseGuestList.js";
 
 /** The only fields the guest form is allowed to write. */
 export const GUEST_FORM_FIELDS = [
@@ -224,7 +224,9 @@ export function applyGuestForm(guest, form, group) {
   // review and the contacts picker all missed that it was 0547654321.
   // Anything normalizePhone cannot read is kept as typed — the form refuses
   // it before it gets here, and a converter must never drop what it is given.
-  base.phone = normalizePhone(f.phone) || str(f.phone).trim();
+  // A foreign number keeps its "+" (storedPhone): without it, nine digits
+  // read back as a local number.
+  base.phone = storedPhone(f.phone) || str(f.phone).trim();
   base.side  = f.side === "groom" ? "groom" : "bride";
   base.group = str(group ?? f.group);
   base.count = count;

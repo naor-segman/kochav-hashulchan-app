@@ -22,7 +22,7 @@
  * can be tested directly rather than through a rendered table.
  */
 
-import { normalizePhone, nameMatchKey } from "./parseGuestList.js";
+import { normalizePhone, storedPhone, nameMatchKey } from "./parseGuestList.js";
 import { looksUnsure } from "./naturalGuestLine.js";
 
 /** One key per number, so "050-123-4567", "0501234567" and "+972 50-123-4567"
@@ -174,7 +174,7 @@ export function editImportRow(rows, id, patch, existingGuests = []) {
     // number missing its zero — stored as 0447911123456, a stranger in Israel.
     // The duplicate check still reads the number as it stands.
     if (patch.phone !== undefined) {
-      next.phone = normalizePhone(patch.phone) || String(patch.phone ?? "").trim();
+      next.phone = storedPhone(patch.phone) || String(patch.phone ?? "").trim();
       if (patch.typing) next.phoneDraft = String(patch.phone ?? "");
       else delete next.phoneDraft;
     }
