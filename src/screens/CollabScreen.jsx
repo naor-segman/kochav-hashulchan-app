@@ -209,6 +209,8 @@ export default function CollabScreen() {
   const [mySide, setMySide] = useState(() => { try { return localStorage.getItem("collab_side:" + token) || ""; } catch { return ""; } });
   const [myGroup, setMyGroup] = useState("");
   const [whoOpen, setWhoOpen] = useState(false);   // "change" pressed on the side/group line
+  const contactsRef = useRef(null);
+  const focusContacts = useRef(false);   // the side/group step just closed
   const dropped = useRef(new Set());    // rows deleted while a contacts batch is still writing
   const { confirm, dialog } = useConfirm();
   const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
@@ -508,6 +510,11 @@ export default function CollabScreen() {
   // After the refs above are current — effects run in the order declared.
   useEffect(() => { if (retryNudge) retryRef.current(loadIds.current); }, [retryNudge]);
   useEffect(() => {
+    if (!focusContacts.current || !contactsRef.current) return;
+    focusContacts.current = false;
+    contactsRef.current.querySelector("button:not([disabled]), input:not([type=hidden]), select")?.focus({ preventScroll: true });
+  });
+  useEffect(() => {
     if (!newRowId.current) return;
     const input = document.getElementById(`collab-name-${newRowId.current}`);
     if (!input) return;
@@ -664,6 +671,9 @@ export default function CollabScreen() {
   };
 
   const chooseSide = (s) => { setMySide(s); try { localStorage.setItem("collab_side:" + token, s); } catch { /* ignore */ } };
+  // Both answered: the choice closes, and the control that was pressed goes
+  // with it — focus moves into the contacts rather than falling to <body>.
+  const whoDone = () => { setWhoOpen(false); focusContacts.current = true; };
 
   // Contacts picked on this phone → rows of the shared table. Written one
   // after another, not 200 requests at once. A row the person edits or deletes
@@ -726,6 +736,24 @@ export default function CollabScreen() {
     setFolded(keepFold(next));
   };
 
+  // Side and group, for the contacts: asked before them, or again on "שינוי".
+  const whoPicker = (
+    <div className={styles.whoRow}>
+      <div className={styles.sidePick} role="group" aria-label="מאיזה צד אתם">
+        {["bride", "groom"].map(s => (
+          <button key={s} type="button" aria-pressed={mySide === s}
+            className={[styles.sideBtn, mySide === s ? styles.sideOn : ""].filter(Boolean).join(" ")}
+            onClick={() => { chooseSide(s); if (myGroup) whoDone(); }}>{sides[s]}</button>
+        ))}
+      </div>
+      <select className={[styles.input, styles.whoGroup].join(" ")} aria-label="הקבוצה של מי שתבחרו" value={myGroup}
+        onChange={e => { setMyGroup(e.target.value); if (mySide) whoDone(); }}>
+        <option value="" disabled>קבוצה</option>
+        {collabGroupOptions(GROUP_OPTIONS, storableGroups(ev.customGroups), myGroup).map(g => <option key={g} value={g}>{g}</option>)}
+      </select>
+    </div>
+  );
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -758,43 +786,43 @@ export default function CollabScreen() {
             </button>
           </div>
           {contactsOpen && (
-            <div className={styles.contacts}>
-              <ContactsPicker
-                draftKey={collabDraftKey(token)}
-                existingGuests={rows.map(r => ({ name: (r.name || "").trim(), phone: r.phone }))}
-                continueLabel="הוסיפו לטבלה"
-                blocked={!mySide ? "בחרו כאן מאיזה צד אתם." : !myGroup ? "בחרו כאן קבוצה." : null}
-                onCancel={() => setContactsOpen(false)}
-                onPicked={addFromContacts}
-                // 192 G-15: the side and group sit beside the button they
-                // unlock. Above the list they were ~800px from it on a small
-                // phone, and the disabled button said "בחרו למעלה". Once both
-                // are chosen they fold to one line with a way to change them.
-                footerExtra={mySide && myGroup && !whoOpen ? (
-                  <div className={styles.whoLine}>
-                    <span>יתווספו ל{sides[mySide]} · {myGroup}</span>
-                    <button type="button" className={styles.linkBtn} onClick={() => setWhoOpen(true)}>שינוי</button>
-                  </div>
-                ) : (
-                  <div className={styles.contactsWho}>
-                    <span className={styles.whoLabel}>מאיזה צד אתם ולאיזו קבוצה?</span>
-                    <div className={styles.whoRow}>
-                    <div className={styles.sidePick} role="group" aria-label="מאיזה צד אתם">
-                      {["bride", "groom"].map(s => (
-                        <button key={s} type="button" aria-pressed={mySide === s}
-                          className={[styles.sideBtn, mySide === s ? styles.sideOn : ""].filter(Boolean).join(" ")}
-                          onClick={() => { chooseSide(s); if (myGroup) setWhoOpen(false); }}>{sides[s]}</button>
-                      ))}
+            <div className={styles.contacts} ref={contactsRef}>
+              {/* 192 r3 — which side and group, asked BEFORE the contacts.
+                  In the picker's sticky footer (G-15) the question, both
+                  sides, the group and "בחרו כאן…" took 299px of a 568px
+                  screen until answered — over half of it, while the person
+                  was ticking names. Asked first, it is never far from the
+                  button it would have unlocked (the button is never locked
+                  by it), and the footer only ever holds one line about it. */}
+              {!mySide || !myGroup ? (
+                <div className={styles.contactsWho} role="group" aria-labelledby="collab-who-q">
+                  <span id="collab-who-q" className={styles.whoLabel}>קודם, מאיזה צד אתם ולאיזו קבוצה?</span>
+                  <span className={styles.whoHint}>כל מי שתבחרו מאנשי הקשר יתווסף לשם. אפשר לשנות אחר כך.</span>
+                  {whoPicker}
+                  <button type="button" className={styles.whoCancel} onClick={() => setContactsOpen(false)}>ביטול</button>
+                </div>
+              ) : (
+                <ContactsPicker
+                  draftKey={collabDraftKey(token)}
+                  existingGuests={rows.map(r => ({ name: (r.name || "").trim(), phone: r.phone }))}
+                  continueLabel="הוסיפו לטבלה"
+                  onCancel={() => setContactsOpen(false)}
+                  onPicked={addFromContacts}
+                  // One line, with a way to change it (G-15); "שינוי" opens
+                  // the choice in place, by the person's own hand.
+                  footerExtra={!whoOpen ? (
+                    <div className={styles.whoLine}>
+                      <span>יתווספו ל{sides[mySide]} · {myGroup}</span>
+                      <button type="button" className={styles.linkBtn} onClick={() => setWhoOpen(true)}>שינוי</button>
                     </div>
-                    <select className={[styles.input, styles.whoGroup].join(" ")} aria-label="הקבוצה של מי שתבחרו" value={myGroup}
-                      onChange={e => { setMyGroup(e.target.value); setWhoOpen(false); }}>
-                      <option value="" disabled>קבוצה</option>
-                      {collabGroupOptions(GROUP_OPTIONS, storableGroups(ev.customGroups), myGroup).map(g => <option key={g} value={g}>{g}</option>)}
-                    </select>
+                  ) : (
+                    <div className={styles.contactsWho}>
+                      <span className={styles.whoLabel}>מאיזה צד אתם ולאיזו קבוצה?</span>
+                      {whoPicker}
                     </div>
-                  </div>
-                )}
-              />
+                  )}
+                />
+              )}
             </div>
           )}
           {excelFailed && (

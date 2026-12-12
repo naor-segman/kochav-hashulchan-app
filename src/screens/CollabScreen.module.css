@@ -84,10 +84,12 @@
 /* 152 — from this person's phone contacts. */
 .contacts { margin-top: 14px; padding: 14px; border: 2px solid var(--border2); background: var(--bg); display: grid; gap: 12px; }
 .contactsWho { display: grid; gap: 6px; }
-/* In the picker's sticky footer (192 G-15), so it has to be compact: the
-   label on one line, the two sides and the group on one row when they fit,
-   wrapping to two when the side names are long. */
+/* Asked before the contacts (192 r3), and in the picker's sticky footer on
+   "שינוי" (G-15), so it is compact: the label on one line, the two sides and
+   the group on one row when they fit, wrapping to two when the side names are
+   long. */
 .whoLabel { font-size: var(--step--1); font-weight: 700; color: var(--text); }
+.whoHint { font-size: var(--step--1); color: var(--text2); line-height: 1.5; }
 .whoRow { display: flex; flex-wrap: wrap; gap: 6px; }
 .whoRow .sidePick { flex: 2 1 12em; flex-wrap: nowrap; gap: 6px; }
 .whoRow .sideBtn { min-width: 0; min-height: 44px; padding: 6px 8px; }
@@ -116,6 +118,8 @@
 .linkBtn:hover:not(:disabled) { color: var(--text); }
 .linkBtn:disabled { opacity: .5; cursor: default; }
 .linkBtn:focus-visible { outline: 2px solid var(--cta); outline-offset: 3px; }
+/* "ביטול" under the side/group question (192 r3). */
+.whoCancel { composes: linkBtn; justify-self: start; }
 .ok   { color: var(--green); font-weight: 700; }
 .warn { color: var(--warn);  font-weight: 700; }
 

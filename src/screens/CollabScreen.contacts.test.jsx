@@ -28,9 +28,13 @@ const VCF = [
 
 const btn = (re) => screen.getAllByRole("button").find(b => re.test(b.textContent));
 
+// Side and group are asked before the contacts (192 r3).
+async function chooseWho(side = "צד יוסי", group = "חברים") {
+  fireEvent.click(screen.getByRole("button", { name: side }));
+  fireEvent.change(screen.getByLabelText("הקבוצה של מי שתבחרו"), { target: { value: group } });
+}
+
 async function pickTwo(container) {
-  await screen.findByDisplayValue("משפחת כהן");
-  fireEvent.click(btn(/מאנשי הקשר בטלפון/));
   const file = new File([VCF], "c.vcf", { type: "text/vcard" });
   await act(async () => { fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [file] } }); });
   await screen.findByText("3 אנשי קשר");
@@ -38,26 +42,43 @@ async function pickTwo(container) {
   act(() => { boxes[1].click(); boxes[2].click(); });   // דנה, רון
 }
 
+async function openContacts() {
+  await screen.findByDisplayValue("משפחת כהן");
+  fireEvent.click(btn(/מאנשי הקשר בטלפון/));
+}
+
 beforeEach(() => { upsert.mockClear(); localStorage.clear(); });
 
 describe("shared table — from the phone's contacts (152b)", () => {
-  it("cannot add before saying which side and which group", async () => {
+  it("asks which side and which group first, then opens the contacts", async () => {
     const { container } = open();
+    await openContacts();
+    expect(screen.getByText("קודם, מאיזה צד אתם ולאיזו קבוצה?")).toBeTruthy();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "צד יוסי" }));
+    expect(container.querySelector('input[type="file"]')).toBeNull();     // the group too
+    fireEvent.change(screen.getByLabelText("הקבוצה של מי שתבחרו"), { target: { value: "חברים" } });
+    expect(container.querySelector('input[type="file"]')).not.toBeNull();
+    expect(document.activeElement?.closest("button, input, select")).toBeTruthy();   // focus not dropped to <body>
     await pickTwo(container);
     // אבי כהן's phone is already a row in the table.
     expect(screen.getByText("כבר ברשימה")).toBeTruthy();
-    expect(btn(/הוסיפו לטבלה/).disabled).toBe(true);
-    expect(screen.getByText("בחרו כאן מאיזה צד אתם.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "צד יוסי" }));
-    expect(btn(/הוסיפו לטבלה/).disabled).toBe(true);
-    expect(screen.getByText("בחרו כאן קבוצה.")).toBeTruthy();
+    expect(btn(/הוסיפו לטבלה/).disabled).toBe(false);
+  });
+
+  it("'ביטול' on the question closes the contacts", async () => {
+    open();
+    await openContacts();
+    fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+    expect(screen.queryByText("קודם, מאיזה צד אתם ולאיזו קבוצה?")).toBeNull();
+    expect(btn(/מאנשי הקשר בטלפון/).getAttribute("aria-expanded")).toBe("false");
   });
 
   it("adds the picked contacts as rows on the chosen side and group, written to the table", async () => {
     const { container } = open();
+    await openContacts();
+    await chooseWho();
     await pickTwo(container);
-    fireEvent.click(screen.getByRole("button", { name: "צד יוסי" }));
-    fireEvent.change(screen.getByLabelText("הקבוצה של מי שתבחרו"), { target: { value: "חברים" } });
     await act(async () => { btn(/הוסיפו לטבלה/).click(); });
     await waitFor(() => expect(upsert).toHaveBeenCalledTimes(2));
     const sent = upsert.mock.calls.map(c => c[1]);
@@ -77,30 +98,38 @@ describe("shared table — from the phone's contacts (152b)", () => {
     let inFlight = 0, most = 0;
     upsert.mockImplementation(async () => { inFlight++; most = Math.max(most, inFlight); await new Promise(r => setTimeout(r, 5)); inFlight--; });
     const { container } = open();
+    await openContacts();
+    await chooseWho("צד דנה");
     await pickTwo(container);
-    fireEvent.click(screen.getByRole("button", { name: "צד דנה" }));
-    fireEvent.change(screen.getByLabelText("הקבוצה של מי שתבחרו"), { target: { value: "חברים" } });
     await act(async () => { btn(/הוסיפו לטבלה/).click(); });
     await waitFor(() => expect(upsert).toHaveBeenCalledTimes(2));
     expect(most).toBe(1);
   });
 
-  // 192 G-15: the side and group sat above the contact list, ~800px from the
-  // button they unlock on a 320px phone. They are in the footer, beside it.
-  it("the side and group choice sits in the picker's footer, beside the add button, and folds to one line", async () => {
+  // 192 G-15 / r3: the choice in the picker's footer is one line beside the
+  // add button, and "שינוי" opens it there.
+  it("in the picker the choice is one line in the footer, beside the add button, and can be changed there", async () => {
     const { container } = open();
+    await openContacts();
+    await chooseWho();
     await pickTwo(container);
     const add = btn(/הוסיפו לטבלה/);
     const footer = add.parentElement;
-    expect(footer.contains(screen.getByRole("group", { name: "מאיזה צד אתם" }))).toBe(true);
-    expect(footer.contains(screen.getByLabelText("הקבוצה של מי שתבחרו"))).toBe(true);
-    expect(footer.contains(screen.getByText("בחרו כאן מאיזה צד אתם."))).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "צד יוסי" }));
-    fireEvent.change(screen.getByLabelText("הקבוצה של מי שתבחרו"), { target: { value: "חברים" } });
     expect(footer.textContent).toMatch(/יתווספו לצד יוסי · חברים/);
     expect(screen.queryByRole("group", { name: "מאיזה צד אתם" })).toBeNull();
-    expect(add.disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "שינוי" }));
-    expect(screen.getByRole("group", { name: "מאיזה צד אתם" })).toBeTruthy();
+    expect(footer.contains(screen.getByRole("group", { name: "מאיזה צד אתם" }))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "צד דנה" }));
+    expect(footer.textContent).toMatch(/יתווספו לצד דנה · חברים/);
+    expect(add.disabled).toBe(false);
+  });
+
+  it("a side remembered from an earlier visit is kept; only the group is asked", async () => {
+    localStorage.setItem("collab_side:tok12345", "bride");
+    const { container } = open();
+    await openContacts();
+    expect(screen.getByRole("button", { name: "צד דנה" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.change(screen.getByLabelText("הקבוצה של מי שתבחרו"), { target: { value: "משפחה קרובה" } });
+    expect(container.querySelector('input[type="file"]')).not.toBeNull();
   });
 });

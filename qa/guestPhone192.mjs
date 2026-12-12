@@ -267,34 +267,47 @@ try {
     }
   }
 
-  /* ── contacts picker: G-15 side/group beside the add button ──────────── */
+  /* ── contacts picker: G-15 side/group, r3 footer height ──────────────── */
   if (want('contacts')) {
-    console.log('contacts (G-15)');
+    console.log('contacts (G-15, 192 r3 footer)');
     let vcf = '';
     for (let i = 0; i < 12; i++) vcf += `BEGIN:VCARD\nVERSION:3.0\nFN:איש קשר ${i + 1}\nTEL:05212345${String(i).padStart(2, '0')}\nEND:VCARD\n`;
-    for (const dev of ['se', 'phone']) {
+    for (const dev of ['se', 'phone', 'desk']) {
       const { ctx, p } = await open('/collab/tok12345', { dev });
-      await p.getByRole('button', { name: 'מאנשי הקשר בטלפון' }).tap();
+      await p.getByRole('button', { name: 'מאנשי הקשר בטלפון' }).click();
+      await p.waitForTimeout(200);
+      // Side and group are asked first, on screen right under the button
+      // (192 r3) — they used to wait in the picker's sticky footer, 299px
+      // of a 568px screen until answered.
+      const q = await p.evaluate(() => {
+        const side = document.querySelector('[aria-label="מאיזה צד אתם"]'); const r = side?.getBoundingClientRect();
+        return { side: !!side, sideBottom: r && Math.round(r.bottom), vh: innerHeight, picker: !!document.querySelector('input[type=file][accept*=vcf]') };
+      });
+      ok(q.side && !q.picker && q.sideBottom <= q.vh, `${dev}: side and group are asked first, on screen`, JSON.stringify(q));
+      const sideBox = await tapBox(p, '[aria-label="מאיזה צד אתם"] button');
+      ok(sideBox && sideBox.h >= 44 && sideBox.w >= 44, `${dev}: a side is a 44px target`, JSON.stringify(sideBox));
+      await p.locator('[aria-label="מאיזה צד אתם"] button').first().click();
+      await p.locator('select[aria-label="הקבוצה של מי שתבחרו"]').selectOption({ index: 1 });
+      await p.waitForTimeout(200);
+      const focus = await p.evaluate(() => document.activeElement?.tagName);
+      ok(focus !== 'BODY', `${dev}: answered, focus moves into the contacts (not <body>)`, focus);
       await p.locator('input[type=file][accept*=vcf]').setInputFiles({ name: 'c.vcf', mimeType: 'text/vcard', buffer: Buffer.from(vcf) });
       await p.waitForTimeout(600);
       const boxes = p.locator('ul input[type=checkbox]');
       await boxes.first().check(); await boxes.last().check();
       await p.waitForTimeout(200);
-      // Where the person is when they reach for the button: at the end of
-      // the list they just ticked through.
       await boxes.last().scrollIntoViewIfNeeded();
-      const pos = await p.evaluate(() => {
+      const f = await p.evaluate(() => {
         const add = [...document.querySelectorAll('button')].find(x => x.textContent.includes('הוסיפו לטבלה'));
-        const side = document.querySelector('[aria-label="מאיזה צד אתם"]');
-        const a = add.getBoundingClientRect(), s = side.getBoundingClientRect();
-        return { addTop: Math.round(a.top), sideTop: Math.round(s.top), sideBottom: Math.round(s.bottom), vh: innerHeight, disabled: add.disabled };
+        const ft = add.parentElement.getBoundingClientRect();
+        return { footerH: Math.round(ft.height), footerTop: Math.round(ft.top), vh: innerHeight, disabled: add.disabled, line: add.parentElement.textContent.includes('יתווספו ל') };
       });
-      const both = pos.sideTop >= 0 && pos.sideBottom <= pos.vh && pos.addTop < pos.vh;
-      ok(both && Math.abs(pos.addTop - pos.sideTop) < 260, `${dev}: the side choice is on screen beside the add button it unlocks`, JSON.stringify(pos));
-      await p.locator('[aria-label="מאיזה צד אתם"] button').first().tap();
-      await p.locator('select[aria-label="הקבוצה של מי שתבחרו"]').selectOption({ index: 1 });
-      const enabled = await p.getByRole('button', { name: 'הוסיפו לטבלה' }).isEnabled();
-      ok(enabled, `${dev}: chosen there, the button unlocks`);
+      // d3d46d7 (before G-15) measured 212px at 320x568.
+      ok(f.line && !f.disabled && f.footerH <= 212 && f.footerH / f.vh <= 0.4, `${dev}: the picker's footer is one line of side/group and the add button, at most 40% of the screen`, JSON.stringify(f));
+      await p.getByRole('button', { name: 'שינוי' }).click();
+      await p.waitForTimeout(150);
+      const ch = await p.evaluate(() => { const side = document.querySelector('[aria-label="מאיזה צד אתם"]'); const add = [...document.querySelectorAll('button')].find(x => x.textContent.includes('הוסיפו לטבלה')); return { inFooter: !!side && add.parentElement.contains(side) }; });
+      ok(ch.inFooter, `${dev}: "שינוי" opens the choice in the footer, beside the button`, JSON.stringify(ch));
       ok(await noSideways(p), `${dev}: no sideways scroll`);
       await ctx.close();
     }
