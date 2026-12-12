@@ -59,9 +59,13 @@ img, picture, video, canvas, svg {
   max-width: 100%;
 }
 
+/* No `direction` here. It is inherited anyway, and an author-level
+   `direction: inherit` beats the browser's own mapping of the dir attribute,
+   so every `<input dir="ltr">` in the app (email, password, links, phone)
+   computed RTL: typing "dana.cohen@" painted "@dana.cohen", and a link field
+   showed its tail (audit 192 M-08). */
 input, button, textarea, select {
   font: inherit;
-  direction: inherit;
 }
 
 button {

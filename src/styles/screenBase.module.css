@@ -140,7 +140,9 @@
   font-family: inherit;
   font-size: var(--step-0);
   color: var(--text);
-  direction: rtl;
+  /* No `direction`: the page is RTL and fields inherit it. Setting it here
+     beat every field's own dir="ltr" (a class outranks the attribute), so an
+     email typed into one painted "@dana.cohen" (audit 192 M-08). */
   transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
 }
 
