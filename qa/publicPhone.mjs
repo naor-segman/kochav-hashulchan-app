@@ -116,6 +116,26 @@ block('laptop', async () => {
   await ctx.close();
 });
 
+/* ── MP-06: the phone menu opens on its two doors ────────────────────────── */
+block('menu', async () => {
+  for (const [label, extra] of [['iPhone 13', {}], ['360x640', { viewport: { width: 360, height: 640 } }]]) {
+    const { ctx, p } = await page('iphone', { extra });
+    await p.goto(base + '/'); await sleep(800);
+    await p.click('button[aria-label="פתיחת תפריט"]'); await sleep(400);
+    for (const name of ['כניסה', 'הרשמה חינם ←']) {
+      const m = await p.evaluate((name) => {
+        const a = [...document.querySelectorAll('[data-site-menu-open] a')].find(x => x.textContent.trim() === name);
+        if (!a) return null;
+        const r = a.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height), vh: innerHeight, hit: !!hit && (hit === a || a.contains(hit)) };
+      }, name);
+      ok(!!m && m.bottom <= m.vh && m.h >= 44 && m.hit, `${label}: "${name}" is in view in the open menu, 44+ tall, and takes the tap`, JSON.stringify(m));
+    }
+    await ctx.close();
+  }
+});
+
 try {
   for (const [name, fn] of blocks) {
     if (ONLY && !ONLY.has(name)) continue;
