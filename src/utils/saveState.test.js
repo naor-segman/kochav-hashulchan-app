@@ -52,6 +52,14 @@ describe("eventSaveState", () => {
       eventSaveState({ signedIn: true, syncStatus: SYNC_STATUS.SYNCED, event: edited }),
     ];
     expect(new Set(all.map(s => s.key))).toEqual(new Set(["device", "error", "synced", "saving", "pending"]));
-    for (const s of all) expect(s.label.startsWith(s.text)).toBe(true);
+    // Words, not punctuation: a trailing "…" on the chip is not part of its
+    // name (WCAG 2.5.3 matches the words), and a name broken by an ellipsis in
+    // mid-sentence — "שומר... את השינויים" — is what a screen reader then
+    // reads aloud (192 r3 verify).
+    const words = (t) => t.replace(/[.…]/g, "").trim();
+    for (const s of all) {
+      expect(words(s.label).startsWith(words(s.text))).toBe(true);
+      expect(s.label).not.toMatch(/(\.\.\.|…)\s*\S/);
+    }
   });
 });

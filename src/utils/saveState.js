@@ -36,7 +36,7 @@ export function eventSaveState({ signedIn, cloudPaused = false, syncStatus, even
     return { key: "synced", text: "נשמר בענן", label: "נשמר בענן — האירוע זהה בכל מכשיר שמחובר לחשבון." };
   }
   if (syncStatus === SYNC_STATUS.SYNCING) {
-    return { key: "saving", text: "שומר...", label: "שומר... את השינויים בענן" };
+    return { key: "saving", text: "שומרים…", label: "שומרים את השינויים בענן…" };
   }
   if (syncStatus === SYNC_STATUS.ERROR) {
     return { key: "error", text: "שגיאה בשמירה",
