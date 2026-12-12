@@ -70,11 +70,22 @@ describe("the start time decides it (137, owner 6.10)", () => {
     expect(hebrewCalendarDate("2026-10-06", "evening")).toBe("כ״ה בתשרי תשפ״ז");
     expect(hebrewCalendarDate("2026-10-06", "25:00")).toBe("כ״ה בתשרי תשפ״ז");
   });
-  it("every page takes the host's reception time, and only that (one answer, review 6.10)", () => {
-    expect(hebrewDateTime({ receptionTime: "19:30", site: { schedule: [{ time: "18:00" }] } })).toBe("19:30");
-    // The schedule is NOT a fallback: the RSVP link gets it, the invitation
-    // only once the site is published — the two pages disagreed.
+  it("the reception time first; the schedule only once the site is published (192 SI-01)", () => {
+    expect(hebrewDateTime({ receptionTime: "19:30", site: { enabled: true, schedule: [{ time: "18:00" }] } })).toBe("19:30");
+    // Unpublished: the invitation does not receive the schedule, so no page
+    // may count it — the RSVP link (which always gets it) would disagree.
     expect(hebrewDateTime({ site: { schedule: [{ time: "20:15" }] } })).toBe("");
+    expect(hebrewDateTime({ site: { enabled: false, schedule: [{ time: "20:15" }] } })).toBe("");
+    // Published: every page has it, and the date follows it.
+    expect(hebrewDateTime({ site: { enabled: true, schedule: [{ time: "" }, { time: "20:15" }] } })).toBe("20:15");
+    expect(hebrewDateTime({ receptionTime: "", site: { enabled: true, schedule: [{ time: "19:30" }] } })).toBe("19:30");
+    expect(hebrewDateTime({ site: { enabled: true, schedule: [] } })).toBe("");
     expect(hebrewDateTime({})).toBe("");
+  });
+  it("an evening event with only a schedule prints the evening's Hebrew date (192 SI-01)", () => {
+    // 20.1.2027: sunset in Israel ~17:10; 19:30 is after it → 13 Shevat.
+    const ev = { date: "2027-01-20", receptionTime: "", site: { enabled: true, schedule: [{ time: "19:30", title: "קבלת פנים" }] } };
+    expect(hebrewCalendarDate(ev.date, hebrewDateTime(ev))).toBe("י״ג בשבט תשפ״ז");
+    expect(hebrewCalendarDate(ev.date, "")).toBe("י״ב בשבט תשפ״ז");
   });
 });
