@@ -602,9 +602,11 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
                 <option>הלוך</option>
                 <option>חזור</option>
               </select>
-              <DraftText className={[base.input, styles.schedTitleInput].join(" ")} value={s.place} placeholder="נס ציונה"
-                aria-label="נקודת איסוף" onCommit={v => editShuttle(s.id, { place: v })} />
             </div>
+            <Field label="נקודת איסוף">
+              <DraftText className={base.input} value={s.place} placeholder="למשל: נס ציונה"
+                onCommit={v => editShuttle(s.id, { place: v })} />
+            </Field>
             <div className={base.grid2}>
               <Field label="איש קשר (אופציונלי)">
                 <DraftText className={base.input} value={s.contactName || ""}

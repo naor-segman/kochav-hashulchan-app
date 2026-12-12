@@ -111,6 +111,7 @@ describe("SI-11 — a shuttle is its own labelled block", () => {
   it("contact, phone and note have labels, and the block is named", () => {
     mount(makeEvent({ shuttles: [{ id: "s1", direction: "הלוך", place: "", time: "" }] }));
     expect(screen.getByRole("group", { name: "הסעה 1" })).toBeTruthy();
+    expect(screen.getByLabelText("נקודת איסוף")).toBeTruthy();
     expect(screen.getByLabelText("איש קשר (אופציונלי)")).toBeTruthy();
     expect(screen.getByLabelText("טלפון איש הקשר")).toBeTruthy();
     expect(screen.getByLabelText("הערה (אופציונלי)")).toBeTruthy();
