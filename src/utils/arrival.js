@@ -282,11 +282,18 @@ export function searchGuests(guests, query) {
     const m = matchGuest(g, query);
     if (m) out.push({ guest: g, match: m, declined: g.rsvp === "declined" });
   }
+  // A guest whose OWN name matches comes before one found through a companion,
+  // and a phone match last. Sorted by name alone, "מאיה" put three families
+  // found "דרך מאיה" above the first guest actually called מאיה — the 4th
+  // result, under the keyboard on a phone (192 DP-03).
   return out.sort((a, b) =>
     (a.declined ? 1 : 0) - (b.declined ? 1 : 0) ||
+    MATCH_RANK[a.match.via] - MATCH_RANK[b.match.via] ||
     (a.guest.name || "").localeCompare(b.guest.name || "", "he"),
   );
 }
+
+const MATCH_RANK = { name: 0, companion: 1, phone: 2 };
 
 // ── Where can a walk-in actually sit? ─────────────────────────────────────────
 

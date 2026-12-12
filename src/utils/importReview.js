@@ -22,11 +22,12 @@
  * can be tested directly rather than through a rendered table.
  */
 
-import { normalizePhone, nameMatchKey } from "./parseGuestList.js";
+import { normalizePhone, storedPhone, nameMatchKey } from "./parseGuestList.js";
 import { looksUnsure } from "./naturalGuestLine.js";
 
-/** Digits only, so "050-123-4567" and "0501234567" are the same number. */
-const digits = s => String(s ?? "").replace(/\D/g, "");
+/** One key per number, so "050-123-4567", "0501234567" and "+972 50-123-4567"
+ *  are the same phone (192, G-08: bare digits kept the 972 and missed it). */
+const digits = s => normalizePhone(s);
 
 /** For comparing names people typed twice — the parser's own rule. */
 const nameKey = nameMatchKey;
@@ -44,7 +45,11 @@ export const IMPORT_WARNINGS = {
   // guest, or this row's companion already listed on their own (owner 11.12:
   // "הדודה רוחמה" in the shared table and in the couple's Excel).
   maybeListed:   { tone: "warn", label: "אולי כבר ברשימה, כמצטרפים" },
-  missingNames:  { tone: "warn", label: "חסרים שמות" },
+  // Its own quiet tone (192, G-16): a list from a spreadsheet has a count
+  // column and almost never the companions' names, so 62 of 94 rows were
+  // painted amber with it and the real problems drowned. It is counted on
+  // its own line, and the host can fill the names in later.
+  missingNames:  { tone: "names", label: "חסרים שמות מצטרפים" },
   // 154: the line was a sentence the rules could not settle ("עם הילדים",
   // "ומשפחה" with no number, "דנה ויוסי") — look before it goes in.
   unsure:        { tone: "warn", label: "בדקו את השורה הזו" },
@@ -163,7 +168,16 @@ export function editImportRow(rows, id, patch, existingGuests = []) {
     if (r.id !== id) return r;
     const next = { ...r, ...patch };
 
-    if (patch.phone !== undefined) next.phone = normalizePhone(patch.phone) || String(patch.phone ?? "").trim();
+    // The phone box, while the host types in it (`typing`), is a draft shown
+    // as typed (192, G-07). Normalised on every keystroke, "+44 7911 123456"
+    // lost its + on the second key and at nine digits was taken for a local
+    // number missing its zero — stored as 0447911123456, a stranger in Israel.
+    // The duplicate check still reads the number as it stands.
+    if (patch.phone !== undefined) {
+      next.phone = storedPhone(patch.phone) || String(patch.phone ?? "").trim();
+      if (patch.typing) next.phoneDraft = String(patch.phone ?? "");
+      else delete next.phoneDraft;
+    }
 
     // The seats box, while the host is still typing in it (`typing`), is only
     // a draft: read as 1 on every keystroke, clearing it to type "12" cut every
@@ -231,17 +245,31 @@ export function removeImportRow(rows, id, existingGuests = []) {
  */
 export function importSummary(rows) {
   const list = rows || [];
+  const has = (w) => list.filter(r => (r.warnings || []).includes(w)).length;
   return {
     rows:      list.length,
     seats:     list.reduce((n, r) => n + (r.count || 1), 0),
     withPhone: list.filter(r => digits(r.phone)).length,
-    flagged:   list.filter(r => (r.warnings || []).some(w => IMPORT_WARNINGS[w]?.tone === "warn")).length,
+    flagged:   list.filter(isFlagged).length,
+    missingNames: has("missingNames"),
+    duplicates:   has("duplicate"),
   };
 }
 
-/** Rows that are ready to become guests — a blank name is not a person. */
-export function readyImportRows(rows) {
+/** A row worth a look: a warning of the loud tone. */
+export const isFlagged = (r) => (r.warnings || []).some(w => IMPORT_WARNINGS[w]?.tone === "warn");
+
+/**
+ * Rows that are ready to become guests — a blank name is not a person.
+ *
+ * `skipDuplicates` (192, G-04): leave out every row already on the list — or
+ * repeated earlier in this import. Re-importing the host's own Excel export
+ * flagged all 220 rows "כבר ברשימה" and then added all of them: 220 guests
+ * became 442, with 349 pairs to merge one tap and one dialog at a time.
+ */
+export function readyImportRows(rows, { skipDuplicates = false } = {}) {
   return (rows || [])
     .filter(r => String(r.name ?? "").trim())
+    .filter(r => !(skipDuplicates && (r.warnings || []).includes("duplicate")))
     .map(r => ({ ...r, companions: (r.companions || []).slice(0, Math.max(0, (r.count || 1) - 1)) }));
 }

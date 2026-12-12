@@ -147,7 +147,7 @@ const seen = (p, key) => p.evaluate(k => JSON.parse(localStorage.getItem('kochav
 async function walk(p, label, w, shotAll) {
   await p.waitForSelector('[role="dialog"][aria-modal="true"][data-side]', { timeout: 8000 }).catch(() => {});
   let st = await state(p);
-  ok(!!st, `${label}: opens by itself on the first visit`);
+  ok(!!st, `${label}: ${label.startsWith('entrance') ? 'opens from its "?"' : 'opens by itself on the first visit'}`);
   if (!st) return;
   const m = /^1 מתוך (\d+)$/.exec(st.count);
   ok(!!m, `${label}: starts at step 1`, st.count);
@@ -227,6 +227,13 @@ try {
       await walk(p, `dashboard(${kind})`, w, w === 390 && kind === 'full');
       for (const [key, path] of SCREENS) {
         await p.goto(server.base + path.replace(':id', ev.id));
+        // The door's tour never opens by itself (192 DP-02: it took focus from
+        // the search box with a queue waiting). It runs from its "?".
+        if (key === 'entrance') {
+          await p.waitForTimeout(2500);
+          ok(!(await state(p)), `entrance(${kind}): does NOT open by itself`);
+          await p.getByRole('button', { name: 'סיור במסך הזה' }).click();
+        }
         await walk(p, `${key}(${kind})`, w, w === 390 && kind === 'full');
         ok(await seen(p, key), `${key}(${kind}): remembered`);
       }

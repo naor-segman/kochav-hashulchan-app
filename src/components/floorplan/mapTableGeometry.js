@@ -79,7 +79,22 @@ export function chairs(shape, capacity) {
  * the words under it sit under it — a fixed square left a round table using
  * half its box and its count floating far below.
  */
+// bounds() depends only on its three arguments and a hall map asks it for every
+// table on every render — 150 tables re-measured on each tap in the table
+// sheet (11.12). Kept per (shape, seats, angle); a hall has a handful.
+const boundsCache = new Map();
 export function bounds(shape, capacity, angle = 0) {
+  const key = shape + "|" + capacity + "|" + angle;
+  let b = boundsCache.get(key);
+  if (!b) {
+    if (boundsCache.size > 500) boundsCache.clear();
+    b = measureBounds(shape, capacity, angle);
+    boundsCache.set(key, b);
+  }
+  return { ...b };
+}
+
+function measureBounds(shape, capacity, angle) {
   const top = topSize(shape);
   const { w, h } = chairSize(capacity);
   const r = Math.max(w, h) / 2 + 1.5;

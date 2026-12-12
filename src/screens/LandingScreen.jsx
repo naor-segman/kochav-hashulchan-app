@@ -4,11 +4,12 @@ import SiteHeader from "../components/layout/SiteHeader.jsx";
 import Footer from "../components/layout/Footer.jsx";
 import SectionMark from "../components/ui/SectionMark.jsx";
 import LaptopFrame from "../components/marketing/LaptopFrame.jsx";
+import PhoneFrame from "../components/marketing/PhoneFrame.jsx";
 import { ChatScene, DoorScene } from "../components/marketing/Scenes.jsx";
 import { useHashScroll } from "../hooks/useHashScroll.js";
 import PackageCards from "../components/marketing/PackageCards.jsx";
 import HelpChoose from "../components/marketing/HelpChoose.jsx";
-import { useStillOnly } from "../hooks/useMediaQuery.js";
+import { useStillOnly, useMediaQuery } from "../hooks/useMediaQuery.js";
 import { COMPANY } from "../data/company.js";
 import {
   HUMAN_SERVICES, PRICING_RULES,
@@ -54,7 +55,9 @@ const FEELINGS = [
       "לחיצה אחת — וכל האולם מסודר, גם במאות אורחים",
       "מי שחייבים יחד יושבים יחד. מי שאסור — רחוק",
       "ביטול ברגע האחרון? לוחצים שוב, והכל מסתדר מחדש",
-      "מפת אולם אמיתית: רואים מי יושב איפה, ומדפיסים לאולם",
+      // Not "…ומדפיסים לאולם" after the map (192 MP-11): the map has no print
+      // view; what prints is the seating list.
+      "מפת אולם אמיתית: רואים מי יושב איפה — ואת סידור ההושבה מדפיסים לאולם",
     ],
     visual: "laptop",
   },
@@ -63,9 +66,15 @@ const FEELINGS = [
     title: "יודעים מי מגיע, בלי לרדוף אחרי אף אחד",
     // Owner, 12.10: show how RSVPs really work — the decided two-way WhatsApp
     // (WORKPLAN 29): the guest answers with a button inside WhatsApp. It is
-    // sold in the packages (pricing.js); the free tier is the link, said here.
-    body: "ההזמנה מגיעה לאורחים בוואטסאפ, והם עונים בלחיצה על כפתור — בלי לצאת מהוואטסאפ, בלי הרשמה ובלי אפליקציה. התשובה נכנסת לרשימה שלכם לבד: מי מגיע וכמה.",
-    points: ["מי אישר, מי סירב ומי עוד שותק — במבט אחד", "למי שלא ענה — סבב נוסף, לבד", "בחינם: קישור לאישור הגעה, שאתם שולחים מהוואטסאפ שלכם"],
+    // sold in the packages (pricing.js) and not built yet, so it says
+    // "בחבילות" — the body was the button, unqualified, and a free host
+    // expected it (192 MP-04). The body is what the link does today.
+    body: "האורחים מקבלים בוואטסאפ קישור לאישור הגעה ועונים בלחיצה — בלי הרשמה ובלי אפליקציה. התשובה נכנסת לרשימה שלכם לבד: מי מגיע וכמה.",
+    points: [
+      "מי אישר, מי סירב ומי עוד שותק — במבט אחד",
+      "בחינם: קישור לאישור הגעה, שאתם שולחים מהוואטסאפ שלכם",
+      "בחבילות: עונים בכפתור בתוך הוואטסאפ, ולמי שלא ענה — סבב נוסף, לבד",
+    ],
     // The sample invitation's door, moved here from the hero (owner, 8.12).
     link: { to: "/sample-invitation", label: "צפו בהזמנה לדוגמה ←" },
     visual: "chat",
@@ -105,18 +114,29 @@ const STEPS = [
    זה חיבר אותי לאירוע שלי". His photos; `pos` keeps the faces in the crop.
    Birthday left the home page by his choice (6.10) — the type stays in the app. */
 const CELEBRATIONS = [
-  { k: "wedding",  t: "חתונה",        d: "התארסתם? מזל טוב. מכאן לוקחים את הרשימה, האישורים והשולחנות.", img: "/celebrate/wedding.jpg", pos: "50% 22%" },
-  { k: "mitzvah",  t: "בר ובת מצווה", d: "חברים מהכיתה, דודים מכל הארץ — כולם במקום הנכון.", img: "/celebrate/mitzvah.jpg", pos: "50% 25%" },
-  { k: "brit",     t: "ברית ובריתה",  d: "הכל קורה בתוך שבוע. מקימים אירוע בכמה דקות.", img: "/celebrate/brit.jpg", pos: "50% 50%" },
-  { k: "henna",    t: "חינה",         d: "רשימה משותפת לשתי המשפחות, ואישורים בוואטסאפ.", img: "/celebrate/henna.jpg", pos: "50% 30%" },
-  { k: "business", t: "אירוע עסקי",   d: "מאה עובדים או אלף — רשימה, אישורים וכניסה מסודרת.", img: "/celebrate/business.jpg", pos: "50% 60%" },
+  { k: "wedding",  type: "חתונה",       t: "חתונה",        d: "התארסתם? מזל טוב. מכאן לוקחים את הרשימה, האישורים והשולחנות.", img: "/celebrate/wedding.jpg", pos: "50% 22%" },
+  { k: "mitzvah",  type: "בר מצווה",    t: "בר ובת מצווה", d: "חברים מהכיתה, דודים מכל הארץ — כולם במקום הנכון.", img: "/celebrate/mitzvah.jpg", pos: "50% 25%" },
+  { k: "brit",     type: "ברית",        t: "ברית ובריתה",  d: "הכל קורה בתוך שבוע. מקימים אירוע בכמה דקות.", img: "/celebrate/brit.jpg", pos: "50% 50%" },
+  { k: "henna",    type: "חינה",        t: "חינה",         d: "רשימה משותפת לשתי המשפחות, ואישורים בוואטסאפ.", img: "/celebrate/henna.jpg", pos: "50% 30%" },
+  { k: "business", type: "אירוע עסקי",  t: "אירוע עסקי",   d: "מאה עובדים או אלף — רשימה, אישורים וכניסה מסודרת.", img: "/celebrate/business.jpg", pos: "50% 60%" },
 ];
 
 const quoteHref = () => `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent("היי, אשמח להצעת מחיר לשירות באירוע")}`;
 
 export default function LandingScreen({ user = null }) {
   useHashScroll();
-  const stillOnly = useStillOnly();
+  /* A portrait screen gets the portrait still, not the 2 MB loop (192 P-09).
+     The loop is landscape footage cropped into a phone; on an iPhone it was
+     the page's largest paint at 4.8 s on Slow-4G (8.4 s on Fast-3G), behind
+     the LANDSCAPE poster, and it streamed for as long as the page was open.
+     The data-saver check below cannot help there: Safari has no
+     navigator.connection. */
+  const portrait = useMediaQuery("(max-aspect-ratio: 1/1)");
+  const stillOnly = useStillOnly() || portrait;
+  /* The product film is a 1440px desktop capture: in a ~350px laptop on a
+     phone its rows were ~3.5px text and its pause button sat on the guest
+     list (192 MP-13). A phone gets the phone capture of the same screen. */
+  const narrow = useMediaQuery("(max-width: 699px)");
   const heroRef = useRef(null);
   const [heroPaused, setHeroPaused] = useState(false);
   const toggleHero = () => {
@@ -140,7 +160,7 @@ export default function LandingScreen({ user = null }) {
             {HERO_MEDIA.video && !stillOnly ? (
               <video ref={heroRef} className={styles.heroLayer} src={HERO_MEDIA.video} poster={HERO_MEDIA.poster} autoPlay muted loop playsInline preload="metadata" />
             ) : (
-              <img className={styles.heroLayer} src={HERO_MEDIA.posterMobile} alt="" />
+              <img className={styles.heroLayer} src={HERO_MEDIA.posterMobile} alt="" fetchPriority="high" />
             )}
             <span className={styles.heroScrim} />
           </div>
@@ -218,11 +238,15 @@ export default function LandingScreen({ user = null }) {
               <div className={styles.visual}>
                 {/* The computer alone here; the phone belongs to the RSVP part
                     below, where the guest holds it (owner, 6.10). */}
-                {f.visual === "laptop" && (
-                  <LaptopFrame video="/shots/seating-film.webm" poster="/shots/seating-film.jpg"
+                {f.visual === "laptop" && (narrow ? (
+                  <PhoneFrame src="/shots-phone/seating.jpg"
+                    alt="מסך ההושבה בטלפון: 56 שובצו, ולחצן חשבון הושבה אוטומטית"
+                    className={styles.soloPhone} />
+                ) : (
+                  <LaptopFrame video="/shots/seating-film.webm" videoMp4="/shots/seating-film.mp4" poster="/shots/seating-film.jpg"
                     alt="סרטון: רשימת האורחים, לחיצה על הושבה אוטומטית, וכל האורחים משובצים בשולחנות"
                     className={styles.duoLaptop} />
-                )}
+                ))}
                 {f.visual === "chat" && <ChatScene />}
                 {f.visual === "door" && <DoorScene />}
               </div>
@@ -268,7 +292,11 @@ export default function LandingScreen({ user = null }) {
             </div>
             <div className={styles.celebrateGrid}>
               {CELEBRATIONS.map(c => (
-                <Link key={c.t} to="/app" className={styles.celebrateCard}>
+                /* Into the start form with this type already chosen (192
+                   MP-07): every card opened the generic wedding form ("מי הזוג
+                   המאושר?"), the business one included. The type is the
+                   Hebrew string an event stores (bug class 1). */
+                <Link key={c.t} to={`/start?type=${encodeURIComponent(c.type)}`} className={styles.celebrateCard}>
                   {/* The card's words name it; the photo is the feeling, not information. */}
                   <span className={styles.celebratePhoto} aria-hidden="true">
                     <img src={c.img} alt="" loading="lazy" style={{ objectPosition: c.pos }} />

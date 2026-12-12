@@ -124,7 +124,7 @@ export default function EventSiteServiceScreen({ user = null }) {
             שמאחורי הקישור עד הערב, בלי לשלוח שוב ובלי שאף אחד יישאר עם גרסה ישנה.
           </p>
           <div className={styles.heroActions}>
-            <Link to="/app" className={styles.cta}>בנו אתר בחינם ←</Link>
+            <Link to="/start?next=site" className={styles.cta}>בנו אתר בחינם ←</Link>
             <a href="#onsite" className={styles.ghost}>מה יש באתר</a>
           </div>
           <p className={styles.heroNote}>

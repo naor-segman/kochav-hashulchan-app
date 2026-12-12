@@ -14,6 +14,7 @@ import styles from "./CollabReviewScreen.module.css";
 import Icon from "../components/ui/Icon.jsx";
 import { useShareGate } from "../components/share/useShareGate.jsx";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
+import AccountNeeded from "../components/share/AccountNeeded.jsx";
 
 
 // The shared collaborative table hub. Family members fill the live table via the
@@ -24,7 +25,7 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
   // Sharing is the moment guest mode stops being free. A guest event has no
   // cloud row, so the link resolves to nothing for everyone it is sent to —
   // withholding it is honest; showing it and letting it be copied is not.
-  const { guard, copyGuard, gate } = useShareGate();
+  const { guard, copyGuard, gate, isGuest } = useShareGate();
   const [rows, setRows] = useState([]);
   const [loadState, setLoadState] = useState("loading"); // loading | ready | offline
 
@@ -51,6 +52,14 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
 
   const collabLink   = ev.tokens?.collab ? window.location.origin + "/collab/" + ev.tokens.collab : null;
   const collabActive = ev.collabActive !== false;
+  /* Guest mode: the token is minted locally, so a link was shown — with "הקישור
+     פעיל" and a green switch — for a table that opens nothing; the "not synced"
+     note sat at the bottom, off the first phone screen (192 DP-07). Without an
+     account the screen now says that first, and offers it. */
+  const needsAccount = isSupabaseConfigured && isGuest;
+  // Signed in, but the event has not reached the cloud yet (it will by
+  // itself): the link exists and is not live yet, so it does not say "פעיל".
+  const notLiveYet   = isSupabaseConfigured && !isGuest && !ev.cloudId;
   const sides = getSideLabels(ev);
   // One definition of "complete", shared with the table screen and the export.
   // There were three hand-maintained copies of this predicate.
@@ -83,7 +92,23 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
         sub={`שתפו קישור אחד עם ${ev.type === "אירוע עסקי" ? "הצוות" : "המשפחה"} — כולם ממלאים את אותה טבלה יחד, בזמן אמת. כל רשומה מלאה נכנסת אוטומטית לרשימת האורחים.`}
       />
 
-      {collabLink ? (
+      {needsAccount && (
+        <AccountNeeded
+          tour="collab.offline"
+          title="הטבלה השיתופית עובדת עם חשבון"
+          text="מי שמקבל את הקישור ממלא את הטבלה מהטלפון שלו, והשורות נשמרות בחשבון שלכם. בלי חשבון הקישור לא נפתח אצל אף אחד."
+        />
+      )}
+
+      {notLiveYet && (
+        <div data-tour="collab.pending">
+          <Banner variant="warn">
+            האירוע עוד לא נשמר בחשבון שלכם — זה קורה לבד כשיש חיבור. עד אז הקישור לא נפתח אצל מי שתשלחו לו.
+          </Banner>
+        </div>
+      )}
+
+      {needsAccount ? null : collabLink ? (
         <div data-tour="collab.link" className={base.card}>
           {/* The link is a full-control capability — whoever holds it can read
               every phone number, edit, delete and export. It is minted once and
@@ -94,12 +119,14 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
           <div data-tour="collab.switch" className={styles.linkSwitch}>
             <div className={styles.linkSwitchText}>
               <span className={styles.linkSwitchTitle}>
-                {collabActive ? "הקישור פעיל" : "הקישור סגור"}
+                {!collabActive ? "הקישור סגור" : notLiveYet ? "הקישור יעבוד אחרי השמירה בחשבון" : "הקישור פעיל"}
               </span>
               <span className={styles.linkSwitchHint}>
-                {collabActive
-                  ? "כל מי שיש לו את הקישור יכול למלא ולערוך את הטבלה"
-                  : "אותו קישור יפסיק לענות לכולם. אפשר להחזיר אותו בכל רגע."}
+                {!collabActive
+                  ? "אותו קישור יפסיק לענות לכולם. אפשר להחזיר אותו בכל רגע."
+                  : notLiveYet
+                    ? "אחרי השמירה, כל מי שיש לו את הקישור יוכל למלא ולערוך את הטבלה"
+                    : "כל מי שיש לו את הקישור יכול למלא ולערוך את הטבלה"}
               </span>
             </div>
             <button
@@ -123,7 +150,7 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
             שלחו את הקישור הזה בוואטסאפ. כל מי שפותח אותו מוסיף את המוזמנים שלו לאותה טבלה,
             בלי הרשמה ובלי סיסמה — וכל שורה שהושלמה מופיעה ברשימת האורחים שלכם מיד:
           </p>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div className={styles.linkRow}>
             <input className={base.input} readOnly value={collabLink} dir="ltr" aria-label="קישור לטבלה השיתופית"
               onCopy={copyGuard("הקישור לטבלה השיתופית")} />
             <button className={base.btnSm} onClick={() => guard("הקישור לטבלה השיתופית", async () => {
@@ -140,7 +167,7 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
           <p className={[base.fieldHint, styles.rotateHint].join(" ")}>
             שלחתם את הקישור למקום הלא נכון? אפשר להחליף אותו בקישור חדש — הישן יפסיק לעבוד ברגע שהשינוי יישמר.
           </p>
-          <div data-tour="collab.actions" className={base.actionBar} style={{ marginTop: 14 }}>
+          <div data-tour="collab.actions" className={[base.actionBar, styles.actions].join(" ")}>
             <button className={base.btnPrimary} onClick={() => guard("הקישור לטבלה השיתופית",
               () => window.open(collabLink, "_blank", "noopener,noreferrer"))}>
               פתחו את הטבלה <Icon name="arrowLeft" size={15} />
@@ -175,14 +202,16 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
         <Banner variant="warn">הקישור ייווצר אוטומטית — שמרו את האירוע והתחברו לחשבון כדי לסנכרן לענן.</Banner>
       )}
 
-      {loadState === "offline" && (
-        <div data-tour="collab.offline">
-          <Banner variant="warn">
-            {isSupabaseConfigured
-              ? "האירוע עדיין לא סונכרן לענן — הטבלה השיתופית תתחיל לעבוד אחרי הסנכרון הראשון (התחברו לחשבון)."
-              : "סנכרון ענן אינו מוגדר בסביבה זו."}
-          </Banner>
-        </div>
+      {/* Said at the top now (needsAccount / notLiveYet). What is left here:
+          no cloud configured at all, or a signed-in read that failed. */}
+      {/* No tour step here: a failed load is not something to explain, and
+          the "collab.offline" step speaks to a host with no account. */}
+      {loadState === "offline" && !needsAccount && !notLiveYet && (
+        <Banner variant="warn">
+          {isSupabaseConfigured
+            ? "לא הצלחנו לטעון את הטבלה — בדקו את החיבור ופתחו את המסך שוב."
+            : "סנכרון ענן אינו מוגדר בסביבה זו."}
+        </Banner>
       )}
 
       {/* A placeholder while the rows load: the tour waits for it (124), and
@@ -198,7 +227,7 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
               <StatPill n={rows.length - completeCount} label="ממתינות להשלמה" color="var(--warn)" />
             )}
           </div>
-          <p className={base.fieldHint} style={{ marginTop: 12 }}>
+          <p className={[base.fieldHint, styles.statusHint].join(" ")}>
             הרשומות המלאות כבר ברשימת האורחים שלכם — הכל מתעדכן אוטומטית בשני הכיוונים.
           </p>
           {/* The host is the one who has to chase whatever is missing, so the
@@ -212,7 +241,7 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
               בלי שם, הכיסא הזה לא ניתן להושבה ולא ניתן לזיהוי בכניסה.
             </p>
           )}
-          <div style={{ marginTop: 14 }}>
+          <div className={styles.toGuests}>
             <button className={base.btnSecondary} onClick={() => go("guests")}><Icon name="arrowLeft" size={15} /> לרשימת האורחים</button>
           </div>
         </div>

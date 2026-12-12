@@ -45,7 +45,9 @@
 .close {
   position: absolute;
   top: 10px;
-  inset-inline-start: 10px;
+  /* The END corner (left in Hebrew). At the start it sat on the icon badge,
+     which opens every dialog in that same corner (192 SEAT-16). */
+  inset-inline-end: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;

@@ -1,0 +1,46 @@
+import { SYNC_STATUS } from "./cloudSync.js";
+import { cloudHoldsEventData } from "./storage.js";
+
+/* Where THIS event's data is, said in the header (audit 192 SY-05, M-01).
+ *
+ * The header chip used to read the one account-wide `syncStatus`, which the
+ * hydration sets to SYNCED after any successful load. So an event whose create
+ * had failed — never in the cloud, cloudId null — sat under "נשמר בענן" on the
+ * desktop, and on a phone the chip was not drawn at all. The owner's report
+ * was exactly that: the phone and the computer show different data, and
+ * nothing on either says why.
+ *
+ * The event carries the proof itself (storage.js cloudHoldsEventData):
+ * a cloudId, and `syncedVersion === version` — nothing edited since the last
+ * successful write. The account-wide status only says what is happening NOW
+ * (a write in flight, the last write failed).
+ *
+ * `key` picks the look (synced · saving · pending · device · error), `text` is
+ * the chip's words, `label` the full sentence for the accessible name, the
+ * tooltip and the tap-to-explain on a phone.
+ */
+export function eventSaveState({ signedIn, cloudPaused = false, syncStatus, event }) {
+  if (!signedIn) {
+    return { key: "device", text: "רק בדפדפן הזה",
+             label: "לא מחוברים לחשבון — האירוע שמור רק בדפדפן הזה. כניסה לחשבון שומרת אותו בענן." };
+  }
+  if (cloudPaused) {
+    return { key: "error", text: "לא מחובר — נשמר רק כאן",
+             label: "החיבור לחשבון נותק — השינויים נשמרים רק במכשיר הזה עד שתתחברו שוב." };
+  }
+  if (cloudHoldsEventData(event)) {
+    return { key: "synced", text: "נשמר בענן", label: "האירוע נשמר בענן — אותו דבר בכל מכשיר שמחובר לחשבון." };
+  }
+  if (syncStatus === SYNC_STATUS.SYNCING) {
+    return { key: "saving", text: "שומר...", label: "שומרים את השינויים בענן…" };
+  }
+  if (syncStatus === SYNC_STATUS.ERROR) {
+    return { key: "error", text: "שגיאה בשמירה",
+             label: "השמירה בענן נכשלה — השינויים שמורים במכשיר הזה, ובמכשיר אחר הם עוד לא יופיעו." };
+  }
+  if (!event?.cloudId) {
+    return { key: "error", text: "עוד לא בענן",
+             label: "האירוע עוד לא נשמר בענן — הוא שמור רק במכשיר הזה, ובמכשיר אחר הוא עוד לא יופיע." };
+  }
+  return { key: "pending", text: "ממתין לשמירה", label: "יש שינויים שעוד לא נשמרו בענן — הם יישמרו בעוד רגע." };
+}

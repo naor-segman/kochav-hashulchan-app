@@ -23,6 +23,17 @@
 .later:hover { color: var(--text); }
 .save:focus-visible, .later:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
+/* On a phone it is one line of words and one row of buttons: it was a 133px
+   card on every event screen, and at 360×640 the details form had no field
+   on its first screen (audit 192 M-03). The bold half repeats the button. */
+@media (max-width: 480px), (max-height: 500px) and (pointer: coarse) {
+  .bar { margin: 8px 12px 0; padding: 6px 10px; gap: 2px 12px; }
+  .text { flex-basis: 100%; font-size: var(--step--1); }
+  .text strong { display: none; }
+  .save { padding: 0 12px; font-size: var(--step--1); }
+  .later { padding: 0 8px; font-size: var(--step--1); }
+}
+
 /* Chrome, not the deliverable: it printed above the first sheet of name cards
    and the seating printout, and pushed a card onto an extra page (found 8.12,
    printing 171 to PDF). Same rule as the shell's own bars. */

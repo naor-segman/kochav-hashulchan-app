@@ -76,6 +76,8 @@ describe("guest mode — no way out with a link that will not open", () => {
       seating: { g1: "t1" },
     });
     render(<MemoryRouter><SeatingScreen {...props} activeEvent={seated} /></MemoryRouter>);
+    // The list starts closed since 192 (SEAT-01) — one tap opens it.
+    fireEvent.click(screen.getByRole("button", { name: /שלחו מספר שולחן בווטסאפ/ }));
     const item = screen.getByText("דנה כהן", { selector: '[class*="waNotifyName"]' }).closest("a");
     expect(fireEvent.click(item)).toBe(false);
     expect(gateOpen()).toBe(true);

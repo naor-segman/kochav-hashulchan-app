@@ -22,6 +22,15 @@
   }
 }
 
+/* A phone on its side: 342px of height, so the page starts close under the
+   chrome (audit 192 M-20). */
+@media (max-height: 500px) and (pointer: coarse) {
+  .page,
+  .pageWide {
+    padding-block-start: 8px;
+  }
+}
+
 /* The screens fade in on mount. Under prefers-reduced-motion reset.css already
    collapses the duration, but an entrance that starts from translateY still
    flashes; state it here too so the page simply appears. */
@@ -57,6 +66,14 @@
   .card {
     padding: 18px 16px;
     border-radius: 0;
+    margin-bottom: 14px;
+  }
+}
+/* A phone on its side: 342px tall, so the card's air is the phone's, not the
+   desktop's (audit 192 M-20). */
+@media (max-height: 500px) and (pointer: coarse) {
+  .card {
+    padding: 14px 20px;
     margin-bottom: 14px;
   }
 }
@@ -140,7 +157,9 @@
   font-family: inherit;
   font-size: var(--step-0);
   color: var(--text);
-  direction: rtl;
+  /* No `direction`: the page is RTL and fields inherit it. Setting it here
+     beat every field's own dir="ltr" (a class outranks the attribute), so an
+     email typed into one painted "@dana.cohen" (audit 192 M-08). */
   transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
 }
 
@@ -290,6 +309,13 @@
   font-size: var(--step--1);
   color: var(--text2);
   line-height: 1.4;
+}
+
+/* On a phone the numbered rail right above it already says "step 2 of 5",
+   and this box (92px there) pushed every build screen's first field further
+   down (audit 192 M-03). The rail, and the screen's own tour, carry it. */
+@media (max-width: 480px), (max-height: 500px) and (pointer: coarse) {
+  .stepGuide { display: none; }
 }
 
 /* ── Buttons ──────────────────────────────────────────────────────────────
@@ -809,17 +835,8 @@
   background: var(--bg);
 }
 
-/* The 5-column tRow grid exceeds ~375px viewport. Switch tableGrid to an
-   internal horizontal scroll so all columns and buttons stay reachable. */
-@media (max-width: 600px) {
-  .tableGrid {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-  .tRow {
-    min-width: 520px;
-  }
-}
+/* Below 600px the table builder lays each row out as a card
+   (TableBuilderScreen.module.css, 192 T-01) — no sideways scroll here. */
 
 .tHead {
   background: var(--bg);

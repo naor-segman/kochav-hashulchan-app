@@ -25,6 +25,7 @@
 
 .guess { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: var(--step--1); color: var(--text2); }
 .guess input { max-width: 160px; }
+.guessErr { margin-top: -6px; }
 
 .q { margin: 6px 0 0; font-weight: 800; font-size: var(--step-0); }
 
@@ -51,6 +52,16 @@
   padding: 10px 12px;
   background: var(--green-bg);
   color: var(--green);
+  font-weight: 700;
+  font-size: var(--step--1);
+  line-height: 1.5;
+}
+/* The build would make more tables than one build may (192 T-02). */
+.tooMany {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--warn-bg);
+  color: var(--text);
   font-weight: 700;
   font-size: var(--step--1);
   line-height: 1.5;
@@ -159,8 +170,16 @@
 .trayKind small { font-size: var(--step--3); color: var(--muted); font-weight: 600; }
 .addOther { justify-content: center; border-style: dashed; cursor: pointer; color: var(--text2); }
 .addOther:hover { border-color: var(--text2); }
+/* The form takes the cell of the button it replaced — one column, not two.
+   Spanning two pushed it onto a row of its own on a phone and left a hole
+   beside the last kind (192 T-12, verifier). Its parts stack to the cell's
+   width; its "הוסיפו" is a finger's 44 on a touch screen (it was 34). */
 .otherKind { gap: 8px; }
 .otherKind select { width: 100%; }
+.otherAdd { width: 100%; }
+@media (pointer: coarse) {
+  .otherKind .otherAdd { min-height: 44px; }
+}
 
 .stepper { display: flex; align-items: center; }
 .stepper button {

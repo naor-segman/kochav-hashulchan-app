@@ -164,3 +164,26 @@ describe("canPickContacts / splitCompanions", () => {
     expect(splitCompanions("")).toEqual([]);
   });
 });
+
+/* 192 G-24: a contact abroad lost the "+" of their own country code —
+ * "+1 212 555 1234" was stored "12125551234". */
+describe("a foreign number keeps its country code's +", () => {
+  const card = (tel) => ["BEGIN:VCARD", "FN:Avi Smith", `TEL:${tel}`, "END:VCARD"].join("\n");
+  it("from a .vcf", () => {
+    expect(parseVCards(card("+1 212 555 1234"))[0].phones).toEqual(["+12125551234"]);
+    expect(parseVCards(card("+44 20 7946 0958"))[0].phones).toEqual(["+442079460958"]);
+    expect(parseVCards(card("0044 20 7946 0958"))[0].phones).toEqual(["+442079460958"]);
+  });
+  it("an Israeli number is still the local 05… form, however it is written", () => {
+    expect(parseVCards(card("+972 52-123-4567"))[0].phones).toEqual(["0521234567"]);
+    expect(parseVCards(card("+972 (0)52-123-4567"))[0].phones).toEqual(["0521234567"]);
+    expect(parseVCards(card("052-123-4567"))[0].phones).toEqual(["0521234567"]);
+  });
+  it("from the Contact Picker", () => {
+    expect(fromPickerContacts([{ name: ["Avi"], tel: ["+1 (212) 555-1234"] }])[0].phones).toEqual(["+12125551234"]);
+  });
+  it("reaches the row the table and the guest list get", () => {
+    const [c] = parseVCards(card("+1 212 555 1234"));
+    expect(contactsToRows([c], { [c.id]: { count: 1, text: "" } })[0].phone).toBe("+12125551234");
+  });
+});

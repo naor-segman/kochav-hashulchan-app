@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import { render } from "../test/dom.js";
+import { render, act } from "../test/dom.js";
 import { renderTemplate, stageByKey } from "../data/messageSequence.js";
 
 /* צ — the personal entry card (the QR the door scans) reached guests only
@@ -86,6 +86,11 @@ describe("seating screen: every guest, not five", () => {
     const { container } = render(
       <MemoryRouter><SeatingScreen activeEvent={EV} patchEvent={() => {}} go={() => {}} showToast={() => {}} /></MemoryRouter>,
     );
+    // The list is a one-line card at the foot of the board that opens on a
+    // tap (192 SEAT-01) — closed, it lists no one; opened, it lists everyone.
+    const toggle = container.querySelector("[class*='waNotifyToggle']");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    act(() => { toggle.click(); });
     expect(container.querySelectorAll("[class*='waNotifyItem']").length).toBe(8);
     expect(container.textContent).not.toMatch(/ייצאו לאקסל לרשימה מלאה/);
   });

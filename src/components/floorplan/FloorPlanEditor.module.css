@@ -33,6 +33,10 @@
   line-height: 1.5;
 }
 
+/* With no photo on this device, above the hall as it was saved (192 T-06). */
+.mapNote { margin: 0 0 10px; font-size: var(--step--2); color: var(--text2); line-height: 1.5; }
+.savedHall { margin-bottom: 12px; }
+
 /* ── Toolbar ─────────────────────────────────────────────────────────────── */
 .toolbar {
   display: flex;
@@ -163,6 +167,15 @@
 }
 
 /* ── Image container ─────────────────────────────────────────────────────── */
+/* The sketch scrolls inside this frame when it is drawn wider than the screen
+   (a measured hall on a phone, 192 T-05) — the page never scrolls sideways. */
+.sketchFrame {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.scrollHint { margin: 6px 0 0; font-size: var(--step--3); color: var(--muted); font-weight: 600; }
+
 .imageContainer {
   position: relative;
   width: 100%;
@@ -221,9 +234,14 @@
 
 .chipDragging { opacity: 0.35; }
 
-/* The whole drawing is the drag handle — there is nothing else on it to hit. */
+/* The whole drawing is the drag handle — there is nothing else on it to hit.
+   `manipulation`, not `none` (192 T-04): a finger swiping across the sketch
+   scrolls the page; one that rests on a table for 220ms picks it up, and the
+   TouchSensor then holds the page still itself. With `none` the page could
+   not be scrolled through a sketch the tables cover. */
 .chipBody {
-  touch-action: none;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
   cursor: grab;
   outline: 1.5px dashed transparent;
   outline-offset: 3px;
@@ -288,6 +306,17 @@
     position: absolute;
     inset: -12px;
   }
+  /* 16 + 2 × 14 = 44 (the 12 of the ✕ already makes its 20px 44). */
+  .chipResize::after { inset: -14px; }
+}
+
+/* Touch (192 T-12): the sketch's own controls were 30–38px tall on a phone —
+   the toolbar, the size − / +, the landmark palette, "ביטול". */
+@media (pointer: coarse) {
+  .toolBtn,
+  .toolBtnPrimary,
+  .unplacedBtn,
+  .cancelPlace { min-height: 44px; }
 }
 
 /* Drag overlay version */
@@ -305,6 +334,7 @@
 .sizeGroup { display: inline-flex; align-items: center; gap: 4px; }
 .sizeLabel { font-size: var(--step--2); font-weight: 700; color: var(--text2); margin-inline-end: 2px; }
 .sizeGroup .toolBtn { min-width: 34px; font-size: var(--step-0); font-weight: 800; }
+@media (pointer: coarse) { .sizeGroup .toolBtn { min-width: 44px; } }
 
 /* ── Unplaced tables strip ───────────────────────────────────────────────── */
 .unplacedStrip {
@@ -385,9 +415,14 @@
   color: var(--text2);
   white-space: nowrap;
   cursor: grab;
-  touch-action: none;
+  touch-action: manipulation;   /* a swipe scrolls; a held finger drags (192 T-04) */
+  -webkit-touch-callout: none;
   user-select: none;
-  z-index: 8; /* under the table chips (z-index 10) — tables stay primary */
+  /* Over the table chips (10), under one being worked on (20). It was under
+     them all, and a landmark a chip covered — the bar beside table 28 —
+     could be neither moved nor removed (192 T-13). A landmark is small; the
+     table around it stays easy to grab. */
+  z-index: 11;
   transition: border-color var(--transition), box-shadow var(--transition);
 }
 /* Landmarks are not the point of this canvas — they firm up, they do not glow,
@@ -396,6 +431,10 @@
   border-color: var(--text2);
 }
 .venueMarker:active { cursor: grabbing; }
+/* The one being reached for comes over everything, a selected chip too. */
+.venueMarker:hover,
+.venueMarker:focus-within { z-index: 21; }
+.venueMarker:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
 .venueIcon  { font-size: var(--step--1); line-height: 1; }
 .venueLabel { line-height: 1.3; }
@@ -419,13 +458,36 @@
   opacity: 0;
   transition: opacity var(--transition), background var(--transition);
 }
-.venueMarker:hover .venueRemove { opacity: 1; }
+.venueMarker:hover .venueRemove,
+.venueMarker:focus-within .venueRemove { opacity: 1; }
 .venueRemove:hover { background: var(--red); }
 
 @media (max-width: 600px) {
-  /* No hover on touch — the remove button has to be permanently reachable. */
-  .venueRemove { opacity: 1; }
   .venueMarker { font-size: var(--step--3); padding: 2px 6px; }
+}
+
+/* No hover — a phone, a phone held sideways, a tablet (192 M-17, AV-17): the
+   ✕ is always there. It was keyed on max-width:600px, so at 750px and up a
+   touch screen never showed it. */
+@media (hover: none) {
+  .venueRemove { opacity: 1; }
+}
+/* A finger's 44px for the ✕ (it was a 15×15 target in a draggable box) —
+   grown AWAY from the name only. A 44px area centred on a 24px ✕ reached
+   10px over the label: a tap on the word "בר" removed the bar, and a held
+   finger there landed on the ✕, so the bar could not be dragged either
+   (192 M-17, a regression of the first pass). The ✕ sits at the inline end,
+   so the extra room goes past that end and above and below it, never back
+   toward the label; a gap keeps the label's own edge its own. */
+@media (pointer: coarse) {
+  .venueRemove { position: relative; width: 28px; height: 28px; margin-inline-start: 6px; font-size: var(--step--3); }
+  .venueRemove::after {
+    content: "";
+    position: absolute;
+    inset-block: -8px;
+    inset-inline-start: 0;
+    inset-inline-end: -16px;
+  }
 }
 
 /* ── View toggle (map / cards) ───────────────────────────────────────────── */

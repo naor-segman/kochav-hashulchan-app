@@ -121,6 +121,18 @@
   text-align: start;
 }
 
+/* The package picked on /pricing, said back on the signup page (192 MP-12). */
+.noticeInfo {
+  margin: 0;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  padding: 10px 14px;
+  font-size: var(--step--1);
+  line-height: 1.55;
+  color: var(--text);
+  text-align: start;
+}
+
 .form {
   display: flex;
   flex-direction: column;
@@ -483,6 +495,21 @@
 /* --accent-text at 0.5 composited to 2.70:1. Same language as .forgotLink. */
 .resendBtn:disabled,
 .resendBtn[aria-disabled="true"] { color: var(--muted); text-decoration: none; cursor: not-allowed; }
+
+/* A link-styled button is still a tap target (192 MP-10: the resend on the
+   sign-in page, the "already confirmed" check on the signup's wait screen). */
+@media (pointer: coarse) {
+  .resendBtn { min-height: 44px; padding-inline: 8px; }
+}
+
+/* The signup's wait screen: what happens once the link is clicked, anywhere. */
+.waitNote {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--text2);
+  text-align: center;
+  line-height: 1.6;
+}
 
 /* One visible keyboard focus ring for every control on the page. The form had
    none outside the inputs, so tabbing through it was invisible. */

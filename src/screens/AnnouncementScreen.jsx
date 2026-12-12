@@ -12,6 +12,8 @@ import { COMPANY } from "../data/company.js";
 import { guestHosts } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB, NOT_PUBLISHED_TAB } from "../hooks/useGuestTitle.js";
 import { NOT_PUBLISHED_TEXT } from "../data/guestCopy.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
 
 /**
@@ -81,7 +83,8 @@ export default function AnnouncementScreen({ kind, localEvent }) {
   // cloud. Without this the preview iframe would 404 on a fresh event.
   const isPreview = !!localEvent;
   const [event, setEvent] = useState(null);
-  const [state, setState] = useState("loading"); // loading | ready | error
+  const [state, setState] = useState("loading"); // loading | ready | error | unreachable
+  const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
 
   useEffect(() => {
     if (localEvent) {
@@ -116,7 +119,7 @@ export default function AnnouncementScreen({ kind, localEvent }) {
       else setState("error");
     })();
     return () => { cancelled = true; };
-  }, [token, localEvent]);
+  }, [token, localEvent, attempt]);
 
   const ann = useMemo(
     () => normalizeAnnouncement(event?.announcements?.[kind], kind, event?.type),
@@ -155,9 +158,10 @@ export default function AnnouncementScreen({ kind, localEvent }) {
   if (state === "unreachable") {
     return (
       <main className={styles.state}>
-        <span className={styles.star}>✦</span>
+        <span className={styles.star} aria-hidden="true">✦</span>
         <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
         <p className={styles.stateSub}>{UNREACHABLE_TEXT.body}</p>
+        <GuestRetry onRetry={() => { setState("loading"); retryLoad(); }} />
       </main>
     );
   }
@@ -167,7 +171,7 @@ export default function AnnouncementScreen({ kind, localEvent }) {
   if (!ann.enabled && !isPreview) {
     return (
       <main className={styles.state}>
-        <span className={styles.star}>✦</span>
+        <span className={styles.star} aria-hidden="true">✦</span>
         <h1 className={styles.stateTitle}>{NOT_PUBLISHED_TEXT.title}</h1>
         <p className={styles.stateSub}>{NOT_PUBLISHED_TEXT.body}</p>
         <Link to="/" className={styles.homeLink}>לדף הבית</Link>
@@ -180,7 +184,16 @@ export default function AnnouncementScreen({ kind, localEvent }) {
              // ברית, בריתה, יום הולדת, אירוע משפחתי and אחר keep their one
              // name here — without it a birthday invitation named nobody and
              // the page had no h1 at all (second review, סב20).
-             || event.ownerName || "";
+             || event.ownerName
+             // …and with no person's name at all, the event's own: a business
+             // event with an empty organisation field had no h1 and named no
+             // event (192 SI-15) — the event site already falls back this way.
+             || event.name || "";
+  // A business or "other" event is known by its own name ("כנס לקוחות 2027"),
+  // which the organisation in the h1 does not say (192 SI-15).
+  const eventLine = ["אירוע עסקי", "אחר"].includes(event.type)
+    && String(event.name ?? "").trim() && String(event.name).trim() !== names
+    ? String(event.name).trim() : "";
 
   /* After the day (Israel's date), the page stops announcing. It went on
      saying "שמרו את התאריך" with "הוסיפו ליומן" under it about a date that
@@ -217,6 +230,7 @@ export default function AnnouncementScreen({ kind, localEvent }) {
           {ann.subheadline && !passed && <p className={styles.eyebrow}>{ann.subheadline}</p>}
 
           {names && <h1 className={styles.names}>{names}</h1>}
+          {eventLine && <p className={styles.eventName}>{eventLine}</p>}
 
           <h2 className={styles.headline}>{passed ? "האירוע התקיים" : ann.headline}</h2>
 

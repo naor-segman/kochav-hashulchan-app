@@ -37,15 +37,20 @@
   margin-bottom: 16px;
 }
 
+/* Four ways, four across — or two by two (192, G-20 / AV-25): a 3-column grid
+   left the fourth alone on a second row, a different height from the rest. */
 .waysGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 10px;
   margin-top: 8px;
 }
 
-/* Three across even on a phone (136 stage D): titles only now, so each is a
-   short button rather than a card of prose — the form comes up the page. */
+/* Two by two on a phone and a narrow window (136 stage D: titles only, so
+   each is a short button rather than a card of prose). */
+@media (max-width: 1100px) {
+  .waysGrid { grid-template-columns: repeat(2, 1fr); }
+}
 @media (max-width: 760px) {
   /* .waysGrid-scoped: this block sits ABOVE the base .way rules in the file,
      so plain selectors lost to them (measured: no change at first). */
@@ -133,29 +138,6 @@
   line-height: 1.6;
 }
 
-/* The "what the guest told you" block in edit mode — a note, not a warning:
-   nothing is wrong, these fields simply have a different owner. */
-.answersNote {
-  font-size: var(--step--1);
-  color: var(--muted);
-  line-height: 1.55;
-  margin: 0 0 12px;
-}
-
-/* Custom group inline input (shown when "אחר" is selected) */
-.customGroupRow {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.customGroupHint {
-  font-size: var(--step--1);
-  color: var(--muted);
-  line-height: 1.4;
-}
-
 /* Filter bar label */
 .filterLabel {
   font-size: var(--step--1);
@@ -231,6 +213,20 @@
   cursor: pointer;
 }
 
+/* The side choice in the paste panel: "משפחת האם" wrapped to two lines. */
+.noWrap { white-space: nowrap; }
+
+/* "בחרתם 3 אנשי קשר ועוד לא הוספתם אותם · להמשיך" (G-19). */
+.resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: var(--step--1);
+  color: var(--text);
+}
+
 .listAddRow {
   display: flex;
   align-items: center;
@@ -277,6 +273,47 @@
   opacity: 0.75;
 }
 
+/* The bar's two rows: the RSVP answers, then move / delete (192, G-05). */
+.bulkRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bulkSelect {
+  min-height: 36px;
+}
+
+/* Touch (192, G-13): these were 30px tall with no grown hit area — they are
+   not .btnSm, so screenBase's ::after did not reach them. On a coarse
+   pointer every control in the bar is a full 44px. */
+@media (pointer: coarse) {
+  .bulkRsvpBtn,
+  .bulkSelect,
+  .bulkDelete {
+    min-height: 44px;
+  }
+  .bulkRsvpBtn { min-width: 44px; }
+}
+
+/* "נוספו 56 אורחים מהרשימה · בטלו את ההוספה" — under the add card, after an
+   import, until it is closed or the host leaves the screen. */
+.undoStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 14px;
+  font-size: var(--step--1);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--green);
+}
+.undoStrip > span { flex: 1 1 auto; }
+
 /* Per-guest WhatsApp invite button */
 /* A saturated #25D366 fill repeated on every row was the loudest thing in a
    list whose whole job is scanning names — and it out-shouted the RSVP chips
@@ -302,16 +339,6 @@
   transform: none;
 }
 
-/* Companion-name inputs (multi-seat guest) */
-.companionsGrid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-@media (max-width: 480px) {
-  .companionsGrid { grid-template-columns: 1fr; }
-}
-
 /* סב58. With 800 guests every keystroke in the add form repainted the whole
    list — PrePaint and Paint walk every row, on screen or not. Rows outside the
    viewport now skip layout and paint until they are scrolled near; they stay
@@ -321,4 +348,211 @@
 .gRowLazy {
   content-visibility: auto;
   contain-intrinsic-size: auto 72px;
+}
+
+/* The edit form, opened right under the guest's own row (192, G-01 / M-02).
+   It is part of the list, so it does not take the rows' lazy painting. */
+.inlineEditor {
+  margin: 0;
+  /* Opened, its top lands under the app's sticky header (62px) and the area
+     tabs (45px) — at a desk both stay stuck. */
+  scroll-margin-top: 116px;
+}
+@media (max-width: 767px) {
+  /* A phone keeps only the 62px top bar (the search bar lets go while the
+     editor is open, the area tabs scroll away). */
+  .inlineEditor { scroll-margin-top: 70px; }
+}
+
+/* The row being edited was deleted elsewhere while its form was open. */
+.editGone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  font-size: var(--step--1);
+  color: var(--text);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-inline-start: 3px solid var(--warn);
+}
+
+/* ── The guest row (192, G-02 / M-11 / AV-23) ─────────────────────────────
+   One block of text, then one line of state and actions. On a phone the side
+   dot used to be a flex line of its own, the chips another, the buttons a
+   third: 145–176px a guest, three guests to a screen. */
+.gInfo { gap: 2px; }
+
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nameLine > :first-child { flex-shrink: 0; }
+
+/* The whole name, wrapped — never cut: "(סבתא מצד אמא)" and "(הנכדה)" are
+   what tell two long names apart, and at 320px even two lines cut them. */
+.nameText {
+  min-width: 0;
+  font-size: var(--step-0);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* The "+N" sits beside the name, never inside its clipped box. */
+.countBadge { margin-inline-end: 0; }
+.rsvpChip { margin-inline-start: 0; }
+
+/* Companions and the meta line wrap rather than hide behind an ellipsis. */
+.wrapLine {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+/* At a desk the chips and buttons are items of the row itself, as before. */
+.rowEnd { display: contents; }
+.rowActions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* The details: at a desk each part is its own line of .gInfo, as before. */
+.details { display: contents; }
+.tableInline { display: none; }
+.waIcon { display: none; }
+
+/* A phone: the name, and beside it the two buttons a row needs most
+   (WhatsApp as an icon, "עריכה"); under both, across the whole row, ONE
+   wrapping line of details — the companions, the meta and the table run
+   together. Deleting moved into the edit form. Rows were 104–127px: five stacked blocks (name, the
+   companions, the meta, the table chip, a line of three buttons) — four
+   guests to a screen (192, G-02). */
+@media (max-width: 560px) {
+  .gRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 2px;
+    padding: 8px 10px;
+  }
+  .gInfo { display: contents; }
+  .nameLine { grid-column: 1; grid-row: 1; }
+  .details { grid-column: 1 / -1; grid-row: 2; }
+  .rowEnd { display: contents; }
+  .tableChip { display: none; }
+  .rowDelete { display: none; }
+  .rowActions { grid-column: 2; grid-row: 1; gap: 8px; }
+  /* As tall as the name's line; the finger still gets 44px (the ::after of
+     .btnSm on a coarse pointer). */
+  .rowActions > button { min-height: 30px; padding-block: 2px; }
+  .waText { display: none; }
+  .seatsPart { display: none; }
+  .waIcon { display: inline-block; }
+  .waBtn { min-width: 34px; }
+  .details { display: block; line-height: 1.45; }
+  .detailPart { display: inline; }
+  .detailPart + .detailPart::before,
+  .detailPart + .tableInline::before { content: " · "; }
+  .tableInline {
+    display: inline;
+    font-size: var(--step--1);
+    color: var(--text2);
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+  }
+  /* Not seated yet is the state that needs doing — say it in ink, not grey. */
+  .tableInlineNone { color: var(--text); font-weight: var(--font-weight-bold); }
+}
+
+/* "הראו ברשימה" lands here: the row is marked for a moment. */
+.gRowFlash,
+.gRowFlash:hover {
+  background: var(--blush-soft);
+  border-color: var(--text);
+}
+
+/* Under the add form: who was just added, one tap from their row. */
+.justAdded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: var(--step--1);
+  color: var(--text);
+}
+
+.justAdded b { font-weight: var(--font-weight-bold); }
+.justAddedMeta { color: var(--text2); }
+
+/* Under the drawn rows of a long list: how many are drawn, and more. */
+.moreRows {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+/* ── The filter bar (192, G-02 / G-12) ─────────────────────────────────── */
+.searchInput {
+  flex: 1 1 200px;
+  min-width: 120px;
+}
+
+/* At a desk: everything on the bar's own line, the toggle not needed. */
+.exportBtn { flex-shrink: 0; }
+.filterToggle { display: none; }
+.filterMore { display: contents; }
+.filterMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 767px) {
+  /* Stays under the app's top bar (62px, Shell.module.css; the area tabs
+     scroll away at this width) while the list scrolls. */
+  .filterBar {
+    position: sticky;
+    top: 62px;
+    z-index: 20;
+    padding: 8px 10px;
+    gap: 6px 8px;
+  }
+  /* …except while a guest's form is open under their row: the 64px bar
+     covered its heading and side buttons. */
+  .filterBarEditing { position: static; }
+  .filterLabel { display: none; }
+  .searchInput { flex: 1 1 0; }
+  .filterToggle { display: inline-flex; flex-shrink: 0; }
+  .filterMore { display: none; }
+  .filterMoreOpen {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    flex: 1 1 100%;
+  }
+  .filterMoreOpen > select {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .exportBtn { grid-column: 1 / -1; justify-self: start; }
+  .filterMeta { flex: 1 1 100%; }
+  /* Unfiltered, the count is the header's — not worth a line of the bar. */
+  .filterMetaIdle { display: none; }
+}
+
+@media (max-width: 767px) and (pointer: coarse) {
+  .filterToggle { min-height: 44px; }
+  .filterMoreOpen > select { min-height: 44px; }
 }

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { computeViolations } from "../../logic/seating.js";
+import SessionLostBanner from "./SessionLostBanner.jsx";
+import StorageFailBanner from "./StorageFailBanner.jsx";
 import { useAuth } from "../../hooks/useAuth.js";
-import { SYNC_STATUS } from "../../utils/cloudSync.js";
+import { eventSaveState } from "../../utils/saveState.js";
 import { AREAS, areaOfScreen, areaLanding } from "../../data/eventAreas.js";
 import NavBadge from "../navigation/NavBadge.jsx";
 import SectionMark from "../ui/SectionMark.jsx";
@@ -16,6 +18,7 @@ import SaveNudge from "./SaveNudge.jsx";
 import GuidedTour from "../tour/GuidedTour.jsx";
 import { TOURS } from "../../data/tours.js";
 import { useScreenTour } from "../../hooks/useScreenTour.js";
+import { setPageTitle } from "../../hooks/usePageMeta.js";
 
 // ── Two tiers, because there are two questions ────────────────────────────────
 //
@@ -32,8 +35,38 @@ import { useScreenTour } from "../../hooks/useScreenTour.js";
 // A screen id the model does not know about simply shows no active tab rather
 // than throwing — other people are renaming routes in parallel.
 
+/* The rail item's accessible name: what it says, which step, how many. */
+const COUNT_WORDS = { tables: "שולחנות", guests: "רשומות", constraints: "אילוצים" };
+const COUNT_ONE   = { tables: "שולחן אחד", guests: "רשומה אחת", constraints: "אילוץ אחד" };
+function badgeCount(id, ev) {
+  if (!ev || !COUNT_WORDS[id]) return 0;
+  return (ev[id] || []).length;
+}
+function subnavName(n, { done, count, viol }) {
+  const parts = [n.short || n.label];
+  if (n.num) parts.push(`שלב ${n.num}${done ? ", בוצע" : ""}`);
+  if (count > 0) parts.push(count === 1 ? COUNT_ONE[n.id] : `${count} ${COUNT_WORDS[n.id]}`);
+  if (viol > 0) parts.push(viol === 1 ? "הפרה אחת" : `${viol} הפרות`);
+  return parts.join(" — ");
+}
+
+const SAVE_ICON = { synced: "cloudCheck", saving: "refresh", pending: "cloud", device: "cloudOff", error: "alert" };
+const SAVE_LOOK = { saving: "autoSaving", pending: "autoSaving", device: "autoSaveDevice", error: "autoSaveErr" };
+
+/** An email for a narrow label: the domain whole, the name before it shortened. */
+function accountName(email, max = 28) {
+  const e = String(email || "");
+  if (e.length <= max) return e;
+  const at = e.lastIndexOf("@");
+  if (at < 1) return e.slice(0, max - 1) + "…";
+  const domain = e.slice(at);
+  const keep = Math.max(3, max - domain.length - 1);
+  return e.slice(0, keep) + "…" + domain;
+}
+
 export default function Shell({ screen, tourKey = screen, activeEvent, go, children, syncStatus, showToast }) {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, sessionLost, dismissSessionLost, cloudPaused } = useAuth();
+  const { pathname } = useLocation();
   const isHub   = screen === "hub";
   const inEvent = !!activeEvent && screen !== "dashboard";
   const area    = areaOfScreen(screen);
@@ -57,7 +90,12 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
     return false;
   };
 
-  const showAutoSave = inEvent && !isHub && screen !== "setup";
+  // On every event screen — the map and the details form too, which were
+  // left out, and which are where a host checks that the event is there. The
+  // state is THIS event's (saveState.js), not the account's (audit 192 SY-05).
+  const save = inEvent && !authLoading
+    ? eventSaveState({ signedIn: !!user, cloudPaused, syncStatus, event: activeEvent })
+    : null;
 
   // ── The guided tour (124) ── see useScreenTour for when it opens.
   // `tourKey` is the screen's own unless the route says otherwise: /app with
@@ -113,6 +151,39 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
     };
   }, [area, inEvent, syncNavFade]);
 
+  // ── Where you are, for the tab and for a screen reader (audit 192 AV-10) ──
+  // Every host screen had the site's one title, so tabs, history and a
+  // screen reader all said the same thing on all seventeen; and moving
+  // between screens announced nothing. The screen and the event, in the tab;
+  // the screen's name in a polite live region when it changes (not on the
+  // first load — the page itself is read then). PageMeta (App.jsx) writes the
+  // route default first; this, deeper in the tree, writes on top of it.
+  const screenLabel = inEvent
+    ? (isHub ? "מפת האירוע" : area?.items.find(i => i.id === screen)?.label || null)
+    : null;
+  const eventName = activeEvent?.name || "";
+  useEffect(() => {
+    if (!inEvent) {
+      // The event list and the start form — the app's two front doors.
+      if (pathname === "/app") setPageTitle("האירועים שלי");
+      else if (pathname === "/start") setPageTitle("אירוע חדש");
+      return;
+    }
+    if (isHub) setPageTitle(eventName || "אירוע חדש");
+    // Every routed event screen has a rail label. One without is the event's
+    // 404 (NotFoundScreen, a child — its effect ran first and titled the tab
+    // "הדף לא נמצא"); writing the event's name over it titled a missing page
+    // as the event (192 AV-10 follow-up).
+    else if (screenLabel) setPageTitle(screenLabel, eventName);
+  }, [inEvent, isHub, screenLabel, eventName, pathname]);
+  const [announce, setAnnounce] = useState("");
+  const firstScreen = useRef(true);
+  useEffect(() => {
+    if (firstScreen.current) { firstScreen.current = false; return; }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- an announcement is a reaction to navigation, not derived state
+    if (screenLabel) setAnnounce(screenLabel);
+  }, [screenLabel]);
+
   // A tool is only reachable once the event has a name — the whole product
   // keys off it. The start screen now collects it before the event exists, so
   // this is a backstop for older drafts, not the normal path. EventHubScreen
@@ -134,7 +205,10 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
     <div className={styles.root}>
       <a href="#main" className={styles.skipLink} onClick={skipToMain}>דלגו לתוכן</a>
       <header className={styles.topbar}>
-        <button className={styles.logo} onClick={() => go("dashboard")}>
+        {/* Inside an event on a phone the logo gives its place to the event's
+            name: it went to the same list as the back arrow beside it, and
+            the two together left the name 56px (audit 192 SS-08, AV-15). */}
+        <button className={[styles.logo, inEvent && styles.logoInEvent].filter(Boolean).join(" ")} onClick={() => go("dashboard")}>
           {/* The full logo on a wide bar; the table alone on a phone, where
               the bar is full of tabs (it showed only ✦ there before too). */}
           <Logo tone="dark" className={styles.logoArt} title={COMPANY.name} />
@@ -162,10 +236,12 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
             <span className={styles.bcSep} aria-hidden="true">/</span>
             {/* The event name is the way back to its own map. It used to be
                 inert text, so the only way out of a screen was the browser. */}
+            {/* On a phone the name may take two lines: "החתונה של…" was every
+                wedding, cut at its first word (audit 192 SS-08, M-12, AV-15). */}
             {isHub ? (
-              <span className={styles.bcCurrent}>{activeEvent.name || "אירוע חדש"}</span>
+              <span className={styles.bcCurrent} title={activeEvent.name || undefined}>{activeEvent.name || "אירוע חדש"}</span>
             ) : (
-              <button className={styles.bcCurrentLink} onClick={() => go("hub")}>
+              <button className={styles.bcCurrentLink} onClick={() => go("hub")} title={activeEvent.name || undefined}>
                 {/* The ellipsis lives on an INNER span. Putting overflow:hidden
                     on the button itself clipped its own 44px tap pseudo-element,
                     so the control measured 28px on every event screen — the
@@ -177,17 +253,20 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
           </div>
         )}
 
-        {showAutoSave && (
-          <span className={[
-            styles.autoSave,
-            syncStatus === SYNC_STATUS.SYNCING ? styles.autoSaving  : null,
-            syncStatus === SYNC_STATUS.ERROR   ? styles.autoSaveErr : null,
-          ].filter(Boolean).join(" ")}>
-            {syncStatus === SYNC_STATUS.SYNCING ? "שומר..." :
-             syncStatus === SYNC_STATUS.ERROR   ? "שגיאה בשמירה" :
-             syncStatus === SYNC_STATUS.SYNCED  ? <><Icon name="check" size={12} /> נשמר בענן</> :
-             <><Icon name="check" size={12} /> נשמר</>}
-          </span>
+        {/* A button, so a phone — where only the icon fits — can still be
+            told the words: a tap says the whole sentence (audit 192 M-01). */}
+        {save && (
+          <button
+            type="button"
+            className={[styles.autoSave, SAVE_LOOK[save.key] && styles[SAVE_LOOK[save.key]]].filter(Boolean).join(" ")}
+            data-save={save.key}
+            aria-label={save.label}
+            title={save.label}
+            onClick={() => showToast?.(save.label, save.key === "error" ? "err" : undefined)}
+          >
+            <Icon name={SAVE_ICON[save.key]} size={15} />
+            <span className={styles.autoSaveText}>{save.text}</span>
+          </button>
         )}
 
         <div className={styles.topRight}>
@@ -207,22 +286,38 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
               host wants to be nine times out of ten — but that left NO way back
               out to the public site short of typing the address, and "/" bounces
               a logged-in user straight back into the app. This is that way out. */}
-          <Link to="/home" className={[styles.homeBtn, inEvent && tour.available ? styles.homeBtnInEvent : ""].filter(Boolean).join(" ")} title="לעמוד הבית של האתר">
-            <Icon name="arrowRight" size={13} />
+          {/* A house, not an arrow: on a phone the arrow alone read as "back",
+              and tapping it left the app for the marketing page (audit 192
+              SS-08, M-19). The words stay wherever they fit. */}
+          <Link to="/home" className={[styles.homeBtn, inEvent && tour.available ? styles.homeBtnInEvent : "", !user ? styles.homeBtnGuest : ""].filter(Boolean).join(" ")} title="לעמוד הבית של האתר" aria-label="עמוד הבית של האתר">
+            <Icon name="home" size={15} />
             <span className={styles.homeLabel}>עמוד הבית</span>
           </Link>
 
           {!authLoading && (
             user
               ? (
-                <Link to="/account" className={styles.accountBtn} title={user.email}>
+                /* Which account this is (192 ACC-04): the label was the part
+                   before the @, so dana@gmail.com and dana@walla.co.il read
+                   the same, and on a phone it was an icon whose email lived
+                   only in a `title` no touch screen shows. The address now,
+                   its domain kept whole; the link's name carries all of it. */
+                <Link to="/account" className={styles.accountBtn} title={user.email} aria-label={`החשבון שלי — ${user.email}`}>
                   <span className={styles.accountIcon}><Icon name="users" size={15} /></span>
-                  <span className={styles.accountLabel}>{user.email.split("@")[0]}</span>
+                  <span className={styles.accountLabel} dir="ltr">{accountName(user.email)}</span>
                 </Link>
-              ) : (
-                /* Signing up from inside the logged-out app carries its
-                   drafts into the new account (33d, draftCarry.js). */
-                <Link to="/signup" className={styles.signupBtn} onClick={() => markDraftCarry()}>
+              ) : (<>
+                {/* A way IN, not only a way to join (audit 192 SY-08): someone
+                    with an account whose session ended — another browser, the
+                    iPhone home-screen app with its own storage — saw only
+                    "הצטרפו חינם" and kept working on one device without
+                    knowing. Back to this page after signing in. */}
+                <Link to="/login" state={{ from: pathname }} className={styles.loginBtn}>כניסה</Link>
+                {/* Signing up from inside the logged-out app carries its
+                    drafts into the new account (33d, draftCarry.js). Inside an
+                    event on a phone it gives its room to the event's name; the
+                    event map and the save nudge offer it there. */}
+                <Link to="/signup" className={[styles.signupBtn, inEvent && styles.signupInEvent].filter(Boolean).join(" ")} onClick={() => markDraftCarry()}>
                   {/* Below 360px the long label left the event name beside it
                       47px of a 125px name (38b); the short one is shown there.
                       Only one is ever displayed, so the link's name is the
@@ -230,7 +325,7 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
                   <span className={styles.signupLong}>הצטרפו חינם</span>
                   <span className={styles.signupShort}>הצטרפו</span>
                 </Link>
-              )
+              </>)
           )}
         </div>
       </header>
@@ -282,6 +377,13 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
                   data-firsttool={firstTool ? "1" : undefined}
                   className={[styles.subnavBtn, isActive && styles.subnavActive].filter(Boolean).join(" ")}
                   onClick={() => openScreen(n.id)}
+                  // The current screen says so, as the area tabs above do, and
+                  // the step number and the count are words, not "2אורחים220"
+                  // (audit 192 AV-09). The visible label leads the name.
+                  // "step", not "page": the area tab above is the page, and two
+                  // "current page" marks on one screen said it twice.
+                  aria-current={isActive ? "step" : undefined}
+                  aria-label={subnavName(n, { done, count: badgeCount(n.id, activeEvent), viol: showViol ? violationCount : 0 })}
                 >
                   {n.num ? (
                     <span className={[
@@ -309,7 +411,18 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
       {/* 178: after real work without an account, one line offering to keep it. */}
       {inEvent && !authLoading && !user && <SaveNudge event={activeEvent} />}
 
-      <main id="main" tabIndex={-1} ref={mainRef} className={styles.main}>{children}</main>
+      <p className="sr-only" aria-live="polite">{announce}</p>
+
+      <main id="main" tabIndex={-1} ref={mainRef} className={styles.main}>
+        {sessionLost && <SessionLostBanner onDismiss={dismissSessionLost} />}
+        {/* On a phone the header has room for the icon only — the event list
+            says whose it is (192 ACC-04). */}
+        {user && screen === "dashboard" && (
+          <p className={styles.accountCaption}>מחוברים כ־<bdi dir="ltr">{user.email}</bdi></p>
+        )}
+        <StorageFailBanner signedIn={!!user} />
+        {children}
+      </main>
 
       {tour.open && <GuidedTour key={tourKey} steps={TOURS[tourKey]} onClose={tour.close} />}
     </div>

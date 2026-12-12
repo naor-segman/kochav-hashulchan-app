@@ -54,7 +54,12 @@
   position: relative; width: 100%; height: 100%;
   border-radius: calc(var(--w) * .135);
   overflow: hidden; background: var(--surface);
+  /* The status-bar band: the island ends at ~.119 of the width from the
+     screen's top, so the page starts just below it (192 SI-25, AV-19). */
+  display: flex; flex-direction: column;
+  padding-block-start: calc(var(--w) * .13);
 }
+.viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 /* Physical left: the frame scales from its top-left corner. */
 .frame { position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; background: var(--surface); }
 
@@ -75,6 +80,38 @@
   cursor: pointer;
 }
 .fab:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+/* Under a modal (the share gate), not over it: at 880 the pill was painted
+   undimmed on the gate's backdrop and opened the preview on top of it — two
+   dialogs at once (192 SI-08). The guided tour (1000) already covers it. */
+:global(body:has([aria-modal="true"])) .fab { display: none; }
+
+/* On the phone's screen, just under the status band: what a tapped link did,
+   and the way back. Under the phone it fell below the fold of the phone sheet
+   (192 SI-03, verifier). Empty, it is nothing but the live region. */
+.banner {
+  position: absolute; z-index: 3;
+  inset-block-start: calc(var(--w) * .13 + 8px);
+  inset-inline: 8px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  pointer-events: none;
+}
+.note { margin: 0; font-size: var(--step--1); text-align: center; }
+.noteOn {
+  padding: 8px 12px;
+  background: var(--text); color: var(--surface);
+  font-weight: 700;
+  box-shadow: var(--shadow-lg);
+}
+.backBtn {
+  pointer-events: auto;
+  min-height: 44px; padding: 0 18px;
+  background: var(--surface); color: var(--text);
+  border: 1.5px solid var(--text); border-radius: 0;
+  font: inherit; font-weight: 800; font-size: var(--step--1);
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+}
+.backBtn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
 .sheet {
   width: 100%; max-width: 100%;

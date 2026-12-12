@@ -186,7 +186,9 @@ describe("useMigration — failure", () => {
     await act(async () => { await result.current.migrate(); });
 
     expect(result.current.status).toBe(MIGRATION_STATUS.FAILED);
-    expect(result.current.error).toBe("row-level security");
+    // A Hebrew sentence, never the raw server/storage text (audit CD-07).
+    expect(result.current.error).toMatch(/^לא הצלחנו להעלות את האירועים/);
+    expect(result.current.error).not.toMatch(/[A-Za-z]/);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
@@ -209,7 +211,20 @@ describe("useMigration — failure", () => {
     createCloudEvent.mockRejectedValue({});
     const { result } = mount([ev("a")]);
     await act(async () => { await result.current.migrate(); });
-    expect(result.current.error).toBe("שגיאה בייבוא האירועים");
+    expect(result.current.error).toMatch(/^לא הצלחנו להעלות את האירועים/);
+  });
+
+  it("a storage that refuses the 'done' mark does not turn a successful upload into a failure (audit CD-07)", async () => {
+    createCloudEvent.mockResolvedValue({ cloudId: "c-a", version: 1 });
+    const { result } = mount([ev("a")]);
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Failed to execute 'setItem' on 'Storage'", "QuotaExceededError");
+    });
+    try {
+      await act(async () => { await result.current.migrate(); });
+    } finally { set.mockRestore(); }
+    expect(result.current.status).toBe(MIGRATION_STATUS.SUCCESS);
+    expect(result.current.error).toBeNull();
   });
 
   it("retries cleanly after a failure", async () => {
@@ -292,3 +307,23 @@ describe("useMigration — drafts made without an account", () => {
     expect(fetchCloudEvents).not.toHaveBeenCalled();
   });
 });
+
+describe("useMigration — after the resync check (11.12)", () => {
+  it("asks the cloud nothing while the session is lost", async () => {
+    const patch = vi.fn();
+    renderHook(() => useMigration([ev("a")], patch, USER, { paused: true }));
+    await new Promise(r => setTimeout(r, 20));
+    expect(fetchCloudEvents).not.toHaveBeenCalled();
+  });
+
+  it("the offer goes away once the events were uploaded on their own — no '0 events' banner", async () => {
+    let events = [ev("a")];
+    const patch = vi.fn();
+    const { result, rerender } = renderHook(() => useMigration(events, patch, USER));
+    await waitFor(() => expect(result.current.shouldPrompt).toBe(true));
+    events = [ev("a", { cloudId: "c-a" })];   // useEvents uploaded it
+    rerender();
+    expect(result.current.shouldPrompt).toBe(false);
+  });
+});
+

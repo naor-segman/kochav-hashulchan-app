@@ -15,6 +15,11 @@ import Icon from "../components/ui/Icon.jsx";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 import styles from "./MessagesScreen.module.css";
 import { useShareGate } from "../components/share/useShareGate.jsx";
+import { setUnsavedWork } from "../utils/unsavedWork.js";
+import { norm } from "../utils/arrival.js";
+
+const LINK_SLOT = /\{\{\s*קישור\s*\}\}/;
+const CARD_SLOT = /\{\{\s*כרטיס\s*\}\}/;
 
 /**
  * One place for everything sent to guests.
@@ -28,9 +33,12 @@ import { useShareGate } from "../components/share/useShareGate.jsx";
  * built, so connecting an API later is a connection rather than a project.
  */
 export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast }) {
-  // Every message in this screen carries a public link into it. In guest mode
-  // that link resolves to nothing, so sending forty of them is worse than
-  // sending none — see useShareGate.
+  // A message that carries a public link (the stage's page, or the guest's
+  // entry card) resolves to nothing in guest mode, so sending forty of them is
+  // worse than sending none — see useShareGate. A message with NO link (a
+  // save-the-date before its page is published, the thank-you) depends on
+  // nothing in the cloud and is sent as is: the gate blocked it with a reason
+  // that did not apply to it (192 DP-12).
   const { guard, gate } = useShareGate();
   const { confirm, dialog } = useConfirm();
   const [openStage, setOpenStage] = useState("invitation");
@@ -119,8 +127,47 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
     showToast("הסימונים אופסו");
   };
 
+  /* ── Template drafts (192 DP-09) ────────────────────────────────────────
+     The editor kept its text in its own state, so opening another stage (which
+     unmounts it) or leaving the screen threw the typing away without a word,
+     and reopening showed the default again. Drafts live here, per stage, and
+     in this tab's sessionStorage: a stage closed and reopened, or the screen
+     left and come back to, shows the draft as it was, marked as not saved.
+     Closing the tab with a draft asks first, and an app update waits. */
+  const draftsKey = `kh_msg_drafts:${ev.id}`;
+  const [drafts, setDrafts] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem(draftsKey) || "{}") || {}; } catch { return {}; }
+  });
+  const hasDrafts = Object.keys(drafts).length > 0;
+  useEffect(() => {
+    try {
+      if (hasDrafts) sessionStorage.setItem(draftsKey, JSON.stringify(drafts));
+      else sessionStorage.removeItem(draftsKey);
+    } catch { /* full or blocked: the draft still lives while the screen is open */ }
+  }, [draftsKey, drafts, hasDrafts]);
+  useEffect(() => {
+    setUnsavedWork("message-templates", hasDrafts);
+    if (!hasDrafts) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasDrafts]);
+  useEffect(() => () => setUnsavedWork("message-templates", false), []);
+  const setDraft = (stageKey, body, saved) => setDrafts(prev => {
+    const next = { ...prev };
+    if (body === saved) delete next[stageKey]; else next[stageKey] = body;
+    return next;
+  });
+  const dropDraft = (stageKey) => setDrafts(prev => {
+    if (!(stageKey in prev)) return prev;
+    const next = { ...prev };
+    delete next[stageKey];
+    return next;
+  });
+
   const saveTemplate = (stageKey, body) => {
     patchEvent(e => ({ ...e, messageTemplates: { ...(e.messageTemplates || {}), [stageKey]: body } }));
+    dropDraft(stageKey);
     setEditing(null);
     showToast("התבנית נשמרה ✓");
   };
@@ -131,9 +178,29 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
       delete next[stageKey];
       return { ...e, messageTemplates: next };
     });
+    dropDraft(stageKey);
     setEditing(null);
     showToast("התבנית הוחזרה לברירת המחדל");
   };
+
+  const cancelEdit = (stageKey) => { dropDraft(stageKey); setEditing(null); };
+
+  /* ── Finding a guest in a long stage (192 DP-05) ────────────────────────
+     The invitation goes to everyone with a phone — 126 rows at a mid-size
+     wedding — and the list was a 420px box with its own scrollbar inside a
+     scrolling page, with no way to find one guest. The list now scrolls with
+     the page; a search box and "רק מי שעוד לא קיבל" sit above it once it is
+     long, and the guests still to send come first. */
+  const [query, setQuery] = useState("");
+  const [onlyPending, setOnlyPending] = useState(false);
+  const LONG_LIST = 8;
+  /* …but a list that scrolls with the page made an open invitation stage
+     ~7,800px tall on a phone, with the later stages below all of it (192,
+     verifier). The first LIST_PAGE rows show; the rest are one tap away. The
+     guests still to send come first and a sent one moves to the end, so
+     working down from the top never needs the rest. A search shows every match. */
+  const LIST_PAGE = 25;
+  const [fullList, setFullList] = useState({});
 
   const tableOf = g => {
     const tid = ev.seating?.[g.id];
@@ -145,7 +212,11 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
   // was sent, and marked sent, with one tap. Now the first send of such a
   // stage asks, once per stage per visit; "no" sends and marks nothing.
   const [noLinkOk, setNoLinkOk] = useState(() => new Set());
-  const missingLink = stage => !stage.link && /\{\{\s*קישור\s*\}\}/.test(stage.body || "");
+  const missingLink = stage => !stage.link && LINK_SLOT.test(stage.body || "");
+  // What the message carries that lives in the cloud: the stage's page, or the
+  // guest's entry card (built whenever the invite token exists).
+  const hasCard = stage => CARD_SLOT.test(stage.body || "") && !!ev.tokens?.invite;
+  const carriesLink = stage => (!!stage.link && LINK_SLOT.test(stage.body || "")) || hasCard(stage);
   const sendTo = async (stage, g, url) => {
     if (missingLink(stage) && !noLinkOk.has(stage.key)) {
       const ok = await confirm(
@@ -203,6 +274,19 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
       {stages.map(stage => {
         const isOpen  = openStage === stage.key;
         const pending = stage.withPhone.filter(g => !sent[stage.key]?.[g.id]);
+        // The rows as listed: searched, filtered, and still-to-send first (the
+        // order is otherwise the list's own).
+        const long    = stage.withPhone.length > LONG_LIST;
+        const q       = long ? norm(query) : "";
+        const digits  = q.replace(/\D/g, "");
+        const isSent  = g => !!sent[stage.key]?.[g.id] && !opened[stage.key]?.[g.id];
+        const shown   = stage.withPhone
+          .filter(g => !q || norm(g.name).includes(q) || (digits && String(g.phone || "").replace(/\D/g, "").includes(digits)))
+          .filter(g => !(long && onlyPending && isSent(g)));
+        const ordered = [...shown.filter(g => !isSent(g)), ...shown.filter(isSent)];
+        const capped  = !q && !fullList[stage.key] && ordered.length > LIST_PAGE + 5;
+        const rows    = capped ? ordered.slice(0, LIST_PAGE) : ordered;
+        const rest    = ordered.length - rows.length;
         const noPhone = stage.audience.length - stage.withPhone.length;
 
         return (
@@ -219,6 +303,9 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                   {stage.when} · {audienceLabel(stage.audienceKey)}
                 </span>
               </span>
+              {drafts[stage.key] !== undefined && !isOpen && (
+                <span className={styles.draftTag}>טיוטה לא שמורה</span>
+              )}
               <span className={styles.stageCount}>
                 {stage.done}/{stage.withPhone.length}
               </span>
@@ -227,12 +314,14 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
 
             {isOpen && (
               <div className={styles.stageBody}>
-                {editing === stage.key ? (
+                {editing === stage.key || drafts[stage.key] !== undefined ? (
                   <TemplateEditor
-                    initial={stage.body}
-                    onSave={body => saveTemplate(stage.key, body)}
+                    value={drafts[stage.key] ?? stage.body}
+                    dirty={drafts[stage.key] !== undefined}
+                    onChange={body => setDraft(stage.key, body, stage.body)}
+                    onSave={() => saveTemplate(stage.key, drafts[stage.key] ?? stage.body)}
                     onReset={() => resetTemplate(stage.key)}
-                    onCancel={() => setEditing(null)}
+                    onCancel={() => cancelEdit(stage.key)}
                   />
                 ) : (
                   <>
@@ -264,10 +353,22 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                         none (the site is not published, say), the message goes
                         out without it, which the host must hear here rather
                         than discover from a guest. */}
+                    {/* And what the message carries besides: the "פרטי הגעה"
+                        stage sends each guest's entry card, and said "בלי
+                        קישור" above a preview showing the card's link (192
+                        DP-18). Said from the template itself, so an edited
+                        message is described as it is. */}
                     <p data-tour="messages.link" className={styles.linkNote}>
-                      {stage.link
-                        ? <>הקישור בהודעה הזאת: <b>{stage.link.label}</b></>
-                        : "ההודעה הזאת תצא בלי קישור — הדף שמתאים לה עוד לא פורסם."}
+                      {(() => {
+                        const slot = LINK_SLOT.test(stage.body || "");
+                        const card = hasCard(stage);
+                        const linkPart = stage.link && slot
+                          ? <>הקישור בהודעה הזאת: <b>{stage.link.label}</b>.</>
+                          : slot ? "הקישור לא ייכלל בהודעה — הדף שמתאים לה עוד לא פורסם." : null;
+                        const cardPart = card ? "כל אורח מקבל בהודעה את כרטיס הכניסה האישי שלו." : null;
+                        if (!linkPart && !cardPart) return "ההודעה הזאת יוצאת בלי קישור.";
+                        return <>{linkPart}{linkPart && cardPart ? " " : null}{cardPart}</>;
+                      })()}
                     </p>
                     <div className={styles.stageActions}>
                       {/* Quiet: the stage's job is sending, not editing (colour rule,
@@ -291,14 +392,37 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                       {noPhone > 0 && <> · <span className={styles.warn}>{noPhone} ללא טלפון — לא ניתן לשלוח</span></>}
                     </p>
 
+                    {stage.withPhone.length > LONG_LIST && (
+                      <div className={styles.listTools}>
+                        <input
+                          type="search"
+                          className={[base.input, styles.listSearch].join(" ")}
+                          value={query}
+                          onChange={e => setQuery(e.target.value)}
+                          placeholder="חיפוש אורח לפי שם או טלפון"
+                          aria-label="חיפוש אורח ברשימת השליחה"
+                          autoComplete="off"
+                        />
+                        <label className={styles.onlyPending}>
+                          <input type="checkbox" checked={onlyPending} onChange={e => setOnlyPending(e.target.checked)} />
+                          רק מי שעוד לא קיבל ({pending.length})
+                        </label>
+                      </div>
+                    )}
+
                     <div data-tour={stage.withPhone.length ? "messages.guests" : undefined} className={styles.guestList}>
-                      {stage.withPhone.map(g => {
+                      {ordered.length === 0 && <p className={styles.empty}>אין אורח שמתאים לחיפוש.</p>}
+                      {rows.map(g => {
                         const already = !!sent[stage.key]?.[g.id];
                         const asking  = !!opened[stage.key]?.[g.id];
                         const url = whatsappLink(g.phone, textFor(stage, g));
                         return (
                           <div key={g.id} className={[styles.guestRow, already && !asking ? styles.guestDone : ""].filter(Boolean).join(" ")}>
-                            <span className={styles.guestName}>{g.name}</span>
+                            <span className={styles.guestWho}>
+                              <span className={styles.guestName}>{g.name}</span>
+                              {/* The number the message goes to. */}
+                              <span className={styles.guestPhone} dir="ltr">{g.phone}</span>
+                            </span>
                             {already && !asking && <span className={styles.sentTag}>נשלח <Icon name="check" size={11} /></span>}
                             {asking ? (
                               <span className={styles.askSent} role="group" aria-label={`נשלחה ההודעה ל${g.name}?`}>
@@ -321,7 +445,9 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                               <button
                                 className={styles.waBtn}
                                 type="button"
-                                onClick={() => guard("ההודעה לאורחים", () => { sendTo(stage, g, url); })}
+                                onClick={() => (carriesLink(stage)
+                                  ? guard("ההודעה לאורחים", () => { sendTo(stage, g, url); })
+                                  : sendTo(stage, g, url))}
                               >
                                 {already ? "שלחו שוב" : "שלחו בוואטסאפ"}
                               </button>
@@ -330,6 +456,15 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                         );
                       })}
                     </div>
+                    {capped && (
+                      <button
+                        type="button"
+                        className={[base.btnSecondary, styles.moreBtn].join(" ")}
+                        onClick={() => setFullList(f => ({ ...f, [stage.key]: true }))}
+                      >
+                        הציגו את כל הרשימה · עוד {rest} אורחים
+                      </button>
+                    )}
 
                     {pending.length > 0 && (
                       <p className={styles.hint}>
@@ -349,15 +484,15 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
   );
 }
 
-function TemplateEditor({ initial, onSave, onReset, onCancel }) {
-  const [body, setBody] = useState(initial);
+function TemplateEditor({ value, dirty, onChange, onSave, onReset, onCancel }) {
   return (
     <div className={styles.editor}>
       <Field label="תוכן ההודעה" hint="{{שם}} · {{אירוע}} · {{תאריך}} · {{מקום}} · {{שולחן}} · {{קישור}} · {{כרטיס}} (כרטיס כניסה אישי)">
-        <textarea className={base.input} rows={8} value={body} onChange={e => setBody(e.target.value)} />
+        <textarea className={base.input} rows={8} value={value} onChange={e => onChange(e.target.value)} />
       </Field>
+      {dirty && <p className={styles.draftNote}>השינויים עוד לא נשמרו — לחצו &quot;שמרו&quot; כדי שההודעה תצא כך.</p>}
       <div className={styles.stageActions}>
-        <button className={base.btnPrimary} onClick={() => onSave(body)}>שמרו</button>
+        <button className={base.btnPrimary} onClick={onSave}>שמרו</button>
         <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={onReset}>ברירת מחדל</button>
         <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={onCancel}>ביטול</button>
       </div>

@@ -129,13 +129,17 @@ describe("the summary on the confirm button", () => {
     expect(importSummary(rows)).toMatchObject({ rows: 2, seats: 4, withPhone: 1 });
   });
 
-  it("counts only the loud warnings as flagged", () => {
-    const rows = buildImportRows(parseGuestList("משפחת כהן +2\nדנה כהן"));
-    expect(importSummary(rows).flagged).toBe(1);      // missingNames, not noPhone
+  it("counts only the loud warnings as flagged — missing companion names are counted apart (192, G-16)", () => {
+    // Since 192 a row with seats and no names is not "flagged": a spreadsheet
+    // has a count column and almost never the names, and 62 of 94 rows went
+    // amber. It has its own quiet count.
+    const rows = buildImportRows(parseGuestList("משפחת כהן +2\nדנה כהן\nדנה כהן 0501234567"));
+    expect(importSummary(rows)).toMatchObject({ flagged: 1, missingNames: 1, duplicates: 1 });   // the repeat; not noPhone
+    expect(IMPORT_WARNINGS.missingNames.tone).toBe("names");
   });
 
   it("is safe on an empty list", () => {
-    expect(importSummary([])).toEqual({ rows: 0, seats: 0, withPhone: 0, flagged: 0 });
+    expect(importSummary([])).toEqual({ rows: 0, seats: 0, withPhone: 0, flagged: 0, missingNames: 0, duplicates: 0 });
   });
 });
 
@@ -143,6 +147,13 @@ describe("readyImportRows", () => {
   it("drops a row the host blanked out rather than importing an empty guest", () => {
     const rows = editImportRow(buildImportRows(parseGuestList("דנה\nיוסי")), "imp-0", { name: "   " });
     expect(readyImportRows(rows).map(r => r.name)).toEqual(["יוסי"]);
+  });
+
+  it("skipDuplicates leaves out who is already on the list, and a repeat within the import (192, G-04)", () => {
+    const existing = [{ id: "g1", name: "דנה כהן", phone: "0501234567" }];
+    const rows = buildImportRows(parseGuestList("דנה כהן\nיוסי לוי\nרון 052-1111111\nרונן 0521111111"), existing);
+    expect(readyImportRows(rows, { skipDuplicates: true }).map(r => r.name)).toEqual(["יוסי לוי", "רון"]);
+    expect(readyImportRows(rows).map(r => r.name)).toEqual(["דנה כהן", "יוסי לוי", "רון", "רונן"]);
   });
 });
 

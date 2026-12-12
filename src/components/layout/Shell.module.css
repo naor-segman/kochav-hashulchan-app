@@ -15,7 +15,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 62px;
+  height: var(--shell-topbar-h);
   padding: 0 24px;
   background: var(--nav-bg);
   border-bottom: 1px solid var(--nav-border);
@@ -160,6 +160,12 @@
    a heavier green wash drags --green-light down to 4.40:1 at 11px/700; at .14
    it reads 5.05:1. */
 .autoSave {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  line-height: 1.4;
   font-size: var(--step--3);
   color: var(--green-light);
   font-weight: var(--font-weight-bold);
@@ -185,6 +191,20 @@
   color: var(--red-border);
   background: rgba(var(--red-rgb),.22);
   border-color: rgba(var(--red-rgb),.40);
+}
+
+/* Signed out (audit 192 SY-08): not an error and not a success — the event is
+   only in this browser. Neutral, in the bar's own text colour (--nav-text,
+   16.62:1 on the bar). */
+.autoSaveDevice {
+  color: var(--nav-text);
+  background: rgba(var(--nav-text-rgb),.08);
+  border-color: rgba(var(--nav-text-rgb),.28);
+}
+
+.autoSave:focus-visible {
+  outline: 2px solid var(--nav-text);
+  outline-offset: 2px;
 }
 
 /* ── Account button ── */
@@ -282,8 +302,11 @@
    was winning and the first version of this fix did nothing at all. Measured
    both ways. */
 @media (max-width: 480px) {
-  .homeLabel,
   .tourLabel { display: none; }
+  /* The home link keeps its words on a phone — a bare arrow read as "back"
+     and left the app (audit 192 M-19; it is a house now). Signed out, the
+     bar also holds "כניסה" and "הצטרפו חינם", and the house alone has to do. */
+  .homeBtnGuest .homeLabel { display: none; }
 }
 
 .accountBtn:hover {
@@ -322,6 +345,33 @@
   border-color: var(--cta-dark);
 }
 
+/* "כניסה" (audit 192 SY-08) — the quiet twin of the filled CTA: outlined in
+   the bar's own text colour (--nav-text, 16.62:1 on #14161A). */
+.loginBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--nav-text);
+  background: none;
+  border: 1px solid rgba(var(--nav-text-rgb),.34);
+  border-radius: 0;
+  padding: 7px 12px;
+  font-size: var(--step--1);
+  font-weight: var(--font-weight-bold);
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background var(--transition), border-color var(--transition);
+}
+.loginBtn:hover {
+  background: rgba(var(--nav-text-rgb),.10);
+  border-color: rgba(var(--nav-text-rgb),.55);
+}
+.loginBtn:focus-visible {
+  outline: 2px solid var(--nav-text);
+  outline-offset: 2px;
+}
+
 /* 38b. At 320px "הצטרפו חינם" took 117px and the event name in the
    breadcrumb got 47px of its 125. Under 360px the button says "הצטרפו" and
    pads less. Measured with the event name box, not assumed. */
@@ -339,6 +389,7 @@
      18 routes. */
   .accountBtn,
   .signupBtn,
+  .loginBtn,
   .homeBtn,
   .tourBtn {
     min-height: 44px;
@@ -366,7 +417,7 @@
   overflow-x: auto;
   scrollbar-width: none;
   position: sticky;
-  top: 62px;
+  top: var(--shell-topbar-h);
   z-index: 190;
 }
 
@@ -433,9 +484,20 @@
   white-space: nowrap;
 }
 
+/* The phone's line under the bar on the event list (192 ACC-04). */
+.accountCaption { display: none; }
+
 @media (max-width: 480px) {
   .accountLabel { display: none; }
   .accountBtn { padding: 4px 8px; }
+  .accountCaption {
+    display: block;
+    margin: 0;
+    padding: 8px 16px 0;
+    font-size: var(--step--1);
+    color: var(--text2);
+    overflow-wrap: anywhere;
+  }
 }
 
 /* ── Subnav ── */
@@ -609,9 +671,39 @@
 @media (max-width: 480px) {
   .logoArt { display: none; }
   .logoMarkArt { display: block; }
-  .autoSave { display: none; }
+  /* Inside an event the back arrow already goes to the event list; the
+     logo beside it was a second way to the same place, and the separator is
+     decoration. Both give their room to the event's name, which may now take
+     two lines: at 390 it had 56px and read "החתונה…" — every wedding — and at
+     360 it read "ה…" (audit 192 SS-08, M-12, AV-15). */
+  .logoInEvent,
+  .bcSep { display: none; }
+  .signupInEvent { display: none; }
+  .bcCurrent,
+  .bcCurrentText {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .breadcrumb { gap: 2px; }
+  /* The save state stays on a phone (audit 192 M-01: it was display:none
+     here, so a failed save left no trace once its toast was gone — and the
+     owner's phone and computer showed different data with nothing saying
+     why). The icon alone where there is no room for words; a tap says the
+     sentence. Words too when something is wrong: a failed save, or a lost
+     session (resync check, 11.12). */
+  .autoSave { padding: 4px 6px; }
+  .autoSaveText { display: none; }
+  .autoSaveErr .autoSaveText { display: inline; }
   .subnavBtn { padding: 10px 8px; font-size: var(--step--2); }
-  .topbar { padding: 0 14px; }
+  /* 52, not 62: the bar is the one thing that stays on screen while the
+     host works, and every 10px of it is 10px less list (audit 192 M-03).
+     Its controls are 44px; the mark is 36. */
+  .topbar { padding: 0 14px; height: var(--shell-topbar-h-phone); }
   /* Three area tabs plus "מפת האירוע" have to fit a 390px bar without the
      rail scrolling on arrival — the shortened labels are what makes that
      true. Measured, not assumed. */
@@ -720,5 +812,57 @@
    (stage D map). Same 44px rule as every other control on the bar. */
 @media (pointer: coarse) {
   .accountBtn { min-width: 44px; min-height: 44px; justify-content: center; }
+  /* The save chip keeps its small box; the finger gets 44px. */
+  .autoSave { position: relative; }
+  .autoSave::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 100%;
+    min-width: 44px;
+    height: 44px;
+  }
 }
 
+
+/* ── A phone on its side (audit 192 M-20) ─────────────────────────────────
+   750×342 got the desktop chrome — full logo, labelled tabs, a sticky 62px
+   bar and the area bar under it — and the first screen held no content at
+   all. On a short touch screen: the phone's mark, a 52px bar that scrolls
+   away with the page, and the area tabs not sticky either. */
+@media (max-height: 500px) and (pointer: coarse) {
+  .topbar { position: static; height: var(--shell-topbar-h-land); }
+  .areaBar { position: static; }
+  .logoArt { display: none; }
+  .logoMarkArt { display: block; }
+  .areaTab { padding: 8px 12px; }
+  .subnavBtn { padding: 8px 10px; }
+}
+
+/* ── Keyboard focus clear of the sticky bars (audit 192 AV-06) ────────────
+   Tab onto a control that sits under the bars and the browser scrolled it
+   only as far as the viewport's edge — behind the bars: tables 1–14 on the
+   hall map took focus at 15–84px, under 107px of chrome, and elementFromPoint
+   at their centre was the header. Scroll padding is what focus scrolling and
+   scrollIntoView stop short of. It lives on <html> (the scroller), and only
+   while the shell is on the page. */
+:global(html):has(.topbar) {
+  scroll-padding-block-start: calc(var(--shell-topbar-h) + var(--shell-scroll-gap));
+}
+@media (min-width: 768px) {
+  :global(html):has(.areaBar) {
+    scroll-padding-block-start: calc(var(--shell-topbar-h) + var(--shell-areabar-h) + var(--shell-scroll-gap));
+  }
+}
+@media (max-width: 480px) {
+  :global(html):has(.topbar) {
+    scroll-padding-block-start: calc(var(--shell-topbar-h-phone) + var(--shell-scroll-gap));
+  }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  :global(html):has(.topbar) {
+    scroll-padding-block-start: var(--shell-scroll-gap);
+  }
+}

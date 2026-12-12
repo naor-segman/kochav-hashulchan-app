@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
 import Icon from "../ui/Icon.jsx";
 import { VENUE_ELEMENTS, venueElement } from "../../data/constants.js";
 import base from "../../styles/screenBase.module.css";
@@ -17,6 +18,11 @@ export default function FixtureSheet({ el, onChange, onDelete, onClose }) {
   const meta = venueElement(el.kind);
   const [label, setLabel] = useState(el.label || "");
 
+  // The sheet is unmounted, never close()d, so the browser's own return of
+  // focus never ran: every close left focus on <body> and the next Tab
+  // started at the top of the page (192 AV-05, G4-03). Before showModal, so
+  // the opener is read while it still has focus.
+  useRestoreFocus();
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
@@ -37,7 +43,9 @@ export default function FixtureSheet({ el, onChange, onDelete, onClose }) {
         <Icon name={meta?.icon || "pin"} size={28} />
         <div className={styles.headText}>
           <h2 className={styles.title}>{shown}</h2>
-          <p className={styles.sub}>{meta ? meta.label : "לא זיהינו מה זה — בחרו למטה"}</p>
+          {/* "אחר" is an answer the host gave; only a kind nobody chose
+              is "not recognised" (192 T-10). */}
+          <p className={styles.sub}>{meta ? meta.label : el.kind === "other" ? "אחר" : "לא זיהינו מה זה — בחרו למטה"}</p>
         </div>
         <button type="button" className={styles.close} onClick={close} aria-label="סגירה">✕</button>
       </div>

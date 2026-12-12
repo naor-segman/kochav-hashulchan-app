@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../components/ui/Icon.jsx";
 import { uid } from "../utils/uid.js";
 import {
@@ -107,12 +107,24 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast, 
     resetForm(); setEditId(null); setAdding(false);
   };
 
+  /* ✎ on another supplier while the form was open re-filled it off-screen —
+     ~2,000px up on a phone, so nothing visible happened (192 DP-06). Every ✎
+     now brings the form into view with the cursor in the name. */
+  const formRef = useRef(null);
+  const [editTick, setEditTick] = useState(0);
+  useEffect(() => {
+    if (!editTick) return;
+    formRef.current?.scrollIntoView?.({ block: "start" });
+    nameRef.current?.focus({ preventScroll: true });
+  }, [editTick]);
+
   const startEdit = v => {
     setNameErr(null);
     setEditId(v.id);
     setEditBaseStatus(v.status);
     setForm({ ...EMPTY, ...v });
     setAdding(true);
+    setEditTick(n => n + 1);
   };
 
   const remove = async id => {
@@ -219,7 +231,7 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast, 
         </div>
 
         {adding && (
-          <div className={styles.formCard}>
+          <div className={styles.formCard} ref={formRef}>
             <SectionLabel>{editId ? (quotesView ? "עריכת הצעה" : "עריכת ספק") : (quotesView ? "הצעה חדשה" : "ספק שסגרתם")}</SectionLabel>
             <div className={base.grid2}>
               <Field label="שם הספק" required>
@@ -255,7 +267,10 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast, 
                   onChange={e => setForm(p => ({ ...p, contact: e.target.value }))} />
               </Field>
               <Field label="טלפון" hint="אופציונלי">
+                {/* The dial pad, not the Hebrew keyboard (192 DP-15, M-18); LTR so
+                    the digits read in order. */}
                 <input className={base.input} value={form.phone} placeholder="052-1234567"
+                  type="tel" inputMode="tel" autoComplete="tel" dir="ltr"
                   onChange={e => setForm(p => ({ ...p, phone: e.target.value }))} />
               </Field>
               {/* In the quotes tab the choice is only "asked" vs "got an offer";

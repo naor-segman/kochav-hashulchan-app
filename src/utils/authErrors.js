@@ -51,6 +51,7 @@ const BY_CODE = {
   session_not_found:          "פג תוקף ההתחברות. היכנסו שוב.",
   session_expired:            "פג תוקף ההתחברות. היכנסו שוב.",
   otp_expired:                "הקישור פג תוקף. בקשו קישור חדש.",
+  reauthentication_needed:    "כדי לשנות סיסמה צריך להיכנס מחדש: התנתקו, היכנסו שוב ונסו שנית.",
 };
 
 const BAD_INPUT = new Set([
@@ -93,7 +94,12 @@ export function authErrorMessage(err, action = "signIn") {
     return BY_CODE.user_already_exists;
   if (m.includes("rate limit") || m.includes("too many requests")) return RATE_LIMITED;
   if (m.includes("should be different"))         return BY_CODE.same_password;
-  if (m.includes("password"))                    return BY_CODE.weak_password;
+  // Only wording about the password's STRENGTH. "password" alone also matched
+  // "Password update requires reauthentication", and the host was told to
+  // pick a stronger password for a problem that had nothing to do with it
+  // (192 ACC-08).
+  if (/password (should|must)|weak password|password is (too|known)|password.{0,30}(at least|characters)/.test(m))
+    return BY_CODE.weak_password;
 
   return fallback;
 }

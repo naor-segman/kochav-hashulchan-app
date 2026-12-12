@@ -33,7 +33,8 @@ describe("shared table", () => {
     vi.useFakeTimers();
     open();
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    fireEvent.click(screen.getByLabelText("מחיקת שורה"));
+    fireEvent.click(screen.getByRole("button", { name: /מחיקת השורה של/ }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "מחיקה" })); });   // the confirm (192 G-01)
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByText(/המחיקה של משפחת כהן לא נשמרה/)).toBeTruthy();
     serverName = "משפחת כהן-לוי";                              // another relative renames it
@@ -47,7 +48,8 @@ describe("shared table", () => {
     open();
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     fireEvent.change(screen.getByDisplayValue("משפחת כהן"), { target: { value: "משפחת כהנא" } });
-    fireEvent.click(screen.getByLabelText("מחיקת שורה"));        // before the 600ms save
+    fireEvent.click(screen.getByRole("button", { name: /מחיקת השורה של/ }));   // before the 600ms save
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "מחיקה" })); });
     await act(async () => { await vi.advanceTimersByTimeAsync(700); });
     expect(upsert).toHaveBeenCalledWith("tok12345", expect.objectContaining({ id: "r1", name: "משפחת כהנא" }));
   });

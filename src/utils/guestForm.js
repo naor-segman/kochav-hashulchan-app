@@ -27,6 +27,7 @@
  */
 
 import { MEAL_DEFAULT } from "../data/constants.js";
+import { storedPhone } from "./parseGuestList.js";
 
 /** The only fields the guest form is allowed to write. */
 export const GUEST_FORM_FIELDS = [
@@ -102,6 +103,22 @@ export const COMPANION_NAME_HINT =
   "אפשר לכתוב ״בעל״, ״אישה״ או ״חבר״ — העיקר שיהיה שם לכל מקום";
 
 /**
+ * Why a typed phone cannot be used, or null when it can (192, G-08).
+ *
+ * "abc" was saved and got a WhatsApp button that opened wa.me with no
+ * recipient. Empty is fine — half of any list has no phone. Otherwise it has
+ * to be digits (with the usual + ( ) - . and spaces) and long enough to be a
+ * number: 9 digits is the shortest Israeli one.
+ */
+export function phoneProblem(raw) {
+  const t = str(raw).trim();
+  if (!t) return null;
+  if (/[^\d\s+()\-.]/.test(t)) return "בטלפון יש רק ספרות — בדקו את המספר";
+  if (t.replace(/\D/g, "").length < 9) return "המספר קצר מדי — בדקו שכתבתם את כולו";
+  return null;
+}
+
+/**
  * Which extra seats of a row still have no name.
  *
  * Returns 1-based positions matching the input labels the screens render
@@ -137,6 +154,17 @@ export function moneyOrUndefined(v) {
 }
 
 /** A blank form for adding a guest. */
+/**
+ * The four RSVP states as the host sees them — the edit form's select, the
+ * filter and the bulk bar on the guests screen read this one list.
+ */
+export const RSVP_OPTIONS = [
+  { value: "pending",   label: "ממתין",   style: { color: "var(--warn)" } },
+  { value: "confirmed", label: "אישר/ה",  style: { color: "var(--green)" } },
+  { value: "maybe",     label: "אולי",    style: { color: "var(--warn)" } },
+  { value: "declined",  label: "סירב/ה",  style: { color: "var(--red)" } },
+];
+
 export function emptyGuestForm(defaultGroup, side = "bride") {
   return {
     name: "", phone: "", side, group: defaultGroup, count: 1,
@@ -191,7 +219,19 @@ export function applyGuestForm(guest, form, group) {
   const count = seatCount(f.count);
 
   base.name  = str(f.name).trim();
-  base.phone = str(f.phone);
+  // Stored in the one form the rest of the app uses (192, G-08): typed as
+  // "+972 54-765-4321" it was kept raw, so the duplicate checks, the import
+  // review and the contacts picker all missed that it was 0547654321.
+  // Anything normalizePhone cannot read is kept as typed — the form refuses
+  // it before it gets here, and a converter must never drop what it is given.
+  // A foreign number keeps its "+" (storedPhone): without it, nine digits
+  // read back as a local number.
+  // A phone the form did not change is left exactly as stored — an edit of
+  // the answer does not rewrite a number nobody touched.
+  const typedPhone = str(f.phone).trim();
+  if (!(guest && guest.phone != null && typedPhone === str(guest.phone).trim())) {
+    base.phone = storedPhone(typedPhone) || typedPhone;
+  }
   base.side  = f.side === "groom" ? "groom" : "bride";
   base.group = str(group ?? f.group);
   base.count = count;

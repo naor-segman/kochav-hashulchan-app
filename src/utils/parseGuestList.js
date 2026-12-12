@@ -67,6 +67,8 @@ const INTL_PHONE_RE = /(?:\+|00)\d{1,3}(?:[-.\s]?\d){6,12}/;
 
 /** Normalise to the local 0XXXXXXXXX form the rest of the app uses. */
 export function normalizePhone(raw) {
+  // Dialled with a country code ("+44…", "0044…") — never a local number.
+  const international = /^\s*(?:\+|00)/.test(String(raw || ""));
   let digits = String(raw || "").replace(/\D/g, "");
   if (!digits) return "";
   // Strip the international dialling prefix FIRST — "00972…" starts with "0"
@@ -80,8 +82,28 @@ export function normalizePhone(raw) {
   if (digits.startsWith("9720")) return "0" + digits.slice(4);
   if (digits.startsWith("972"))  return "0" + digits.slice(3);
   if (digits.startsWith("0"))   return digits;
-  // A bare 9-digit number is a local one missing its leading zero.
-  return digits.length === 9 ? "0" + digits : digits;
+  // A bare 9-digit number is a local one missing its leading zero — unless it
+  // was written with a country code: "+44 7911 123" is not 0447911123 (192,
+  // G-07, where that zero sent the guest's invitation to a stranger).
+  return digits.length === 9 && !international ? "0" + digits : digits;
+}
+
+/**
+ * The phone as it is STORED on a guest (192): the local 0XXXXXXXXX form for an
+ * Israeli number, and "+<digits>" for one dialled with a country code.
+ *
+ * normalizePhone is the KEY two numbers are compared by, and it drops the "+".
+ * Stored that way, "+44 7911 123" became "447911123" — and read back, nine
+ * bare digits are a local number missing its zero (normalizePhone gave
+ * 0447911123, whatsappLink wa.me/972447911123: a stranger in Israel). The "+"
+ * is what says "foreign"; it is also how the host wrote it. Idempotent, and
+ * normalizePhone(storedPhone(x)) === normalizePhone(x), so every comparison
+ * is unchanged.
+ */
+export function storedPhone(raw) {
+  const n = normalizePhone(raw);
+  if (!n) return "";
+  return /^\s*(?:\+|00)/.test(String(raw || "")) && !n.startsWith("0") ? "+" + n : n;
 }
 
 /** Strip decoration the source added rather than the person's actual name. */
@@ -90,6 +112,10 @@ function cleanName(s) {
     // Strip WhatsApp's "~", bullets and "1." numbering — but only a SHORT run
     // of digits, so an unmatched phone number is left visible in the name
     // rather than silently deleted.
+    // Emoji a host decorates a list with ("👰 נועה כהן") — on a name tag they
+    // print as boxes (192, G-09). Skin tones, joiners and the emoji selector go
+    // with them.
+    .replace(/\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}]|\u200D|\uFE0F/gu, " ")
     .replace(/^[~•*·\s]+/, "")
     .replace(/^\d{1,2}[.)]\s*/, "")
     .replace(/^[-–—\s]+/, "")
@@ -203,10 +229,14 @@ function splitPeople(line) {
  * review step downstream can show a header the host disagrees with.
  */
 // "צד כלה:" / "=== צד חתן ===" — a line that opens a new part of the list.
+// "— חברים מהצבא —" — one dash of any kind on each side, spaced (192, G-09):
+// became a guest called "חברים מהצבא".
+const DASH_WRAPPED = /^[-–—]+\s+\p{L}[^\d]*\s+[-–—]+$/u;
 function isSectionHeading(line) {
   const t = line.trim();
   return (/:\s*$/.test(t) && !/\d/.test(t) && /\p{L}/u.test(t))
-    || (/^[=\-*_~#•]{2,}/.test(t) && /[=\-*_~#•]{2,}\s*$/.test(t) && /\p{L}/u.test(t));
+    || (/^[=\-*_~#•]{2,}/.test(t) && /[=\-*_~#•]{2,}\s*$/.test(t) && /\p{L}/u.test(t))
+    || DASH_WRAPPED.test(t);
 }
 
 function isNoiseLine(line) {
@@ -218,6 +248,7 @@ function isNoiseLine(line) {
   if (/:\s*$/.test(t) && !/\d/.test(t)) return true;
   // Wrapped in decoration: "=== חברים ===", "--- צד חתן ---", "*** ***".
   if (/^[=\-*_~#•]{2,}/.test(t) && /[=\-*_~#•]{2,}\s*$/.test(t)) return true;
+  if (DASH_WRAPPED.test(t)) return true;
   // A total, not a person.
   if (/^(סה["״']?כ|סך הכל|בסך הכל|total)(?=[\s:.,-]|$)/i.test(t)) return true;
   // A spreadsheet's header row: every cell a column name. "שם⇥טלפון⇥כמות"
@@ -342,7 +373,7 @@ function parseColumns(line) {
   const morePhones = [];
   for (const cell of cells) {
     const pm = cell.match(PHONE_RE) || cell.match(INTL_PHONE_RE) || cell.match(BARE_MOBILE_RE);
-    if (!phone && pm && pm[0].trim() === cell.trim()) { phone = normalizePhone(pm[0]); continue; }
+    if (!phone && pm && pm[0].trim() === cell.trim()) { phone = storedPhone(pm[0]); continue; }
     // "050-1234567, 052-7654321" in one cell — a household's two numbers. Not
     // a whole-cell match, so it fell through to "a stray number column" and
     // BOTH numbers were lost (91). The first is the guest's phone; the rest
@@ -387,7 +418,7 @@ function phonesIn(cell) {
   const ms = [...String(cell).matchAll(PHONE_ANY_G)];
   if (ms.length < 2) return null;
   if (String(cell).replace(PHONE_ANY_G, "").replace(/[\s,;/|\-–—]+/g, "")) return null;
-  return ms.map(m => normalizePhone(m[0]));
+  return ms.map(m => storedPhone(m[0]));
 }
 
 /** The note an extra number is kept in: one string the host reads as written. */
@@ -402,7 +433,7 @@ function parseOnePerson(segment, { bareCount = true } = {}) {
   // Only if that misses do we look for a foreign number, and only then for a
   // local number whose leading zero was eaten by a spreadsheet.
   const m = segment.match(PHONE_RE) || segment.match(INTL_PHONE_RE) || segment.match(BARE_MOBILE_RE);
-  const phone = m ? normalizePhone(m[0]) : "";
+  const phone = m ? storedPhone(m[0]) : "";
   // The phone comes out FIRST, before the "+N" is read: "+1 212 555 1234" is a
   // foreign number, and reading its "+1" as a companion count would both invent
   // a seat and destroy the number.
@@ -542,6 +573,70 @@ function hasRowNumbers(lines) {
   return firsts.every((n, i) => i === 0 || n === firsts[i - 1] + 1);
 }
 
+/* A line copied out of a WhatsApp chat carries the message header:
+ * "[12/11/2026, 21:04:11] אמא: …" (iPhone) or "12/11/2026, 21:04 - אמא: …"
+ * (Android). It became part of the guest's NAME (192, G-09). Only a header
+ * that opens the line, with a date AND a time, and a sender of at most 40
+ * characters, is taken off. */
+const CHAT_HEADER = /^\[?\d{1,2}[./-]\d{1,2}[./-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp]\.?[Mm]\.?)?\]?\s*(?:[-–]\s*)?[^:\n]{1,40}?:\s*/u;
+const stripChatHeader = (line) => line.replace(CHAT_HEADER, "");
+
+/* "דוד לוי, שרה כהן, יוסי מזרחי" — full names in a row, separated by commas:
+ * that many guests (192, G-09). It became ONE guest with one seat. Only when
+ * EVERY item is a name of two to four words and the line holds no digit, no
+ * bracket and no "+": "שרה כהן, 054…" is a name and a phone, and "כהן, דוד"
+ * (surname first) is one person.
+ *
+ * …and only when no item DESCRIBES someone. Two to four words is also the
+ * shape of "אמא של הכלה", "שכן מהבניין" and "תל אביב": split, "רונית לוי, אמא
+ * של הכלה" became two guests — the second one fake, and not flagged (192,
+ * regression of the rule above). A name followed by such a description is one
+ * guest with the description as the row's note, which the review shows.
+ *
+ * Returns { names, note } or null (not a comma list: read the line as before). */
+// Words that describe a person rather than name one. Whole words only, so a
+// name that merely starts the same way ("חברון", "אמאל") is not caught.
+const DESCRIBES = new Set([
+  "של", "עם", "גם", "בלי", "ועוד",
+  "שכן", "שכנה", "שכנים", "שכנות", "השכן", "השכנה", "השכנים",
+  "חבר", "חברה", "חברים", "חברות", "החבר", "החברה", "חברו", "חברתו", "חברתה",
+  "אמא", "אבא", "סבא", "סבתא", "דודה", "הדוד", "הדודה", "בעל", "אשת", "אישה",
+  "הכלה", "החתן", "הורי", "הורים", "ההורים", "אחות", "אחי", "אחיו", "אחותו",
+  "מנהל", "מנהלת", "המנהל", "המנהלת", "מורה", "המורה", "רופא", "רופאה", "עובד", "עובדת",
+  "בוס", "קולגה", "צוות", "הצוות", "מהעבודה", "מהצבא", "מהבניין", "מהשכונה",
+  "מהלימודים", "מהתיכון", "מהגן", "מהכיתה", "מהמשרד", "מהקהילה", "מבית", "מהבית",
+]);
+// Places of two words or more — one word is never taken for a full name anyway.
+const PLACES = new Set([
+  "תל אביב", "תל אביב יפו", "באר שבע", "ראשון לציון", "פתח תקווה", "פתח תקוה",
+  "בני ברק", "רמת גן", "בת ים", "כפר סבא", "ראש העין", "הוד השרון", "קריית אונו",
+  "קרית אונו", "אור יהודה", "נס ציונה", "זכרון יעקב", "זיכרון יעקב", "קריית שמונה",
+  "קרית שמונה", "קריית גת", "קרית גת", "מעלה אדומים", "ביתר עילית", "בית שמש",
+  "גבעת שמואל", "רמת השרון", "קריית ביאליק", "קרית ביאליק", "קריית מוצקין",
+  "קרית מוצקין", "קריית ים", "קרית ים", "קריית אתא", "קרית אתא", "טירת כרמל",
+  "מגדל העמק", "בית שאן", "אור עקיבא", "מבשרת ציון", "כפר יונה", "אבן יהודה",
+  "באר יעקב", "רמת ישי", "קריית מלאכי", "קרית מלאכי", "קריית ארבע", "קרית ארבע",
+  "גני תקווה", "כוכב יאיר", "צור יגאל", "רמת השרון", "נוף הגליל", "מודיעין עילית",
+  "גבעת זאב", "אלפי מנשה", "קרני שומרון", "שערי תקווה", "בית אל", "עמק חפר",
+]);
+const describes = (p) => PLACES.has(p) || p.split(/\s+/).some(w => DESCRIBES.has(w));
+
+function commaNames(line) {
+  if (/[\d()+]/.test(line) || !line.includes(",")) return null;
+  const parts = line.split(/\s*,\s*/).map(p => p.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  const isName = (p) => {
+    const w = p.split(/\s+/);
+    return w.length >= 2 && w.length <= 4 && w.every(x => /^\p{L}[\p{L}'"״׳-]*$/u.test(x));
+  };
+  if (!isName(parts[0]) || describes(parts[0])) return null;
+  const rest = parts.slice(1);
+  if (rest.every(p => isName(p) && !describes(p))) return { names: parts, note: "" };
+  // "רונית לוי, אמא של הכלה" / "דוד לוי, תל אביב": one guest, the rest a note.
+  if (rest.every(p => describes(p))) return { names: [parts[0]], note: rest.join(", ") };
+  return null;
+}
+
 /**
  * @returns {{name: string, phone: string, count?: number, companions?: string[]}[]}
  *   one entry per group. `count` / `companions` appear only when the line
@@ -587,7 +682,7 @@ export function parseGuestList(text) {
     // rows reach the review, which marks them as a possible duplicate.
     if (line0 && isSectionHeading(line0)) { seen.clear(); waitingForPhone = -1; continue; }
     if (!line0 || isNoiseLine(line0)) { waitingForPhone = -1; continue; }
-    const raw = numbered && line0.includes("\t") ? line0.replace(/^[^\t]*\t/, "").trim() : line0;
+    const raw = stripChatHeader(numbered && line0.includes("\t") ? line0.replace(/^[^\t]*\t/, "").trim() : line0);
     if (!raw) continue;
 
     // A spreadsheet paste is COLUMNS. Read it as columns first; only if that
@@ -604,7 +699,7 @@ export function parseGuestList(text) {
     if (waitingForPhone >= 0 && !/\p{L}/u.test(raw)) {
       const pm = raw.match(PHONE_RE) || raw.match(INTL_PHONE_RE) || raw.match(BARE_MOBILE_RE);
       if (pm && !raw.replace(pm[0], "").replace(/[\s\-–—.,;:|()]/g, "")) {
-        out[waitingForPhone] = { ...out[waitingForPhone], phone: normalizePhone(pm[0]) };
+        out[waitingForPhone] = { ...out[waitingForPhone], phone: storedPhone(pm[0]) };
         waitingForPhone = -1;
         continue;
       }
@@ -614,8 +709,12 @@ export function parseGuestList(text) {
     const line = raw.replace(/\t/g, " , ");
 
     const made = [];
-    for (const segment of splitPeople(line)) {
-      const row = parseOnePerson(segment);
+    const commas = commaNames(line);
+    for (const segment of commas ? commas.names : splitPeople(line)) {
+      const parsed = parseOnePerson(segment);
+      const row = parsed && commas?.note
+        ? { ...parsed, notes: [parsed.notes, commas.note].filter(Boolean).join(" · ") }
+        : parsed;
       if (row) { made.push({ i: add(row), phone: row.phone }); continue; }
       // "דנה כהן 050-1234567 052-7654321": the split made a second "person" of
       // nothing but the second number, who was nobody — and the number was
@@ -623,7 +722,7 @@ export function parseGuestList(text) {
       const last = made[made.length - 1];
       const pm = !/\p{L}/u.test(segment) && (segment.match(PHONE_RE) || segment.match(BARE_MOBILE_RE));
       if (last && pm && !segment.replace(pm[0], "").replace(/[\s,;/|\-–—]+/g, "")) {
-        const p = normalizePhone(pm[0]);
+        const p = storedPhone(pm[0]);
         const g = out[last.i];
         if (p !== g.phone) {
           const prev = String(g.notes || "").match(/^(?:טלפון נוסף|טלפונים נוספים): (.*)$/u);

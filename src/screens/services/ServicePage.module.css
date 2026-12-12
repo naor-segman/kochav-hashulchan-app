@@ -14,10 +14,21 @@
  * page's size, and the close on the brand band instead of the
  * near-black one (owner, 5.10: no all-black grounds). */
 
+/* clip, not hidden (192 MP-03). `overflow-x: hidden` forces overflow-y to
+   auto, which made .root the scroll container of the sticky SiteHeader — the
+   header then scrolled away with the page, on 10–12 phone screens of it,
+   leaving the menu and sign-in only at the very top. The home and pricing
+   pages use clip for exactly this reason. */
 .root {
   background: var(--bg);
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+/* The hero's second button jumps to a section; with the header pinned, the
+   section's heading would land under it. */
+.root section[id] {
+  scroll-margin-top: 72px;
 }
 
 /* <main> (38a) is unstyled, so the page lays out exactly as it did.

@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { fmtDate, daysUntil } from "../utils/dateFormat.js";
 import { canCreateEvent } from "../utils/featureGates.js";
 import { eventHealth, dashStats, summaryMessages } from "../utils/eventAnalytics.js";
@@ -11,6 +12,7 @@ import { useConfirm } from "../components/ui/useConfirm.jsx";
 import styles from "./DashboardScreen.module.css";
 import Logo from "../components/brand/Logo.jsx";
 import { COMPANY } from "../data/company.js";
+import { markDraftCarry } from "../utils/draftCarry.js";
 
 /* `unpaidCount`, not `plan`. This screen used to be the only place a plan was
    prop-drilled, and it used it for exactly one thing: the event allowance. There
@@ -19,8 +21,27 @@ import { COMPANY } from "../data/company.js";
    for. Defaulting to 0 rather than events.length keeps the gate open when the
    prop is missing: a screen that hides the "new event" button because a prop
    did not arrive is worse than one that lets a free user try. */
-export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent }) {
+export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, loadFailed = false, onRetryLoad, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent }) {
   const { confirm, dialog } = useConfirm();
+  const location = useLocation();
+  const navigate = useNavigate();
+  // An event link this device does not know redirects here (App.jsx). The
+  // note is taken once and the history entry's state is cleared at once:
+  // history state survives a reload, so a refresh of /app said "not found"
+  // again about a link the host had already left (192 SS-11 follow-up).
+  const [missingFrom, setMissingFrom] = useState(() => location.state?.missingEvent || null);
+  const [seenKey, setSeenKey] = useState(location.key);
+  if (seenKey !== location.key) {
+    setSeenKey(location.key);
+    if (location.state?.missingEvent) setMissingFrom(location.state.missingEvent);
+  }
+  const carriesMissing = !!location.state?.missingEvent;
+  useEffect(() => {
+    if (carriesMissing) navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [carriesMissing, navigate, location.pathname, location.search]);
+  const missingNote = missingFrom && (
+    <MissingEventNote signedIn={signedIn} from={missingFrom} onClose={() => setMissingFrom(null)} />
+  );
 
   const hasEvents     = events.length > 0;
   const stats         = useMemo(() => dashStats(events), [events]);
@@ -59,18 +80,33 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
   // state bolted on. Rendered inline rather than redirected to, because on a
   // logged-in first paint `events` is briefly [] while the cloud pull runs and
   // a redirect would fire against a list that is about to arrive.
+  // …unless the account's events could not be read (audit SY-07). An empty
+  // list there is not "no events yet": the start form made the host re-create
+  // their wedding, and the cloud then held it twice.
+  if (!hasEvents && signedIn && loadFailed) {
+    return (
+      <div className={base.pageWide}>
+        <div className={styles.loadFailed} role="alert">
+          <h1 className={styles.loadFailedTitle}>לא הצלחנו לטעון את האירועים שלכם</h1>
+          <p>החיבור לאינטרנט חלש או לא זמין כרגע. מה ששמור בחשבון לא נמחק — ננסה שוב לבד בעוד רגע.</p>
+          <button type="button" className={styles.heroCta} onClick={onRetryLoad}>נסו שוב עכשיו</button>
+        </div>
+      </div>
+    );
+  }
   if (!hasEvents) {
-    return <StartScreen onStart={onStartEvent} signedIn={signedIn} />;
+    return <>{missingNote && <div className={base.pageWide}>{missingNote}</div>}<StartScreen onStart={onStartEvent} signedIn={signedIn} /></>;
   }
 
   return (
-    <div className={base.pageWide}>
+    <div className={[base.pageWide, styles.dash].join(" ")}>
       {dialog}
       {/* The page's h1, for the heading outline (29.9 review: the dashboard had
           none). Not drawn: the
           visible heading is the list's own, below, and a second visible title
           would say the same thing twice. */}
       <h1 className="sr-only">האירועים שלי</h1>
+      {missingNote}
 
       {/* ── Compact header ── */}
       <div className={styles.heroBar}>
@@ -84,6 +120,22 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           </button>
         </div>
       </div>
+
+      {/* Signed out, nothing on this page said where the events are (audit 192
+          SY-08): an account holder whose session ended — another browser, the
+          iPhone home-screen app with its own storage — kept working on one
+          device. One line, with the way in and the way to join. */}
+      {!signedIn && (
+        <p className={styles.guestNote}>
+          <Icon name="cloudOff" size={14} />{" "}
+          <span>
+            לא מחוברים — האירועים כאן שמורים רק בדפדפן הזה.{" "}
+            <Link to="/login" className={styles.guestLink}>כניסה לחשבון</Link>
+            {" · "}
+            <Link to="/signup" className={styles.guestLink} onClick={() => markDraftCarry()}>פתחו חשבון חינם</Link>
+          </span>
+        </p>
+      )}
 
       {/* Over the cloud read's cap, the oldest events were not loaded. Said
           here, where a host would look for them (WORKPLAN 115). */}
@@ -104,7 +156,13 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
         </p>
       )}
 
-      {/* ── Global stats bar ── */}
+      {/* ── Account-wide overview ──
+          On a phone it goes BELOW the event list (CSS order, .overview): four
+          account-wide tiles and two pills filled the whole first screen, and
+          the first event's name was at y=711 of a 664px iPhone (audit 192
+          SS-04). Nothing in it is focusable, so moving it does not change the
+          keyboard order. */}
+      <div className={styles.overview}>
       <div data-tour="dashboard.stats" className={styles.statsBar}>
           <div className={styles.statTile}>
             <span className={styles.statValue}>{stats.totalEvents}</span>
@@ -112,7 +170,13 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           </div>
           <div className={styles.statTile}>
             <span className={styles.statValue}>{stats.totalGuests}</span>
-            <span className={styles.statLabel}>מקומות</span>
+            {/* People. "מקומות" is the chairs at the tables — the card chip
+                below — and the two were one word for two numbers on one
+                card (audit 192 SS-09). The people who need a seat, without
+                those who declined: the event map's "אורחים הוזמנו" counts them
+                too, and the same word for 345 here and 476 there read as a
+                contradiction. "לשבץ" says which, beside "שובצו". */}
+            <span className={styles.statLabel}>{stats.totalGuests === 1 ? "אורח לשבץ" : "אורחים לשבץ"}</span>
           </div>
           {/* The seating figure is the number a host opens this screen for —
               it carries the blush ground so the eye has somewhere to land. */}
@@ -146,6 +210,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           ))}
         </div>
       )}
+      </div>
 
       {/* ── Event list ── */}
       <section>
@@ -183,7 +248,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                     ) : (
                       <>
                         <span className={styles.featBig}>{Math.round(h.pct * 100)}<span className={styles.featPct}>%</span></span>
-                        <span className={styles.featCaption}>מהמקומות שובצו</span>
+                        <span className={styles.featCaption}>מהאורחים שובצו</span>
                       </>
                     )}
                     {ev.tables.length > 0 && (
@@ -209,7 +274,17 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                 <div className={styles.eventCardBody}>
 
                   <div className={styles.eventCardTop}>
-                    <span className={styles.eventType}>{ev.type}</span>
+                    <span className={styles.eventType}>
+                      {ev.type}
+                      {/* Signed in, and this event never reached the account's
+                          cloud (its create failed, or it is still on its way):
+                          another device will not show it. Said on the card,
+                          because the list is where a host looks for an event
+                          they cannot find elsewhere (audit 192 SY-05). */}
+                      {signedIn && !ev.cloudId && (
+                        <span className={styles.notInCloud}><Icon name="cloudOff" size={12} /> עוד לא בענן</span>
+                      )}
+                    </span>
                     <div className={styles.eventCardTopRight}>
                       {h.needsAttention && (
                         <span className={styles.attentionDot} title="דורש טיפול" />
@@ -217,6 +292,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                       <button data-tour="dashboard.delete"
                         className={styles.deleteBtn}
                         title="מחקו אירוע"
+                        aria-label={`מחקו אירוע: ${ev.name || "ללא שם"}`}
                         onClick={async () => {
                           const details = [];
                           if (ev.tables.length > 0) details.push(ev.tables.length + " שולחנות");
@@ -241,9 +317,16 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                     </div>
                   </div>
 
-                  <div className={styles.eventName}>
-                    {ev.name || <span className={styles.eventNameEmpty}>ללא שם</span>}
-                  </div>
+                  {/* The name opens the event, and its ::after covers the whole
+                      card, so a tap anywhere on it does (audit 192 SS-04: a tap
+                      on the name did nothing — only "פתחו לניהול", at the foot
+                      of a tall card, opened it). Delete, duplicate and open sit
+                      above that layer and keep their own actions. */}
+                  <h3 className={styles.eventName}>
+                    <button type="button" className={styles.eventNameBtn} onClick={() => onOpenEvent(ev.id)}>
+                      {ev.name || <span className={styles.eventNameEmpty}>ללא שם</span>}
+                    </button>
+                  </h3>
 
                   {(ev.date || ev.venue) && (
                     <div className={styles.eventMeta}>
@@ -293,7 +376,9 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                   {h.totalSeats > 0 && (
                     <div className={styles.progressSection}>
                       <div className={styles.progressLabel}>
-                        <span>{h.seatedSeats} מתוך {h.totalSeats} שובצו</span>
+                        <span>{h.totalSeats === 1
+                          ? (h.seatedSeats ? "האורח היחיד שובץ" : "האורח היחיד עוד לא שובץ")
+                          : `${h.seatedSeats} מתוך ${h.totalSeats} אורחים שובצו`}</span>
                         <span className={styles.progressPct}>{Math.round(h.pct * 100)}%</span>
                       </div>
                       <div className={styles.eventProgress}>
@@ -330,10 +415,17 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                   </div>
 
                   <div data-tour="dashboard.actions" className={styles.eventActions}>
-                    <button className={styles.eventOpenBtn} onClick={() => onOpenEvent(ev.id)}>
+                    {/* Each carries the event's name, as the guest rows do
+                        ("מחקו: מאיה עמר"): three "שכפלו אירוע" in a row told a
+                        screen reader nothing about which one (audit 192 G4-04).
+                        The visible words come first, so voice control still
+                        finds the button by what it says. */}
+                    <button className={styles.eventOpenBtn} onClick={() => onOpenEvent(ev.id)}
+                            aria-label={`פתחו לניהול: ${ev.name || "ללא שם"}`}>
                       פתחו לניהול <Icon name="arrowLeft" size={14} />
                     </button>
-                    <button className={styles.duplicateBtn} onClick={() => onDuplicateEvent(ev.id)}>
+                    <button className={styles.duplicateBtn} onClick={() => onDuplicateEvent(ev.id)}
+                            aria-label={`שכפלו אירוע: ${ev.name || "ללא שם"}`}>
                       שכפלו אירוע
                     </button>
                   </div>
@@ -345,6 +437,27 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           </div>
       </section>
 
+    </div>
+  );
+}
+
+/* A link to an event this device does not hold (audit 192 SS-11). It used to
+ * land here in silence, and "deleted", "someone else's" and "not synced yet"
+ * all looked like nothing happened. Says which of them it can be, and — signed
+ * out — offers the sign-in that brings an account's events to this device,
+ * returning to the same link. */
+function MissingEventNote({ signedIn, from, onClose }) {
+  return (
+    <div className={styles.missingNote} role="status">
+      <p className={styles.missingText}>
+        {signedIn
+          ? "האירוע שבקישור לא נמצא בחשבון הזה. אולי הוא נמחק, או שהוא שייך לחשבון אחר."
+          : "האירוע שבקישור לא נמצא בדפדפן הזה. אם הוא נוצר במכשיר אחר, היכנסו לאותו חשבון — והוא יופיע כאן."}
+        {!signedIn && <>{" "}<Link to="/login" state={{ from }} className={styles.missingLink}>כניסה לחשבון</Link></>}
+      </p>
+      <button type="button" className={styles.missingClose} onClick={onClose} aria-label="סגרו את ההודעה">
+        <Icon name="close" size={14} />
+      </button>
     </div>
   );
 }

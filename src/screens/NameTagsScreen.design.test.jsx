@@ -49,7 +49,11 @@ describe("NameTagsScreen — design (171)", () => {
 
   it("the host's own line prints on every card", () => {
     const { design, container } = mount();
-    fireEvent.change(screen.getByLabelText(/שורה משלכם/), { target: { value: "דנה ויוסי · 10.6" } });
+    const line = screen.getByLabelText(/שורה משלכם/);
+    fireEvent.change(line, { target: { value: "דנה ויוסי · 10.6" } });
+    // Handed to the cards on a pause or on leaving the field, not per key
+    // (192 SI-17): every change re-fits every card.
+    fireEvent.blur(line);
     expect(design().topLine).toBe("דנה ויוסי · 10.6");
     // A tent has two faces, each with the line.
     expect([...container.querySelectorAll("[class*='topLine']")].map(e => e.textContent)).toEqual(["דנה ויוסי · 10.6", "דנה ויוסי · 10.6"]);

@@ -68,6 +68,25 @@ describe("vite.config.js: the Supabase runtime cache holds data reads only (ב11
   });
 });
 
+describe("vite.config.js: the host's events are never served from the cache (audit SY-11)", () => {
+  // The first runtime rule wins in workbox; the events read must hit it before
+  // the 5-minute NetworkFirst cache can answer with the copy from before the
+  // other device's edit.
+  const rules = [...vite.matchAll(/urlPattern:\s*(\/\^https[^\n]*?supabase[^\n]*?\/i),\s*\n\s*handler:\s*'(\w+)'/g)]
+    .map(m => ({ re: new Function(`return ${m[1]}`)(), handler: m[2] }));
+  const first = (url) => rules.find(r => r.re.test(url))?.handler;
+
+  it("events reads go to the network only", () => {
+    expect(first("https://abcd.supabase.co/rest/v1/events?select=*&user_id=eq.u1")).toBe("NetworkOnly");
+    expect(first("https://abcd.supabase.co/rest/v1/events")).toBe("NetworkOnly");
+  });
+
+  it("other data reads keep the short cache", () => {
+    expect(first("https://abcd.supabase.co/rest/v1/rpc/get_event_by_token")).toBe("NetworkFirst");
+    expect(first("https://abcd.supabase.co/rest/v1/events_archive")).toBe("NetworkFirst");
+  });
+});
+
 describe("vite.config.js: precache (סב58)", () => {
   const ignores = vite.match(/globIgnores:\s*(\[[^\]]*\])/)?.[1] ?? "[]";
 
@@ -83,10 +102,25 @@ describe("vite.config.js: precache (סב58)", () => {
      It was always runtime-cached (the `fonts` rule below); measured on a
      build, dropping this ignore puts all three files into sw.js. */
   it("the self-hosted serif stays out of the precache, and the runtime rule still serves it", () => {
-    expect(ignores).toContain("'fonts/*.woff2'");
+    expect(ignores).toContain("'fonts/frl-*.woff2'");
     const media = vite.match(/urlPattern:\s*\/(\\\/\(fonts\|hero\)[^\n]*?)\/i,/)?.[1];
     expect(media, "the fonts|hero runtime rule").toBeTruthy();
     const pattern = new RegExp(media, "i");
     expect(pattern.test("https://plan.example/fonts/frl-700.woff2")).toBe(true);
+  });
+
+  /* 192 PWA-10: the UI face is preloaded by index.html — fetched before the
+     worker controls the page — so the runtime rule never cached it, and the
+     installed app lost its font offline. It is precached now. */
+  it("the UI face (Open Sans, os-*) is not ignored — it is precached", () => {
+    expect(ignores).not.toContain("'fonts/*.woff2'");
+    expect(ignores).not.toMatch(/fonts\/(os|\*)/);
+  });
+});
+
+describe("vite.config.js: the installed app opens on the events (192 PWA-04)", () => {
+  it("start_url is /app, and the id keeps existing installs one app", () => {
+    expect(vite).toMatch(/start_url:\s*'\/app'/);
+    expect(vite).toMatch(/\bid:\s*'\/'/);
   });
 });

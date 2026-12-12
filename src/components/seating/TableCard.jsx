@@ -115,7 +115,11 @@ function estimateBodyHeight(guests, canAdd) {
  */
 function TableCard({
   table, cardKey, guests, seats, expanded, locked, hasViolation, runKey,
-  tables, unassigned, seatsByTable, lockedGuests,
+  // `anyWaiting` and two getters, not the waiting list and the seat map
+  // themselves: both change on every seat, and as props they re-rendered
+  // every card on the board for each one (192 P-02). The pickers read them
+  // through the getters when they are touched.
+  tables, anyWaiting, getWaiting, getSeats, lockedGuests,
   activeId, draggedSeats,
   sideLabel,
   onToggle, onRename, onClearTable, onToggleTableLock, onToggleGuestLock, onAssign,
@@ -135,7 +139,7 @@ function TableCard({
   const staticBorder = isCapOver ? "var(--red)" : hasViolation ? "var(--warn)" : "var(--border)";
   const isDragSame    = !!activeId && guests.some(g => g.id === activeId);
   const wouldOverflow = !!activeId && !isDragSame && (seats + draggedSeats > table.capacity);
-  const canAddGuest   = unassigned.length > 0 && seats < table.capacity;
+  const canAddGuest   = anyWaiting && seats < table.capacity;
 
   // ── Deferred body ───────────────────────────────────────────────────────
   // Initial value covers a runtime without IntersectionObserver: there the body
@@ -272,12 +276,17 @@ function TableCard({
                 {["bride", "groom"].map(side => {
                   const n = guests.filter(g => g.side === side).length;
                   if (!n) return null;
+                  // The side in words, not by colour alone (192 AV-11): the
+                  // two dots are ΔE 7 apart for a protan or deutan host. The
+                  // name without "צד", which the chip has no room for.
+                  const label = sideLabel(side);
                   return (
                     <span
                       key={side}
                       className={[styles.tChip, side === "bride" ? styles.tChipBride : styles.tChipGroom].join(" ")}
+                      title={`${label}: ${n}`}
                     >
-                      <SideDot side={side} /> {n}
+                      <SideDot side={side} /> {label.replace(/^צד\s+/, "")} {n}
                     </span>
                   );
                 })}
@@ -343,7 +352,7 @@ function TableCard({
             const wa = g.phone ? waUrl(g.phone) : null;
             return (
               <DraggableGuestRow key={g.id} guestId={g.id} className={styles.tGuestRow}>
-                <SideDot side={g.side} />
+                <SideDot side={g.side} label={sideLabel(g.side)} />
                 {/* A basis, not `flex: 1`. With flex-basis 0 this block's scaled
                     shrink factor is 0, so it soaked up every pixel the row was
                     short and collapsed to 6px — see the note on .tGuestRow. */}
@@ -367,55 +376,75 @@ function TableCard({
                     </span>
                   )}
                 </div>
-                {wa && (
-                  <a
-                    href={wa}
-                    className={styles.tGuestWaBtn}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={"WhatsApp: " + g.phone}
+                {/* One actions line, the same slots in every row (192 SEAT-12,
+                    M-10): picker, lock, WhatsApp, remove. The WhatsApp link
+                    only exists for a guest with a phone, and without it the
+                    others shifted — a thumb on the lock's place in one row
+                    took the next guest off the table. Its slot stays. */}
+                <div className={styles.tGuestActions}>
+                  <SeatSelect
+                    className={[base.select, base.selectInline].join(" ")}
+                    value={table.id}
+                    aria-label={"השולחן של " + g.name}
                     onPointerDown={stop}
-                  ><Icon name="chat" size={16} /></a>
-                )}
-                <button
-                  className={[styles.tGuestLockBtn, isLockedGuest ? styles.tGuestLockBtnActive : ""].filter(Boolean).join(" ")}
-                  onPointerDown={stop}
-                  onClick={e => { e.stopPropagation(); onToggleGuestLock(g.id); }}
-                  title={isLockedGuest ? "בטלו נעילה — האורח יוכל לקבל הצעות" : "נעלו אורח — לא יוצע להזזה על-ידי העוזר החכם"}
-                >
-                  <Icon name={isLockedGuest ? "lock" : "unlock"} size={14} />
-                </button>
-                <button
-                  className={styles.tGuestRemoveBtn}
-                  onPointerDown={stop}
-                  onClick={e => { e.stopPropagation(); onAssign(g.id, null); }}
-                  title="החזירו לרשימת הממתינים"
-                ><Icon name="undo" size={14} /></button>
-                <SeatSelect
-                  className={[base.select, base.selectInline].join(" ")}
-                  value={table.id}
-                  aria-label={"השולחן של " + g.name}
-                  onPointerDown={stop}
-                  onCommit={(val, el) => {
-                    refocusAfterRemoval(el, bodyRef.current, "select[data-seat-select]", toggleRef.current);
-                    if (val === "__remove__")   onAssign(g.id, null);
-                    else if (val !== table.id)  onAssign(g.id, val);
-                  }}
-                >
-                  <option value={table.id}>{table.name} (כאן)</option>
-                  <option value="__remove__">הסירו מהשולחן</option>
-                  <optgroup label="העבירו לשולחן אחר">
-                    {tables.filter(ot => ot.id !== table.id).map(ot => {
-                      const otSeats = seatsByTable.get(ot.id) || 0;
-                      const full    = otSeats + (g.count || 1) > ot.capacity;
-                      return (
-                        <option key={ot.id} value={ot.id} disabled={full}>
-                          {ot.name} ({otSeats}/{ot.capacity}){full ? " — מלא" : ""}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                </SeatSelect>
+                    // Every other table, built when the picker is touched —
+                    // 150 options per seated guest on an open card (192 P-01).
+                    options={() => (
+                      <optgroup label="העבירו לשולחן אחר">
+                        {tables.filter(ot => ot.id !== table.id).map(ot => {
+                          const otSeats = getSeats(ot.id);
+                          const full    = otSeats + (g.count || 1) > ot.capacity;
+                          return (
+                            <option key={ot.id} value={ot.id} disabled={full}>
+                              {`${ot.name} (${otSeats} מתוך ${ot.capacity})${full ? " — מלא" : ""}`}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    )}
+                    onCommit={(val, el) => {
+                      refocusAfterRemoval(el, bodyRef.current, "select[data-seat-select]", toggleRef.current);
+                      if (val === "__remove__")   onAssign(g.id, null);
+                      else if (val !== table.id)  onAssign(g.id, val);
+                    }}
+                  >
+                    <option value={table.id}>{table.name} (כאן)</option>
+                    <option value="__remove__">הסירו מהשולחן</option>
+                  </SeatSelect>
+                  <button
+                    type="button"
+                    className={[styles.tGuestLockBtn, isLockedGuest ? styles.tGuestLockBtnActive : ""].filter(Boolean).join(" ")}
+                    onPointerDown={stop}
+                    onClick={e => { e.stopPropagation(); onToggleGuestLock(g.id); }}
+                    aria-pressed={isLockedGuest}
+                    aria-label={(isLockedGuest ? "בטלו את הנעילה של " : "נעלו את ") + g.name}
+                    title={isLockedGuest ? "בטלו נעילה — האורח יוכל לקבל הצעות" : "נעלו אורח — לא יוצע להזזה על-ידי העוזר החכם"}
+                  >
+                    <Icon name={isLockedGuest ? "lock" : "unlock"} size={14} />
+                  </button>
+                  {wa ? (
+                    <a
+                      href={wa}
+                      className={styles.tGuestWaBtn}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={"WhatsApp ל" + g.name}
+                      title={"WhatsApp: " + g.phone}
+                      onPointerDown={stop}
+                    ><Icon name="chat" size={16} /></a>
+                  ) : (
+                    <span className={styles.tGuestWaSlot} aria-hidden="true" />
+                  )}
+                  {/* Words and an x, not the ↶ of the main "בטלו" (SEAT-12). */}
+                  <button
+                    type="button"
+                    className={styles.tGuestRemoveBtn}
+                    onPointerDown={stop}
+                    onClick={e => { e.stopPropagation(); onAssign(g.id, null); }}
+                    aria-label={"החזירו את " + g.name + " לרשימת הממתינים"}
+                    title="החזירו לרשימת הממתינים"
+                  ><Icon name="close" size={13} /><span>הסירו</span></button>
+                </div>
               </DraggableGuestRow>
             );
           })}
@@ -427,6 +456,14 @@ function TableCard({
                 className={[base.select, base.selectInline].join(" ")}
                 value=""
                 aria-label={"הוסיפו אורח ל" + table.name}
+                options={() => getWaiting().map(g => {
+                  const full = seats + (g.count || 1) > table.capacity;
+                  return (
+                    <option key={g.id} value={g.id} disabled={full}>
+                      {`${g.name} (${sideLabel(g.side)}${(g.count || 1) > 1 ? ` · ${g.count}` : ""})${full ? " — לא נכנס" : ""}`}
+                    </option>
+                  );
+                })}
                 onCommit={(v, el) => {
                   if (!v) return;
                   // The table can fill up, and then this row goes away too.
@@ -435,14 +472,6 @@ function TableCard({
                 }}
               >
                 <option value="">— בחרו מהממתינים —</option>
-                {unassigned.map(g => {
-                  const full = seats + (g.count || 1) > table.capacity;
-                  return (
-                    <option key={g.id} value={g.id} disabled={full}>
-                      {g.name} ({sideLabel(g.side)}{(g.count || 1) > 1 ? ` · ${g.count}` : ""}){full ? " — לא נכנס" : ""}
-                    </option>
-                  );
-                })}
               </SeatSelect>
             </div>
           )}
@@ -452,4 +481,18 @@ function TableCard({
   );
 }
 
-export default memo(TableCard);
+/* Shallow, except `guests`, compared row by row: the screen regroups the
+   guests by table on every seat change, so every card was handed a NEW array
+   with the same rows in it — and every card on the board re-rendered for one
+   guest seated somewhere else (192 P-02). */
+function sameProps(a, b) {
+  for (const k in a) {
+    if (k === "guests") {
+      const x = a.guests, y = b.guests;
+      if (x !== y && (x.length !== y.length || x.some((g, i) => g !== y[i]))) return false;
+    } else if (a[k] !== b[k]) return false;
+  }
+  return Object.keys(a).length === Object.keys(b).length;
+}
+
+export default memo(TableCard, sameProps);

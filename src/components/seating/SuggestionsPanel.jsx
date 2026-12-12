@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import styles from "./SuggestionsPanel.module.css";
 import Icon from "../ui/Icon.jsx";
 
@@ -18,10 +18,6 @@ function getSection(s) {
   return "opportunities";
 }
 
-function hasCriticalOrWarning(suggestions) {
-  return suggestions.some(s => s.severity === "critical" || s.severity === "warning");
-}
-
 function scoreColorClass(score) {
   if (score === null) return "";
   if (score >= 80) return styles.scoreGood;
@@ -33,32 +29,24 @@ function scoreColorClass(score) {
  * @param {object[]}    suggestions   Output of generateSuggestions()
  * @param {number|null} qualityScore  Output of computeQualityScore()
  * @param {function}    onApply       Called with suggestion when "החל" is clicked
+ * @param {boolean}     [open]        Controlled open state (with onOpenChange)
+ * @param {function}    [onOpenChange]
+ *
+ * Closed until the host opens it (192 SEAT-01, M-04). It used to open itself
+ * whenever anything was critical — which on a real plan is always — and stood
+ * 1,939px tall between the run button and the tables on a phone (3,859px on a
+ * 1,000-row event). The header still says how many recommendations there are
+ * and how urgent; the problems themselves are listed, with their one-tap
+ * fixes, in the violations card above the board.
  */
-export default function SuggestionsPanel({ suggestions = [], qualityScore = null, onApply }) {
-  const [open, setOpen] = useState(() => hasCriticalOrWarning(suggestions));
-
-  // Open when a NEW problem appears — not on every render.
-  //
-  // `suggestions` is a useMemo in SeatingScreen keyed on guests/seating, so it
-  // gets a fresh identity on every single seating edit. The effect was written
-  // as "new problems appeared" and behaved as "anything changed": the host
-  // collapsed the assistant to get it out of the way, assigned one guest, and
-  // it popped back open and shoved the table cards down the page. Every edit.
-  //
-  // The signature is the set of problem ids, so re-running the engine and
-  // getting the same problems back does not re-open a panel the host closed —
-  // while a genuinely new problem still does.
-  const problemSig = suggestions
-    .filter(x => x.severity === "critical" || x.severity === "warning")
-    .map(x => x.id)
-    .sort()
-    .join("|");
-  const lastSigRef = useRef(problemSig);
-
-  useEffect(() => {
-    if (problemSig && problemSig !== lastSigRef.current) setOpen(true);
-    lastSigRef.current = problemSig;
-  }, [problemSig]);
+export default function SuggestionsPanel({ suggestions = [], qualityScore = null, onApply, open: openProp, onOpenChange }) {
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (fn) => {
+    const next = typeof fn === "function" ? fn(open) : fn;
+    if (onOpenChange) onOpenChange(next);
+    else setOpenState(next);
+  };
 
   if (!suggestions) return null;
 
@@ -156,7 +144,7 @@ export default function SuggestionsPanel({ suggestions = [], qualityScore = null
                               )}
                               {s.violationDelta < 0 && (
                                 <span className={styles.violDeltaChip}>
-                                  {Math.abs(s.violationDelta)} הפרות פחות
+                                  {Math.abs(s.violationDelta) === 1 ? "הפרה אחת פחות" : `${Math.abs(s.violationDelta)} הפרות פחות`}
                                 </span>
                               )}
                               {s.confidence === "high" && (
@@ -169,6 +157,9 @@ export default function SuggestionsPanel({ suggestions = [], qualityScore = null
                           <button
                             className={styles.applyBtn}
                             onClick={() => onApply(s)}
+                            // Eleven buttons all named "החילו" (192 AV-13):
+                            // the name says WHICH recommendation it applies.
+                            aria-label={`החילו: ${s.recommendedAction || s.explanation}`}
                             title="החילו פעולה זו (תוצג בקשת אישור לפני הביצוע)"
                           >
                             החילו

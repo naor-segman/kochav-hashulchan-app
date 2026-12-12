@@ -1,11 +1,13 @@
-import { useState, useRef, useMemo, useCallback } from "react";
+import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import Icon from "../ui/Icon.jsx";
 import { canUseAI } from "../../utils/featureGates.js";
 import { usePlan } from "../../hooks/usePlan.js";
+import { useAuth } from "../../hooks/useAuth.js";
+import MapNeedsAccount from "../hall/MapNeedsAccount.jsx";
 import {
   DndContext, DragOverlay,
   useDraggable,
-  PointerSensor, TouchSensor,
+  MouseSensor, TouchSensor,
   useSensor, useSensors,
   MeasuringStrategy,
 } from "@dnd-kit/core";
@@ -23,7 +25,9 @@ import { VENUE_ELEMENTS, venueElement } from "../../data/constants.js";
 import MapTable from "./MapTable.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
 import VenueCanvas from "./VenueCanvas.jsx";
+import HallMap from "../hall/HallMap.jsx";
 import { arrangeGrid } from "./arrangeGrid.js";
+import { hallLayout } from "../hall/hallLayout.js";
 import { clampSize, sketchFit, SIZE_STEP } from "./chipSize.js";
 import { floorPlanAnnouncements, FLOOR_PLAN_SCREEN_READER_INSTRUCTIONS } from "./floorPlanAnnouncements.js";
 import { RowKeyboardSensor } from "../seating/rowSensors.js";
@@ -44,6 +48,12 @@ import styles from "./FloorPlanEditor.module.css";
 // the Edge Function is not deployed the catch below says so in words. A feature
 // that fails loudly is better than one that silently does not exist.
 const ENABLE_AI_DETECT = true;
+// …and only where it can run. Shown disabled with the reason in a `title`
+// (which a phone never shows), under a note about sending the image to
+// Anthropic, it promised a feature a device without the cloud cannot have —
+// the hall's own map upload (HallDetect) already renders nothing there
+// (192 T-17).
+const SHOW_AI_DETECT = ENABLE_AI_DETECT && isSupabaseConfigured;
 
 // ── Image helpers ────────────────────────────────────────────────────────────
 
@@ -68,6 +78,13 @@ function measureArrangeBox(container) {
 
 // ── DnD sub-components ───────────────────────────────────────────────────────
 
+// How long a finger rests on a table or a landmark before it is picked up,
+// and how far it may wander meanwhile — past that it is a scroll (192 T-04).
+const TOUCH_HOLD_MS = 220, TOUCH_TOLERANCE = 6;
+// The size a typical table is never drawn under on the sketch — the hall
+// tab's own floor (HallMap MIN_TABLE_PX).
+const MIN_TABLE_PX = 46;
+
 /**
  * A table on the sketch: its number and how full it is — nothing else (157,
  * owner 7.12: "שישאר רק המספר שולחן וכמה מתוך כמה"). The names of the people
@@ -78,7 +95,7 @@ function measureArrangeBox(container) {
  * "8 מתוך 10", not "8/10": two numbers joined by a bare slash paint reversed
  * in an RTL line (CLAUDE.md, bug class 7) — the chip showed "10/4" for 4.
  */
-function TableChipOnImage({ table, index, seated, size = 1, fit = 1, selected, onSelect, onRemove, onResize }) {
+function TableChipOnImage({ table, index, seated, size = 1, fit = 1, px = null, selected, onSelect, onRemove, onResize }) {
   const { attributes, listeners, setNodeRef, isDragging } =
     useDraggable({ id: "chip-" + table.id, data: { type: "chip", tableId: table.id } });
 
@@ -105,7 +122,9 @@ function TableChipOnImage({ table, index, seated, size = 1, fit = 1, selected, o
       ref={setNodeRef}
       data-table-chip=""
       className={[styles.tableChip, isDragging ? styles.chipDragging : "", selected ? styles.chipSelected : ""].filter(Boolean).join(" ")}
-      style={{ transform: `translate(-50%, -50%) scale(${size * fit})` }}
+      // `px`: drawn at the size the venue's map measured (192 T-05), times the
+      // host's own resize. Without one, the old marker scaled to the sketch.
+      style={{ transform: `translate(-50%, -50%) scale(${px ? 1 : size * fit})` }}
       onClick={e => { e.stopPropagation(); onSelect(); }}
     >
       <div
@@ -115,7 +134,8 @@ function TableChipOnImage({ table, index, seated, size = 1, fit = 1, selected, o
         title={`${table.name} — גררו כדי להזיז`}
         aria-label={`${table.name}, ${seated} מתוך ${table.capacity} — גררו כדי להזיז`}
       >
-        <MapTable shape={table.shape} capacity={table.capacity} taken={seated} label={glyphLabel(table.name, index)}>
+        <MapTable shape={table.shape} capacity={table.capacity} taken={seated} label={glyphLabel(table.name, index)}
+          size={px ? Math.round(px * size) : undefined}>
           <button
             className={styles.chipRemove}
             onClick={(e) => { e.stopPropagation(); onRemove(); }}
@@ -168,20 +188,29 @@ function UploadZone({ onClick, onDrop }) {
  * pointer drag keeps it out of the guest/table drag flow entirely.
  */
 function VenueMarker({ element, containerRef, onMove, onRemove }) {
-  const meta = venueElement(element.kind);
-  if (!meta) return null;
+  // Every fixture the hall draws is drawn here too, under the name the hall
+  // gives it: a kind the list does not know ("other", or one a venue map
+  // read) returned null, so "פסנתר" was on the hall tab and could be neither
+  // moved nor removed on the sketch (192 T-10).
+  const known = venueElement(element.kind);
+  const meta = { label: element.label || known?.label || "אחר", icon: known?.icon || "pin" };
 
+  const moveTo = (clientX, clientY) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    onMove(
+      Math.min(0.96, Math.max(0.04, (clientX - rect.left) / rect.width)),
+      Math.min(0.96, Math.max(0.04, (clientY - rect.top)  / rect.height)),
+    );
+  };
+
+  // A mouse drags at once. A finger has to rest on the marker first, as on a
+  // table (192 T-04): a swipe that starts on a landmark scrolls the page.
   const startDrag = (e) => {
-    e.preventDefault();
     e.stopPropagation();
-    const move = (evt) => {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      onMove(
-        Math.min(0.96, Math.max(0.04, (evt.clientX - rect.left) / rect.width)),
-        Math.min(0.96, Math.max(0.04, (evt.clientY - rect.top)  / rect.height)),
-      );
-    };
+    if (e.pointerType === "touch") { startTouchHold(e); return; }
+    e.preventDefault();
+    const move = (evt) => moveTo(evt.clientX, evt.clientY);
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -190,12 +219,56 @@ function VenueMarker({ element, containerRef, onMove, onRemove }) {
     window.addEventListener("pointerup", up);
   };
 
+  const startTouchHold = (e) => {
+    const x0 = e.clientX, y0 = e.clientY;
+    let dragging = false;
+    const timer = setTimeout(() => { dragging = true; }, TOUCH_HOLD_MS);
+    // Non-passive, so a drag that has started can keep the page still.
+    const touchMove = (evt) => {
+      if (dragging) { evt.preventDefault(); const t = evt.touches[0]; if (t) moveTo(t.clientX, t.clientY); }
+      else {
+        const t = evt.touches[0];
+        if (t && Math.hypot(t.clientX - x0, t.clientY - y0) > TOUCH_TOLERANCE) end();
+      }
+    };
+    const end = () => {
+      clearTimeout(timer);
+      window.removeEventListener("touchmove", touchMove);
+      window.removeEventListener("touchend", end);
+      window.removeEventListener("touchcancel", end);
+    };
+    window.addEventListener("touchmove", touchMove, { passive: false });
+    window.addEventListener("touchend", end);
+    window.addEventListener("touchcancel", end);
+  };
+
+  // The keyboard moves it too (192 AV-17): a marker was a div that only a
+  // pointer could drag. Focused, the arrows nudge it — a step of 1% of the
+  // sketch, 5% with Shift — and Delete takes it off.
+  const onKey = (e) => {
+    const step = e.shiftKey ? 0.05 : 0.01;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (d) {
+      e.preventDefault();
+      const c = (v) => Math.min(0.96, Math.max(0.04, Math.round(v * 1000) / 1000));
+      onMove(c(element.x + d[0]), c(element.y + d[1]));
+    } else if ((e.key === "Delete" || e.key === "Backspace") && e.target === e.currentTarget) {
+      e.preventDefault();
+      onRemove({ refocus: true });
+    }
+  };
+
   return (
     <div
       className={styles.venueMarker}
+      data-venue-id={element.id}
       style={{ left: element.x * 100 + "%", top: element.y * 100 + "%" }}
       onClick={e => e.stopPropagation()}
       onPointerDown={startDrag}
+      onKeyDown={onKey}
+      tabIndex={0}
+      role="group"
+      aria-label={meta.label + " — הזיזו עם החצים"}
       title={meta.label + " — גררו כדי להזיז"}
     >
       <span className={styles.venueIcon} aria-hidden="true"><Icon name={meta.icon} size={18} /></span>
@@ -203,7 +276,9 @@ function VenueMarker({ element, containerRef, onMove, onRemove }) {
       <button
         className={styles.venueRemove}
         onPointerDown={e => e.stopPropagation()}
-        onClick={e => { e.stopPropagation(); onRemove(); }}
+        // Focus was on the ✕ (a keyboard Enter, or a click that focused it):
+        // it goes on to the next landmark rather than to <body> (192 AV-17).
+        onClick={e => { e.stopPropagation(); onRemove({ refocus: document.activeElement === e.currentTarget }); }}
         title={"הסירו " + meta.label}
         aria-label={"הסירו " + meta.label}
       >✕</button>
@@ -215,6 +290,8 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   // This event's package. Sketch detection is sold in the ₪690 package, and
   // that package is bought per event.
   const { plan } = usePlan(ev);
+  const { user } = useAuth();
+  const [needsAccount, setNeedsAccount] = useState(false);
   const [placingId,  setPlacingId]  = useState(null);
   // Kind of venue fixture waiting to be dropped on the sketch (null = none).
   const [placingKind, setPlacingKind] = useState(null);
@@ -230,20 +307,34 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   // tables, thirty sets of handles is clutter; they belong to the one you
   // are working on (and to whichever the mouse is over).
   const [selectedId, setSelectedId] = useState(null);
+  // The frame the sketch sits in is measured, not the sketch: a hall read off
+  // a venue map draws the sketch wider than a phone and scrolls it in this
+  // frame (192 T-05), as the hall tab does.
+  const [frameW, setFrameW] = useState(0);
   const observer = useRef(null);
-  const sketchRef = useCallback((node) => {
-    containerRef.current = node;
+  const frameRef = useCallback((node) => {
     observer.current?.disconnect();
     observer.current = null;
     if (!node || typeof ResizeObserver === "undefined") return;
-    observer.current = new ResizeObserver(([entry]) => setFit(sketchFit(entry.contentRect.width)));
+    observer.current = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width);
+      setFrameW(w);
+      setFit(sketchFit(w));
+    });
     observer.current.observe(node);
   }, []);
+  const sketchRef = useCallback((node) => { containerRef.current = node; }, []);
   const fileInputRef = useRef(null);
 
+  // A finger that swipes across the sketch scrolls the page; a finger that
+  // rests on a table for 220ms picks it up (192 T-04). This was a
+  // PointerSensor beside the TouchSensor — and pointer events fire for touch
+  // too, so the PointerSensor's 6px rule won every time: a quick swipe up
+  // over a table dragged it to the top edge and the page did not move. A
+  // MouseSensor answers the mouse only; touch is the TouchSensor's alone.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor,   { activationConstraint: { delay: 220, tolerance: 6 } }),
+    useSensor(MouseSensor,   { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor,   { activationConstraint: { delay: TOUCH_HOLD_MS, tolerance: TOUCH_TOLERANCE } }),
     // The chip handles and guest pills are focusable buttons (dnd-kit's
     // attributes), and dnd-kit's default instructions promised "press space
     // to pick up" with no sensor behind it — a keyboard user tabbed onto a
@@ -267,6 +358,17 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   const placedIds  = new Set(Object.keys(positions));
   const seatedAt   = (tid) => ev.guests.reduce((n, g) => n + (ev.seating[g.id] === tid ? (g.count || 1) : 0), 0);
   const unplaced   = ev.tables.filter(t => !placedIds.has(t.id));
+  // 192 T-05: tables the venue's map measured (`len`) are drawn at that size,
+  // the way the hall tab draws them (hallLayout) — they were all drawn at one
+  // default size, so a real hall of 30 became a pile of 23–127 overlapping
+  // chips. A table placed by hand takes the hall's typical size. A sketch too
+  // narrow to keep a typical table readable grows past the screen and scrolls
+  // inside its frame.
+  const measured = ev.tables.some(t => Number.isFinite(positions[t.id]?.len) && positions[t.id].len > 0);
+  const sized = measured ? hallLayout(ev.tables, positions, frameW || 800, MIN_TABLE_PX) : null;
+  // Only then does the frame scroll: a scrolling box clips, and a sketch that
+  // fits keeps chips at its edges unclipped on a wide screen.
+  const wide = !!sized && frameW > 0 && sized.roomW > frameW + 4;
 
   // ── Upload ────────────────────────────────────────────────────────────────
 
@@ -306,6 +408,9 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       showToast("זיהוי אוטומטי דורש חיבור לענן", "err");
       return;
     }
+    // Signed out, the event has no cloud row to count the reading against —
+    // "wait and try again" could never come true (192 T-03).
+    if (!user) { setNeedsAccount(true); return; }
     // The one call in the product that spends the project's Anthropic key, and
     // it had no plan check at all — `canUseAI` existed, was tested, and had
     // zero call sites, so flipping PLAN_GATES_ENFORCED would have enforced
@@ -473,7 +578,18 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
     }));
   };
 
-  const removeElement = (id) => {
+  // A landmark removed while it held focus (Delete, or Enter on its ✕) hands
+  // focus to the next landmark, or the one before, or the first button of
+  // the landmark palette — the node it was on is gone, and focus fell to
+  // <body>, back at the top of the page (192 AV-17, verifier).
+  const fixturesRef = useRef(null);
+  const focusAfterRemove = useRef(null);
+  const removeElement = (id, { refocus = false } = {}) => {
+    if (refocus) {
+      const els = floorPlan.elements ?? [];
+      const i = els.findIndex(el => el.id === id);
+      focusAfterRemove.current = { next: (els[i + 1] ?? els[i - 1])?.id ?? null };
+    }
     patchEvent(e => ({
       ...e,
       floorPlan: {
@@ -482,6 +598,14 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       },
     }));
   };
+
+  useEffect(() => {
+    const want = focusAfterRemove.current;
+    if (!want) return;
+    focusAfterRemove.current = null;
+    const next = want.next && containerRef.current?.querySelector(`[data-venue-id="${want.next}"]`);
+    (next || fixturesRef.current?.querySelector("button"))?.focus();
+  }, [floorPlan.elements]);
 
   // Every table on the sketch a step bigger or smaller at once (157) — a
   // sketch photographed from far away needs all of them smaller, not one.
@@ -559,6 +683,11 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
 
   // ── No image: show upload zone ────────────────────────────────────────────
 
+  const hallPlaced = aspectOf(floorPlan.aspect) !== null
+    && ev.tables.some(t => Number.isFinite(positions[t.id]?.x) && Number.isFinite(positions[t.id]?.y));
+  const placeTable = (id, x, y) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}),
+    tablePositions: { ...(e.floorPlan?.tablePositions || {}), [id]: { x, y } } } }));
+
   if (!hasImage) {
     return (
       <>
@@ -574,7 +703,20 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
             saw an empty feature. The tables, their shapes and their occupancy
             are already known; the room can be drawn from them. Uploading a real
             sketch still replaces this with the real thing. */}
-        <VenueCanvas tables={ev.tables} guests={ev.guests} seating={ev.seating} />
+        {/* 192 T-06: a hall that has its places (read off the venue's map, or
+            placed on a sketch on another device) is drawn as that hall — the
+            hall tab's own drawing. The invented grid drew a different room
+            (table 1 top-right instead of top-left, a "כניסה" that is not in
+            the data, no dance floor) beside a hall tab showing the real one.
+            The photo itself never leaves the device it was uploaded on. */}
+        {hallPlaced ? (
+          <>
+            <p className={styles.mapNote}>
+              זה האולם כפי שנשמר — כל שולחן במקומו. תמונת הסקיצה עצמה שמורה רק במכשיר שבו הועלתה; העלו אותה כאן כדי לערוך עליה.
+            </p>
+            <div className={styles.savedHall}><HallMap ev={ev} seatedAt={seatedAt} onPlace={placeTable} /></div>
+          </>
+        ) : <VenueCanvas tables={ev.tables} guests={ev.guests} seating={ev.seating} />}
         <UploadZone
           onClick={() => fileInputRef.current?.click()}
           onDrop={handleFile}
@@ -625,12 +767,11 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
           <Icon name="question" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 4 }} />
           סיור
         </button>
-        {ENABLE_AI_DETECT && (
+        {SHOW_AI_DETECT && (
           <button
             className={styles.toolBtnPrimary}
             onClick={handleDetect}
-            disabled={detecting || !isSupabaseConfigured}
-            title={!isSupabaseConfigured ? "זיהוי אוטומטי דורש חיבור לענן" : undefined}
+            disabled={detecting}
           >
             {detecting ? "מזהה..." : <><Icon name="sparkle" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 4 }} />זיהוי שולחנות אוטומטי</>}
           </button>
@@ -647,7 +788,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
           detect-floor-plan function). Same facts as PrivacyScreen §2 and §6 —
           sent for analysis, not kept by us (audit 3.10, C24). A plain <a> in a
           new tab, so the editor's state survives the click. */}
-      {ENABLE_AI_DETECT && (
+      {SHOW_AI_DETECT && (
         <p className={styles.detectNote}>
           בזיהוי האוטומטי התמונה נשלחת לניתוח בשירות AI חיצוני (Anthropic) ולא נשמרת אצלנו.{" "}
           <a href="/privacy" target="_blank" rel="noopener noreferrer">מדיניות הפרטיות</a>
@@ -655,7 +796,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       )}
 
       {/* Detection result */}
-      {ENABLE_AI_DETECT && detResult && (
+      {SHOW_AI_DETECT && detResult && (
         <div className={styles.detectionCard}>
           <div className={styles.detTitle}><Icon name="sparkle" size={16} style={{ verticalAlign: "middle", marginInlineEnd: 4 }} />זוהו {detResult.totalDetected} שולחנות בסקיצה</div>
           {detResult.note && <p className={styles.detNote}>{detResult.note}</p>}
@@ -674,9 +815,11 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
       )}
 
       {/* Floor plan image with table chips */}
+      <div className={wide ? styles.sketchFrame : undefined} ref={frameRef}>
       <div data-tour="tables.sketch"
         className={[styles.imageContainer, (placingId || placingKind) ? styles.placingMode : ""].filter(Boolean).join(" ")}
         ref={sketchRef}
+        style={sized ? { width: sized.roomW } : undefined}
         onClick={handleImageClick}
       >
         <img
@@ -692,7 +835,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
             element={el}
             containerRef={containerRef}
             onMove={(x, y) => moveElement(el.id, x, y)}
-            onRemove={() => removeElement(el.id)}
+            onRemove={(o) => removeElement(el.id, o)}
           />
         ))}
 
@@ -712,6 +855,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
                   seated={seatedAt(table.id)}
                   size={pos.size ?? 1}
                   fit={fit}
+                  px={sized ? sized.sizeOf(table, pos) : null}
                   selected={selectedId === table.id}
                   onSelect={() => setSelectedId(table.id)}
                   onRemove={() => removeFromSketch(table.id)}
@@ -721,9 +865,13 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
             );
           })}
       </div>
+      </div>
+      {wide && (
+        <p className={styles.scrollHint}>הסקיצה רחבה מהמסך — גוללים אותה הצידה.</p>
+      )}
 
       {/* Venue fixtures — chuppah, stage, bar… */}
-      <div data-tour="tables.fixtures" className={styles.unplacedStrip}>
+      <div data-tour="tables.fixtures" className={styles.unplacedStrip} ref={fixturesRef}>
         <div className={styles.unplacedLabel}>
           {placingKind
             ? "לחצו על הסקיצה כדי למקם: " + venueElement(placingKind).label
@@ -780,6 +928,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
         )}
       </DragOverlay>
 
+      {needsAccount && <MapNeedsAccount onClose={() => setNeedsAccount(false)} />}
       {sketchTour.open && <GuidedTour key="floorplan" steps={TOURS.floorplan} onClose={sketchTour.close} />}
     </DndContext>
   );

@@ -68,3 +68,39 @@
     width: 100%;
   }
 }
+
+/* On a phone the title leads, alone: the 48px drawing beside it and a
+   three-line explanation under it stood between the host and the screen's
+   first control on every event screen (audit 192 M-03). The explanation keeps
+   two lines; the screen's tour ("?" in the header) says the rest. */
+@media (max-width: 480px), (max-height: 500px) and (pointer: coarse) {
+  .pageHead { margin-bottom: 12px; gap: 8px; }
+  .pageTitle { font-size: var(--step-2); }
+  .mark { display: none; }
+  .pageSub {
+    font-size: var(--step--1);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+}
+
+/* On its side a phone has 342px of height and 750px of width: the
+   explanation sits beside the title on its one line instead of under it, so
+   a form's first field is on the first screen (audit 192 M-20 — it started at
+   339 of 342). */
+@media (max-height: 500px) and (pointer: coarse) {
+  .pageHead { margin-bottom: 8px; }
+  .titleWrap { display: flex; align-items: baseline; gap: 12px; }
+  .pageTitle { margin-bottom: 0; white-space: nowrap; }
+  .pageSub {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

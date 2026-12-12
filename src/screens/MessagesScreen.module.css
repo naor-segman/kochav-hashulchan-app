@@ -75,12 +75,50 @@
 .summary { margin: 14px 0 8px; font-size: var(--step--2); color: var(--muted); }
 .warn    { color: var(--warn); font-weight: 700; }
 
+/* No box of its own: a 420px scroller inside a scrolling page trapped the
+   thumb on a phone, 126 rows deep (192 DP-05). The list scrolls with the
+   page; search and "רק מי שעוד לא קיבל" above it do the finding. */
 .guestList {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 420px;
-  overflow-y: auto;
+}
+
+/* "הציגו את כל הרשימה" under the first rows of a long stage. */
+.moreBtn {
+  margin-top: 10px;
+  inline-size: 100%;
+}
+
+.listTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.listSearch {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.onlyPending {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--text2);
+  cursor: pointer;
+}
+
+.onlyPending input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 .guestRow {
@@ -94,7 +132,17 @@
 }
 .guestDone { opacity: .6; }
 
-.guestName { flex: 1; font-size: var(--step--1); font-weight: 600; color: var(--text); min-width: 0; }
+.guestWho { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.guestName { font-size: var(--step--1); font-weight: 600; color: var(--text); min-width: 0; }
+/* Where the message goes. LTR so "052-604…" reads in order; aligned to the
+   start of the row like the name above it. */
+.guestPhone {
+  font-size: var(--step--2);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  align-self: flex-start;
+}
 
 .sentTag {
   font-size: var(--step--3);
@@ -137,6 +185,21 @@
 }
 .askYes { background: var(--cta); border-color: var(--cta); color: var(--on-accent); }
 
+/* A stage holding a template edit that has not been saved (192 DP-09). */
+.draftTag {
+  font-size: var(--step--3);
+  font-weight: 700;
+  color: var(--warn);
+  white-space: nowrap;
+}
+
+.draftNote {
+  margin: 8px 0 0;
+  font-size: var(--step--2);
+  font-weight: 600;
+  color: var(--warn);
+}
+
 .empty { margin: 14px 0 0; font-size: var(--step--1); color: var(--muted); }
 
 .hint {
@@ -152,6 +215,18 @@
 /* Touch targets — see qa/mobile.mjs. Sending the WhatsApp message is the whole
    point of this screen and the link was 28px. Only the tappable area grows. */
 @media (pointer: coarse) {
+  /* "נשלח? כן / לא" — tapped once for every guest, and the one tap that
+     counts a guest as sent. They were 36x28 and 40x28, 6px apart, so a
+     slightly-off "כן" landed on "לא" (192 DP-04). The boxes grow, because
+     they sit side by side and a pseudo-element would overlap the neighbour. */
+  .askSent { gap: 12px; }
+
+  .askYes,
+  .askNo {
+    min-height: 44px;
+    min-width: 56px;
+  }
+
   .waBtn {
     position: relative;
   }

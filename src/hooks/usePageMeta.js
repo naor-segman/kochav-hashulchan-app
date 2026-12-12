@@ -68,6 +68,15 @@ export function usePageMeta() {
 }
 
 /**
+ * A screen that knows more than its route — the event screens, which know the
+ * event's name (Shell, audit 192 AV-10) — titles its own tab with this, from
+ * an effect that runs after PageMeta's. One writer of document.title.
+ */
+export function setPageTitle(...parts) {
+  document.title = [...parts.filter(Boolean), COMPANY.name].join(" · ");
+}
+
+/**
  * usePageMeta as an element, rendered as the FIRST sibling of <Routes>.
  *
  * Why not just the hook in App: React runs passive effects child-first, so an

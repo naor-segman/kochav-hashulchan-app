@@ -1,0 +1,17 @@
+/* Neutral on purpose: it sits on the light guest grounds and on the dark one
+   of the invitation card, and --surface/--text reads on both (16.1:1). */
+.retry {
+  margin-top: 8px;
+  min-height: 48px;
+  padding: 12px 28px;
+  border: 2px solid var(--border2);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--step-0);
+  font-weight: 700;
+  cursor: pointer;
+}
+.retry:hover { border-color: var(--text2); }
+.retry:focus-visible { outline: 2px solid var(--cta); outline-offset: 3px; }

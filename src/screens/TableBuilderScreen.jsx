@@ -148,10 +148,14 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
   const startEdit  = t  => { setEditErr({}); setEditId(t.id); setEditVals({ name: t.name, capacity: String(t.capacity), type: t.type, shape: t.shape || DEFAULT_TABLE_SHAPE }); };
   const cancelEdit = () => setEditId(null);
   const saveEdit   = () => {
-    const cap  = parseInt(editVals.capacity);
+    const cap  = Number(String(editVals.capacity ?? "").trim() || NaN);
     const name = (editVals.name || "").trim();
     if (!name)           { setEditErr({ name: "שם השולחן לא יכול להיות ריק" }); editNameRef.current?.focus(); return; }
-    if (!cap || cap < 1) { setEditErr({ capacity: "מספר מקומות — 1 ומעלה" }); editCapRef.current?.focus(); return; }
+    // The same 1–100 the batch form and the table's sheet hold to: this was
+    // the one place a table could be saved at 500 seats (192 T-14).
+    if (!Number.isInteger(cap) || cap < 1 || cap > BATCH_MAX_CAPACITY) {
+      setEditErr({ capacity: `מספר מקומות בין 1 ל-${BATCH_MAX_CAPACITY}` }); editCapRef.current?.focus(); return;
+    }
     // Same guard the seating screen's inline rename applies. addBatch already
     // refuses to generate a duplicate name; editing one by hand could still
     // create it, and the WhatsApp message, the printed entry card and the
@@ -344,12 +348,19 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
                   קיבולת מספיקה — {totalGuestSeats} מקומות לאורחים, {gap} פנויים מתוך {totalCap}
                 </p>
               )}
-              <div className={base.tableGrid}>
-                <div className={[base.tRow, styles.tRowNamed, base.tHead].join(" ")}>
+              {/* 192 T-01: on a phone each table is a card — its name, then
+                  seats / type / seated, then עריכה and מחקו a finger can hit —
+                  and a row being edited stacks its fields with שמרו and
+                  ביטול full width. It was a 556px grid scrolled sideways inside
+                  a 328px card with no sign that it scrolled: every row's
+                  actions, and the Save of a row being edited, were off-screen
+                  (measured: עריכה at left −144 on a 390px screen). */}
+              <div className={[base.tableGrid, styles.list].join(" ")}>
+                <div className={[base.tRow, styles.tRowNamed, base.tHead, styles.headRow].join(" ")}>
                   <span>שם השולחן</span>
-                  <span style={{ textAlign: "center" }}>מקומות</span>
-                  <span style={{ textAlign: "center" }}>סוג</span>
-                  <span style={{ textAlign: "center" }}>מושבצים</span>
+                  <span className={styles.cNum}>מקומות</span>
+                  <span className={styles.cNum}>סוג</span>
+                  <span className={styles.cNum}>מושבצים</span>
                   <span />
                 </div>
                 {tablesInOrder(ev.tables).map(t => {
@@ -359,89 +370,107 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
                   const isEdit = editId === t.id;
                   const isOver = seated > t.capacity;
                   const pct    = t.capacity > 0 ? seated / t.capacity : 0;
-                  return (
-                    <div key={t.id} className={[base.tRow, styles.tRowNamed, isEdit ? base.tRowEdit : ""].filter(Boolean).join(" ")}>
-                      {isEdit ? (
-                        <>
-                          <input
-                            className={base.input}
-                            ref={editNameRef}
-                            aria-label="שם השולחן"
-                            value={editVals.name}
-                            autoFocus
-                            aria-invalid={editErr.name ? true : undefined}
-                            aria-describedby={editErr.name ? "tables-err-edit" : undefined}
-                            onChange={e => setEditF("name", e.target.value)}
-                            onKeyDown={e => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") cancelEdit(); }}
-                          />
-                          <input
-                            className={base.input}
-                            style={{ textAlign: "center" }}
-                            type="number"
-                            min="1"
-                            ref={editCapRef}
-                            aria-label="מקומות לשולחן"
-                            value={editVals.capacity}
-                            aria-invalid={editErr.capacity ? true : undefined}
-                            aria-describedby={editErr.capacity ? "tables-err-edit" : undefined}
-                            onChange={e => setEditF("capacity", e.target.value)}
-                          />
-                          <select
-                            className={base.select}
-                            value={editVals.type}
-                            onChange={e => chooseType(e.target.value, v => setEditVals(p => Object.assign({}, p, { type: v })))}
-                          >
-                            {typeOptions.map(tp => <option key={tp.value} value={tp.value}>{tp.label}</option>)}
-                            <option value="__add__">+ סוג מותאם…</option>
-                          </select>
-                          <select
-                            className={base.select}
-                            aria-label="צורת השולחן"
-                            value={editVals.shape || DEFAULT_TABLE_SHAPE}
-                            onChange={e => setEditVals(p => Object.assign({}, p, { shape: e.target.value }))}
-                          >
-                            {TABLE_SHAPES.map(sh => <option key={sh.value} value={sh.value}>{sh.glyph} {sh.label}</option>)}
-                          </select>
-                          <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                            <button className={base.btnSm} onClick={saveEdit}>שמרו</button>
-                            <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={cancelEdit}>ביטול</button>
-                          </div>
-                          {(editErr.name || editErr.capacity) && (
-                            <p id="tables-err-edit" role="alert" className={[base.fieldError, styles.rowError].join(" ")}>
-                              {editErr.name || editErr.capacity}
-                            </p>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <span className={styles.rowName}>
-                            {/* The ● that used to sit here said which shape the
-                                table is and nothing else. The glyph says the
-                                shape AND how full it is, in the same space. */}
-                            <TableGlyph shape={t.shape} capacity={t.capacity} taken={seated} size={26} />
-                            <span className={styles.rowNameText} title={t.name}>{t.name}</span>
-                          </span>
-                          <span style={{ textAlign: "center" }}>{t.capacity}</span>
-                          <span style={{ textAlign: "center" }}><TypeTag type={t.type} />{isReserve(t) && <> <TypeTag type="reserve" /></>}</span>
-                          {/* Every occupied table used to print its count in
-                              --green, so "3/12" — a table two-thirds empty —
-                              was drawn in the colour this system reserves for
-                              "בוצע". This is now exactly the rule the seating
-                              cards use: ink while filling, amber near capacity,
-                              red over it. */}
-                          <span style={{
-                            textAlign: "center",
-                            fontWeight: seated > 0 ? 700 : 400,
-                            color: isOver ? "var(--red)" : pct > 0.85 ? "var(--warn)" : seated > 0 ? "var(--text)" : "var(--muted)"
-                          }}>
-                            {seated}/{t.capacity}
-                          </span>
-                          <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                            <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => startEdit(t)}>עריכה</button>
-                            <button className={[base.btnSm, base.btnDanger].join(" ")} onClick={() => delTable(t.id)}>מחקו</button>
-                          </div>
-                        </>
+                  if (isEdit) return (
+                    // A form, so Enter saves from any of its fields (it was
+                    // the name field only) and Escape leaves.
+                    <form key={t.id} className={[base.tRow, styles.tRowNamed, base.tRowEdit, styles.editRow].join(" ")}
+                      aria-label={"עריכת " + t.name}
+                      // Our own reason, on the field — not the browser's bubble.
+                      noValidate
+                      onSubmit={e => { e.preventDefault(); saveEdit(); }}
+                      onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); cancelEdit(); } }}>
+                      <label className={[styles.eField, styles.eName].join(" ")}>
+                        <span className={styles.cLabel}>שם השולחן</span>
+                        <input
+                          className={base.input}
+                          ref={editNameRef}
+                          aria-label="שם השולחן"
+                          value={editVals.name}
+                          autoFocus
+                          aria-invalid={editErr.name ? true : undefined}
+                          aria-describedby={editErr.name ? "tables-err-edit" : undefined}
+                          onChange={e => setEditF("name", e.target.value)}
+                        />
+                      </label>
+                      <label className={[styles.eField, styles.eCap].join(" ")}>
+                        <span className={styles.cLabel}>מקומות</span>
+                        <input
+                          className={[base.input, styles.cNumInput].join(" ")}
+                          type="number"
+                          inputMode="numeric"
+                          min="1"
+                          max={BATCH_MAX_CAPACITY}
+                          ref={editCapRef}
+                          aria-label="מקומות לשולחן"
+                          value={editVals.capacity}
+                          aria-invalid={editErr.capacity ? true : undefined}
+                          aria-describedby={editErr.capacity ? "tables-err-edit" : undefined}
+                          onChange={e => setEditF("capacity", e.target.value)}
+                        />
+                      </label>
+                      <label className={[styles.eField, styles.eType].join(" ")}>
+                        <span className={styles.cLabel}>סוג</span>
+                        <select
+                          className={base.select}
+                          aria-label="סוג השולחן"
+                          value={editVals.type}
+                          onChange={e => chooseType(e.target.value, v => setEditVals(p => Object.assign({}, p, { type: v })))}
+                        >
+                          {typeOptions.map(tp => <option key={tp.value} value={tp.value}>{tp.label}</option>)}
+                          <option value="__add__">+ סוג מותאם…</option>
+                        </select>
+                      </label>
+                      <label className={[styles.eField, styles.eShape].join(" ")}>
+                        <span className={styles.cLabel}>צורה</span>
+                        <select
+                          className={base.select}
+                          aria-label="צורת השולחן"
+                          value={editVals.shape || DEFAULT_TABLE_SHAPE}
+                          onChange={e => setEditVals(p => Object.assign({}, p, { shape: e.target.value }))}
+                        >
+                          {TABLE_SHAPES.map(sh => <option key={sh.value} value={sh.value}>{sh.glyph} {sh.label}</option>)}
+                        </select>
+                      </label>
+                      <div className={styles.cActions}>
+                        <button type="submit" className={[base.btnSm, styles.rowBtn].join(" ")}>שמרו</button>
+                        <button type="button" className={[base.btnSm, base.btnGhost, styles.rowBtn].join(" ")} onClick={cancelEdit}>ביטול</button>
+                      </div>
+                      {(editErr.name || editErr.capacity) && (
+                        <p id="tables-err-edit" role="alert" className={[base.fieldError, styles.rowError].join(" ")}>
+                          {editErr.name || editErr.capacity}
+                        </p>
                       )}
+                    </form>
+                  );
+                  return (
+                    <div key={t.id} className={[base.tRow, styles.tRowNamed].join(" ")}>
+                      <span className={[styles.rowName, styles.cName].join(" ")}>
+                        {/* The ● that used to sit here said which shape the
+                            table is and nothing else. The glyph says the
+                            shape AND how full it is, in the same space. */}
+                        <TableGlyph shape={t.shape} capacity={t.capacity} taken={seated} size={26} />
+                        <span className={styles.rowNameText} title={t.name}>{t.name}</span>
+                      </span>
+                      <span className={[styles.cNum, styles.cSeats].join(" ")}><span className={styles.cLabel}>מקומות </span>{t.capacity}</span>
+                      <span className={[styles.cNum, styles.cType].join(" ")}><TypeTag type={t.type} />{isReserve(t) && <> <TypeTag type="reserve" /></>}</span>
+                      {/* Every occupied table used to print its count in
+                          --green, so "3/12" — a table two-thirds empty —
+                          was drawn in the colour this system reserves for
+                          "בוצע". This is now exactly the rule the seating
+                          cards use: ink while filling, amber near capacity,
+                          red over it. Spaced around the slash: two numbers
+                          joined by a bare slash paint reversed in an RTL line
+                          (CLAUDE.md, bug class 7). */}
+                      <span className={[styles.cNum, styles.cSeated].join(" ")} style={{
+                        fontWeight: seated > 0 ? 700 : 400,
+                        color: isOver ? "var(--red)" : pct > 0.85 ? "var(--warn)" : seated > 0 ? "var(--text)" : "var(--muted)"
+                      }}>
+                        <span className={styles.cLabel}>מושבצים </span>{seated} / {t.capacity}
+                      </span>
+                      <div className={styles.cActions}>
+                        <button className={[base.btnSm, base.btnGhost, styles.rowBtn].join(" ")} onClick={() => startEdit(t)}>עריכה</button>
+                        <button className={[base.btnSm, base.btnDanger, styles.rowBtn].join(" ")} onClick={() => delTable(t.id)}>מחקו</button>
+                      </div>
                     </div>
                   );
                 })}

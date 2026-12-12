@@ -33,6 +33,13 @@
   display: none;
 }
 
+/* One first-visit interruption at a time (192 G4-02): at 360x640 the
+   screen held the bars, the "save your work" nudge, a heading and the cookie
+   question — and no work at all. The nudge waits for the answer. */
+:global(body):has([data-consent-pending]) :global([role="region"][aria-label="שמירת העבודה"]) {
+  display: none;
+}
+
 .title {
   margin: 0 0 6px;
   font-size: var(--step-1);
@@ -140,6 +147,25 @@
 
 .compact .inlineLink {
   white-space: nowrap;
+}
+
+/* The privacy link was 87x18 on a phone (verifier, 192 MP-09) — and the strip
+   is now on every phone page. A 44px-tall hit area, without a taller strip:
+   it reaches up over the text line above (nothing to tap there) and down
+   only into the gap before the buttons, so it never takes a tap meant for
+   "אישור" / "סירוב". The strip clips it, so it never reaches the page
+   above either. Measured at 320/360/390/430 — see the commit. */
+@media (pointer: coarse) {
+  .compact { overflow: hidden; }
+  .compact .inlineLink {
+    position: relative;
+  }
+  .compact .inlineLink::after {
+    content: "";
+    position: absolute;
+    inset-inline: -6px;
+    inset-block: -18px -8px;
+  }
 }
 
 .compact .manage {

@@ -169,8 +169,10 @@ describe("on a sign-in form: a strip, not a sheet (136 stage C)", () => {
     expect(banner().textContent).not.toMatch(/האתר שומר בדפדפן/);
   });
 
+  // /app was this test's "elsewhere" until 192 G4-02 put the strip on the
+  // host's screens too (below); the marketing pages on a desktop keep the sheet.
   it("everywhere else it is still the full sheet", () => {
-    at("/app");
+    at("/home");
     expect(banner().textContent).toMatch(/האתר שומר בדפדפן/);
   });
 
@@ -190,3 +192,26 @@ describe("on a sign-in form: a strip, not a sheet (136 stage C)", () => {
   });
 });
 
+
+/* 192 MP-09 / G4-02 — the full sheet was 39–44% of a phone, over the home
+ * page's CTAs and every host screen's work area. The strip is used on the
+ * host's screens and on any phone; the long text stays in the preferences. */
+describe("the strip, where the sheet hid the work (192 MP-09, G4-02)", () => {
+  const STRIP = /מדידת שימוש רק באישורכם/;
+  it.each(["/app", "/start", "/account", "/events/e1/setup", "/events/e1/tables"])("%s: a strip", (path) => {
+    at(path);
+    expect(banner().textContent).toMatch(STRIP);
+  });
+  it("the home page on a desktop keeps the full explanation", () => {
+    at("/home");
+    expect(banner().textContent).not.toMatch(STRIP);
+  });
+  it("the home page on a phone: a strip", () => {
+    const mm = window.matchMedia;
+    window.matchMedia = (q) => ({ matches: /max-width: 599px/.test(q), media: q, addEventListener() {}, removeEventListener() {} });
+    try {
+      at("/home");
+      expect(banner().textContent).toMatch(STRIP);
+    } finally { window.matchMedia = mm; }
+  });
+});

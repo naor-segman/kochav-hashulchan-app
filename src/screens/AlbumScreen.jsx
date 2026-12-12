@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { fetchEventByToken, fetchAlbumPhotos, uploadAlbumPhoto, guestWriteError, UNREACHABLE_TEXT, INVALID_LINK_TEXT } from "../utils/publicTokens.js";
 import { isSupabaseConfigured } from "../lib/supabase.js";
@@ -8,8 +8,10 @@ import { isSampleToken } from "../data/sampleEvent.js";
 import Icon from "../components/ui/Icon.jsx";
 import { guestHosts } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import { prepareAlbumPhoto, ALBUM_ACCEPT, ALBUM_REFUSAL_TEXT } from "../utils/albumPhoto.js";
-import { useRestoreFocus } from "../hooks/useRestoreFocus.js";
+import PhotoLightbox from "../components/guest/PhotoLightbox.jsx";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 
 /**
@@ -48,9 +50,13 @@ export default function AlbumScreen() {
   const [state, setState]   = useState("loading");
   const [photos, setPhotos] = useState([]);
   useGuestTitle(event ? `אלבום משותף · ${guestHosts(event)}` : state === "unreachable" ? OFFLINE_TAB : state === "error" && DEAD_LINK_TAB);
+  const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
   const [name, setName]     = useState(readName);
   const [busy, setBusy]     = useState(0);
   const [error, setError]   = useState("");
+  // What landed (192 G-20): after an upload the drop zone just went back to
+  // "בחרו תמונות להעלאה" and nothing said it had worked.
+  const [done, setDone]     = useState("");
   // The photo list failing to load is not the same as an empty album (36i):
   // "no photos yet — be the first" over a list that never arrived told a
   // guest the album was empty when it was full.
@@ -81,7 +87,7 @@ export default function AlbumScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [token]);
+  }, [token, attempt]);
 
   const reload = useCallback(async () => {
     if (!event?.cloudId) return;
@@ -115,6 +121,7 @@ export default function AlbumScreen() {
     // the upload loop — so where storage throws, tapping "upload photos" did
     // nothing at all and said nothing about it.
     writeName(name.trim());
+    setDone("");
     setBusy(list.length);
     let failed = 0, lastErr = null;
     for (const f of list) {
@@ -137,6 +144,8 @@ export default function AlbumScreen() {
     }
     // The reason, when the server gave one: "נסו שוב" for a changed link or a
     // full album could never work (fifth review 30.9).
+    const landed = list.length - failed;
+    if (landed > 0) setDone(landed === 1 ? "התמונה הועלתה לאלבום 🎉" : `הועלו ${landed} תמונות לאלבום 🎉`);
     if (failed) {
       const what = failed === 1 ? "תמונה אחת לא הועלתה" : `${failed} תמונות לא הועלו`;
       // A deadline is a SLOW line, not a missing one — and the upload may
@@ -156,7 +165,7 @@ export default function AlbumScreen() {
   if (state === "nocloud") {
     return (
       <main className={styles.state}>
-        <span className={styles.star}>✦</span>
+        <span className={styles.star} aria-hidden="true">✦</span>
         <p>האלבום אינו זמין</p>
         <p className={styles.sub}>האירוע עדיין לא סונכרן לענן</p>
       </main>
@@ -165,9 +174,10 @@ export default function AlbumScreen() {
   if (state === "unreachable") {
     return (
       <main className={styles.state}>
-        <span className={styles.star}>✦</span>
+        <span className={styles.star} aria-hidden="true">✦</span>
         <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
         <p className={styles.sub}>{UNREACHABLE_TEXT.body}</p>
+        <GuestRetry onRetry={() => { setState("loading"); retryLoad(); }} />
       </main>
     );
   }
@@ -185,7 +195,10 @@ export default function AlbumScreen() {
   return (
     <main className={styles.root}>
       <header className={styles.head}>
-        <h1 className={styles.title}>האלבום של {event.name}</h1>
+        {/* The hosts, not the event's name (192 G-19): "החתונה של דנה ויוסי"
+            made it "האלבום של החתונה של דנה ויוסי". The tab already said it
+            this way. */}
+        <h1 className={styles.title}>האלבום של {guestHosts(event)}</h1>
         <p className={styles.sub}>
           העלו תמונות מהאירוע — כולן נאספות למקום אחד, וכולם יכולים לראות.
         </p>
@@ -220,6 +233,7 @@ export default function AlbumScreen() {
           <span className={styles.dropHint}>אפשר לבחור כמה תמונות יחד</span>
         </label>
 
+        <p className={styles.done} role="status">{done}</p>
         {error && <p className={styles.error} role="alert">{error}</p>}
         <GuestPrivacyNote text="התמונות והשם שתכתבו גלויים לכל מי שיש לו את הקישור לאלבום." />
       </div>
@@ -251,7 +265,10 @@ export default function AlbumScreen() {
         </>
       )}
 
-      {lightbox && <Lightbox photo={lightbox} onClose={closeLightbox} />}
+      {lightbox && (
+        <PhotoLightbox src={lightbox.url} label="תמונה מהאלבום" onClose={closeLightbox}
+          credit={lightbox.uploader ? `צולם ע"י ${lightbox.uploader}` : ""} />
+      )}
     </main>
   );
 }
@@ -271,29 +288,4 @@ function photoKey(f) {
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return `p-${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}`;
-}
-
-/* The photo, full size. Said aria-modal and was not: no Escape, focus stayed
- * on the thumbnail behind it, and closing left focus nowhere (fourth review
- * 30.9, AX7). Escape closes, the close button takes focus, Tab stays on it,
- * and focus goes back to the thumbnail. */
-function Lightbox({ photo, onClose }) {
-  const closeRef = useRef(null);
-  useRestoreFocus();
-  useEffect(() => { closeRef.current?.focus(); }, []);
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); onClose(); }
-      else if (e.key === "Tab") { e.preventDefault(); closeRef.current?.focus(); }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className={styles.lightbox} onClick={onClose} role="dialog" aria-modal="true" aria-label="תמונה מהאלבום">
-      <button ref={closeRef} className={styles.close} aria-label="סגרו">✕</button>
-      <img className={styles.full} src={photo.url} alt="" onClick={e => e.stopPropagation()} />
-      {photo.uploader && <p className={styles.credit}>צולם ע"י {photo.uploader}</p>}
-    </div>
-  );
 }

@@ -40,6 +40,9 @@ const FALSE = [
   // the door "מדפיס … מפת הושבה לאולם" (audit 3.10, C22). What prints is the
   // seating LIST — full, or the compact one for the venue staff.
   [/מפת הושבה (לאולם|להדפסה)|מדפיס[^"\n]{0,40}מפת הושבה/, "a printed seating map"],
+  // "מפת אולם אמיתית: רואים מי יושב איפה, ומדפיסים לאולם" read as printing
+  // the map, and slipped past both rules above (192 MP-11).
+  [/מפת אולם[^"\n]{0,40}(ומדפיסים|מדפיסים|להדפיס)/, "the hall map, printed"],
   // Event-site photos are purged 30 days after the event.
   [/ההושבה והתמונות/, "photos stay with you after the event"],
   // There are three xlsx exports, not "everything".
@@ -63,4 +66,21 @@ describe("claims measured false stay out of the shipped source", () => {
       expect(hits).toEqual([]);
     });
   }
+});
+
+/* 192 MP-05 — "the data is on your device AND in the cloud" is true only with
+ * an account; the site invites starting without one. Wherever a public page
+ * says the cloud keeps the data, it says on what condition. */
+describe("the cloud is promised with its condition (192 MP-05)", () => {
+  const PUBLIC = ["src/screens/PricingScreen.jsx", "src/data/pricing.js", "src/screens/HelpScreen.jsx", "src/screens/LandingScreen.jsx"];
+  it("every 'בענן' sentence on a public page names the account", () => {
+    const bare = [];
+    for (const f of PUBLIC) {
+      const src = strip(readFileSync(f, "utf8"));
+      for (const m of src.matchAll(/["`]([^"`\n]*(?:גם בענן|וגם בענן|סנכרון ענן)[^"`\n]*)["`]/g)) {
+        if (!/חשבון|התחברתם/.test(m[1])) bare.push(`${f}: ${m[1].slice(0, 60)}`);
+      }
+    }
+    expect(bare).toEqual([]);
+  });
 });

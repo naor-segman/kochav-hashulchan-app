@@ -210,10 +210,16 @@
 }
 
 /* the visual column of a feeling / the watch section */
-.visual { display: grid; justify-items: center; width: 100%; min-width: 0; }
+/* A size container (192 AV-14): the laptop was sized by the VIEWPORT
+   (80vw), so at 1024 it was 480px in a 414px column — clipped at the page's
+   edge, its pause button half off-screen. It is sized by its column now. */
+.visual { display: grid; justify-items: center; width: 100%; min-width: 0; container-type: inline-size; }
 /* laptop with the phone leaning on its corner */
 .duo { position: relative; width: 100%; max-width: 620px; padding-bottom: 40px; }
-.duoLaptop { --w: min(480px, 80vw); }
+/* 88%, not 100%: the laptop's base is 12% wider than its lid. */
+.duoLaptop { --w: min(480px, 88cqi); }
+/* The phone capture that stands in for the laptop below 700px (192 MP-13). */
+.soloPhone { --w: min(260px, 70cqi); }
 .duoPhone {
   --w: min(150px, 30vw);
   position: absolute; inset-inline-start: 0; inset-block-end: 0;

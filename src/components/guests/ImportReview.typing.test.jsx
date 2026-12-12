@@ -40,3 +40,29 @@ describe("the review step keeps what the host types", () => {
     expect(store.rows[0].companions).toEqual(["דנה", "רון"]);
   });
 });
+
+/* 192, G-07: the phone box normalised on every keystroke — "+44 7911 123456"
+ * became 0447911123456, a "-" typed mid-number was refused and the caret
+ * jumped to the end. */
+describe("the review's phone box", () => {
+  it("shows what is typed, LTR, and reads it when the host leaves the box", () => {
+    render(<Harness />);
+    const phone = screen.getByDisplayValue("0501234567");
+    expect(phone.getAttribute("dir")).toBe("ltr");
+    expect(phone.getAttribute("type")).toBe("tel");
+    type(phone, "");
+    for (const ch of "+44 7911 123456") type(phone, phone.value + ch);
+    expect(phone.value).toBe("+44 7911 123456");
+    fireEvent.blur(phone);
+    expect(store.rows[0].phone).toBe("+447911123456");
+  });
+
+  it("a dash typed into a number stays where it was typed", () => {
+    render(<Harness />);
+    const phone = screen.getByDisplayValue("0501234567");
+    type(phone, "050-1234567");
+    expect(phone.value).toBe("050-1234567");
+    fireEvent.blur(phone);
+    expect(store.rows[0].phone).toBe("0501234567");
+  });
+});

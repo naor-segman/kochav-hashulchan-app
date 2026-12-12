@@ -51,10 +51,11 @@ const renderScreen = () =>
     </MemoryRouter>,
   );
 
-/** Every URL the screen actually put on the page, from the inputs the host copies. */
+/** Every URL the screen actually put on the page, from the link boxes the host
+ *  copies (text since 192 SI-26 — a one-line input hid half of each). */
 function renderedUrls() {
-  return [...document.querySelectorAll("input")]
-    .map((i) => i.value)
+  return [...document.querySelectorAll("[data-link]")]
+    .map((i) => i.textContent)
     .filter((v) => typeof v === "string" && v.includes("/"));
 }
 
@@ -92,7 +93,17 @@ describe("the URLs the host copies off the screen", () => {
     // the wall's URL regresses even when some OTHER row happens to carry /wall.
     const label = screen.getByText(wall.label);
     const row = label.closest("li");
-    const input = row.querySelector("input");
-    expect(input.value).toBe(`${window.location.origin}/gift/tok-gift/wall`);
+    const input = row.querySelector("[data-link]");
+    expect(input.textContent).toBe(`${window.location.origin}/gift/tok-gift/wall`);
+  });
+});
+
+describe("the links are shown whole (192 SI-26)", () => {
+  it("as wrapping text, not one-line fields that show only the start of the address", () => {
+    renderScreen();
+    expect(document.querySelectorAll("input").length).toBe(0);
+    const boxes = [...document.querySelectorAll("[data-link]")];
+    expect(boxes.length).toBe(SHARE_GROUPS.flatMap((g) => g.links).length);
+    for (const b of boxes) expect(b.getAttribute("dir")).toBe("ltr");
   });
 });

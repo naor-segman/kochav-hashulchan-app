@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, lazy, Suspense } from "react";
 import { useAppUpdate } from "./hooks/useAppUpdate.js";
+import { startDestination } from "./utils/startNext.js";
 import { PageMeta } from "./hooks/usePageMeta.js";
 import {
   Routes, Route, Navigate,
@@ -8,7 +9,7 @@ import {
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { uid } from "./utils/uid.js";
 import { duplicateEvent } from "./utils/eventHelpers.js";
-import { AuthProvider, useAuth } from "./hooks/useAuth.js";
+import { AuthProvider, useAuth, storedSessionUser } from "./hooks/useAuth.js";
 import RootGate from "./components/layout/RootGate.jsx";
 import { useEvents }        from "./hooks/useEvents.js";
 import { track, EVENTS } from "./lib/analytics.js";
@@ -45,6 +46,7 @@ const AccountScreen      = lazy(() => import("./screens/AccountScreen.jsx"));
 const AuthCallbackScreen = lazy(() => import("./screens/AuthCallbackScreen.jsx"));
 import { useStorageWarnings } from "./hooks/useStorageWarnings.js";
 import { ALBUM_ENABLED } from "./data/features.js";
+import EmbeddedPhotoSweep from "./components/feedback/EmbeddedPhotoSweep.jsx";
 // Lazy-load the entire admin subtree — Supabase and admin screens never
 // appear in the customer-facing initial bundle.
 // Heavy authenticated screens. SeatingScreen alone drags in @dnd-kit, and a
@@ -73,13 +75,9 @@ const PlanningServiceScreen  = lazy(() => import("./screens/services/PlanningSer
 const RsvpServiceScreen      = lazy(() => import("./screens/services/RsvpServiceScreen.jsx"));
 const EventDayServiceScreen  = lazy(() => import("./screens/services/EventDayServiceScreen.jsx"));
 const GiftsServiceScreen     = lazy(() => import("./screens/services/GiftsServiceScreen.jsx"));
-// Public pages — standalone, no auth, token-based
-const RSVPScreen     = lazy(() => import("./screens/RSVPScreen.jsx"));
+// The host's previews of two guest pages, from local data (the guest routes
+// themselves are in GuestApp.jsx).
 const EventSiteScreen = lazy(() => import("./screens/EventSiteScreen.jsx"));
-const CollabScreen   = lazy(() => import("./screens/CollabScreen.jsx"));
-const InviteScreen   = lazy(() => import("./screens/InviteScreen.jsx"));
-const GiftScreen     = lazy(() => import("./screens/GiftScreen.jsx"));
-const GiftWallScreen = lazy(() => import("./screens/GiftWallScreen.jsx"));
 // App screens — lazy to keep initial bundle lean
 const CostScreen          = lazy(() => import("./screens/CostScreen.jsx"));
 const TasksScreen         = lazy(() => import("./screens/TasksScreen.jsx"));
@@ -87,10 +85,9 @@ const AnnouncementsEditorScreen = lazy(() => import("./screens/AnnouncementsEdit
 const VendorsScreen             = lazy(() => import("./screens/VendorsScreen.jsx"));
 const MessagesScreen            = lazy(() => import("./screens/MessagesScreen.jsx"));
 const NameTagsScreen            = lazy(() => import("./screens/NameTagsScreen.jsx"));
-// NOT AlbumScreen — that is the GUEST page at /album/:token, imported below.
+// NOT AlbumScreen — that is the GUEST page at /album/:token (GuestApp.jsx).
 // This is the host's side of the same album (checklist 57).
 const AlbumManagerScreen        = lazy(() => import("./screens/AlbumManagerScreen.jsx"));
-const AlbumScreen               = lazy(() => import("./screens/AlbumScreen.jsx"));
 const AnnouncementScreen        = lazy(() => import("./screens/AnnouncementScreen.jsx"));
 const RSVPResponsesScreen = lazy(() => import("./screens/RSVPResponsesScreen.jsx"));
 const CollabReviewScreen  = lazy(() => import("./screens/CollabReviewScreen.jsx"));
@@ -127,14 +124,22 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
   const go = useCallback((screen, newEventId) => {
     window.scrollTo(0, 0);
     const id = newEventId || eventId;
-    if (screen === "dashboard") navigate("/app");
-    else if (!screen || screen === "hub") navigate(`/events/${id}`);
-    else navigate(`/events/${id}/${screen}`);
+    const to = screen === "dashboard" ? "/app"
+      : !screen || screen === "hub" ? `/events/${id}`
+      : `/events/${id}/${screen}`;
+    // Tapping the tab you are already on used to push a second entry for the
+    // same page, so the next Back did nothing (audit 192 SS-07). It still
+    // brings you to the top of the screen; it just is not a step in history.
+    if (to === window.location.pathname) return;
+    navigate(to);
   }, [navigate, eventId]);
 
   // Keep the shared collaborative table and this event's guest list in sync,
   // both ways, while the event is open. No-op unless collab is enabled + synced.
-  useCollabSync(activeEvent, patchEvent, showToast);
+  // Not while the account's session is lost (resync check): its writes went
+  // out without a session. It re-reads the table once the host is back.
+  const { cloudPaused } = useAuth();
+  useCollabSync(cloudPaused ? null : activeEvent, patchEvent, showToast);
 
   // Unknown event ID → wait for cloud sync before bouncing to dashboard.
   // Without this guard, a bookmarked URL on a fresh device would immediately
@@ -154,7 +159,9 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
     // handed the auth-loading flag. Refresh, a bookmark, a PWA cold start and
     // a link mailed to yourself all hit it.
     if (!ready || syncStatus === SYNC_STATUS.SYNCING) return <Loading label="טוענים את האירוע…" />;
-    return <Navigate to="/app" replace />;
+    // Said on arrival, not swallowed: the host could not tell a deleted event
+    // from one in another account or one not synced yet (audit 192 SS-11).
+    return <Navigate to="/app" replace state={{ missingEvent: location.pathname }} />;
   }
 
   // Derive the active screen from the path RELATIVE to this event, not from the
@@ -168,6 +175,9 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
   return (
     <Suspense fallback={<Loading label="טוענים את האירוע…" />}>
     <Shell screen={screen} activeEvent={activeEvent} go={go} syncStatus={syncStatus} showToast={showToast}>
+      {/* Photos still inside the event as base64 go to Storage once it has a
+          cloud row (192 SI-07) — after signing up, or after a failed upload. */}
+      <EmbeddedPhotoSweep ev={activeEvent} patchEvent={patchEvent} />
       {/* Screen-level boundary. The root one in main.jsx swallows the WHOLE app
           — nav, event, everything — when a single lazy chunk fails to load,
           which is exactly what happens to an open tab after a deploy. Keyed on
@@ -247,9 +257,16 @@ export default function App() {
 }
 
 function AppRoutes() {
-  const { user, loading: authLoading }                                  = useAuth();
-  const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, eventsReady, cloudCapped,
-          guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user);
+  const { user, loading: authLoading, cloudPaused }                     = useAuth();
+  const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncNotice, eventsReady, cloudCapped,
+          loadFailed, retryLoad,
+          guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user, { paused: cloudPaused });
+  // A signed-in device whose session is still being restored, or whose list
+  // is still on its way from the cloud with nothing local yet. The signed-out
+  // start form drawn in that window took the host's new event into the
+  // logged-out bucket (audit SY-06), and on a fresh device invited a duplicate.
+  const restoringAccount = (authLoading && !!storedSessionUser())
+    || (!!user && events.length === 0 && (!eventsReady || syncStatus === SYNC_STATUS.SYNCING));
   const { toast, showToast }                                            = useToast();
   // No event in scope here — AppRoutes sits above /events/:eventId — so this is
   // the account-level form, used for nothing but the event allowance below.
@@ -258,7 +275,7 @@ function AppRoutes() {
   const navigate                                                        = useNavigate();
   // Logged-out drafts on this browser are offered, not taken (33d).
   const migration = useMigration(events, patchEventById, user,
-    { guestDrafts, adoptGuestDrafts, declineGuestDrafts, ready: eventsReady });
+    { guestDrafts, adoptGuestDrafts, declineGuestDrafts, ready: eventsReady, paused: cloudPaused });
 
   // Keep this tab on the deployed build. See useAppUpdate — the browser's own
   // update check is far too lazy for a link handed to hundreds of guests, and
@@ -267,7 +284,18 @@ function AppRoutes() {
 
   // Pageviews (token-scrubbed path) and identify — two separate effects, so a
   // session restoring after first paint is not a second pageview (37c).
-  usePageAnalytics(useLocation().pathname, user?.id);
+  const pathname = useLocation().pathname;
+  usePageAnalytics(pathname, user?.id);
+
+  // The offer to bring a logged-out draft into the account lives on /app
+  // only (audit SY-10): a host who signs in and goes straight to an event was
+  // never told it exists. Once per session, wherever they are.
+  useEffect(() => {
+    if (!guestDrafts.length || pathname === "/app") return;
+    let told = false;
+    try { told = sessionStorage.getItem("unica_drafts_told") === "1"; sessionStorage.setItem("unica_drafts_told", "1"); } catch { /* blocked */ }
+    if (!told) showToast("במכשיר הזה יש אירוע שנוצר בלי חשבון. בעמוד \"האירועים שלי\" אפשר לצרף אותו לחשבון.");
+  }, [guestDrafts.length, pathname, showToast]);
 
 
   // Show a one-time toast whenever a cloud sync error occurs. A server ceiling
@@ -280,6 +308,12 @@ function AppRoutes() {
     }
     prevSyncRef.current = syncStatus;
   }, [syncStatus, syncNote, showToast]);
+
+  // What the merge did that the host would not otherwise see — an event or a
+  // guest deleted on another device (audit SY-09, G1-08).
+  useEffect(() => {
+    if (syncNotice?.text) showToast(syncNotice.text, "err");
+  }, [syncNotice, showToast]);
 
   // Full browser storage: nothing saved, or everything but the floor-plan
   // sketches (33b). See useStorageWarnings.
@@ -324,7 +358,13 @@ function AppRoutes() {
     // `created` opens the hub on its one-time "the event is open" moment
     // (136 stage D). Router state, not a query string: nothing to strip from
     // a link someone copies, and a reload of the page does not replay it.
-    navigate(`/events/${ev.id}`, { state: { created: true } });
+    // From a service page's button (192 MP-07): "בנו אתר בחינם" continues to
+    // the site editor, "פתחו דף מתנה" to the links screen where the gift
+    // page's link is — not to the front page, one more step from what they came for.
+    // (utils/startNext.js).
+    const to = startDestination(ev.id, seed.next);
+    if (to !== `/events/${ev.id}`) navigate(to);
+    else navigate(to, { state: { created: true } });
     window.scrollTo(0, 0);
   }, [addEvent, navigate, unpaidEvents, events, showToast]);
 
@@ -353,9 +393,10 @@ function AppRoutes() {
   // so only the wordmark click and "new event" reach this.
   const dashGo = useCallback((screen, id) => {
     window.scrollTo(0, 0);
-    if (screen === "dashboard") navigate("/app");
-    else if (screen === "start") navigate("/start");
-    else if (id) navigate(`/events/${id}/${screen}`);
+    const to = screen === "dashboard" ? "/app" : screen === "start" ? "/start" : id ? `/events/${id}/${screen}` : null;
+    // The logo on /app is a tap on the page you are on — no history entry
+    // (audit 192 SS-07, as in EventRoutes.go).
+    if (to && to !== window.location.pathname) navigate(to);
   }, [navigate]);
 
   return (
@@ -392,14 +433,16 @@ function AppRoutes() {
              before the account's events have loaded: a logged-in host's list
              is briefly [] and would get the start tour first. */
           <Suspense fallback={<Loading />}>
-          <Shell screen="dashboard" tourKey={!eventsReady ? null : events.length ? "dashboard" : "start"} activeEvent={null} go={dashGo}>
+          <Shell screen="dashboard" tourKey={!eventsReady || restoringAccount ? null : events.length ? "dashboard" : (user && loadFailed) ? null : "start"} activeEvent={null} go={dashGo}>
             {(migration.shouldPrompt || migration.status !== MIGRATION_STATUS.IDLE) && (
               <MigrationBanner migration={migration} />
             )}
-            <DashboardScreen
+            {restoringAccount ? <Loading label="טוענים את האירועים שלכם…" /> : <DashboardScreen
               events={events}
               signedIn={!!user}
               cloudCapped={cloudCapped}
+              loadFailed={loadFailed}
+              onRetryLoad={retryLoad}
               /* The unpaid count, not a plan. There is no account-level plan any
                  more — three events can sit on three different packages — and
                  the only thing this screen gated on it was the event
@@ -411,7 +454,7 @@ function AppRoutes() {
               onOpenEvent={id => { navigate(`/events/${id}`); window.scrollTo(0, 0); }}
               onDeleteEvent={deleteEvent}
               onDuplicateEvent={handleDuplicateEvent}
-            />
+            />}
             <Toast msg={toast?.msg} variant={toast?.variant} />
           </Shell>
           </Suspense>
@@ -424,13 +467,17 @@ function AppRoutes() {
         path="/start"
         element={
           <Suspense fallback={<Loading />}>
-          <Shell screen="dashboard" tourKey="start" activeEvent={null} go={dashGo}>
-            <StartScreen
+          <Shell screen="dashboard" tourKey={restoringAccount ? null : "start"} activeEvent={null} go={dashGo}>
+            {restoringAccount ? <Loading label="טוענים את האירועים שלכם…" />
+              /* The account's events could not be read: not the start form
+                 here either (resync check — the duplicate-wedding path). */
+              : (user && loadFailed && events.length === 0) ? <DashboardScreen events={[]} signedIn loadFailed onRetryLoad={retryLoad} onStartEvent={startEvent} />
+              : <StartScreen
               onStart={startEvent}
               signedIn={!!user}
               hasEvents={events.length > 0}
               onCancel={() => navigate("/app")}
-            />
+            />}
             <Toast msg={toast?.msg} variant={toast?.variant} />
           </Shell>
           </Suspense>
@@ -506,33 +553,17 @@ function AppRoutes() {
           </Suspense>
         }
       />
-      {/* ── Public token-based pages — no auth required ── */}
-      {/* /gift/:token/wall is listed first for readability, NOT because it must
-          be. React Router 7 ranks by specificity, not declaration order, so the
-          wall wins either way — the old comment here claimed the ordering was
-          load-bearing and would have misled anyone reordering these. */}
-      <Route path="/gift/:token/wall" element={<Suspense fallback={<Loading />}><GiftWallScreen /></Suspense>} />
-      <Route path="/gift/:token"      element={<Suspense fallback={<Loading />}><GiftScreen /></Suspense>} />
-      <Route path="/rsvp/:token"      element={<Suspense fallback={<Loading />}><RSVPScreen /></Suspense>} />
-      <Route path="/invite/:token"    element={<Suspense fallback={<Loading />}><EventSiteScreen /></Suspense>} />
-      <Route path="/card/:token"      element={<Suspense fallback={<Loading />}><InviteScreen /></Suspense>} />
-      <Route path="/album/:token"     element={<Suspense fallback={<Loading />}><AlbumScreen /></Suspense>} />
-      <Route path="/save-the-date/:token" element={<Suspense fallback={<Loading />}><AnnouncementScreen kind="saveTheDate" /></Suspense>} />
-      <Route path="/invitation/:token"    element={<Suspense fallback={<Loading />}><AnnouncementScreen kind="invitation" /></Suspense>} />
-      <Route path="/hostess/:token"   element={<Suspense fallback={<Loading />}><EntranceScreen mode="token" /></Suspense>} />
-      <Route path="/collab/:token"    element={<Suspense fallback={<Loading />}><CollabScreen /></Suspense>} />
+      {/* ── Public token-based pages (/rsvp/:token, /invite/:token, /gift/…,
+          /entrance/:token…) live in GuestApp.jsx (192 P-11): Root.jsx sends
+          those addresses there, so a guest never loads this file. ── */}
       {/* ── עמדת הכניסה — the one day-of screen ──────────────────────────
-          Two ways in, one screen: the host's own device (owner) and a hired
-          greeter's phone with no account (token). `/checkin` and `/hostess`
-          stay routed as aliases — they are printed on QR codes that are already
-          out in the world — and both now render the same thing. */}
+          Two ways in, one screen: the host's own device (owner, here) and a
+          hired greeter's phone with no account (token — GuestApp.jsx).
+          `/checkin` stays routed as an alias of the owner's — it is printed on
+          QR codes that are already out in the world. */}
       <Route
         path="/events/:eventId/entrance"
         element={<Suspense fallback={<Loading />}><EntranceScreen mode="owner" events={events} patchEventById={patchEventById} loading={authLoading || !eventsReady || syncStatus === SYNC_STATUS.SYNCING} /></Suspense>}
-      />
-      <Route
-        path="/entrance/:token"
-        element={<Suspense fallback={<Loading />}><EntranceScreen mode="token" /></Suspense>}
       />
       {/* The alias. Identical to /entrance above — `showToast` used to be
           threaded through the shim and EntranceScreen never had such a prop,

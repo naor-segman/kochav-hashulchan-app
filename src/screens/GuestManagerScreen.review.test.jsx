@@ -56,9 +56,10 @@ describe("the bulk RSVP bar", () => {
     const bar = document.querySelector("[class*='bulkBar']");
     expect(bar?.textContent).toContain("עדכנו 2 מסוננים");
     fireEvent.click([...bar.querySelectorAll("button")].find(b => b.textContent === "סירב/ה"));
-    await waitFor(() => expect(document.body.textContent).toContain("כבר ענו אחרת"));
+    // One of the two answered otherwise: "אחד מהם … ענה", not "1 מהם … ענו" (192).
+    await waitFor(() => expect(document.body.textContent).toContain("אחד מהם כבר ענה אחרת"));
     fireEvent.click([...document.querySelectorAll("button")].find(b => /ביטול/.test(b.textContent)));
-    await waitFor(() => expect(document.body.textContent).not.toContain("כבר ענו אחרת"));
+    await waitFor(() => expect(document.body.textContent).not.toContain("כבר ענה אחרת"));
     expect(patched.filter(e => e.guests.some(g => g.rsvp === "declined"))).toHaveLength(0);
   });
 });

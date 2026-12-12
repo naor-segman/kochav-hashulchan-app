@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { Link } from "react-router-dom";
 import { SITE_THEME_LIST, SITE_FONTS, DEFAULT_SITE_FONT } from "../data/eventSiteTemplates.js";
 import {
   ANNOUNCEMENT_KINDS, ANNOUNCEMENT_LAYOUTS,
@@ -12,6 +13,8 @@ import SectionLabel from "../components/ui/SectionLabel.jsx";
 import QrCode from "../components/ui/QrCode.jsx";
 import base from "../styles/screenBase.module.css";
 import Icon from "../components/ui/Icon.jsx";
+import DraftText from "../components/ui/DraftText.jsx";
+import LinkText from "../components/share/LinkText.jsx";
 import styles from "./AnnouncementsEditorScreen.module.css";
 import { useShareGate } from "../components/share/useShareGate.jsx";
 import { uploadSitePhoto, deleteSitePhoto } from "../utils/sitePhotos.js";
@@ -32,7 +35,7 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
   // Sharing is the moment guest mode stops being free. A guest event has no
   // cloud row, so the link resolves to nothing for everyone it is sent to —
   // withholding it is honest; showing it and letting it be copied is not.
-  const { guard, copyGuard, gate } = useShareGate();
+  const { guard, copyGuard, gate, isGuest } = useShareGate();
   const [kind, setKind] = useState("saveTheDate");
   const [copied, setCopied] = useState(false);
   const fileRef = useRef(null);
@@ -93,8 +96,9 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
       // old file could not be removed.
       deleteSitePhoto(prev);
 
-      if (failed) setPhotoErr(`התמונה נשמרה על המכשיר הזה בלבד — ההעלאה לענן נכשלה: ${reason}`);
-      else showToast("התמונה הוחלפה ✓");
+      if (failed) setPhotoErr(`ההעלאה לענן התמונות נכשלה: ${reason}. היא שמורה בינתיים בתוך האירוע, ותועלה שוב אוטומטית.`);
+      // "הוחלפה" only when there was one to replace (192 SI-23).
+      else showToast(prev ? "התמונה הוחלפה ✓" : "התמונה נוספה ✓");
     } catch {
       setPhotoErr("לא הצלחנו לקרוא את התמונה");
     }
@@ -134,26 +138,34 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
       {/* Publish + link */}
       <div data-tour="announce.publish" className={base.card}>
         <SectionLabel>פרסום</SectionLabel>
+        {/* Without an account the page exists only in this browser — "anyone
+            with the link can see it" was not true for anyone (192 SI-04). */}
         <p className={base.fieldHint}>
-          {ann.enabled
-            ? "הדף מפורסם — כל מי שיש לו את הקישור יכול לראות אותו."
-            : "הדף עדיין לא מפורסם. אפשר לערוך בשקט; מי שייכנס לקישור יראה הודעה שהדף בהכנה."}
+          {!ann.enabled
+            ? "הדף עדיין לא מפורסם. אפשר לערוך בשקט; מי שייכנס לקישור יראה הודעה שהדף בהכנה."
+            : isGuest
+              ? "הדף מוכן לפרסום, אבל עוד לא נפתח לאורחים: האירוע נשמר רק בדפדפן הזה, ולכן הקישור לא ייפתח אצלם. אחרי פתיחת חשבון הוא עולה כמו שהוא."
+              : "הדף מפורסם — כל מי שיש לו את הקישור יכול לראות אותו."}
         </p>
         <div className={styles.publishRow}>
           <button
             className={ann.enabled ? base.btnSecondary : base.btnPrimary}
             onClick={() => set({ enabled: !ann.enabled })}
           >
-            {ann.enabled ? "בטלו פרסום" : `פרסמו ${meta.label} ←`}
+            {/* Guest mode: "ready, not yet open" pairs with a way back to a
+                draft, not with "unpublish" (192 SI-04, verifier). */}
+            {!ann.enabled ? `פרסמו ${meta.label} ←` : isGuest ? "החזירו לטיוטה" : "בטלו פרסום"}
           </button>
+          {ann.enabled && isGuest && (
+            <button type="button" className={base.btnSm} onClick={() => guard("קישור ההזמנה")}>לפתיחת חשבון חינם</button>
+          )}
         </div>
 
         {token ? (
           <div className={styles.shareRow}>
-            <input className={[base.input, styles.shareInput].join(" ")} readOnly value={url} dir="ltr" aria-label="קישור לדף"
-              onCopy={copyGuard("קישור ההזמנה")} />
-            <button className={base.btnSm} onClick={copy}>{copied ? "הועתק ✓" : "העתיקו"}</button>
-            <QrCode url={url} label={meta.label} filename={`${meta.label}.png`} gate={run => guard("קוד ה-QR של הדף", run)} />
+            <LinkText url={url} label="קישור לדף" onCopy={copyGuard("קישור ההזמנה")} />
+            <button className={[base.btnSm, styles.copyBtn].join(" ")} onClick={copy}>{copied ? "הועתק ✓" : "העתיקו"}</button>
+            <QrCode url={url} label={meta.label} filename={meta.label} gate={run => guard("קוד ה-QR של הדף", run)} />
           </div>
         ) : (
           <p className={base.fieldHint}>הקישור ייווצר אחרי השמירה הראשונה של האירוע.</p>
@@ -166,17 +178,19 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
         <SectionLabel>תוכן</SectionLabel>
         <div className={base.grid2}>
           <Field label="כותרת ראשית" hint="מה שקופץ לעין">
-            <input className={base.input} value={ann.headline}
-              onChange={e => set({ headline: e.target.value })} />
+            <DraftText className={base.input} value={ann.headline}
+              onCommit={v => set({ headline: v })} />
           </Field>
           <Field label="כותרת עליונה" hint="שורה קטנה מעל השמות">
-            <input className={base.input} value={ann.subheadline}
-              onChange={e => set({ subheadline: e.target.value })} />
+            <DraftText className={base.input} value={ann.subheadline}
+              onCommit={v => set({ subheadline: v })} />
           </Field>
         </div>
-        <Field label="הודעה אישית" hint="אופציונלי — נשמר על שתי שורות">
-          <textarea className={base.input} rows={3} value={ann.message}
-            onChange={e => set({ message: e.target.value })} />
+        {/* The hint said the text is "kept to two lines"; every line is shown
+            (192 SI-21). It is advice, so it says so. */}
+        <Field label="הודעה אישית" hint="אופציונלי — מומלץ עד שתי שורות">
+          <DraftText as="textarea" className={base.input} rows={3} value={ann.message}
+            onCommit={v => set({ message: v })} />
         </Field>
         <p className={base.fieldHint}>
           השמות, התאריך והמיקום נלקחים אוטומטית מפרטי האירוע — אין צורך להקליד אותם כאן.
@@ -245,7 +259,9 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
           </button>
           {ann.photo && (
             <>
-              <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => set({ photo: null })}>
+              {/* The file goes too, as it does when a photo is replaced and on
+                  the site editor — it was left in the bucket (192 SI-20). */}
+              <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => { deleteSitePhoto(ann.photo); set({ photo: null }); }}>
                 הסירו
               </button>
               <img className={styles.photoThumb} src={ann.photo} alt="" />
@@ -271,6 +287,15 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
             </label>
           ))}
         </div>
+        {/* Ticked by default, and the button only appears once the site is
+            up (AnnouncementScreen) — said here, or the host asks for it and
+            never sees it (192 SI-14). */}
+        {ann.showSite && !ev.eventSite?.enabled && (
+          <p className={base.fieldHint}>
+            הכפתור לאתר האירוע יופיע אחרי שתפרסמו את{" "}
+            <Link to={`/events/${ev.id}/site`} className={styles.inlineLink}>אתר האירוע</Link>.
+          </p>
+        )}
         {kind === "saveTheDate" && ann.showRsvp && (
           <p className={base.fieldHint}>
             <Icon name="bulb" /> &quot;שמרו את התאריך&quot; נשלח בדרך כלל חודשים מראש — שקלו אם אישורי ההגעה כבר פתוחים.

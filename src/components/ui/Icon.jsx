@@ -52,11 +52,18 @@ const P = {
   // 1.6 hairline, so they sit beside the originals without a seam.
   food:       <><path d="M5 3v7a2.5 2.5 0 0 0 5 0V3M7.5 12.5V21" /><path d="M17 3c-1.6 1.4-2.4 3.2-2.4 5.4 0 1.7.8 2.8 2.4 3.1V21" /></>,
   together:   <><circle cx="7" cy="9" r="3" /><circle cx="17" cy="9" r="3" /><path d="M10 9h4" /><path d="M2.5 19a4.5 4.5 0 0 1 9 0M12.5 19a4.5 4.5 0 0 1 9 0" /></>,
-  apart:      <><circle cx="7" cy="9" r="3" /><circle cx="17" cy="9" r="3" /><path d="M10.2 7.2l3.6 3.6M13.8 7.2l-3.6 3.6" /><path d="M2.5 19a4.5 4.5 0 0 1 9 0M12.5 19a4.5 4.5 0 0 1 9 0" /></>,
+  // A wall between the two, floor to head height — at 14px the old 4px "x"
+  // between the heads read as the 4px dash of `together` (192 SEAT-17).
+  apart:      <><circle cx="6" cy="9" r="3" /><circle cx="18" cy="9" r="3" /><path d="M12 3v18" /><path d="M1.5 19a4.5 4.5 0 0 1 9 0M13.5 19a4.5 4.5 0 0 1 9 0" /></>,
   camera:     <><path d="M3.5 8.5h3.2l1.6-2.4h7.4l1.6 2.4h3.2v10a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z" /><circle cx="12" cy="13.4" r="3.4" /></>,
   download:   <><path d="M12 3.5v11m0 0 4-4m-4 4-4-4" /><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17" /></>,
   alert:      <><path d="M12 3.6 21.2 20H2.8z" /><path d="M12 10v4.4" /><circle cx="12" cy="17.4" r=".4" /></>,
   cloud:      <><path d="M7 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.4 11a3.8 3.8 0 0 1-.4 7.5z" /></>,
+  // The save state in the header (audit 192 SY-05): the same cloud, with a
+  // tick (in the cloud) or struck through (only on this device).
+  cloudCheck: <><path d="M7 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.4 11a3.8 3.8 0 0 1-.4 7.5z" /><path d="m9.2 13.6 2 2 3.6-3.8" /></>,
+  cloudOff:   <><path d="M7 18.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 2.2-3.6M11.6 5.6A5.5 5.5 0 0 1 17.4 11a3.8 3.8 0 0 1 2 6.6M3.5 3.5l17 17" /></>,
+  home:       <><path d="M3.5 11 12 4l8.5 7" /><path d="M6 9.5V20h12V9.5M10 20v-5h4v5" /></>,
   compass:    <><circle cx="12" cy="12" r="8.8" /><path d="m15.4 8.6-2 4.8-4.8 2 2-4.8z" /></>,
   star:       <><path d="m12 3.6 2.6 5.6 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 10l6-.8z" /></>,
   diamond:    <><path d="m12 2.8 9.2 9.2-9.2 9.2L2.8 12z" /></>,

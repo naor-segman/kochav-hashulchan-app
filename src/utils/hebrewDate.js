@@ -13,7 +13,7 @@
  * NEXT day's Hebrew date — the exact date for that moment (owner, 6.10). With
  * no time known it is the daytime date, as most invitations print it.
  */
-import { israelInstant } from "./calendarFile.js";
+import { israelInstant, knownStartTime } from "./calendarFile.js";
 import { israelSunsetMs } from "./sunset.js";
 
 /** "HH:MM" or "H:MM" → "HH:MM", else null. */
@@ -73,12 +73,26 @@ export function hebrewCalendarDate(iso, time) {
   }
 }
 
-/** The start time the Hebrew date follows: the host's "שעת קבלת פנים" only.
- *  It fell back to the event site's schedule, and that made the pages
- *  disagree (review 6.10): the RSVP link always receives the schedule, the
- *  invitation only once the site is published, and the host's preview in
- *  event details never — three Hebrew dates for one event. One field, one
- *  answer, the one the host sees under the field. */
+/** The start time the Hebrew date follows.
+ *
+ *  The host's "שעת קבלת פנים" first. When it is empty, the first time in the
+ *  event site's schedule — but only once the site is PUBLISHED.
+ *
+ *  Why both halves (192 SI-01). Read as "reception time only" (review 6.10),
+ *  an evening wedding whose host left that field empty and wrote "19:30 קבלת
+ *  פנים" in the site's schedule printed the DAYTIME Hebrew date to every guest,
+ *  on a page whose own countdown and calendar button already said 19:30 — one
+ *  page, two answers, and the date the guests read was the wrong one.
+ *
+ *  The 6.10 objection still holds, and the `enabled` condition is its answer:
+ *  the pages do not all receive the schedule. The RSVP link gets it always,
+ *  the invitation and the site only once the site is published. Counting the
+ *  schedule only when the site is published is a rule every page can apply to
+ *  what it has: published, every page has the schedule and agrees on the
+ *  evening date; unpublished, none counts it and all print the daytime one. */
 export function hebrewDateTime(event) {
-  return typeof event?.receptionTime === "string" ? event.receptionTime : "";
+  if (typeof event?.receptionTime === "string" && event.receptionTime.trim()) return event.receptionTime;
+  const site = event?.site;
+  if (site?.enabled === true) return knownStartTime(site.schedule) || "";
+  return "";
 }

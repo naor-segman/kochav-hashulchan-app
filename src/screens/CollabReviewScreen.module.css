@@ -88,3 +88,9 @@
   margin-top: 14px;
   margin-bottom: 0;
 }
+
+/* Were inline styles (192 DP-22). */
+.linkRow { display: flex; gap: 8px; align-items: center; }
+.actions { margin-top: 14px; }
+.statusHint { margin-top: 12px; }
+.toGuests { margin-top: 14px; }

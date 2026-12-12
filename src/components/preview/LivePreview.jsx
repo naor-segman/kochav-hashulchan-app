@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "../../hooks/useMediaQuery.js";
 import styles from "./LivePreview.module.css";
+import { leavesPreview } from "./leavesPreview.js";
 
 /**
  * The guest's page, live, beside the editor (148, owner 7.12: "לשים אותה בצד,
@@ -19,9 +20,19 @@ import styles from "./LivePreview.module.css";
 const GUEST_W = 390;
 export const WIDE_QUERY = "(min-width: 1100px)";
 
+/** Same-origin frame: its document can be listened to directly. */
+const frameDoc = (frame) => { try { return frame?.contentDocument || null; } catch { return null; } };
+const framePath = (frame) => { try { return frame?.contentWindow?.location.pathname || null; } catch { return null; } };
+
 function Phone({ src, title }) {
   const screenRef = useRef(null);
+  const frameRef = useRef(null);
   const [scale, setScale] = useState(0.8);
+  // A link tapped inside the preview: said under the phone, for a moment.
+  const [said, setSaid] = useState(false);
+  // The frame left the guest's page anyway (a navigation that was not a
+  // link): the way back.
+  const [away, setAway] = useState(false);
   useEffect(() => {
     const el = screenRef.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
@@ -29,14 +40,86 @@ function Phone({ src, title }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  /* Links inside the preview do not navigate it (192 SI-03). Tapping "אישור
+     הגעה" took the frame to /rsvp/<token> — which, for an event not yet in
+     the cloud, is "הקישור אינו פעיל" under a caption that says "ככה האורחים
+     רואים": it told the host their link was broken. And nothing brought the
+     site back short of reloading the editor. Buttons (the menu, the FAQ, the
+     calendar) still work; only leaving the page is stopped. */
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return undefined;
+    let doc = null, sayTimer = 0;
+    const onClick = (e) => {
+      const a = e.target instanceof frame.contentWindow.Element ? e.target.closest("a[href]") : null;
+      if (!leavesPreview(a, frame.contentWindow.location)) return;
+      // Capture phase: before React Router's own handler inside the frame.
+      e.preventDefault();
+      e.stopPropagation();
+      setSaid(true);
+      clearTimeout(sayTimer);
+      sayTimer = setTimeout(() => setSaid(false), 3500);
+    };
+    const onLoad = () => {
+      doc?.removeEventListener("click", onClick, true);
+      doc = frameDoc(frame);
+      doc?.addEventListener("click", onClick, true);
+    };
+    frame.addEventListener("load", onLoad);
+    if (frameDoc(frame)?.readyState === "complete") onLoad();
+    // The pages inside move with the router (pushState, no load event), so
+    // the path is read on an interval — as the sample-invitation page does.
+    const poll = setInterval(() => {
+      const path = framePath(frame);
+      if (path) setAway(path !== new URL(src, window.location.href).pathname);
+    }, 500);
+    return () => {
+      frame.removeEventListener("load", onLoad);
+      doc?.removeEventListener("click", onClick, true);
+      clearInterval(poll);
+      clearTimeout(sayTimer);
+    };
+  }, [src]);
+
+  const back = () => {
+    // replace(): the editor's Back button stays the editor's.
+    try { frameRef.current?.contentWindow?.location.replace(src); } catch { /* gone */ }
+    setAway(false);
+  };
+
   return (
-    <div className={styles.device}>
-      <span className={styles.island} aria-hidden="true" />
-      <div className={styles.screen} ref={screenRef}>
-        <iframe className={styles.frame} src={src} title={title}
-                style={{ width: GUEST_W, height: `${100 / scale}%`, transform: `scale(${scale})` }} />
+    <>
+      <div className={styles.device}>
+        <span className={styles.island} aria-hidden="true" />
+        {/* The page starts under the island, as on a real phone where the
+            status bar sits above it — drawn over the page, the island hid the
+            start of the guest's "אישור הגעה" (192 SI-25, AV-19). */}
+        <div className={styles.screen}>
+          <div className={styles.viewport} ref={screenRef}>
+            {/* tabIndex -1: the preview is for looking. Tabbing past the
+                editor's last field walked every link of the guest's page
+                inside the phone before returning (192 AV-20). */}
+            <iframe ref={frameRef} className={styles.frame} src={src} title={title} tabIndex={-1}
+                    style={{ width: GUEST_W, height: `${100 / scale}%`, transform: `scale(${scale})` }} />
+          </div>
+          {/* What a tapped link did, and the way back: on the phone's own
+              screen, at its top like a notification. Under the phone it was
+              drawn below the fold of the phone sheet (y 788 in a 664px
+              window), so the tap looked like it did nothing (192 SI-03,
+              verifier). The top of the screen is in view in the sheet and
+              beside the form alike. */}
+          <div className={styles.banner}>
+            <p className={[styles.note, said ? styles.noteOn : ""].join(" ")} role="status">
+              {said ? "זו תצוגה בלבד — הקישורים בה לא נפתחים" : ""}
+            </p>
+            {away && (
+              <button type="button" className={styles.backBtn} onClick={back}>חזרה לתצוגה</button>
+            )}
+          </div>
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 

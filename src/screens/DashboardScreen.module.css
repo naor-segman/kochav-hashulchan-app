@@ -262,10 +262,13 @@
 /* The grid is centred and capped at 380px per card, which is right for a wall
    of equal events and wrong for the one the host actually came here about.
    The featured card breaks out of the track and spans the row. */
+/* …and centring it left the cards a 780px island under a 1160px heading, stat
+   row and pills: 190px out of line on each side at 1440 (audit 192 AV-21). The
+   tracks fill the same width the heading uses, from the start edge; the
+   featured card spans the row like everything above it. */
 .eventGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 380px));
-  justify-content: center;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 20px;
   margin-bottom: 20px;
 }
@@ -392,8 +395,6 @@
 .eventCardFeatured {
   grid-column: 1 / -1;
   width: 100%;
-  max-width: 780px;
-  margin-inline: auto;
   flex-direction: row;
   align-items: stretch;
   padding: 0;
@@ -442,6 +443,46 @@
   font-weight: 800;
   color: var(--text);
   line-height: 1.2;
+  /* An h3 now (it heads the card); the heading reset's serif and tracking are
+     the featured card's alone, below. */
+  margin: 0;
+  font-family: inherit;
+  letter-spacing: normal;
+}
+
+/* The way into the event. Its ::after is the whole card (.eventCard is the
+   positioned ancestor), so the card is one tap target; the buttons inside the
+   card are lifted above it (.eventCardTopRight, .eventActions). */
+.eventNameBtn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.eventNameBtn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+/* reset.css presses every button with `transform: scale(.97)` on :active, and a
+   transform makes the button the containing block of its own ::after — the
+   card-sized layer shrank to the name between press and release, so a tap
+   anywhere else on the card pressed it and released on the card: no click
+   (measured). This one does not shrink. */
+.eventNameBtn:not(:disabled):active { transform: none; }
+.eventNameBtn:focus-visible { outline: none; }
+.eventNameBtn:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.eventCardTopRight,
+.eventActions {
+  position: relative;
+  z-index: 1;
 }
 
 /* The one serif on this page. Scale is where the product's authority lives. */
@@ -1229,3 +1270,146 @@
 
 /* The logo (owner, 6.10). */
 .logoArt { display: block; height: 56px; width: auto; }
+
+/* The account's events could not be read (audit SY-07) — said in place of the
+   start form, so an empty list is not mistaken for "no events yet". */
+.loadFailed {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding-block: 24px;
+  color: var(--text);
+}
+.loadFailedTitle {
+  font-family: var(--font-family-display);
+  font-size: var(--step-1);
+  margin: 0;
+}
+
+/* ── Phone: the event first (audit 192 SS-04) ───────────────────────────────
+   The first screen on a 390×664 iPhone was the brand band, four account-wide
+   tiles and two pills; the first event's name sat at y=711 and its button at
+   816. The page is a column here, and the overview moves below the list (it
+   holds no controls, so the keyboard order is unchanged). The brand band is
+   one row: the topbar already carries the mark, so the band keeps a smaller
+   logo and the button, and drops the tagline. The featured card's big panel
+   becomes one line, with its tables drawn in the body's strip instead. */
+@media (max-width: 600px) {
+  .dash {
+    display: flex;
+    flex-direction: column;
+  }
+  .overview { order: 1; }
+
+  .heroBar {
+    flex-wrap: nowrap;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+  }
+  .heroBarSub { display: none; }
+  .logoArt { height: 36px; }
+  .heroCta {
+    width: auto;
+    padding: 10px 16px;
+    white-space: nowrap;
+  }
+
+  .featPanel {
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: baseline;
+    gap: 8px;
+    padding: 10px 16px;
+  }
+  .featBig { font-size: var(--step-3); }
+  .featGlyphs { display: none; }
+  .eventCardFeatured .tableStrip { display: flex; }
+}
+
+/* The link to an event this device does not hold (audit 192 SS-11). The warn
+   tint, because something the host expected is not here; its text is --text
+   (the tint is the ground it is measured on). */
+.missingNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-inline-start: 3px solid var(--warn);
+  border-radius: 0;
+}
+.missingText {
+  flex: 1;
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--text);
+  line-height: 1.5;
+}
+.missingLink {
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: underline;
+}
+.missingClose {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--text2);
+  border-radius: 0;
+}
+@media (pointer: coarse) {
+  .missingClose { width: 44px; height: 44px; margin: -6px; }
+  /* 18px of text line was a 77x18 target (192 SS-11 follow-up); the same
+     12px reach the signed-out note's links have, without moving the line. */
+  .missingLink { display: inline-block; padding-block: 13px; margin-block: -13px; }
+}
+
+/* A signed-in event with no cloud copy (audit 192 SY-05). --warn is the
+   warning text colour the health pills already use, on the card's white. */
+.notInCloud {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: 8px;
+  color: var(--warn);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* Signed out: where the events are (audit 192 SY-08). Neutral band — a fact,
+   not a warning; the links are --accent-text on the --surface ground. */
+.guestNote {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  font-size: var(--step--1);
+  color: var(--text2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  line-height: 1.5;
+}
+.guestNote > svg { flex-shrink: 0; align-self: center; }
+.guestLink {
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .guestLink { display: inline-block; padding-block: 12px; margin-block: -12px; }
+}
+
+/* Forced colours (audit 192 AV-18): the progress fill is a background, which
+   forced colours erase. It keeps its own (inline) colour instead, inside a
+   CanvasText frame. */
+@media (forced-colors: active) {
+  .eventProgress { border: 1px solid CanvasText; }
+  .eventProgressFill { forced-color-adjust: none; }
+}

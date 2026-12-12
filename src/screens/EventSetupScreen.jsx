@@ -13,10 +13,12 @@ import SectionLabel from "../components/ui/SectionLabel.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./EventSetupScreen.module.css";
 import { setUnsavedWork } from "../utils/unsavedWork.js";
+import { changedFields } from "../utils/formChanges.js";
 import { hebrewCalendarDate, startsAfterSunset } from "../utils/hebrewDate.js";
 
-export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, showToast }) {
-  const [form, setForm] = useState({
+/* The form as the event holds it now. */
+function formFromEvent(ev) {
+  return {
     name:             ev.name             || "",
     type:             ev.type             || "חתונה",
     date:             ev.date             || "",
@@ -26,9 +28,8 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
     groomName:        ev.groomName        || "",
     coupleType:       ev.coupleType       || "bride-groom",
     parentsType:      ev.parentsType      || "mother-father",
-    sideLabels: (ev.sideLabels && ev.sideLabels.bride && ev.sideLabels.groom)
-      ? { bride: ev.sideLabels.bride, groom: ev.sideLabels.groom }
-      : { bride: "", groom: "" },
+    // Each side from its own stored value (audit SS-06).
+    sideLabels: { bride: ev.sideLabels?.bride || "", groom: ev.sideLabels?.groom || "" },
     celebrantName:    ev.celebrantName    || "",
     organizationName: ev.organizationName || "",
     contactName:      ev.contactName      || "",
@@ -38,8 +39,22 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
     // form that still asks for them is asking for something nothing reads. The
     // two keys are deliberately NOT removed from storage: this screen simply
     // stops writing them, so an event that already has them keeps them.
-  });
+  };
+}
+
+export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, showToast }) {
+  const [form, setForm] = useState(() => formFromEvent(ev));
+  // What the form was seeded from: the base "changed" is measured against.
+  const [initial, setInitial] = useState(() => formFromEvent(ev));
   const [dirty, setDirty] = useState(false);
+  // While the host has not typed anything, the form follows the event: a
+  // rename that arrives from the other device shows here instead of sitting
+  // behind a stale copy (React's "adjust state while rendering" pattern).
+  const fresh = formFromEvent(ev);
+  if (!dirty && JSON.stringify(fresh) !== JSON.stringify(initial)) {
+    setInitial(fresh);
+    setForm(fresh);
+  }
   const [saved, setSaved] = useState(false);
   const [errors, setErrors] = useState({});
   const nameRef = useRef(null);
@@ -50,9 +65,9 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
    * the event's current one; the name is the only required field), and closing
    * the tab with edits pending asks first. Refs, because the cleanup must see
    * the last keystroke, not the render it was created in. */
-  const pending = useRef({ dirty: false, form, patchEvent, showToast, name: ev.name });
+  const pending = useRef({ dirty: false, form, initial, patchEvent, showToast, name: ev.name });
   useEffect(() => {
-    pending.current = { dirty, form, patchEvent, showToast, name: ev.name };
+    pending.current = { dirty, form, initial, patchEvent, showToast, name: ev.name };
   });
   // The update reload waits while this form holds edits (71d, utils/unsavedWork):
   // a reload cannot run the save-on-leave below.
@@ -67,7 +82,8 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
       setUnsavedWork("event-setup", false);
       const p = pending.current;
       if (!p.dirty) return;
-      p.patchEvent(p.form.name.trim() ? p.form : { ...p.form, name: p.name });
+      const changes = changedFields(p.form.name.trim() ? p.form : { ...p.form, name: p.name }, p.initial);
+      if (Object.keys(changes).length) p.patchEvent(changes);
       p.showToast?.("פרטי האירוע נשמרו ✓");
     };
   }, []);
@@ -91,13 +107,21 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
     setErrors(errs);
     // Said once, under the field — it was also toasted (audit 31.10), so the
     // same sentence appeared twice, one of them gone in three seconds.
-    if (errs.name) nameRef.current?.focus();
+    // Centred first, then focused without the browser's own scroll (audit
+    // SS-05): on a phone the browser scrolled just far enough to put the
+    // field under the sticky save bar, and the error line below it off screen.
+    if (errs.name) {
+      nameRef.current?.scrollIntoView?.({ block: "center" });
+      nameRef.current?.focus({ preventScroll: true });
+    }
     return Object.keys(errs).length === 0;
   };
 
   const save = () => {
     if (!validate()) return;
-    patchEvent(form);
+    const changes = changedFields(form, initial);
+    if (Object.keys(changes).length) patchEvent(changes);
+    setInitial(form);
     pending.current.dirty = false;
     setDirty(false);
     setSaved(true);
@@ -112,7 +136,9 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
 
   const saveAndNext = () => {
     if (!validate()) return;
-    if (dirty) patchEvent(form);
+    const changes = changedFields(form, initial);
+    if (dirty && Object.keys(changes).length) patchEvent(changes);
+    setInitial(form);
     pending.current.dirty = false;
     setDirty(false);
     setSaved(true);

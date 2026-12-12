@@ -1,4 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
+// Evaluated before createClient below: it keeps the address the page was
+// opened with, which the client wipes while it reads an emailed link (ACC-12/13).
+import "./authRedirect.js";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY;

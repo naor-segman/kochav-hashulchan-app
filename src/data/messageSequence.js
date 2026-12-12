@@ -268,6 +268,9 @@ export function renderTemplate(body, { event, guest, table, link, card }) {
 
 /** wa.me deep link, or null when the number is unusable. */
 export function whatsappLink(phone, text) {
+  // Written with a country code ("+44 7911 123", as a guest's foreign number
+  // is stored — 192): never a local number, whatever its length.
+  const dialled = /^\s*(?:\+|00)/.test(String(phone || ""));
   let d = String(phone || "").replace(/\D/g, "");
   if (d.length < 9) return null;
   d = d.replace(/^00/, "");
@@ -277,7 +280,7 @@ export function whatsappLink(phone, text) {
   if (d.startsWith("9720"))     intl = "972" + d.slice(4);
   else if (d.startsWith("972")) intl = d;                       // already Israeli
   else if (d.startsWith("0"))   intl = "972" + d.slice(1);       // local form
-  else if (d.length === 9)      intl = "972" + d;                // local, no zero
+  else if (d.length === 9 && !dialled) intl = "972" + d;         // local, no zero
   // Anything else already carries its own country code. Relatives abroad are
   // normal at Israeli weddings, and forcing 972 onto a US number produced a
   // link to an account that does not exist.

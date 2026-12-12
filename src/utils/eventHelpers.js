@@ -249,7 +249,7 @@ export function normalizeEvent(ev) {
     // Client-side only, like syncedVersion.
     syncBase: (ev.syncBase && typeof ev.syncBase === "object" && !Array.isArray(ev.syncBase))
       ? Object.fromEntries(Object.entries(ev.syncBase).filter(([k, v]) => typeof v === "string"
-          || ((k === "guests" || k === "tables") && v && typeof v === "object" && !Array.isArray(v))))
+          || (["guests", "tables", "tasks", "vendors"].includes(k) && v && typeof v === "object" && !Array.isArray(v))))
       : null,
     // Locking — guests/tables excluded from smart-assistant suggestions.
     // Must be preserved here so locks survive page reload (localStorage round-trip).
@@ -492,7 +492,17 @@ export function duplicateEvent(ev) {
     // with it. Stripping only the boolean left the copy with
     // `arrivedSeats: [0,1]` — nobody reads as arrived in the summary while the
     // entrance screen shows two of them already inside.
-    const { arrived, arrivedSeats, arrivedAt, arrivedBy, giftAmount, ...rest } = g;   // eslint-disable-line no-unused-vars
+    const { arrived, arrivedSeats, arrivedAt, arrivedBy, giftAmount, invitedCount, ...rest } = g;   // eslint-disable-line no-unused-vars
+    // The answer to the invitation belongs to that event too (audit 192 SS-03,
+    // CD-04). The copy came back with 57 rows already "declined" — left out
+    // of auto-seating and of every seat count without the host knowing — and
+    // 112 "confirmed" for an event nobody had been invited to yet. Every row
+    // starts unanswered. An answer that brought MORE people than were invited
+    // kept the invited size in `invitedCount` (RSVPResponsesScreen): the copy
+    // goes back to the invitation, not to the answer.
+    const answered = Number.isFinite(invitedCount) && invitedCount > 0
+      ? { rsvp: "pending", count: invitedCount }
+      : { rsvp: "pending" };
     // `companions` is the one field on a guest row that is an ARRAY, and the
     // rest-spread copies the reference. The comment further down lists six
     // nested collections deep-copied "so editing the duplicate never mutates
@@ -501,7 +511,7 @@ export function duplicateEvent(ev) {
     // (every writer builds a new array), so this is a trap rather than a live
     // bug, and it is the one field here the host typed by hand and nothing can
     // reconstruct.
-    return Object.assign({}, rest, {
+    return Object.assign({}, rest, answered, {
       id: newId,
       companions: Array.isArray(g.companions) ? [...g.companions] : g.companions,
     });
@@ -655,11 +665,18 @@ export const PARENT_EVENT_TYPES = ["בר מצווה", "בת מצווה", "ברי
  * → event-type defaults. Labels adapt so the UI feels personal and event-aware.
  */
 export function getSideLabels(ev) {
-  // Custom per-event override wins for any event type (both must be filled).
+  // A custom name wins for any event type — each side on its own (audit
+  // SS-06, 11.12): a host who named only one side used to see that name
+  // stored and then ignored everywhere, because both had to be filled.
   const custom = ev?.sideLabels;
-  if (custom && custom.bride && custom.groom) {
-    return { bride: custom.bride, groom: custom.groom };
-  }
+  const base = defaultSideLabels(ev);
+  return {
+    bride: (custom && custom.bride) || base.bride,
+    groom: (custom && custom.groom) || base.groom,
+  };
+}
+
+function defaultSideLabels(ev) {
   const type = ev?.type || "חתונה";
   if (type === "חתונה" || type === "אירוס" || type === "חינה") {
     const roles = COUPLE_ROLE_WORDS[ev?.coupleType] || COUPLE_ROLE_WORDS["bride-groom"];
@@ -809,7 +826,10 @@ export function getEventPersonalConfig(type) {
     return { kind: "owner", divider: "למי חוגגים", label: "שם המחוגג/ת", placeholder: "לדוגמה: דניאל" };
   }
   if (type === "אירוע משפחתי") {
-    return { kind: "owner", divider: "המשפחה שמתכנסת", label: "שם הגיבור/ה של האירוע", placeholder: "לדוגמה: משפחת כהן" };
+    // The heading asks "איזו משפחה חוגגת?" and the divider says "המשפחה
+    // שמתכנסת", so the field asks for the family (audit 192 SS-10). It asked
+    // for "שם הגיבור/ה של האירוע" over a family-name example.
+    return { kind: "owner", divider: "המשפחה שמתכנסת", label: "שם המשפחה", placeholder: "לדוגמה: משפחת כהן" };
   }
   return { kind: "owner", divider: "לכבוד מי האירוע", label: "שם הגיבור/ה", placeholder: "שם הגיבור/ה של האירוע" };
 }
@@ -827,11 +847,12 @@ export function getEventNamePlaceholder(type) {
     "בת מצווה":       "לדוגמה: בת המצווה של תמר",
     "ברית":           "לדוגמה: הברית של איתי",
     "בריתה":          "לדוגמה: הבריתה של אלה",
-    "אירוע עסקי":    "לדוגמה: כנס שנתי 2025",
+    // No year: "2025" read as last year's example by December 2026 (CD-08).
+    "אירוע עסקי":    "לדוגמה: כנס הלקוחות השנתי",
     "אירוע משפחתי":  "לדוגמה: חגיגת יובל למשפחת כהן",
     "יום הולדת":     "לדוגמה: יום הולדת 40 לדניאל",
   };
-  return map[type] || "לדוגמה: אירוע סיום 2025";
+  return map[type] || "לדוגמה: מסיבת סיום השנה";
 }
 
 /**

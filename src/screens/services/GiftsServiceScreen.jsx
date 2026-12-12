@@ -163,7 +163,7 @@ export default function GiftsServiceScreen({ user = null }) {
             הצהיר על מה.
           </p>
           <div className={styles.heroActions}>
-            <Link to="/app" className={styles.cta}>פתחו דף מתנה ←</Link>
+            <Link to="/start?next=gift" className={styles.cta}>פתחו דף מתנה ←</Link>
             <a href="#wall" className={styles.ghost}>איך הקיר נראה</a>
           </div>
           <p className={styles.heroNote}>

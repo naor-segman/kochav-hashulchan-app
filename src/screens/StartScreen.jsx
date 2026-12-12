@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { startNextFromSearch, startNextSay } from "../utils/startNext.js";
 import { EVENT_TYPES, eventTypeHeading } from "../data/constants.js";
 import { AREAS } from "../data/eventAreas.js";
 import { getEventPersonalConfig } from "../utils/eventHelpers.js";
@@ -56,9 +57,23 @@ const DEMO_TABLES = [
   { shape: "round", capacity: 8,  taken: 0  },
 ];
 
+/* The type a link asked for — /start?type=אירוע עסקי from the home page's
+   "אז מה אתם חוגגים?" cards (192 MP-07), which all opened the wedding form.
+   Only a stored EVENT_TYPES value (Hebrew — bug class 1); anything else is
+   the default. */
+function typeFromLink() {
+  try {
+    const t = new URLSearchParams(window.location.search).get("type");
+    return t && EVENT_TYPES.includes(t) ? t : "חתונה";
+  } catch {
+    return "חתונה";
+  }
+}
+
 export default function StartScreen({ onStart, hasEvents = false, onCancel, signedIn = false }) {
   const { mainTemplates } = useTemplates();
-  const [type,  setType]  = useState("חתונה");
+  const [type,  setType]  = useState(typeFromLink);
+  const [next]            = useState(() => startNextFromSearch(window.location.search));
   const [nameA, setNameA] = useState("");
   const [nameB, setNameB] = useState("");
   const [date,  setDate]  = useState("");
@@ -98,12 +113,20 @@ export default function StartScreen({ onStart, hasEvents = false, onCancel, sign
     kind === "business" ? "שם הארגון" :
     cfg.label || "שם";
 
+  // The single-name types take the example their own config gives, so the
+  // example asks for what the label asks for. A fixed "דניאל" sat under "שם
+  // המשפחה" for a brit — a first name, where the field wants a family name
+  // (audit 192 SS-10). A config whose placeholder is not an example ("אחר")
+  // keeps a neutral name. The company example is not the retired brand's
+  // word (CD-08).
+  const ownExample = (cfg.placeholder || "").startsWith("לדוגמה: ")
+    ? cfg.placeholder.slice("לדוגמה: ".length) : "";
   const placeholderA =
     two              ? "דנה" :
     kind === "bar"   ? "עידו" :
     kind === "bat"   ? "תמר" :
-    kind === "business" ? 'חברת כוכב בע"מ' :
-    "דניאל";
+    kind === "business" ? 'חברת אורן בע"מ' :
+    ownExample || "דניאל";
 
   const derived = deriveEventName(type, nameA, nameB);
   const ready   = !!derived;
@@ -113,6 +136,7 @@ export default function StartScreen({ onStart, hasEvents = false, onCancel, sign
     if (!ready || busy) return;
     setBusy(true);
     const seed = { type, name: derived, date };
+    if (next) seed.next = next;
     if (two) { seed.brideName = nameA.trim(); seed.groomName = nameB.trim(); }
     else if (kind === "bar" || kind === "bat") seed.celebrantName = nameA.trim();
     else if (kind === "business") seed.organizationName = nameA.trim();
@@ -218,6 +242,11 @@ export default function StartScreen({ onStart, hasEvents = false, onCancel, sign
         {derived && (
           <p className={styles.preview}>
             האירוע ייקרא <strong>{derived}</strong>
+          </p>
+        )}
+        {next && (
+          <p className={styles.preview}>
+            ומיד אחר כך — {startNextSay(next)}.
           </p>
         )}
 

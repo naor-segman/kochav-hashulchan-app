@@ -56,11 +56,16 @@ export function computeQualityScore(guests, tables, constraints, seating, violat
     score -= Math.min(20, unassigned.reduce((s, g) => s + (g.count || 1), 0) * 3);
   }
 
+  // Chairs per table in one pass over the guests, not one pass per table
+  // (192 M-09: this runs on every seat change; 150 tables × 1,000 rows).
+  const usedAt = new Map();
+  for (const g of guests) {
+    const tid = seating[g.id];
+    if (tid && g.rsvp !== "declined") usedAt.set(tid, (usedAt.get(tid) || 0) + (g.count || 1));
+  }
   let underPenalty = 0;
   tables.forEach(t => {
-    const used = guests
-      .filter(g => seating[g.id] === t.id && g.rsvp !== "declined")
-      .reduce((s, g) => s + (g.count || 1), 0);
+    const used = usedAt.get(t.id) || 0;
     const pct = t.capacity > 0 ? used / t.capacity : 0;
     if (used > 0 && pct < 0.4 && t.capacity >= 4) underPenalty += 2;
   });
@@ -192,11 +197,25 @@ export function generateSuggestions(
 
   // Chairs actually taken: a declined guest still listed at a table holds
   // none — the export and seatingTotals already agree on that (סב7, RG10c).
-  const tableSeats  = tid => guests
-    .filter(g => seating[g.id] === tid && g.rsvp !== "declined")
-    .reduce((s, g) => s + (g.count || 1), 0);
-
-  const tableGuests = tid => guests.filter(g => seating[g.id] === tid);
+  //
+  // Both read from maps built in ONE pass over the guests (192 M-09). They
+  // were a filter over every guest per call, called per table and per
+  // candidate: on a 1,000-row, 150-table event that was ~160ms of every seat
+  // change at a mid-phone's speed, inside the render. Row order within a
+  // table is unchanged (guests order), and seating is not changed in here.
+  // tableGuests hands out a copy: a caller may sort or splice it.
+  const guestsAt = new Map();
+  const seatsAt  = new Map();
+  for (const g of guests) {
+    const tid = seating[g.id];
+    if (!tid) continue;
+    let list = guestsAt.get(tid);
+    if (!list) guestsAt.set(tid, list = []);
+    list.push(g);
+    if (g.rsvp !== "declined") seatsAt.set(tid, (seatsAt.get(tid) || 0) + (g.count || 1));
+  }
+  const tableSeats  = tid => seatsAt.get(tid) || 0;
+  const tableGuests = tid => (guestsAt.get(tid) || []).slice();
 
   const tableSpace  = tid => {
     const t = tableMap[tid];
@@ -407,7 +426,7 @@ export function generateSuggestions(
       whyMatters:        "הוגדר שהם לא יכולים לשבת יחד — ישיבה משותפת עלולה לגרום לאי-נוחות או מתח",
       impact:            `שניהם שובצו ל${tableMap[ta]?.name || "אותו שולחן"}`,
       recommendedAction: canUnassign
-        ? `החזר את ${gb.name} לרשימת הממתינים ושבצו לשולחן אחר`
+        ? `החזירו את ${gb.name} לרשימת הממתינים ושבצו לשולחן אחר`
         : 'העבירו אחד מהם ידנית לשולחן אחר',
       canApply:    canUnassign,
       applyAction: canUnassign ? {
@@ -483,7 +502,7 @@ export function generateSuggestions(
       whyMatters:        "שולחן עמוס מדי פוגע בנוחות האורחים ועלול לגרום לבעיות עם סדרני האולם",
       impact:            `חריגה של ${excess} ${excess === 1 ? "מושב" : "מושבים"}`,
       recommendedAction: safeGuest
-        ? `החזר את ${safeGuest.name} לרשימת הממתינים ושבצו לשולחן עם מקום פנוי`
+        ? `החזירו את ${safeGuest.name} לרשימת הממתינים ושבצו לשולחן עם מקום פנוי`
         : "העבירו אורחים ידנית לשולחן עם מקום פנוי",
       canApply:    !!safeGuest,
       applyAction: safeGuest ? {
@@ -695,6 +714,18 @@ export function generateSuggestions(
       groupAtTable[g.group][tid] = (groupAtTable[g.group][tid] || 0) + 1;
     });
 
+    // Each group's tables, most-first, sorted ONCE (192 M-09): it was sorted
+    // afresh for every seated guest and every candidate partner — the other
+    // half of the analysis' cost on a 1,000-row event. "Best table other than
+    // X" is the first entry that is not X: the sort is stable and filtering
+    // keeps order, so it is the same entry the per-guest sort picked.
+    const ranked = new Map();
+    const bestExcept = (group, tid) => {
+      let list = ranked.get(group);
+      if (!list) ranked.set(group, list = Object.entries(groupAtTable[group] || {}).sort(([, a], [, b]) => b - a));
+      return list.find(([t]) => t !== tid);
+    };
+
     let swapCount   = 0;
     const usedPairs = new Set();
 
@@ -708,9 +739,7 @@ export function generateSuggestions(
       const aAtA       = groupAtTable[gA.group]?.[tidA] || 0;
 
       // Find where most of gA's group sits (not at tidA)
-      const bestForA = Object.entries(groupAtTable[gA.group] || {})
-        .filter(([tid]) => tid !== tidA)
-        .sort(([, a], [, b]) => b - a)[0];
+      const bestForA = bestExcept(gA.group, tidA);
       if (!bestForA || bestForA[1] <= aAtA) continue;
 
       const tidB = bestForA[0];
@@ -723,9 +752,7 @@ export function generateSuggestions(
         if (usedPairs.has(pairKey)) continue;
 
         const bAtB    = groupAtTable[gB.group]?.[tidB] || 0;
-        const bestForB = Object.entries(groupAtTable[gB.group] || {})
-          .filter(([tid]) => tid !== tidB)
-          .sort(([, a], [, b]) => b - a)[0];
+        const bestForB = bestExcept(gB.group, tidB);
         if (!bestForB || bestForB[0] !== tidA || bestForB[1] <= bAtB) continue;
 
         // Capacity check (if counts differ)
@@ -746,7 +773,9 @@ export function generateSuggestions(
           severity:          "info",
           section:           "fixes",
           explanation:       `החליפו בין ${gA.name} (${tableMap[tidA]?.name}) ל${gB.name} (${tableMap[tidB]?.name}) לשיפור לכידות קבוצתית`,
-          whyMatters:        `${gA.name} מ${gA.group} יהיה קרוב יותר לחבריו, ו${gB.name} מ${gB.group} ישב עם מכריו`,
+          // Plural, so it reads right whoever the two are (192 SEAT-15: it
+          // said "מיכל … יהיה קרוב יותר לחבריו").
+          whyMatters:        `כך גם ${gA.name} מ${gA.group} וגם ${gB.name} מ${gB.group} יישבו ליד יותר מכרים`,
           impact:            `שני האורחים יעברו לשולחן שבו יש יותר מחבריהם`,
           recommendedAction: `החליפו בין ${gA.name} ל${gB.name}`,
           canApply:          true,

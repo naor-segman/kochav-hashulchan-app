@@ -27,6 +27,8 @@ const declared = new Set([
   // A conditional target — data-tour={cond ? "key" : undefined} — names its
   // key as a string literal inside the expression.
   ...[...SRC.matchAll(/data-tour=\{[^}]*?"([a-z]+\.[A-Za-z]+)"/g)].map(m => m[1]),
+  // A component that sets data-tour from a prop (AccountNeeded's `tour`).
+  ...[...SRC.matchAll(/\btour="([a-z]+\.[A-Za-z]+)"/g)].map(m => m[1]),
 ]);
 // The share screen keys its cards by group: data-tour={"share." + group.id}.
 if (SRC.includes('data-tour={"share." + group.id}')) SHARE_GROUPS.forEach(g => declared.add("share." + g.id));
@@ -43,8 +45,15 @@ describe("tours — every step points at something that exists", () => {
 describe("tours — the copy", () => {
   for (const [screen, steps] of Object.entries(TOURS)) {
     it(`${screen}: 3–7 steps, each with a title and a text, no "!"`, () => {
-      expect(steps.length).toBeGreaterThanOrEqual(3);
-      expect(steps.length).toBeLessThanOrEqual(7);
+      // A step marked `instead` takes another's place in a different state of
+      // the screen (signed out / signed in but not saved yet) — the two are
+      // never on the page together, so it does not lengthen the tour.
+      const shown = steps.filter(s => !s.instead);
+      expect(shown.length).toBeGreaterThanOrEqual(3);
+      expect(shown.length).toBeLessThanOrEqual(7);
+      for (const s of steps.filter(x => x.instead)) {
+        expect(steps.some(x => x.target === s.instead && !x.instead)).toBe(true);
+      }
       for (const s of steps) {
         expect(s.title?.trim()).toBeTruthy();
         expect(s.text?.trim()).toBeTruthy();
@@ -62,5 +71,95 @@ describe("tours — coverage", () => {
   });
   it("and the event list, the start form and the event's map", () => {
     expect(Object.keys(TOURS)).toEqual(expect.arrayContaining(["start", "dashboard", "hub"]));
+  });
+});
+
+/**
+ * Owner, 11.12: "לא עדכנת את כל ההסברים !!!". Four ways into the guest list
+ * were on the screen while the tour still said three, and the reserve rule
+ * and the hall map were in no explanation. A target that exists is not a text
+ * that is true — these pin what the texts must say about what the screens do.
+ */
+describe("tours — the texts keep up with the screens", () => {
+  const step = (screen, target) => TOURS[screen].find(s => s.target === target);
+  const NUM = { 2: "שתי", 3: "שלוש", 4: "ארבע", 5: "חמש", 6: "שש" };
+
+  it("guests: the title counts the way cards on the screen, and the text names each", () => {
+    const gm = readFileSync("src/screens/GuestManagerScreen.jsx", "utf8");
+    const ways = [...gm.matchAll(/<span className=\{styles\.wayTitle\}>([^<]+)</g)].map(m => m[1]);
+    expect(ways.length).toBeGreaterThanOrEqual(4);
+    const s = step("guests", "guests.ways");
+    expect(s.title).toContain(NUM[ways.length]);
+    for (const word of ["להקליד", "להדביק", "אקסל", "אנשי הקשר", "קישור"]) expect(s.text).toContain(word);
+  });
+
+  it("the help page counts the same ways", () => {
+    const gm = readFileSync("src/screens/GuestManagerScreen.jsx", "utf8");
+    const n = [...gm.matchAll(/<span className=\{styles\.wayTitle\}>/g)].length;
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain(`יש ${NUM[n]} דרכים`);
+  });
+
+  it("seating says a reserve table is filled only on the host's yes (188)", () => {
+    expect(step("seating", "seating.run").text).toMatch(/רזרבה.*תישאלו/);
+  });
+
+  it("tables explains the hall map upload, reserve tables, fixtures and the whole-hall view", () => {
+    expect(step("tables", "tables.map").text).toMatch(/AI/);
+    const hall = step("tables", "tables.hall").text;
+    for (const word of ["רזרבה", "רחבה", "במקום ריק"]) expect(hall).toContain(word);
+  });
+
+  it("the duplicates card has its step", () => {
+    expect(step("guests", "guests.dups")).toBeTruthy();
+  });
+
+  // 192: what the guests screen does since the phone round, said where the
+  // tour and the help page explain it.
+  it("guests: search by phone, the folded filters, bulk actions, edit under the row, people counted", () => {
+    const filter = step("guests", "guests.filter").text;
+    for (const word of ["טלפון", "סינון ומיון", "ממיינים", "מחיקה"]) expect(filter).toContain(word);
+    expect(step("guests", "guests.list").text).toContain("מתחת לשורה");
+    expect(step("guests", "guests.counts").text).toContain("כל מי שמצטרף נספר");
+    expect(step("guests", "guests.form").text).toContain("Enter בכל שדה");
+    expect(step("guests", "guests.ways").text).toContain("מי שכבר ברשימה לא נוסף שוב");
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain("מי שכבר ברשימה לא נוסף שוב");
+    expect(help).toContain("עם השולחן של כל אורח");
+  });
+
+  // 192 G-02 (second pass): on a phone a row has no delete button — it is in
+  // the edit form — and the guest just added is shown above the form.
+  it("guests: where deleting is, and what the row and the add form show", () => {
+    const list = step("guests", "guests.list").text;
+    expect(list).toContain("מתוך טופס העריכה");
+    expect(list).toContain("והשולחן");
+    expect(list).toContain("מוצגים 200 בכל פעם");
+    expect(step("guests", "guests.form").text).toContain("מעל הטופס רואים מה נשמר");
+    expect(readFileSync("src/screens/HelpScreen.jsx", "utf8")).toContain("אורח מוחקים מתוך טופס העריכה שלו");
+  });
+});
+
+describe("tours name what the screen shows (192 SI-13)", () => {
+  it("no step points at a 'תצוגה מקדימה' button that does not exist", () => {
+    for (const key of ["site", "announce"]) {
+      for (const step of TOURS[key]) expect(step.text).not.toMatch(/תצוגה מקדימה|כאן גם התצוגה/);
+    }
+  });
+  it("the site link step names the button on that card", () => {
+    const step = TOURS.site.find(s => s.target === "site.link");
+    expect(step.text).toContain("פתחו בלשונית");
+  });
+});
+
+describe("tours name what the screen shows (192 SI-13)", () => {
+  it("no step points at a 'תצוגה מקדימה' button that does not exist", () => {
+    for (const key of ["site", "announce"]) {
+      for (const step of TOURS[key]) expect(step.text).not.toMatch(/תצוגה מקדימה|כאן גם התצוגה/);
+    }
+  });
+  it("the site link step names the button on that card", () => {
+    const step = TOURS.site.find(s => s.target === "site.link");
+    expect(step.text).toContain("פתחו בלשונית");
   });
 });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MapTable from "../floorplan/MapTable.jsx";
 import Icon from "../ui/Icon.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
@@ -7,6 +7,7 @@ import { uid } from "../../utils/uid.js";
 import { TABLE_KINDS, trayKinds, tablesFor, tableToRemove, kindLabel } from "../../utils/hallKinds.js";
 import { TABLE_SHAPES } from "../../data/constants.js";
 import TableSheet from "./TableSheet.jsx";
+import SeatStepper from "./SeatStepper.jsx";
 import FixtureSheet from "./FixtureSheet.jsx";
 import PreferencePicker from "./PreferencePicker.jsx";
 import { preferenceText } from "../../utils/tablePreference.js";
@@ -29,6 +30,14 @@ import styles from "./HallBuilder.module.css";
  *
  * The list view stays one tab away for whoever wants every field at once.
  */
+/* What a quick build may make (192 T-02). The guess field said max 2000 as an
+   attribute only: "99999" — one zero too many — built 8,334 tables in one tap,
+   froze a phone for ten seconds, and nothing takes tables away in bulk. The
+   guess is a whole number 1–2000; one build is at most 300 tables (2000
+   guests at tables of 8 is 250). */
+const GUESS_MAX = 2000;
+const BUILD_MAX = 300;
+
 export default function HallBuilder({ ev, patchEvent, showToast, confirm, removeTable, guestSeats }) {
   const [openId, setOpenId] = useState(null);
   const [openFixtureId, setOpenFixtureId] = useState(null);
@@ -36,15 +45,36 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const [pick, setPick]     = useState(TABLE_KINDS[0].key);
   const [guessSeats, setGuessSeats] = useState("100");
   const [other, setOther]   = useState(null);   // { shape, capacity } while adding a kind of its own
+  // After "הוסיפו" the form is replaced by the "שולחן אחר" button again;
+  // focus goes back to it instead of to <body> (192 AV-05).
+  const otherBtnRef = useRef(null);
+  const refocusOther = useRef(false);
+  useEffect(() => {
+    if (other === null && refocusOther.current) { refocusOther.current = false; otherBtnRef.current?.focus(); }
+  }, [other]);
 
   const tables  = ev.tables || [];
   const lockedTables = ev.lockedTables || [];
-  const seatedAt = (tid) => (ev.guests || []).reduce((n, g) => n + (ev.seating?.[g.id] === tid ? (g.count || 1) : 0), 0);
+  // Seats taken per table, counted ONCE per change of the guests or the
+  // seating. It was a scan of every guest for every table, several times per
+  // render — 150 tables × 600 guests on each tap of "+" in the table sheet,
+  // which stuttered on a phone (owner 11.12, measured: ~170ms a tap at 4× CPU).
+  const seatedMap = useMemo(() => {
+    const m = new Map();
+    for (const g of ev.guests || []) {
+      const tid = ev.seating?.[g.id];
+      if (tid) m.set(tid, (m.get(tid) || 0) + (g.count || 1));
+    }
+    return m;
+  }, [ev.guests, ev.seating]);
+  const seatedAt = useCallback((tid) => seatedMap.get(tid) || 0, [seatedMap]);
   const capacity = tables.reduce((s, t) => s + (t.capacity || 0), 0);
 
   const add = (kind, n = 1) => {
+    const count = Math.max(0, Math.min(BUILD_MAX, Math.floor(n) || 0));
+    if (count < 1) return;
     patchEvent(e => {
-      const names = nextTableNames(e.tables, n);
+      const names = nextTableNames(e.tables, count);
       const rows = names.map(name => ({ id: uid(), name, capacity: kind.capacity, type: kind.type || "regular", shape: kind.shape }));
       return { ...e, tables: [...e.tables, ...rows] };
     });
@@ -54,8 +84,16 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
     const r = tableToRemove(kind, tables, seatedAt, lockedTables);
     if (!r) { showToast("השולחנות מהסוג הזה נעולים — אפשר לשחרר אותם במסך ההושבה", "err"); return; }
     const t = tables.find(x => x.id === r.id);
-    if (r.seated > 0 && !await confirm(
-      `ב"${t.name}" כבר יושבים ${r.seated}. להוריד אותו?\nהם יחזרו לרשימת הממתינים להושבה.`,
+    // Only the venue's reserve is left of this kind: it was put aside on
+    // purpose, so it does not go on a "−" without a word (192 T-07).
+    // The count is said once: the ordinary question already names it, so
+    // only the reserve's question adds it.
+    const ask = r.seated > 0 || r.reserve;
+    const back = "הם יחזרו לרשימת הממתינים להושבה.";
+    if (ask && !await confirm(
+      r.reserve
+        ? `"${t.name}" הוא שולחן הרזרבה של האולם — להוריד אותו?` + (r.seated > 0 ? `\nיושבים בו ${r.seated} — ${back}` : "")
+        : `ב"${t.name}" כבר יושבים ${r.seated}. להוריד אותו?\n${back}`,
       { danger: true, confirmLabel: "הורידו" },
     )) return;
     removeTable(r.id);
@@ -64,8 +102,12 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   // ── 1. An empty hall ───────────────────────────────────────────────────────
   if (tables.length === 0 && !manual) {
     const kind = TABLE_KINDS.find(k => k.key === pick);
-    const seats = guestSeats > 0 ? guestSeats : Math.max(0, parseInt(guessSeats, 10) || 0);
+    const guessText = String(guessSeats).trim();
+    const guessOk = /^\d+$/.test(guessText) && Number(guessText) >= 1 && Number(guessText) <= GUESS_MAX;
+    const guessErr = guestSeats > 0 || guessText === "" || guessOk ? null : `מספר שלם בין 1 ל-${GUESS_MAX}`;
+    const seats = guestSeats > 0 ? guestSeats : guessOk ? Number(guessText) : 0;
     const n = tablesFor(seats, kind.capacity);
+    const tooMany = seats > 0 && n > BUILD_MAX;
     return (
       <div className={[base.card, styles.quick].join(" ")} data-tour="tables.quick">
         <h2 className={styles.quickTitle}>כמה שולחנות צריך?</h2>
@@ -76,10 +118,14 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
         ) : (
           <label className={styles.guess}>
             <span>כמה אורחים בערך? הרשימה עוד ריקה</span>
-            <input className={base.input} type="number" inputMode="numeric" min="1" max="2000" value={guessSeats}
+            <input className={base.input} type="number" inputMode="numeric" min="1" max={GUESS_MAX} step="1" value={guessSeats}
+              aria-invalid={guessErr ? true : undefined}
+              aria-describedby={guessErr ? "hall-guess-err" : undefined}
               onChange={e => setGuessSeats(e.target.value)} />
           </label>
         )}
+
+        {guessErr && <p id="hall-guess-err" role="alert" className={[base.fieldError, styles.guessErr].join(" ")}>{guessErr}</p>}
 
         <p className={styles.q}>איזה שולחן יש באולם?</p>
         <div className={styles.kinds} role="group" aria-label="סוג השולחן">
@@ -94,14 +140,18 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           ))}
         </div>
 
-        {seats > 0 && (
+        {tooMany ? (
+          <p className={styles.tooMany} role="status">
+            {`זה ${n} שולחנות — יותר ממה שנבנה בבת אחת (${BUILD_MAX}). בחרו שולחן גדול יותר, או "אבנה בעצמי".`}
+          </p>
+        ) : seats > 0 && (
           <p className={styles.result} role="status">
             {n === 1 ? "שולחן אחד" : `${n} שולחנות`} {kind.label} = {n * kind.capacity} מקומות.
             {" "}{n * kind.capacity - seats > 0 ? `יש מקום לכולם, ועוד ${n * kind.capacity - seats} פנויים.` : "בדיוק לכולם."}
           </p>
         )}
 
-        <button type="button" className={[base.btnPrimary, styles.build].join(" ")} disabled={seats < 1}
+        <button type="button" className={[base.btnPrimary, styles.build].join(" ")} disabled={seats < 1 || tooMany}
           onClick={() => { add(kind, n); showToast(`האולם מוכן — ${n} שולחנות ✓`); }}>
           בנו לי את האולם ←
         </button>
@@ -118,6 +168,10 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const open = tables.find(t => t.id === openId);
   // 187d — the hall's fixtures (dance floor, stage, an unnamed circle) open too.
   const openFixture = (ev.floorPlan?.elements || []).find(el => el.id === openFixtureId);
+  // A waiting table put on the map (192 T-06) — the same write the sketch's
+  // "click to place" makes.
+  const placeTable = (id, x, y) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}),
+    tablePositions: { ...(e.floorPlan?.tablePositions || {}), [id]: { x, y } } } }));
   const patchFixtures = (fn) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}), elements: fn(e.floorPlan?.elements || []) } }));
   // 158: once the venue's map gave the hall its proportions and at least one
   // table its place, the hall is drawn as that map — not as a grid.
@@ -147,7 +201,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           <HallDetect ev={ev} patchEvent={patchEvent} showToast={showToast} />
         </div>
         {tables.length === 0 && <p className={styles.emptyHall}>האולם ריק — הוסיפו שולחנות מהמגש למטה.</p>}
-        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} onOpenFixture={setOpenFixtureId} /> : (
+        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} onOpenFixture={setOpenFixtureId} onPlace={placeTable} canExpand /> : (
         <div className={styles.floor}>
           {tables.map((t, i) => (
             <button key={t.id} type="button" className={styles.table}
@@ -178,18 +232,17 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           ))}
           {other ? (
             <div className={[styles.trayKind, styles.otherKind].join(" ")}>
-              <select className={base.select} aria-label="צורה" value={other.shape} onChange={e => setOther(o => ({ ...o, shape: e.target.value }))}>
+              {/* Focus goes into the form that replaced the button pressed
+                  (192 AV-05) — it fell to <body>. */}
+              <select className={base.select} aria-label="צורה" value={other.shape} autoFocus onChange={e => setOther(o => ({ ...o, shape: e.target.value }))}>
                 {TABLE_SHAPES.map(sh => <option key={sh.value} value={sh.value}>{sh.label}</option>)}
               </select>
-              <div className={styles.stepper}>
-                <button type="button" aria-label="פחות מקומות" onClick={() => setOther(o => ({ ...o, capacity: Math.max(1, o.capacity - 1) }))}>−</button>
-                <span>{other.capacity}</span>
-                <button type="button" aria-label="יותר מקומות" onClick={() => setOther(o => ({ ...o, capacity: Math.min(100, o.capacity + 1) }))}>+</button>
-              </div>
-              <button type="button" className={base.btnSm} onClick={() => { add({ ...other, type: other.shape === "rect" ? "knight" : "regular" }); setOther(null); }}>הוסיפו</button>
+              <SeatStepper size="sm" value={other.capacity} label="מקומות בשולחן החדש"
+                onChange={n => setOther(o => ({ ...o, capacity: n }))} />
+              <button type="button" className={[base.btnSm, styles.otherAdd].join(" ")} onClick={() => { add({ ...other, type: other.shape === "rect" ? "knight" : "regular" }); setOther(null); refocusOther.current = true; }}>הוסיפו</button>
             </div>
           ) : (
-            <button type="button" className={[styles.trayKind, styles.addOther].join(" ")} onClick={() => setOther({ shape: "round", capacity: 10 })}>
+            <button type="button" ref={otherBtnRef} className={[styles.trayKind, styles.addOther].join(" ")} onClick={() => setOther({ shape: "round", capacity: 10 })}>
               <Icon name="plus" size={18} /><b>שולחן אחר</b><small>צורה וגודל משלכם</small>
             </button>
           )}

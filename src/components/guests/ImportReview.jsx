@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Icon from "../ui/Icon.jsx";
 import {
-  editImportRow, removeImportRow, importSummary, readyImportRows, IMPORT_WARNINGS,
+  editImportRow, removeImportRow, importSummary, readyImportRows, IMPORT_WARNINGS, isFlagged,
 } from "../../utils/importReview.js";
 import base from "../../styles/screenBase.module.css";
 import styles from "./ImportReview.module.css";
@@ -23,10 +23,20 @@ import styles from "./ImportReview.module.css";
  * request that would have killed the feature outright.
  *
  * A card per row rather than a table: this is read on a phone, and four columns
- * at 390px is four unreadable columns.
+ * at 390px is four unreadable columns. Compact since 192 (G-03): the phone and
+ * the seats share a line, the companions' box appears only for a row with
+ * companions, and the list scrolls with the PAGE — it was a 398px box inside
+ * the page on an iPhone, one card at a time — while the confirm bar stays at
+ * the bottom of the screen.
+ *
+ * `onConfirm(skipDuplicates)` — whether to leave out the rows already on the
+ * list (G-04), which is the default whenever there are any.
  */
 export default function ImportReview({ rows, existingGuests, onChange, onConfirm, onCancel, disabled, sideLabel, note }) {
-  const summary = useMemo(() => importSummary(readyImportRows(rows)), [rows]);
+  const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const all = useMemo(() => importSummary(readyImportRows(rows)), [rows]);
+  const summary = useMemo(() => importSummary(readyImportRows(rows, { skipDuplicates })), [rows, skipDuplicates]);
 
   const edit   = (id, patch) => onChange(editImportRow(rows, id, patch, existingGuests));
   // existingGuests here too: removing the first of two identical rows has to
@@ -44,18 +54,38 @@ export default function ImportReview({ rows, existingGuests, onChange, onConfirm
         <h2 className={styles.title}>ככה הבנתי את הרשימה</h2>
         <p className={styles.sub}>
           עברו ותקנו מה שצריך — שום דבר לא נכנס לרשימת האורחים עד שתאשרו.
-          {summary.flagged > 0 && (
-            <> {" "}<strong className={styles.flagged}>{summary.flagged} שורות מסומנות</strong> — כדאי להסתכל עליהן.</>
+          {all.flagged > 0 && (
+            <> {" "}<strong className={styles.flagged}>{all.flagged === 1 ? "שורה אחת מסומנת" : `${all.flagged} שורות מסומנות`}</strong> — כדאי להסתכל עליהן.</>
           )}
         </p>
+        {all.missingNames > 0 && (
+          <p className={styles.sub}>
+            {all.missingNames === 1 ? "לשורה אחת" : `ל-${all.missingNames} שורות`} חסרים שמות של מי שמצטרף — אפשר להשלים אחר כך, בעריכת האורח.
+          </p>
+        )}
         {note && <p className={styles.aiNote}>{note}</p>}
+        {all.duplicates > 0 && (
+          <label className={styles.toggle}>
+            <input type="checkbox" checked={skipDuplicates} onChange={e => setSkipDuplicates(e.target.checked)} />
+            <span>לא להוסיף את מי שכבר ברשימה ({all.duplicates})</span>
+          </label>
+        )}
+        {all.flagged > 0 && all.flagged < rows.length && (
+          <label className={styles.toggle}>
+            <input type="checkbox" checked={onlyFlagged} onChange={e => setOnlyFlagged(e.target.checked)} />
+            <span>להציג רק את השורות המסומנות ({all.flagged})</span>
+          </label>
+        )}
       </div>
 
       <ul className={styles.rows}>
         {rows.map((r, i) => {
+          if (onlyFlagged && !isFlagged(r)) return null;
           const loud = (r.warnings || []).filter(w => IMPORT_WARNINGS[w]?.tone === "warn");
+          const quiet = (r.warnings || []).filter(w => IMPORT_WARNINGS[w]?.tone === "names");
+          const skipped = skipDuplicates && (r.warnings || []).includes("duplicate");
           return (
-            <li key={r.id} className={[styles.row, loud.length ? styles.rowWarn : ""].filter(Boolean).join(" ")}>
+            <li key={r.id} className={[styles.row, loud.length ? styles.rowWarn : "", skipped ? styles.rowSkipped : ""].filter(Boolean).join(" ")}>
               <div className={styles.rowTop}>
                 <span className={styles.num} aria-hidden="true">{i + 1}</span>
                 <input
@@ -76,17 +106,23 @@ export default function ImportReview({ rows, existingGuests, onChange, onConfirm
               </div>
 
               <div className={styles.rowFields}>
-                <label className={styles.field}>
+                <label className={[styles.field, styles.fieldPhone].join(" ")}>
                   <span className={styles.fieldLabel}>טלפון</span>
+                  {/* Shown AS TYPED while typing, read on leaving the box
+                      (192, G-07); written left to right like every phone. */}
                   <input
                     className={[base.input, styles.smallInput].join(" ")}
-                    value={r.phone}
+                    value={r.phoneDraft ?? r.phone}
+                    type="tel"
                     inputMode="tel"
+                    dir="ltr"
+                    autoComplete="off"
                     placeholder="—"
-                    onChange={e => edit(r.id, { phone: e.target.value })}
+                    onChange={e => edit(r.id, { phone: e.target.value, typing: true })}
+                    onBlur={() => { if (r.phoneDraft !== undefined) edit(r.id, { phone: r.phoneDraft }); }}
                   />
                 </label>
-                <label className={styles.field}>
+                <label className={[styles.field, styles.fieldSeats].join(" ")}>
                   <span className={styles.fieldLabel}>מקומות</span>
                   <input
                     className={[base.input, styles.seatsInput].join(" ")}
@@ -96,19 +132,22 @@ export default function ImportReview({ rows, existingGuests, onChange, onConfirm
                     onBlur={() => edit(r.id, { count: r.count })}
                   />
                 </label>
-                <label className={[styles.field, styles.fieldWide].join(" ")}>
-                  <span className={styles.fieldLabel}>
-                    שמות המצטרפים
-                    {r.count > 1 && <span className={styles.fieldHint}> · {r.count - 1} מקומות</span>}
-                  </span>
-                  <input
-                    className={[base.input, styles.smallInput].join(" ")}
-                    value={r.companionsText ?? (r.companions || []).join(", ")}
-                    placeholder={r.count > 1 ? "מופרדים בפסיק" : "אין"}
-                    disabled={r.count < 2}
-                    onChange={e => edit(r.id, { companionsText: e.target.value })}
-                  />
-                </label>
+                {/* Only for a row that has companions — a disabled "אין" box
+                    on every single was a line of nothing on a phone. */}
+                {r.count > 1 && (
+                  <label className={[styles.field, styles.fieldWide].join(" ")}>
+                    <span className={styles.fieldLabel}>
+                      שמות המצטרפים
+                      <span className={styles.fieldHint}> · {r.count - 1 === 1 ? "מקום אחד" : `${r.count - 1} מקומות`}</span>
+                    </span>
+                    <input
+                      className={[base.input, styles.smallInput].join(" ")}
+                      value={r.companionsText ?? (r.companions || []).join(", ")}
+                      placeholder="מופרדים בפסיק"
+                      onChange={e => edit(r.id, { companionsText: e.target.value })}
+                    />
+                  </label>
+                )}
               </div>
 
               {/* From a spreadsheet (153): the side, group and notes the file
@@ -119,13 +158,15 @@ export default function ImportReview({ rows, existingGuests, onChange, onConfirm
                 </p>
               )}
 
-              {loud.length > 0 && (
+              {(loud.length > 0 || quiet.length > 0 || skipped) && (
                 <div className={styles.flags}>
                   {loud.map(w => (
                     <span key={w} className={styles.flag}>
                       <Icon name="alert" size={12} /> {IMPORT_WARNINGS[w].label}
                     </span>
                   ))}
+                  {quiet.map(w => <span key={w} className={styles.flagQuiet}>{IMPORT_WARNINGS[w].label}</span>)}
+                  {skipped && <span className={styles.flagQuiet}>לא יתווסף</span>}
                 </div>
               )}
             </li>
@@ -133,14 +174,15 @@ export default function ImportReview({ rows, existingGuests, onChange, onConfirm
         })}
       </ul>
 
-      <div className={base.formActions}>
+      <div className={[base.formActions, styles.actions].join(" ")}>
         <button
           className={[base.btnPrimary, base.btnWrap].join(" ")}
-          onClick={onConfirm}
+          onClick={() => onConfirm(all.duplicates > 0 && skipDuplicates)}
           disabled={disabled || summary.rows === 0}
         >
           {/* "+ הוסיפו 1 אורחים" — one guest is singular (stage D list). */}
-          {summary.rows === 1 ? "+ הוסיפו אורח אחד" : `+ הוסיפו ${summary.rows} אורחים`}
+          {summary.rows === 0 && all.rows > 0 ? "כולם כבר ברשימה"
+            : summary.rows === 1 ? "+ הוסיפו אורח אחד" : `+ הוסיפו ${summary.rows} אורחים`}
           {summary.seats > summary.rows ? ` · ${summary.seats} מקומות` : ""}
           {summary.withPhone > 0 ? ` · ${summary.withPhone} עם טלפון` : ""}
         </button>

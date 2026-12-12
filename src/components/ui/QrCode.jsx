@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import QRCode from "qrcode";
 import Icon from "./Icon.jsx";
 import styles from "./QrCode.module.css";
+import { pngName } from "../../utils/qrFileName.js";
 
 // Inline QR for a shareable link. Click the button to reveal a scannable /
 // printable code with a download link. Used next to the event share links so a
@@ -56,7 +57,7 @@ export default function QrCode({ url, label, filename, gate }) {
           {label && <span className={styles.label}>{label}</span>}
           <div className={styles.actions}>
             {dataUrl && !failed && (
-              <a className={styles.dl} href={dataUrl} download={(filename || label || "qr") + ".png"}>
+              <a className={styles.dl} href={dataUrl} download={pngName(filename || label)}>
                 הורדה
               </a>
             )}

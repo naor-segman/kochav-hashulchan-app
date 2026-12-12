@@ -51,6 +51,19 @@
   --container-max:     1200px;
   --container-padding: var(--space-4);
 
+  /* The app shell's sticky bars (Shell.module.css). Tokens, not literals,
+     because the page's scroll padding has to know them too: focus and
+     scrollIntoView stop clear of the bars only if they know how tall the
+     bars are (audit 192 AV-06). */
+  --shell-topbar-h:       62px;
+  --shell-topbar-h-phone: 52px;
+  --shell-topbar-h-land:  48px;   /* a phone on its side: 44px controls + 2px each way */
+  --shell-areabar-h:      46px;
+  --shell-scroll-gap:     8px;
+  /* Room kept clear above a sticky save bar at the foot of a phone form: the
+     bar (~65px) plus the error line under a field (EventSetupScreen). */
+  --sticky-savebar-room:  104px;
+
   /* Radius — subset actually used in components */
   --radius-sm:   0.25rem;  /* ConstraintsScreen autocomplete */
   --radius-full: 9999px;   /* Shell nav badges */
@@ -387,4 +400,15 @@
   --scrim-50:  rgba(0, 0, 0, .5);
   --scrim-55:  rgba(0, 0, 0, .55);
   --scrim-60:  rgba(0, 0, 0, .60);
+}
+
+/* ── Room under the Shell's sticky bars ──────────────────────────────────
+   For scroll-margin-top on a part the screen scrolls to (an edit form opened
+   from a row far down). On a desktop two bars stick — the top bar (0–62) and
+   the area bar (62–107); on a phone only the top bar does (Shell.module.css).
+   88px for both left the form's heading under the area bar on 1440x900
+   (192 DP-06, verifier). */
+:root { --sticky-clear: 120px; }
+@media (max-width: 767px) {
+  :root { --sticky-clear: 76px; }
 }

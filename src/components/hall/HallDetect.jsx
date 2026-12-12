@@ -5,6 +5,8 @@ import TableSheet from "./TableSheet.jsx";
 import FixtureSheet from "./FixtureSheet.jsx";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase.js";
 import { usePlan } from "../../hooks/usePlan.js";
+import { useAuth } from "../../hooks/useAuth.js";
+import MapNeedsAccount from "./MapNeedsAccount.jsx";
 import { canUseAI } from "../../utils/featureGates.js";
 import { aspectOf } from "../../utils/eventHelpers.js";
 import { compressSketch } from "../../utils/sketchImage.js";
@@ -27,6 +29,8 @@ import styles from "./HallDetect.module.css";
  */
 export default function HallDetect({ ev, patchEvent, showToast, prominent = false }) {
   const { plan } = usePlan(ev);
+  const { user } = useAuth();
+  const [needsAccount, setNeedsAccount] = useState(false);
   const fileRef = useRef(null);
   const dlgRef = useRef(null);
   const [phase, setPhase] = useState("idle");      // idle | reading | review
@@ -94,6 +98,10 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
 
   const close = () => { setPhase("idle"); setDet(null); setOpenId(null); setOpenFixtureId(null); };
 
+  // Signed out, the map can never be read (192 T-03): say so before the file
+  // picker, and keep the photo out of the event — nothing was asked for.
+  const pickMap = () => { if (!user) { setNeedsAccount(true); return; } fileRef.current?.click(); };
+
   const confirmHall = () => {
     const n = det.tables.length;
     patchEvent(x => applyDetection(x, det, { replace: hadTables ? replace : true }));
@@ -132,12 +140,12 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
     <>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} data-testid="hall-map-file" />
       {prominent ? (
-        <button type="button" className={styles.bigBtn} onClick={() => fileRef.current?.click()}>
+        <button type="button" className={styles.bigBtn} onClick={pickMap} data-tour="tables.map">
           <Icon name="building" size={20} />
           <span><b>יש לכם מפה מהאולם?</b><small>העלו אותה, ונבנה את האולם בדיוק כמוה — שולחנות, מספרים, רחבה ובמה</small></span>
         </button>
       ) : (
-        <button type="button" className={styles.smallBtn} onClick={() => fileRef.current?.click()}>
+        <button type="button" className={styles.smallBtn} onClick={pickMap} data-tour="tables.map">
           <Icon name="building" size={15} />
           {(ev.floorPlan?.aspect && hadTables) ? "מפה חדשה מהאולם" : "העלו את מפת האולם"}
         </button>
@@ -202,6 +210,7 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
         )}
       </dialog>
 
+      {needsAccount && <MapNeedsAccount onClose={() => setNeedsAccount(false)} />}
       {open && (
         <TableSheet key={open.id} table={open} index={draft.tables.indexOf(open)} ev={draft} seated={0}
           patchEvent={patchDraft} onDelete={removeDraft} onClose={() => setOpenId(null)} />
