@@ -10,6 +10,7 @@ import styles from "./EventSiteScreen.module.css";
 import Icon from "../components/ui/Icon.jsx";
 import { COMPANY } from "../data/company.js";
 import { siteLocation } from "../utils/siteLocation.js";
+import { scheduleShown, shuttlesShown, externalUrl } from "../utils/siteContent.js";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
 import { ALBUM_ENABLED } from "../data/features.js";
 
@@ -152,6 +153,9 @@ export default function EventSiteScreen({ localEvent }) {
   const faqAnswered = (Array.isArray(site?.faq) ? site.faq : [])
     .map((f, i) => ({ id: f?.id ?? `faq-${i}`, q: faqText(f?.q), a: faqText(f?.a) }))
     .filter(f => f.q && f.a);
+  // An empty step or shuttle is not shown (192 SI-10): it drew a lone "•".
+  const schedule = scheduleShown(site?.schedule);
+  const shuttles = shuttlesShown(site?.shuttles);
   useEffect(() => {
     if (!ev?.giftToken || !site?.sections?.blessings) return;
     let cancelled = false;
@@ -217,9 +221,9 @@ export default function EventSiteScreen({ localEvent }) {
     ? `/album/${ev.albumToken}` : null;
 
   const navItems = !visible ? [] : [
-    site?.schedule?.length && sec.schedule && { label: "לוז", key: "schedule" },
+    schedule.length && sec.schedule && { label: "לוז", key: "schedule" },
     siteLocation(site, ev) && sec.location && { label: "מיקום", key: "location" },
-    site?.shuttles?.length && sec.shuttles && { label: "הסעות", key: "shuttles" },
+    shuttles.length && sec.shuttles && { label: "הסעות", key: "shuttles" },
     sec.blessings && { label: "ברכות", key: "blessings" },
     faqAnswered.length > 0 && sec.faq && { label: "שאלות", key: "faq" },
   ].filter(Boolean);
@@ -315,11 +319,11 @@ export default function EventSiteScreen({ localEvent }) {
       )}
 
       {/* ── Schedule ── */}
-      {visible && sec.schedule && site?.schedule?.length > 0 && (
+      {visible && sec.schedule && schedule.length > 0 && (
         <section ref={scheduleRef} className={styles.section}>
           <h2 className={styles.secTitle}>לוז האירוע</h2>
           <ol className={styles.timeline}>
-            {site.schedule.map(item => (
+            {schedule.map(item => (
               <li key={item.id} className={styles.tlItem}>
                 <span className={styles.tlTime}>{item.time}</span>
                 <span className={styles.tlDot} aria-hidden="true" />
@@ -346,7 +350,7 @@ export default function EventSiteScreen({ localEvent }) {
             {site.parkingNote && <p className={styles.locNote}><Icon name="car" size={15} /> {site.parkingNote}</p>}
             <a
               className={styles.locBtn}
-              href={site.wazeUrl || `https://waze.com/ul?q=${encodeURIComponent(siteLocation(site, ev))}`}
+              href={externalUrl(site.wazeUrl) || `https://waze.com/ul?q=${encodeURIComponent(siteLocation(site, ev))}`}
               target="_blank" rel="noopener noreferrer"
             >ניווט ב-Waze ←</a>
             {/* .ics rather than a Google/Outlook link: opens in whatever
@@ -382,11 +386,11 @@ export default function EventSiteScreen({ localEvent }) {
       )}
 
       {/* ── Shuttles ── */}
-      {visible && sec.shuttles && site?.shuttles?.length > 0 && (
+      {visible && sec.shuttles && shuttles.length > 0 && (
         <section ref={shuttlesRef} className={styles.section}>
           <h2 className={styles.secTitle}>הסעות</h2>
           <div className={styles.locCard}>
-            {site.shuttles.map(s => (
+            {shuttles.map(s => (
               <div key={s.id} className={styles.shuttleRow}>
                 <span className={styles.shuttleTime}>{s.time}</span>
                 <span className={styles.shuttleDir}>{s.direction}</span>
