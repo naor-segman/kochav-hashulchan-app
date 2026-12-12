@@ -304,10 +304,10 @@ export default function AnnouncementScreen({ kind, localEvent }) {
  * phone's own viewer (full screen on iPhone, the PDF app on Android).
  * And only on a wide screen: the host's live preview is a phone-sized frame
  * on a desktop, and it has to show what a phone shows. */
-const PDF_INLINE_QUERY = "(pointer: fine) and (min-width: 700px)";
+const INLINE_PDF_QUERY = "(pointer: fine) and (min-width: 700px)";
 function canEmbedPdf() {
   if (typeof navigator === "undefined" || navigator.pdfViewerEnabled !== true) return false;
-  try { return window.matchMedia(PDF_INLINE_QUERY).matches; } catch { return false; }
+  try { return window.matchMedia(INLINE_PDF_QUERY).matches; } catch { return false; }
 }
 
 /** The host's own invitation, and nothing else (151). */
