@@ -44,11 +44,29 @@ export function tileSvg(logo, colours, { fit, rounded = false, size } = {}) {
     + body + '</svg>';
 }
 
+/* The favicon tile — the heavier words on a rounded white square — at a given
+   pixel size (or none, for favicon.svg itself). */
+export function faviconSvg(colours, size) {
+  return tileSvg(wordLogo(FAVICON_WEIGHT), colours, { fit: { width: 0.94 }, rounded: true, size });
+}
+
+/* The raster copies of favicon.svg (12.12). Google's search result shows the
+   page's declared icon and wants a square of a multiple of 48 px; many
+   crawlers and older browsers ask for /favicon.ico whatever the page says,
+   and with no such file Netlify's `/*` fallback answered it with index.html
+   (200, text/html). Same drawing as favicon.svg, corners transparent. */
+export const FAVICON_PNG_SIZES = [48, 96];
+export const ICO_SIZES = [16, 32, 48];
+
 /* Every file qa/brandAssets.mjs writes, with what goes in it. */
 export function iconSpecs(colours) {
   const logo = wordLogo();
   return {
-    svg: { file: 'favicon.svg', svg: tileSvg(wordLogo(FAVICON_WEIGHT), colours, { fit: { width: 0.94 }, rounded: true }) },
+    svg: { file: 'favicon.svg', svg: faviconSvg(colours) },
+    favicon: {
+      png: FAVICON_PNG_SIZES.map(size => ({ file: `favicon-${size}x${size}.png`, size, svg: faviconSvg(colours, size) })),
+      ico: { file: 'favicon.ico', sizes: ICO_SIZES, svg: size => faviconSvg(colours, size) },
+    },
     png: [
       // iOS rounds the corners itself; the words sit in the middle band, away
       // from them.
@@ -58,4 +76,49 @@ export function iconSpecs(colours) {
       { file: 'pwa-maskable-512.png', size: 512, svg: tileSvg(logo, colours, { fit: { circle: SAFE_ZONE * 0.96 }, size: 512 }) },
     ],
   };
+}
+
+/* An .ico holding PNG images (the format every browser and crawler since
+   Windows Vista reads): a 6-byte header, a 16-byte directory entry per image,
+   then the PNG bytes. `images` is [{ size, png }] with png a Buffer/Uint8Array. */
+export function packIco(images) {
+  const head = 6 + 16 * images.length;
+  const total = head + images.reduce((n, i) => n + i.png.length, 0);
+  const out = new Uint8Array(total);
+  const v = new DataView(out.buffer);
+  v.setUint16(0, 0, true); v.setUint16(2, 1, true); v.setUint16(4, images.length, true);
+  let off = head;
+  images.forEach(({ size, png }, k) => {
+    const e = 6 + 16 * k;
+    v.setUint8(e, size >= 256 ? 0 : size); v.setUint8(e + 1, size >= 256 ? 0 : size);
+    v.setUint8(e + 2, 0); v.setUint8(e + 3, 0);
+    v.setUint16(e + 4, 1, true); v.setUint16(e + 6, 32, true);
+    v.setUint32(e + 8, png.length, true); v.setUint32(e + 12, off, true);
+    out.set(png, off); off += png.length;
+  });
+  return out;
+}
+
+/* The directory of an .ico, read back: [{ w, h, png }] — `png` is the image's
+   own bytes. Throws on anything that is not an icon file (an HTML page served
+   in its place, say). */
+export function readIco(buf) {
+  const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (b.length < 6 || v.getUint16(0, true) !== 0 || v.getUint16(2, true) !== 1) throw new Error('not an .ico file');
+  const n = v.getUint16(4, true);
+  return Array.from({ length: n }, (_, k) => {
+    const e = 6 + 16 * k;
+    const len = v.getUint32(e + 8, true), off = v.getUint32(e + 12, true);
+    return { w: v.getUint8(e) || 256, h: v.getUint8(e + 1) || 256, png: b.subarray(off, off + len) };
+  });
+}
+
+/* Width and height out of a PNG's IHDR. */
+export function pngSize(buf) {
+  const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (!sig.every((x, i) => b[i] === x)) throw new Error('not a PNG');
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  return { w: v.getUint32(16), h: v.getUint32(20) };
 }

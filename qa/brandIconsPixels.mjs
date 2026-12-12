@@ -6,7 +6,10 @@
 //     chairs, the only place those tokens were ever used in a picture);
 //   - the ink of "unica" and the accent of "plan" are both there;
 //   - the maskable icon has nothing but ground outside the 80% safe circle;
-//   - favicon.svg rasterised at 16, 32 and 48 px still shows both colours.
+//   - favicon.svg rasterised at 16, 32 and 48 px still shows both colours;
+//   - favicon-48x48.png / favicon-96x96.png and every image inside
+//     favicon.ico (16 / 32 / 48) — the declared size, no chair colour, both
+//     words there (12.12: Google's result icon and /favicon.ico).
 // It also writes the favicon at those sizes, enlarged, to <out>/favicon-sizes.png
 // so a person can look at it.
 //   node qa/brandIconsPixels.mjs [dir-with-the-files] [out-dir]
@@ -14,6 +17,7 @@ import { createRequire } from 'module';
 import { readFileSync, existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { readIco, pngSize, FAVICON_PNG_SIZES, ICO_SIZES } from './lib/brandIcons.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const DIR = process.argv[2] || join(ROOT, 'public');
@@ -38,11 +42,15 @@ try {
   const p = await b.newPage();
   await p.setContent('<body></body>');
   // Counts per colour, within a distance of 40 in RGB; outside-the-circle ink.
-  const measure = (url, size, safe, COL) => p.evaluate(async ({ url, size, safe, COL }) => {
+  // `white`: composite on white first — the favicon copies have transparent
+  // corners, which read back as (0,0,0,0) and would count as ink.
+  const measure = (url, size, safe, COL, white = false) => p.evaluate(async ({ url, size, safe, COL, white }) => {
     const img = new Image(); img.src = url; await img.decode();
     const w = size ? size : img.naturalWidth, h = size ? size : img.naturalHeight;
     const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+    const g = c.getContext('2d');
+    if (white) { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); }
+    g.drawImage(img, 0, 0, w, h);
     const d = g.getImageData(0, 0, w, h).data;
     const near = (i, k) => Math.hypot(d[i] - k[0], d[i + 1] - k[1], d[i + 2] - k[2]) < 40;
     // At 16 px no pixel is pure ink: a 1-px stroke always straddles two. So
@@ -56,7 +64,7 @@ try {
       if (safe && !near(i, COL.paper) && Math.hypot(x + 0.5 - w / 2, y + 0.5 - h / 2) > (safe * w) / 2) n.outside++;
     }
     return { w: img.naturalWidth, h: img.naturalHeight, n, area: w * h };
-  }, { url, size, safe, COL });
+  }, { url, size, safe, COL, white });
 
   for (const [file, W, H, opt = {}] of FILES) {
     const path = join(DIR, file);
@@ -81,6 +89,32 @@ try {
     if (r.n.teal + r.n.yellow + r.n.orange) fail(`favicon.svg @${s}: chair colours`);
     if (r.n.dark < s || r.n.pink < s) fail(`favicon.svg @${s}: lost "unica" or "plan" (dark ${r.n.dark}, pink ${r.n.pink})`);
   }
+  /* The raster favicons: the two PNGs, and each image inside favicon.ico. */
+  const rasters = [];
+  for (const s of FAVICON_PNG_SIZES) {
+    const file = `favicon-${s}x${s}.png`, path = join(DIR, file);
+    if (!existsSync(path)) { fail(`${file}: missing`); continue; }
+    rasters.push({ label: file, s, buf: readFileSync(path) });
+  }
+  const icoPath = join(DIR, 'favicon.ico');
+  if (!existsSync(icoPath)) fail('favicon.ico: missing');
+  else {
+    let entries = [];
+    try { entries = readIco(readFileSync(icoPath)); } catch (e) { fail(`favicon.ico: ${e.message}`); }
+    const got = entries.map(e => e.w).join('/');
+    if (got !== ICO_SIZES.join('/')) fail(`favicon.ico holds ${got || 'nothing'}, expected ${ICO_SIZES.join('/')}`);
+    for (const e of entries) rasters.push({ label: `favicon.ico ${e.w}px`, s: e.w, buf: Buffer.from(e.png), dir: e });
+  }
+  for (const { label, s, buf, dir } of rasters) {
+    let size;
+    try { size = pngSize(buf); } catch { fail(`${label}: not a PNG`); continue; }
+    if (size.w !== s || size.h !== s || (dir && (dir.w !== s || dir.h !== s))) fail(`${label}: ${size.w}×${size.h}, expected ${s}×${s}`);
+    const r = await measure('data:image/png;base64,' + buf.toString('base64'), 0, 0, COL, true);
+    console.log(`${label}: ${r.w}×${r.h}`, JSON.stringify(r.n));
+    if (r.n.teal + r.n.yellow + r.n.orange) fail(`${label}: ${r.n.teal + r.n.yellow + r.n.orange} pixels in the chair colours`);
+    if (r.n.dark < s || r.n.pink < s) fail(`${label}: lost "unica" or "plan" (dark ${r.n.dark}, pink ${r.n.pink})`);
+  }
+
   await p.setViewportSize({ width: 560, height: 200 });
   await p.setContent(`<body style="margin:12px;background:#dcdcdc;display:flex;gap:16px;align-items:flex-start">
     ${[16, 32, 48].map(s => `<div><canvas data-s="${s}"></canvas><div style="font:12px sans-serif">${s}px</div></div>`).join('')}</body>`);
@@ -95,6 +129,13 @@ try {
   }, favUrl);
   await p.screenshot({ path: join(OUT, 'favicon-sizes.png') });
   console.log('favicon at 16/32/48 (enlarged): ' + join(OUT, 'favicon-sizes.png'));
+  // And the files themselves, enlarged without smoothing, on grey.
+  await p.setViewportSize({ width: 900, height: 260 });
+  await p.setContent(`<body style="margin:12px;background:#dcdcdc;display:flex;gap:16px;align-items:flex-start;font:12px sans-serif">
+    ${rasters.map(r => `<div><img style="width:${r.s * Math.round(144 / r.s)}px;image-rendering:pixelated" src="data:image/png;base64,${r.buf.toString('base64')}"><div>${r.label}</div></div>`).join('')}</body>`);
+  await p.waitForTimeout(200);
+  await p.screenshot({ path: join(OUT, 'favicon-files.png') });
+  console.log('favicon files (enlarged): ' + join(OUT, 'favicon-files.png'));
 } finally {
   await b.close();
 }
