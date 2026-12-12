@@ -14,7 +14,7 @@ import base from "../styles/screenBase.module.css";
 import styles from "./EventSetupScreen.module.css";
 import { setUnsavedWork } from "../utils/unsavedWork.js";
 import { changedFields } from "../utils/formChanges.js";
-import { hebrewCalendarDate, startsAfterSunset } from "../utils/hebrewDate.js";
+import { hebrewCalendarDate, hebrewDateTime, startsAfterSunset } from "../utils/hebrewDate.js";
 
 /* The form as the event holds it now. */
 function formFromEvent(ev) {
@@ -56,6 +56,14 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
     setForm(fresh);
   }
   const [saved, setSaved] = useState(false);
+  // The time the guest pages date the event by (hebrewDateTime): the reception
+  // time, else — on a PUBLISHED site — the first time in its schedule. This
+  // line read the reception time alone, so with it empty and the site's
+  // schedule at 19:30 it printed the daytime date while every guest page
+  // printed the evening's (192 r3, after SI-01). The form's own time wins, as
+  // it will once saved.
+  const heTime = hebrewDateTime({ receptionTime: form.receptionTime, site: ev?.eventSite });
+  const heFromSchedule = !!heTime && !String(form.receptionTime || "").trim();
   const [errors, setErrors] = useState({});
   const nameRef = useRef(null);
 
@@ -212,10 +220,11 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
                 onChange={e => set("receptionTime", e.target.value)} />
             </Field>
             <p id="setup-hebrew-date" className={styles.hebrewDate} aria-live="polite">
-              {form.date && hebrewCalendarDate(form.date, form.receptionTime) && (
+              {form.date && hebrewCalendarDate(form.date, heTime) && (
                 <>
-                  התאריך העברי: <strong>{hebrewCalendarDate(form.date, form.receptionTime)}</strong>
-                  {startsAfterSunset(form.date, form.receptionTime) && <span className={styles.nowrap}> (אחרי השקיעה)</span>}
+                  התאריך העברי: <strong>{hebrewCalendarDate(form.date, heTime)}</strong>
+                  {startsAfterSunset(form.date, heTime) && <span className={styles.nowrap}> (אחרי השקיעה)</span>}
+                  {heFromSchedule && <span className={styles.nowrap}> · לפי {heTime} בלו״ז של אתר האירוע</span>}
                 </>
               )}
             </p>
