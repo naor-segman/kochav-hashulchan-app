@@ -38,7 +38,7 @@ const { chromium } = require("playwright");
    MAIN checkout's dist and wrote the images into the main checkout's public/,
    so the branch that changed the product got none of the new pictures. */
 const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
-const PORT = 5197;
+const PORT = Number(process.env.SHOTS_PORT) || 5197;
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT  = `${ROOT}/public/shots-phone`;
 /* The origin the screenshots must show — read from company.js, not typed, so it
@@ -262,7 +262,10 @@ const H = 844;
    STALE list still runs, so an old name anywhere in the frame still fails. */
 const FRAMES = [
   { name: "seating", path: "/events/e1/seating", expect: ["סידור הושבה"], noBrandBar: true },
-  { name: "guests",  path: "/events/e1/guests", anchor: "סינון:", noBrandBar: true },
+  /* "סינון ומיון", not "סינון:" — at phone width the filters fold behind one
+     button (12.12) and the old label is display:none, so the anchor resolved
+     to y=0 and the frame was the empty add-guest form, not the list. */
+  { name: "guests",  path: "/events/e1/guests", anchor: "סינון ומיון", noBrandBar: true },
   { name: "checkin", path: "/events/e1/checkin", typeGuest: true, noBrandBar: true },
 
   /* ── The service pages, on a phone (1.11) ──────────────────────────────────
@@ -274,16 +277,18 @@ const FRAMES = [
    * screen still fails the run. Written to public/shots-phone/page/. */
   ...[
     { name: "seating",     path: "/events/e1/seating", expect: ["סידור הושבה"] },
-    { name: "guests",      path: "/events/e1/guests",      anchor: "סינון:" },
+    { name: "guests",      path: "/events/e1/guests",      anchor: "סינון ומיון" },
     // The LIST heading ("חייבים לשבת יחד — 3"), not the form's type button of
     // the same words — at this width the button came first and the frame was
     // an empty form.
     { name: "constraints", path: "/events/e1/constraints", anchor: "חייבים לשבת יחד —" },
-    { name: "tables",      path: "/events/e1/tables",      anchor: "השולחנות שלי" },
-    { name: "checkin",     path: "/events/e1/checkin",  typeGuest: true },
+    // Opens on the hall view since 12.12 (see qa/marketingShots.mjs).
+    { name: "tables",      path: "/events/e1/tables",      expect: ["140 מקומות ל-96 אורחים"] },
+    { name: "checkin",     path: "/events/e1/checkin",  typeGuest: true, expect: ["שולחן", "הגיע/ה"] },
     { name: "nametags",    path: "/events/e1/nametags", expect: ["כרטיסי שם"] },
-    { name: "site-editor", path: "/events/e1/site", expect: ["האתר מפורסם"] },
-    { name: "tasks",       path: "/events/e1/tasks",   expect: ["לוח משימות", "לסגור אולם ותאריך"] },
+    // The editor, not the account-gated publish card — see qa/marketingShots.mjs.
+    { name: "site-editor", path: "/events/e1/site", anchor: "עיצוב האתר", expect: ["עיצוב האתר", "גופן הכותרות"] },
+    { name: "tasks",       path: "/events/e1/tasks",   expect: ["לוח משימות", "לשלוח הזמנות"] },
     { name: "costs",       path: "/events/e1/costs",   expect: ["תכנון תקציב", "45,000"] },
     { name: "vendors",     path: "/events/e1/vendors", expect: ["ספקים", "אולמי הגן", "נותר לשלם"] },
     { name: "messages",    path: "/events/e1/messages" },
@@ -357,6 +362,8 @@ try {
 
   await page.evaluate(e => localStorage.setItem("kochav_hashulchan_v1",
     JSON.stringify({ events: [e], activeEventId: "e1" })), EVENT);
+  // "לא עכשיו" on the save nudge — see qa/marketingShots.mjs.
+  await page.evaluate(() => sessionStorage.setItem("save_nudge_dismissed", "1"));
 
   /* Run the real auto-assign once, and read the result back out of the page. */
   await page.goto(ORIGIN + "/events/e1/seating", { waitUntil: "domcontentloaded" });
@@ -408,7 +415,11 @@ try {
            text and then take the DEEPEST hit, which is the tightest element
            that still contains the whole string. */
         const hits = [...document.querySelectorAll("*")]
-          .filter(n => n.textContent.trim().startsWith(text));
+          .filter(n => n.textContent.trim().startsWith(text))
+          // Only what is on screen. A display:none match has no box and came
+          // back as y=0, so the frame was quietly the top of the screen — the
+          // phone guests frames were the empty add-guest form (12.12).
+          .filter(n => n.getClientRects().length);
         if (!hits.length) return -1;
         const depth = n => { let d = 0; while ((n = n.parentElement)) d++; return d; };
         const el = hits.reduce((a, b) => (depth(b) > depth(a) ? b : a));
@@ -472,7 +483,8 @@ try {
                        // banner. Any screen whose content comes from Supabase
                        // degrades to it in a build with no .env, and the result
                        // is a marketing image of an empty page.
-                       "סנכרון ענן אינו מוגדר", "האירוע עדיין לא סונכרן"]) {
+                       "סנכרון ענן אינו מוגדר", "האירוע עדיין לא סונכרן",
+                       "שמרו אותו — חשבון חינם"]) {
         if (bodyText.includes(s)) return s;
       }
       return null;

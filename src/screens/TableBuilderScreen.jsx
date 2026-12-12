@@ -5,6 +5,7 @@ import { uid } from "../utils/uid.js";
 import { seatingTotals } from "../utils/eventHelpers.js";
 import Banner from "../components/feedback/Banner.jsx";
 import EmptyState from "../components/ui/EmptyState.jsx";
+import Logo from "../components/brand/Logo.jsx";
 import Field from "../components/ui/Field.jsx";
 import InfoTip from "../components/ui/InfoTip.jsx";
 import FloorPlanEditor from "../components/floorplan/FloorPlanEditor.jsx";
@@ -483,7 +484,9 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
           )}
 
           {ev.tables.length === 0 && (
-            <EmptyState mark="tables" illustration="table" title="האולם עוד ריק"
+            // No drawing of a table with coloured chairs anywhere (owner 12.12: "בהכל
+            // יוניקה פלאן") — the old logo's table; the words stand in.
+            <EmptyState mark="tables" art={<Logo decorative className={styles.emptyLogo} />} title="האולם עוד ריק"
               text='כמה שולחנות יש ומה הקיבולת — בטופס למעלה. למשל 15 עגולים של 10 מקומות: 15 ב"כמות שולחנות" ו-10 ב"מקומות לשולחן".' />
           )}
         </>

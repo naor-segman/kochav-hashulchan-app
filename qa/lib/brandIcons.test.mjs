@@ -3,10 +3,10 @@
 // strings by qa/brandAssets.mjs; their pixels are checked by
 // qa/brandIconsPixels.mjs (chair colours, safe zone, sizes).
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import * as geometry from '../../src/components/brand/logoGeometry.js';
-import { brandColours, iconSpecs, FAVICON_WEIGHT, SAFE_ZONE } from './brandIcons.mjs';
+import { brandColours, iconSpecs, FAVICON_WEIGHT, SAFE_ZONE, FAVICON_PNG_SIZES, ICO_SIZES, packIco, readIco, pngSize } from './brandIcons.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 const tokens = readFileSync(join(ROOT, 'src/styles/tokens.css'), 'utf8');
@@ -72,5 +72,61 @@ describe('icons — the two words, no table (12.12)', () => {
   it('the logo itself is unchanged by the icon options (the app draws the defaults)', () => {
     expect(geometry.wordLogo().viewBox).toBe('-4 -4 456.0 220.8');
     expect(geometry.wordLogo().groups[1].transform).toBe('translate(116.65 128) scale(0.62)');
+  });
+});
+
+/* Google's result icon and /favicon.ico (owner 12.12: "הלוגו לא ירד… מהסימן
+   בגוגל"). Google reads the icon the page DECLARES and wants a square of a
+   multiple of 48 px; crawlers and older clients ask for /favicon.ico whatever
+   the page says, and with no such file netlify.toml's `/*` → /index.html
+   answered it with the HTML page (200, text/html). */
+describe('favicon.ico and the 48 px icon (12.12)', () => {
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const icons = [...html.matchAll(/<link rel="icon"([^>]*)>/g)].map(m => ({
+    href: (m[1].match(/href="([^"]+)"/) || [])[1],
+    sizes: (m[1].match(/sizes="([^"]+)"/) || [])[1],
+    type: (m[1].match(/type="([^"]+)"/) || [])[1],
+  }));
+
+  it('index.html declares /favicon.ico, the SVG and a 48×48 PNG — and every file is in public/', () => {
+    const hrefs = icons.map(i => i.href);
+    expect(hrefs).toContain('/favicon.ico');
+    expect(hrefs).toContain('/favicon.svg');
+    const png48 = icons.find(i => i.type === 'image/png' && i.sizes === '48x48');
+    expect(png48?.href).toBe('/favicon-48x48.png');
+    for (const { href } of icons) expect(existsSync(join(ROOT, 'public', href)), href).toBe(true);
+  });
+
+  it('every PNG icon declared is the size it says, and a multiple of 48', () => {
+    for (const { href, sizes, type } of icons.filter(i => i.type === 'image/png')) {
+      const [w, h] = sizes.split('x').map(Number);
+      expect(w % 48, href).toBe(0);
+      expect(pngSize(readFileSync(join(ROOT, 'public', href))), `${href} (${type})`).toEqual({ w, h });
+    }
+    expect(FAVICON_PNG_SIZES.every(s => existsSync(join(ROOT, `public/favicon-${s}x${s}.png`)))).toBe(true);
+  });
+
+  it('public/favicon.ico is a real icon holding 16, 32 and 48 px PNGs — the sizes it is declared with', () => {
+    const entries = readIco(readFileSync(join(ROOT, 'public/favicon.ico')));
+    expect(entries.map(e => e.w)).toEqual(ICO_SIZES);
+    for (const e of entries) expect(pngSize(e.png), `${e.w}px`).toEqual({ w: e.w, h: e.h });
+    const ico = icons.find(i => i.href === '/favicon.ico');
+    expect(ico.sizes).toBe(ICO_SIZES.map(s => `${s}x${s}`).join(' '));
+  });
+
+  it('the raster favicons are drawn from the same tile as favicon.svg', () => {
+    const body = svg => svg.replace(/^<svg[^>]*>/, '');
+    for (const { file, size, svg } of specs.favicon.png) {
+      expect(svg, file).toContain(`width="${size}" height="${size}"`);
+      expect(body(svg), file).toBe(body(specs.svg.svg));
+    }
+    for (const s of specs.favicon.ico.sizes) expect(body(specs.favicon.ico.svg(s))).toBe(body(specs.svg.svg));
+  });
+
+  it('packIco / readIco round-trip, and readIco refuses an HTML page served in its place', () => {
+    const fake = s => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, s, 0, 0, 0, s, s]);
+    const out = readIco(packIco([{ size: 16, png: fake(16) }, { size: 48, png: fake(48) }]));
+    expect(out.map(e => [e.w, e.h, pngSize(e.png).w, e.png.at(-1)])).toEqual([[16, 16, 16, 16], [48, 48, 48, 48]]);
+    expect(() => readIco(new TextEncoder().encode('<!doctype html><html>'))).toThrow(/not an .ico/);
   });
 });

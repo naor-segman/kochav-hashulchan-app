@@ -3,43 +3,19 @@ import styles from "./Illustration.module.css";
 /* The illustration set (136 stage A; owner, 31.10: palette A, the twelve
  * drawings and the line exactly as proposed on 19.10).
  *
- * Drawn in the logo's own manner: flat colour, a thick round ink outline, and
- * the logo's table as the first drawing. Colours are ROLES painted by the CSS
+ * Drawn in the logo's own manner: flat colour and a thick round ink outline.
+ * The table with coloured chairs (the old logo's table) is gone — owner 12.12:
+ * no such drawing anywhere; the empty hall shows the words. Colours are ROLES painted by the CSS
  * module from tokens — ink, paper, the three logo colours and the accent — so
  * the set moves with the palette. Decorative only: every place that shows one
  * also has a heading that says the same thing, so the SVG is aria-hidden.
  */
-
-const CHAIR_ROLES = ["a", "b", "c", "p", "b", "c"];
 
 const R = {
   ink: styles.ink, thin: styles.thin, paper: styles.paper,
   a: styles.fa, b: styles.fb, c: styles.fc, p: styles.fp, none: styles.none,
 };
 const cx = (...k) => k.map(x => R[x]).join(" ");
-
-function Table() {
-  return (
-    <g transform="translate(48 48) scale(.56)">
-      <g className={R.ink} style={{ strokeWidth: 5 }}>
-        {CHAIR_ROLES.map((role, k) => (
-          <g key={k} transform={`rotate(${k * 60})`}>
-            <rect x="-15" y="-66" width="30" height="24" rx="6" className={R[role]} />
-            <rect x="-17" y="-72" width="34" height="9" rx="4.5" className={R[role]} />
-          </g>
-        ))}
-        <circle r="40" className={R.paper} />
-        <circle r="9" className={R.p} />
-      </g>
-      <g className={cx("ink", "none")} style={{ strokeWidth: 3.5 }}>
-        {[0, 1, 2, 3, 4, 5].map(k => {
-          const a = (k * 60 - 90) * Math.PI / 180;
-          return <circle key={k} cx={+(27 * Math.cos(a)).toFixed(2)} cy={+(27 * Math.sin(a)).toFixed(2)} r="7" />;
-        })}
-      </g>
-    </g>
-  );
-}
 
 const heart = (x, y, s = 1) =>
   `M${x} ${y + 9.5 * s} C ${x - 10 * s} ${y + 1.5 * s}, ${x - 8 * s} ${y - 8.5 * s}, ${x} ${y - 3.5 * s} C ${x + 8 * s} ${y - 8.5 * s}, ${x + 10 * s} ${y + 1.5 * s}, ${x} ${y + 9.5 * s} Z`;
@@ -53,8 +29,6 @@ const Glass = ({ x, fill, tilt }) => (
 );
 
 const DRAWINGS = {
-  table: Table,
-
   chair: () => (
     <g className={R.ink}>
       <path className={R.none} d="M33 58 V86 M63 58 V86 M33 74 H63" />

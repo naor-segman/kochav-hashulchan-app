@@ -40,7 +40,7 @@ const { chromium } = require("playwright");
    MAIN checkout's dist and wrote the images into the main checkout's public/,
    so the branch that changed the product got none of the new pictures. */
 const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
-const PORT = 5197;
+const PORT = Number(process.env.SHOTS_PORT) || 5197;
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT  = `${ROOT}/public/shots-phone`;
 import { readdirSync, renameSync } from "node:fs";
@@ -55,6 +55,9 @@ mkdirSync(OUT, { recursive: true });
  * Built rather than typed, so the numbers on screen (117 seats over 14 tables)
  * are arithmetic and not a claim. */
 
+/* sessionStorage "save_nudge_dismissed" in the init scripts below is the save
+   nudge's own "לא עכשיו" (SaveNudge.jsx, 178) — without it every frame carried
+   a full-width sign-up bar (12.12, see qa/marketingShots.mjs). */
 const FIRST_F = ["דנה","מיכל","נועה","שירה","תמר","יעל","הילה","רותם","אביגיל","ליאור","מאיה","שרון","אורית","גלית","עדי","רונית","נטע","אלה"];
 const FIRST_M = ["יוסי","רון","דניאל","איתי","עומר","אורי","גיא","אסף","נדב","עידו","ניר","אלון","טל","שי","עמית","יונתן","ארז","בר"];
 const LAST    = ["כהן","לוי","מזרחי","פרץ","ביטון","אברהם","פרידמן","שפירא","אזולאי","גבאי","דהן","אשכנזי","הררי","סגל","ברקוביץ","נחמיאס","אוחיון","רוזן"];
@@ -288,7 +291,7 @@ if (FILM) {
   try {
     const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args: ["--no-proxy-server"] });
     const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 });
-    await ctx.addInitScript(e => { try { if (!localStorage.getItem("kochav_hashulchan_v1")) localStorage.setItem("kochav_hashulchan_v1", JSON.stringify({ events: [e], activeEventId: "e1" })); } catch {} }, EVENT);
+    await ctx.addInitScript(e => { try { if (!localStorage.getItem("kochav_hashulchan_v1")) localStorage.setItem("kochav_hashulchan_v1", JSON.stringify({ events: [e], activeEventId: "e1" })); sessionStorage.setItem("save_nudge_dismissed", "1"); } catch {} }, EVENT);
     await ctx.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.origin === ORIGIN) {
@@ -456,7 +459,7 @@ try {
     deviceScaleFactor: 1,
     recordVideo: { dir: OUT + "/_vid", size: DESK ? { width: 1200, height: 760 } : { width: 390, height: 844 } },
   });
-  await ctx.addInitScript(e => { try { if (!localStorage.getItem("kochav_hashulchan_v1")) localStorage.setItem("kochav_hashulchan_v1", JSON.stringify({ events: [e], activeEventId: "e1" })); } catch {} }, EVENT);
+  await ctx.addInitScript(e => { try { if (!localStorage.getItem("kochav_hashulchan_v1")) localStorage.setItem("kochav_hashulchan_v1", JSON.stringify({ events: [e], activeEventId: "e1" })); sessionStorage.setItem("save_nudge_dismissed", "1"); } catch {} }, EVENT);
   await ctx.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === ORIGIN) {
