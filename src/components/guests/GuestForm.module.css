@@ -43,3 +43,9 @@
 /* "מחקו את האורח" — at the far end of the edit form's actions, away from
    "שמרו שינויים". */
 .deleteBtn { margin-inline-start: auto; }
+
+/* The "למי משייכים?" divider gives its room to the fields on a phone (192 r3,
+   M-03); "מי מגיע?" still splits the form in two. */
+@media (max-width: 480px) {
+  .assignDivider { display: none; }
+}

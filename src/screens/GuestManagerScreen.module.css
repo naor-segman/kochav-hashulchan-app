@@ -37,6 +37,27 @@
   margin-bottom: 16px;
 }
 
+/* The heading and "מה ההבדל?" on one line (192 r3, M-03); opened, the
+   explanations take the whole width under them. */
+.waysHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 12px;
+}
+.waysHead > :first-child { margin-bottom: 0; }
+.waysHelp[open] { flex-basis: 100%; }
+
+/* The short title, for a phone (below). The button's name is the long one
+   always (aria-label), and the short one is a part of it — label-in-name. */
+.wayShort { display: none; }
+@media (max-width: 480px) {
+  .waysGrid .wayTitle { display: none; }
+  .waysGrid .wayShort { display: inline; font-size: var(--step--1); font-weight: 700; }
+  .waysGrid .way { min-height: 44px; padding-block: 8px; }
+}
+
 /* Four ways, four across — or two by two (192, G-20 / AV-25): a 3-column grid
    left the fourth alone on a second row, a different height from the rest. */
 .waysGrid {
@@ -89,7 +110,6 @@
 }
 
 .waysHelp {
-  margin-top: 8px;
   font-size: var(--step--1);
   color: var(--text2);
 }

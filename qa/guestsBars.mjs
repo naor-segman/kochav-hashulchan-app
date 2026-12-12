@@ -3,7 +3,7 @@
 // under a finger (elementFromPoint), or a count read out of the DOM.
 //
 //   npx vite build --outDir /tmp/x && node qa/guestsBars.mjs /tmp/x [check,...]
-//   checks: editor, added, rows   (no list: all of them)
+//   checks: editor, added, rows, fold   (no list: all of them)
 import { createRequire } from 'module';
 import { startPreview } from './lib/preview.mjs';
 
@@ -11,7 +11,7 @@ const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const R = createRequire(ROOT + '/');
 const { chromium, devices } = R('playwright');
 const OUT_DIR = process.argv[2] || 'dist';
-const ONLY = (process.argv[3] || 'editor,added,rows').split(',');
+const ONLY = (process.argv[3] || 'editor,added,rows,fold').split(',');
 const PORT = Number(process.env.PORT || 5517);
 
 let fails = 0;
@@ -177,12 +177,44 @@ async function rowsDrawn(browser, base) {
   await p.context().close();
 }
 
+// ── fold: on a phone the ways in and the add form start on the first screen (M-03)
+async function fold(browser, base) {
+  for (const [kind, dev] of [['iPhone 13', devices['iPhone 13']], ['Pixel 5', devices['Pixel 5']]]) {
+    const ctx = await browser.newContext({ ...dev, locale: 'he-IL', serviceWorkers: 'block' });
+    const p = await ctx.newPage();
+    await p.goto(base + '/app', { waitUntil: 'domcontentloaded' });
+    await p.evaluate(({ s, SCREENS }) => {
+      localStorage.setItem('kochav_hashulchan_v1', s);
+      localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, at: new Date().toISOString() }));
+      localStorage.setItem('kochav_tour_v1', JSON.stringify(Object.fromEntries(SCREENS.map(x => [x, 1]))));
+    }, { s: state(220), SCREENS });
+    await p.goto(base + '/events/e1/guests', { waitUntil: 'domcontentloaded' });
+    await sleep(1200);
+    const later = p.getByRole('button', { name: 'לא עכשיו' });
+    if (await later.count()) { await later.first().click(); await sleep(400); }
+    const m = await p.evaluate(() => {
+      const B = (e) => e && e.getBoundingClientRect();
+      const ways = [...document.querySelectorAll('[data-tour="guests.ways"] button')].map(B);
+      const side = [...document.querySelectorAll('[data-tour="guests.form"] [role="group"] button')].map(B);
+      const sel = B(document.querySelector('[data-tour="guests.form"] select'));
+      return { vh: innerHeight, waysBottom: Math.round(Math.max(...ways.map(r => r.bottom))),
+        sideBottom: Math.round(Math.max(...side.map(r => r.bottom))), selectTop: Math.round(sel.top),
+        names: [...document.querySelectorAll('[data-tour="guests.ways"] button')].map(b => b.getAttribute('aria-label') || b.textContent.trim()) };
+    });
+    ok(m.waysBottom <= m.vh && m.sideBottom <= m.vh, `[${kind}] the four ways and the add form's side buttons are whole on the first screen`, JSON.stringify(m));
+    ok(m.selectTop < m.vh, `[${kind}] the add form's group select starts on the first screen`, `top ${m.selectTop}, vh ${m.vh}`);
+    ok(m.names.every(Boolean) && m.names[0] === 'פשוט להקליד בעצמכם', `[${kind}] each way keeps its whole name`, m.names.join(' / '));
+    await ctx.close();
+  }
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
   if (ONLY.includes('editor')) await editorBars(browser, base);
   if (ONLY.includes('added')) await justAdded(browser, base);
   if (ONLY.includes('rows')) await rowsDrawn(browser, base);
+  if (ONLY.includes('fold')) await fold(browser, base);
 } finally {
   await browser.close();
   await stop();

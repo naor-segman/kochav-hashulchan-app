@@ -952,45 +952,72 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           hand and only then met the paste box and the shared link. Each option
           is titled by what HAPPENS, not by what it is called. */}
       <div className={styles.ways} data-tour="guests.ways">
-          <SectionLabel>איך להכניס את המוזמנים לרשימה</SectionLabel>
+          {/* "מה ההבדל?" on the heading's own line (192 r3, M-03): on its own
+              line under the four ways it cost 52px of a phone's first screen,
+              and the add form's first field was below it. Opened, the
+              explanations take the full width under the heading. */}
+          <div className={styles.waysHead}>
+            <SectionLabel>איך להכניס את המוזמנים לרשימה</SectionLabel>
+            <details className={styles.waysHelp}>
+              <summary>מה ההבדל?</summary>
+              <dl>
+                <dt>להקליד</dt>
+                <dd>אתם ממלאים שם, טלפון וכמה מקומות לשמור. הצד והקבוצה נשארים כפי שבחרתם, כך שאפשר להזין משפחה שלמה ברצף.</dd>
+                <dt>להדביק רשימה</dt>
+                <dd>שמות בהודעת וואטסאפ, בפתק או בגיליון — מדביקים הכל בבת אחת, שם אחד בכל שורה. טלפון שנמצא באותה שורה נקלט לבד. כולם נכנסים לאותו צד ולאותה קבוצה. יש לכם כבר קובץ אקסל? מעלים אותו כמו שהוא — הצד והקבוצה של כל אחד נלקחים מהקובץ.</dd>
+                <dt>מאנשי הקשר</dt>
+                <dd>מייצאים את אנשי הקשר מהטלפון לקובץ ומעלים אותו (באנדרואיד אפשר גם לבחור ישר). עוברים על הרשימה — או אחד-אחד, בהחלקה — ובוחרים מי מוזמן וכמה הם. הקובץ לא נשלח אלינו.</dd>
+                <dt>לשלוח קישור</dt>
+                <dd>שולחים קישור אחד בוואטסאפ. כל מי שפותח אותו מוסיף את המוזמנים שלו לאותה טבלה, בלי הרשמה ובלי סיסמה. כל שורה שהושלמה מופיעה כאן מיד.</dd>
+              </dl>
+            </details>
+          </div>
           <div className={styles.waysGrid}>
             <button
               type="button"
               className={[styles.way, addWay === "manual" ? styles.wayOn : ""].filter(Boolean).join(" ")}
               aria-pressed={addWay === "manual"}
+              aria-label="פשוט להקליד בעצמכם"
               onClick={() => { setAddWay("manual"); setTimeout(() => nameRef.current && nameRef.current.focus(), 50); }}
             >
               <span className={styles.wayIcon}><Icon name="edit" size={18} /></span>
               <span className={styles.wayTitle}>פשוט להקליד בעצמכם</span>
+              <span className={styles.wayShort} aria-hidden="true">להקליד</span>
             </button>
 
             <button
               type="button"
               className={[styles.way, addWay === "list" ? styles.wayOn : ""].filter(Boolean).join(" ")}
               aria-pressed={addWay === "list"}
+              aria-label="להדביק רשימה שכבר יש לכם"
               onClick={() => setAddWay("list")}
             >
               <span className={styles.wayIcon}><Icon name="clipboard" size={18} /></span>
               <span className={styles.wayTitle}>להדביק רשימה שכבר יש לכם</span>
+              <span className={styles.wayShort} aria-hidden="true">להדביק רשימה</span>
             </button>
 
             <button
               type="button"
               className={[styles.way, addWay === "contacts" ? styles.wayOn : ""].filter(Boolean).join(" ")}
               aria-pressed={addWay === "contacts"}
+              aria-label="לבחור מאנשי הקשר בטלפון"
               onClick={() => { setReviewRows(null); setAddWay("contacts"); }}
             >
               <span className={styles.wayIcon}><Icon name="phone" size={18} /></span>
               <span className={styles.wayTitle}>לבחור מאנשי הקשר בטלפון</span>
+              <span className={styles.wayShort} aria-hidden="true">מאנשי הקשר</span>
             </button>
 
             <button
               type="button"
               className={styles.way}
+              aria-label={`לשלוח קישור ${collabWhoTo} — והם ממלאים`}
               onClick={() => go("collab")}
             >
               <span className={styles.wayIcon}><Icon name="link" size={18} /></span>
               <span className={styles.wayTitle}>לשלוח קישור {collabWhoTo} — והם ממלאים</span>
+              <span className={styles.wayShort} aria-hidden="true">קישור {collabWhoTo}</span>
             </button>
           </div>
           {/* The explanations fold away (136 stage D: "ההסברים מתקפלים"). As
@@ -1006,19 +1033,6 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               </button>
             </p>
           )}
-          <details className={styles.waysHelp}>
-            <summary>מה ההבדל בין הדרכים?</summary>
-            <dl>
-              <dt>להקליד</dt>
-              <dd>אתם ממלאים שם, טלפון וכמה מקומות לשמור. הצד והקבוצה נשארים כפי שבחרתם, כך שאפשר להזין משפחה שלמה ברצף.</dd>
-              <dt>להדביק רשימה</dt>
-              <dd>שמות בהודעת וואטסאפ, בפתק או בגיליון — מדביקים הכל בבת אחת, שם אחד בכל שורה. טלפון שנמצא באותה שורה נקלט לבד. כולם נכנסים לאותו צד ולאותה קבוצה. יש לכם כבר קובץ אקסל? מעלים אותו כמו שהוא — הצד והקבוצה של כל אחד נלקחים מהקובץ.</dd>
-              <dt>מאנשי הקשר</dt>
-              <dd>מייצאים את אנשי הקשר מהטלפון לקובץ ומעלים אותו (באנדרואיד אפשר גם לבחור ישר). עוברים על הרשימה — או אחד-אחד, בהחלקה — ובוחרים מי מוזמן וכמה הם. הקובץ לא נשלח אלינו.</dd>
-              <dt>לשלוח קישור</dt>
-              <dd>שולחים קישור אחד בוואטסאפ. כל מי שפותח אותו מוסיף את המוזמנים שלו לאותה טבלה, בלי הרשמה ובלי סיסמה. כל שורה שהושלמה מופיעה כאן מיד.</dd>
-            </dl>
-          </details>
       </div>
 
       <div className={base.card} data-tour="guests.form">

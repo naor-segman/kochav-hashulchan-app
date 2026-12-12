@@ -189,7 +189,12 @@ export default function GuestForm({
           family means picking the side and the group ONCE and then typing
           name after name; asking for the name first put the sticky choice
           after the thing that changes every time. */}
-      <Divider label="למי משייכים?" />
+      {/* Not on a phone (192 r3, M-03): there the card's own heading is right
+          above it and the side buttons say what they are; its 36px kept the
+          add form's group choice off the first screen. */}
+      <div className={styles.assignDivider}>
+        <Divider label="למי משייכים?" />
+      </div>
 
       <div className={base.grid2}>
         <Field label="מי הזמין אותם" hint="לפי זה נדע לשבת אותם באזור הנכון באולם">
