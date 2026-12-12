@@ -2,9 +2,11 @@
  *
  * Owner 7.12: "אפשרות להעלות משלהם אחת מוכנה (נגיד שהם מכינים בקאנבה)";
  * 12.12: an image AND a PDF ("גם וגם"), and the guest sees ONLY it ("לא
- * מופיע כלום רק זה").
+ * מופיע כלום רק זה") — and, asked the same day, "כן" to keeping the small
+ * "נבנה עם Unica Plan" line under it.
  *
  *   node qa/readyInvite.mjs                  build a stub build, then run
+ *   READY_PORT / READY_SUPA_PORT             the page's and the stub Supabase's ports
  *   READY_OUT=<dir> node qa/readyInvite.mjs  reuse a build made with
  *                                            VITE_SUPABASE_URL=http://127.0.0.1:5738
  *
@@ -29,7 +31,7 @@ import { startPreview } from './lib/preview.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium, devices } = createRequire(ROOT + '/')('playwright');
 const PORT = Number(process.env.READY_PORT || 5730);
-const SUPA_PORT = '5738';
+const SUPA_PORT = process.env.READY_SUPA_PORT || '5738';
 const SUPA = `http://127.0.0.1:${SUPA_PORT}`;
 const SEED = process.env.READY_SEED || '/tmp/claude-0/s/094327049041/scratchpad/audit/seed-rich.json';
 
@@ -323,7 +325,19 @@ try {
   }
 
   /* ── Guests ─────────────────────────────────────────────────────────── */
-  const NOTHING = ['אישור הגעה', 'הוסיפו ליומן', 'לאתר האירוע', 'נבנה עם', ev.venue].filter(Boolean);
+  const NOTHING = ['אישור הגעה', 'הוסיפו ליומן', 'לאתר האירוע', ev.venue].filter(Boolean);
+  // The one thing under the file (owner 12.12, "כן"): the same credit line as
+  // under the designed page, below the file, on screen, and a real link home.
+  const CREDIT = '✦ נבנה עם Unica Plan';
+  const credit = (p) => p.evaluate(() => {
+    const a = document.querySelector('footer a[href="/"]');
+    if (!a) return null;
+    const main = document.querySelector('[data-ready-kind]');
+    const r = a.getBoundingClientRect(), m = main.getBoundingClientRect();
+    const cs = getComputedStyle(a);
+    return { text: a.textContent, below: r.top >= m.bottom - 1, inMain: !!a.closest('main'), h: r.height,
+      font: parseFloat(cs.fontSize), color: cs.color, bg: getComputedStyle(a.closest('[style]') || document.body).backgroundColor };
+  });
   for (const view of ['iphone', 'desk']) {
     console.log(`\n── guest, ${view}: the image alone`);
     {
@@ -333,7 +347,7 @@ try {
         const i = document.querySelector('[data-ready-kind="image"] img');
         const r = i?.getBoundingClientRect();
         return { has: !!i, loaded: !!i && i.complete && i.naturalWidth > 0, w: r?.width, vw: document.documentElement.clientWidth,
-          links: document.querySelectorAll('a,button').length, imgs: document.querySelectorAll('img').length,
+          links: [...document.querySelectorAll('a,button')].filter(a => !a.closest('footer')).length, imgs: document.querySelectorAll('img').length,
           h1: document.querySelector('h1')?.textContent };
       });
       m.text = await visibleText(p);
@@ -341,9 +355,16 @@ try {
       await shot(p, `guest-${view}-image`);
       if (view === 'iphone') ok(Math.abs(m.w - m.vw) <= 1, 'it fills the screen\'s width', `${m.w} of ${m.vw}`);
       else ok(m.w === 720, 'on a desktop it stops at a reading width', `${m.w}px`);
-      ok(m.imgs === 1 && m.links === 0 && m.text === '', 'nothing else on the page: no text, no link, no button',
+      ok(m.imgs === 1 && m.links === 0 && m.text === CREDIT, 'nothing else on the page but the credit: no other text, link or button',
         JSON.stringify({ text: m.text.slice(0, 40), links: m.links, imgs: m.imgs }));
-      ok(NOTHING.every(t => !m.text.includes(t)), 'no RSVP, calendar, venue, site link or footer');
+      ok(NOTHING.every(t => !m.text.includes(t)), 'no RSVP, calendar, venue or site link');
+      const cr = await credit(p);
+      ok(cr && cr.text === CREDIT && cr.below && !cr.inMain, '"נבנה עם Unica Plan" is under the image, outside <main>', JSON.stringify(cr));
+      ok(cr && cr.font <= 13, 'and it is small', `${cr?.font}px, ${cr?.color} on ${cr?.bg}`);
+      if (view === 'iphone' && cr) {
+        const ch = await hitReach(p.locator('footer a[href="/"]'));
+        ok(ch.w >= 44 && ch.h >= 44, 'and still a 44px target on a phone (elementFromPoint)', `${ch.w}x${ch.h}`);
+      }
       ok(m.h1 === 'שמרו את התאריך — דנה ויוסי', 'a screen reader still hears whose page it is (hidden h1)', m.h1);
       ok(await sideways(p) === 0, 'no sideways scroll');
       ok(errs.length === 0, 'no page errors', errs.join(' | '));
@@ -366,7 +387,9 @@ try {
       ok(await btn.isVisible(), 'the "פתחו את ההזמנה" button is there');
       const h = await hitReach(btn);
       ok(h.w >= 44 && h.h >= 44, 'and it is a 44px target', `${h.w}x${h.h}`);
-      ok(m.text === 'פתחו את ההזמנה', 'nothing else on the page', JSON.stringify(m.text.slice(0, 60)));
+      ok(m.text === `פתחו את ההזמנה ${CREDIT}`, 'nothing else on the page but the credit', JSON.stringify(m.text.slice(0, 60)));
+      const cr = await credit(p);
+      ok(cr && cr.text === CREDIT && cr.below && !cr.inMain, '"נבנה עם Unica Plan" is under the file, outside <main>', JSON.stringify(cr));
       if (view === 'iphone') ok(m.frames === 0, 'a phone gets no frame it cannot scroll');
       else ok(m.frames === (m.viewer && m.fine ? 1 : 0), 'a desktop draws it inline exactly when it has a PDF viewer', `frames=${m.frames}`);
       if (m.frames) {

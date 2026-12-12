@@ -181,7 +181,8 @@ export default function AnnouncementScreen({ kind, localEvent }) {
 
   /* 151 — the host uploaded a finished invitation (Canva and the like). The
      guest sees ONLY it (owner 12.12: "לא מופיע כלום רק זה"): no names, date,
-     RSVP, calendar or footer under it. */
+     RSVP or calendar under it — only the small "נבנה עם" credit, which the
+     owner asked back (12.12: "כן"). */
   const ready = readyInvitation(ann);
   if (ready) {
     return <ReadyInvitation file={ready} vars={vars}
@@ -310,27 +311,44 @@ function canEmbedPdf() {
   try { return window.matchMedia(INLINE_PDF_QUERY).matches; } catch { return false; }
 }
 
-/** The host's own invitation, and nothing else (151). */
+/** The host's own invitation, and nothing else but the credit (151). */
 function ReadyInvitation({ file, label, vars }) {
   const [embed] = useState(canEmbedPdf);
+  /* The same small line as under the designed page, on the same ground and
+     in the same class — so its contrast is the one AnnouncementScreen.brand
+     .test.js computes. The owner took it away with everything else and asked
+     for it back (12.12). */
+  const credit = (
+    <footer className={styles.footer}>
+      <Link to="/" className={styles.brand}>
+        <span aria-hidden="true">✦</span> נבנה עם {COMPANY.name}
+      </Link>
+    </footer>
+  );
   if (file.kind === "image") {
     return (
-      <main className={styles.readyRoot} style={vars} data-ready-kind="image">
-        <h1 className={styles.srOnly}>{label}</h1>
-        <img className={styles.readyImg} src={file.src} alt={label}
-          width={file.width || undefined} height={file.height || undefined} />
-      </main>
+      <div className={styles.readyPage} style={vars}>
+        <main className={styles.readyRoot} data-ready-kind="image">
+          <h1 className={styles.srOnly}>{label}</h1>
+          <img className={styles.readyImg} src={file.src} alt={label}
+            width={file.width || undefined} height={file.height || undefined} />
+        </main>
+        {credit}
+      </div>
     );
   }
   return (
-    <main className={[styles.readyRoot, styles.readyPdfRoot].join(" ")} style={vars} data-ready-kind="pdf" data-pdf-inline={embed ? "yes" : "no"}>
-      <h1 className={styles.srOnly}>{label}</h1>
-      <a className={styles.readyOpen} href={file.src} target="_blank" rel="noopener noreferrer">
-        <Icon name="mail" /> פתחו את ההזמנה
-      </a>
-      {embed && (
-        <iframe className={styles.readyFrame} src={file.src} title={label} />
-      )}
-    </main>
+    <div className={styles.readyPage} style={vars}>
+      <main className={[styles.readyRoot, styles.readyPdfRoot].join(" ")} data-ready-kind="pdf" data-pdf-inline={embed ? "yes" : "no"}>
+        <h1 className={styles.srOnly}>{label}</h1>
+        <a className={styles.readyOpen} href={file.src} target="_blank" rel="noopener noreferrer">
+          <Icon name="mail" /> פתחו את ההזמנה
+        </a>
+        {embed && (
+          <iframe className={styles.readyFrame} src={file.src} title={label} />
+        )}
+      </main>
+      {credit}
+    </div>
   );
 }

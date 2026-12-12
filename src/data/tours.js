@@ -9,6 +9,8 @@
 // promises a button the screen does not have is worse than no tour. Plural
 // address, like the rest of the app.
 
+import { COMPANY } from "./company.js";
+
 // The sketch editor's parts: its own tour when a sketch first appears, replayed
 // from the editor's own "סיור" button. Not repeated in the tables tour: when
 // both opened in a row, the same four steps ran twice (3.10 verification).
@@ -271,7 +273,7 @@ export const TOURS = {
       text: "\"שמרו את התאריך\" להודעה מוקדמת, והזמנה דיגיטלית לאירוע עצמו. כל אחד נערך ומתפרסם בנפרד, והנקודה בלשונית מראה אם הוא מפורסם." },
     // 151: design here, or upload a finished one.
     { target: "announce.source", title: "לעצב כאן או להעלות מוכנה",
-      text: "אפשר לעצב את הדף כאן, או להעלות הזמנה שכבר הכנתם, למשל בקאנבה: תמונה (JPG, PNG, WEBP) או PDF עד 10MB. כשהקובץ עולה, האורחים רואים רק אותו, בלי שמות, תאריך או כפתורים מתחתיו. \"הסירו\" מחזיר את הדף המעוצב." },
+      text: `אפשר לעצב את הדף כאן, או להעלות הזמנה שכבר הכנתם, למשל בקאנבה: תמונה (JPG, PNG, WEBP) או PDF עד 10MB. כשהקובץ עולה, האורחים רואים רק אותו, בלי שמות, תאריך או כפתורים מתחתיו — רק שורה קטנה "נבנה עם ${COMPANY.name}". "הסירו" מחזיר את הדף המעוצב.` },
     { target: "announce.content", title: "מה כתוב בדף",
       text: "כותרת, שורה קטנה מעל השמות, והודעה אישית. השמות, התאריך והמיקום נלקחים לבד מפרטי האירוע." },
     { target: "announce.design", title: "איך הדף נראה",

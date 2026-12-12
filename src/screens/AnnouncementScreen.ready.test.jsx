@@ -4,10 +4,13 @@ import { MemoryRouter } from "react-router-dom";
 import { render } from "../test/dom.js";
 import { normalizeEvent } from "../utils/eventHelpers.js";
 import AnnouncementScreen from "./AnnouncementScreen.jsx";
+import { COMPANY } from "../data/company.js";
 
 /* 151 — the guest side of a ready-made invitation. Owner 12.12: when one is
  * uploaded, "לא מופיע כלום רק זה" — no names, date, RSVP, calendar or other
- * sections under it. Rendered through the host-preview path (localEvent),
+ * sections under it; asked the same day whether the small "נבנה עם Unica
+ * Plan" line should come back, he answered "כן" — so it is the one thing
+ * under the file. Rendered through the host-preview path (localEvent),
  * which is the same component and the same branch the public link takes. */
 
 const IMG = "https://x.supabase.co/storage/v1/object/public/event-site/c1/inv.webp";
@@ -36,7 +39,22 @@ function page(kind, ann) {
   return render(<MemoryRouter><AnnouncementScreen kind={kind} localEvent={ev} /></MemoryRouter>);
 }
 
-const NOTHING_ELSE = ["אולם הגן", "נשמח לראותכם", "אישור הגעה", "הוסיפו ליומן", "לאתר האירוע", "ימים לאירוע", "נבנה עם"];
+const NOTHING_ELSE = ["אולם הגן", "נשמח לראותכם", "אישור הגעה", "הוסיפו ליומן", "לאתר האירוע", "ימים לאירוע"];
+
+/* The credit: the same footer, link and class as under the designed page,
+   AFTER the file (and outside <main>, as there). */
+function expectCredit() {
+  const footer = document.querySelector("footer");
+  expect(footer, "the credit footer").not.toBeNull();
+  const a = footer.querySelector("a");
+  expect(a.textContent).toBe(`✦ נבנה עם ${COMPANY.name}`);
+  expect(a.getAttribute("href")).toBe("/");
+  expect(a.getAttribute("class")).toBe("brand");
+  expect(footer.closest("main")).toBeNull();
+  const main = document.querySelector("[data-ready-kind]");
+  expect(main.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  return a;
+}
 
 describe("151 — a ready image: the image and nothing else", () => {
   it("shows the image, at its own proportions, with an accessible name", () => {
@@ -49,11 +67,13 @@ describe("151 — a ready image: the image and nothing else", () => {
     expect(document.querySelector("h1").textContent).toBe("ההזמנה — דנה ויוסי");
   });
 
-  it("no name, date, venue, message, RSVP, calendar, site link or footer", () => {
+  it("no name, date, venue, message, RSVP, calendar or site link — only the small credit under it", () => {
     page("saveTheDate", { mode: "ready", ready: { kind: "image", src: IMG } });
     const text = document.body.textContent;
     for (const t of NOTHING_ELSE) expect(text, t).not.toContain(t);
-    expect(document.querySelectorAll("a, button")).toHaveLength(0);
+    const credit = expectCredit();
+    expect([...document.querySelectorAll("a, button")]).toEqual([credit]);
+    expect(text.trim()).toBe(`שמרו את התאריך — דנה ויוסי✦ נבנה עם ${COMPANY.name}`);
   });
 
   it("the designed page while the host has 'design here' chosen, even with a file kept", () => {
@@ -73,7 +93,8 @@ describe("151 — a ready PDF", () => {
   it("on a phone: the 'open' button only, in a new tab — no frame a phone cannot scroll", () => {
     browser({ pdfViewer: true, fine: false }); // iPhone Safari reports a viewer
     page("invitation", { mode: "ready", ready: { kind: "pdf", src: PDF } });
-    const a = [...document.querySelectorAll("a")];
+    const credit = expectCredit();
+    const a = [...document.querySelectorAll("a")].filter(x => x !== credit);
     expect(a).toHaveLength(1);
     expect(a[0].textContent).toContain("פתחו את ההזמנה");
     expect(a[0].getAttribute("href")).toBe(PDF);

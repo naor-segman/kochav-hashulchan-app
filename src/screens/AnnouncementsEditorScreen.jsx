@@ -20,6 +20,7 @@ import styles from "./AnnouncementsEditorScreen.module.css";
 import { useShareGate } from "../components/share/useShareGate.jsx";
 import { uploadSitePhoto, deleteSitePhoto } from "../utils/sitePhotos.js";
 import { compressImage, blobToDataUrl } from "../utils/imageCompress.js";
+import { COMPANY } from "../data/company.js";
 
 // The local `compress`/`blobToDataUrl` pair moved to utils/imageCompress.js,
 // shared with the event-site cover and gallery. Two things changed in the move,
@@ -280,7 +281,7 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
         ) : (
           <>
             <p className={base.fieldHint}>
-              תמונה (JPG, PNG, WEBP) או PDF. האורחים יראו רק אותה — בלי כותרות, תאריך או כפתורים מתחתיה.
+              תמונה (JPG, PNG, WEBP) או PDF. האורחים יראו רק אותה — בלי כותרות, תאריך או כפתורים מתחתיה, רק שורה קטנה "נבנה עם {COMPANY.name}".
               מה שעיצבתם כאן נשמר, ואפשר לחזור אליו בכל רגע.
             </p>
             <input ref={readyRef} type="file" data-ready-input

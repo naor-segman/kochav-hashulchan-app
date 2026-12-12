@@ -286,15 +286,22 @@
 }
 
 /* ── 151: the host's own ready-made invitation, and nothing else ─────────── */
-.readyRoot {
+/* The screen is the file; the credit line sits under it, at the bottom of
+   the screen when the file is shorter than the screen. */
+.readyPage {
   min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--a-bg);
+  color: var(--a-ink);
+  font-family: "Heebo", system-ui, sans-serif;
+}
+.readyRoot {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  background: var(--a-bg);
-  color: var(--a-ink);
-  font-family: "Heebo", system-ui, sans-serif;
 }
 /* The screen's width on a phone; on a desktop a portrait card at the full
    1440px would be three screens tall, so it stops at a reading width. The
