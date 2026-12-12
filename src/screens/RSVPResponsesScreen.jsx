@@ -320,6 +320,19 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
         sub="מי ענה, מה ענה, ותחזית מנות."
       />
 
+      {/* No account: say what is needed and offer it (192 DP-08). It was a
+          warning about a "cloud sync" with nothing to press, worded as if
+          waiting would bring the answers. First under the title (192 r3):
+          below the help line and the meal-forecast button its own sign-up
+          sat under the fold on a phone (bottom 670 of 664), and it is the
+          one thing on this screen that brings the answers. */}
+      {loadState === "offline" && isSupabaseConfigured && !user && (
+        <AccountNeeded
+          tour="rsvps.offline"
+          title="כדי לקבל אישורי הגעה צריך חשבון"
+          text="האורחים עונים בקישור אישור ההגעה, והתשובות נאספות בחשבון שלכם. בלי חשבון הקישור לא נפתח אצל האורחים, ואין לאן שהתשובות יגיעו."
+        />
+      )}
       {/* The rules were the page's subtitle — five lines above the numbers on
           a phone (136 stage D, audit 31.10). Folded, word for word. */}
       <details className={styles.howHelp}>
@@ -433,16 +446,6 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
       )}
 
       {/* ── Offline / error states ── */}
-      {/* No account: say what is needed and offer it (192 DP-08). It was a
-          warning about a "cloud sync" with nothing to press, worded as if
-          waiting would bring the answers. */}
-      {loadState === "offline" && isSupabaseConfigured && !user && (
-        <AccountNeeded
-          tour="rsvps.offline"
-          title="כדי לקבל אישורי הגעה צריך חשבון"
-          text="האורחים עונים בקישור אישור ההגעה, והתשובות נאספות בחשבון שלכם. בלי חשבון הקישור לא נפתח אצל האורחים, ואין לאן שהתשובות יגיעו."
-        />
-      )}
       {/* Its own tour key: the "rsvps.offline" step tells a signed-out host
           to open an account, which this host already has. */}
       {loadState === "offline" && (!isSupabaseConfigured || user) && (

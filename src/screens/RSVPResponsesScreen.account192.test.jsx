@@ -32,6 +32,21 @@ describe("192 DP-08 — guest mode: the RSVP screen offers an account", () => {
     expect(screen.queryByText(/סונכרן לענן/)).toBeNull();
   });
 
+  // 192 r3: below the help line and the meal-forecast button, the card's own
+  // sign-up sat under the fold of an iPhone 13 (bottom 670 of 664).
+  it("the account card comes first under the title, before the help line and the forecast", () => {
+    auth.user = null;
+    mount();
+    const card = document.querySelector('[data-tour="rsvps.offline"]');
+    const help = screen.getByText("איך תשובה נכנסת לרשימת האורחים?").closest("details");
+    const forecast = screen.getByRole("button", { name: /הציגו תחזית מנות/ });
+    const h1 = screen.getByRole("heading", { level: 1 });
+    const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(h1, card)).toBe(true);
+    expect(follows(card, help)).toBe(true);
+    expect(follows(card, forecast)).toBe(true);
+  });
+
   it("signed in, not saved to the account yet: a plain note, no sign-up", () => {
     auth.user = { id: "u1" };
     mount();

@@ -24,8 +24,12 @@ export default function AccountNeeded({ title, text, tour }) {
   const from = location.pathname + location.search;
   return (
     <div data-tour={tour} className={[base.card, styles.card].join(" ")}>
-      <div className={styles.mark} aria-hidden="true"><Icon name="cloud" size={20} /></div>
-      <h2 className={styles.title}>{title}</h2>
+      {/* The mark beside the title, not on a line of its own above it: 52px
+          that kept the sign-up below the fold of a phone (192 r3). */}
+      <div className={styles.head}>
+        <div className={styles.mark} aria-hidden="true"><Icon name="cloud" size={20} /></div>
+        <h2 className={styles.title}>{title}</h2>
+      </div>
       <p className={styles.text}>{text}</p>
       <p className={styles.text}>כל מה שבניתם עד עכשיו עובר איתכם לחשבון.</p>
       <div className={styles.actions}>
