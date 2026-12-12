@@ -131,9 +131,12 @@ export default function AuthCallbackScreen() {
                 את האירוע שהתחלתם לבנות במכשיר שבו נרשמתם אין צורך לבנות מחדש:
                 המסך שם ייכנס לחשבון לבד (או היכנסו שם), האירוע יעבור לחשבון — ויופיע גם כאן.
               </p>
-              <Link to="/app" replace className={styles.submitBtn} style={{ textAlign: "center", textDecoration: "none" }}>
+              {/* A full load, not a route change: by the time this is pressed
+                  the other device has usually uploaded the event, and a fresh
+                  start reads the account from the cloud. */}
+              <a href="/app" className={styles.submitBtn} style={{ textAlign: "center", textDecoration: "none" }}>
                 לאירועים שלי ←
-              </Link>
+              </a>
             </>
           )}
           {state === "failed" && (
