@@ -493,6 +493,15 @@
 .justAdded b { font-weight: var(--font-weight-bold); }
 .justAddedMeta { color: var(--text2); }
 
+/* Under the drawn rows of a long list: how many are drawn, and more. */
+.moreRows {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
 /* ── The filter bar (192, G-02 / G-12) ─────────────────────────────────── */
 .searchInput {
   flex: 1 1 200px;

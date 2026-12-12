@@ -125,6 +125,7 @@ describe("tours — the texts keep up with the screens", () => {
     const list = step("guests", "guests.list").text;
     expect(list).toContain("מתוך טופס העריכה");
     expect(list).toContain("והשולחן");
+    expect(list).toContain("מוצגים 200 בכל פעם");
     expect(step("guests", "guests.form").text).toContain("מעל הטופס רואים מה נשמר");
     expect(readFileSync("src/screens/HelpScreen.jsx", "utf8")).toContain("אורח מוחקים מתוך טופס העריכה שלו");
   });

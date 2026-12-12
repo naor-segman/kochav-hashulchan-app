@@ -170,6 +170,12 @@ const nGuests = (n) => oneOrMany(n, "אורח אחד", `${n} אורחים`);
 
 const byName = (a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""), "he");
 
+/* How many rows are drawn at once (192, P-05). With 1,000 guests every row
+   was mounted — 15,800 elements, each keystroke and filter change walking all
+   of them. The search, the filters and the bulk actions still cover the
+   WHOLE list; only the drawing stops here, with "הציגו עוד" for the rest. */
+const ROW_PAGE = 200;
+
 // A touch screen (152 / 11.12). Read once: it does not change while the page is open.
 const COARSE_POINTER = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
 
@@ -224,6 +230,10 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   // row — it went in as row 1,001 at y=106,752 and the host saw only a toast.
   const [justAdded, setJustAdded] = useState(null);   // { id, name }
   const [flashId, setFlashId]     = useState(null);
+  // Rows drawn (P-05), and a guest that must be among them — the one "הראו
+  // ברשימה" goes to, even when it is row 1,001.
+  const [rowLimit, setRowLimit]   = useState(ROW_PAGE);
+  const [pinId, setPinId]         = useState(null);
   const addedGuest = justAdded ? ev.guests.find(g => g.id === justAdded.id) || null : null;
   // The add form's name field (the form itself is components/guests/GuestForm).
   const nameRef                   = useRef(null);
@@ -329,6 +339,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
      on its edit button. */
   const revealGuest = (id) => {
     if (!matchesFilter(ev.guests.find(g => g.id === id) || {})) setFilter({ side: "all", group: "all", rsvp: "all", search: "" });
+    setPinId(id);
     setFlashId(id);
     // Not a smooth scroll: the rows off screen are laid out at an estimated
     // height (content-visibility) and take their real one as they come into
@@ -633,6 +644,15 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       : shownRows.filter(g => !seated[g.id]).concat(shownRows.filter(g => seated[g.id]));
     return { matchesFilter, matching, visible };
   }, [ev.guests, ev.seating, filter.side, filter.group, filter.rsvp, search, sort, editId]);
+  // What is DRAWN: the first rowLimit of them, stretched to reach the row
+  // being edited or revealed.
+  const drawn = useMemo(() => {
+    const reach = [editId, pinId].reduce((n, id) => {
+      const i = id ? visible.findIndex(g => g.id === id) : -1;
+      return Math.max(n, i + 1);
+    }, rowLimit);
+    return reach >= visible.length ? visible : visible.slice(0, reach);
+  }, [visible, rowLimit, editId, pinId]);
   const filtersSet = (filter.side !== "all") + (filter.group !== "all") + (filter.rsvp !== "all") + (sort !== "added");
 
   const bulkSetRsvp = async (rsvpValue) => {
@@ -1218,7 +1238,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
 
       {visible.length > 0 && (
         <div className={base.gList} data-tour="guests.list">
-          {visible.map(g => (
+          {drawn.map(g => (
             <Fragment key={g.id}>
             <GuestRow
               g={g}
@@ -1254,6 +1274,18 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           ))}
         </div>
       )}
+      {visible.length > drawn.length && (
+        <div className={styles.moreRows}>
+          <span className={base.filterCount}>
+            מוצגים {drawn.length} מתוך {visible.length} — חיפוש מוצא כל אורח ברשימה.
+          </span>
+          <button type="button" className={[base.btnSm, base.btnGhost].join(" ")}
+            onClick={() => setRowLimit(drawn.length + ROW_PAGE)}>
+            {`הציגו עוד ${Math.min(ROW_PAGE, visible.length - drawn.length)} (מתוך ${visible.length - drawn.length} שנותרו)`}
+          </button>
+        </div>
+      )}
+
       {ev.guests.length === 0 && (
         <EmptyState mark="guests" illustration="list" title="כל אירוע מתחיל ברשימה"
           text={`כל מי שאתם רוצים לראות באירוע. בחרו למעלה איך להתחיל: להקליד שורה-שורה, להדביק רשימה שכבר יש לכם, או לשלוח קישור ${collabWhoTo} שימלאו במקומכם.`} />

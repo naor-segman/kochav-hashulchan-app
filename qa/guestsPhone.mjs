@@ -436,6 +436,40 @@ async function deleteFromEditor(p, kind) {
   ok(!(await p.locator('[role="alert"]', { hasText: 'נמחק מהרשימה בזמן העריכה' }).count()), 'no "deleted while editing" alert for your own delete');
 }
 
+// ── 6c. A thousand guests (192, P-05) ─────────────────────────────────────
+async function bigList(browser, base) {
+  console.log('[phone] a thousand guests');
+  const ev = JSON.parse(STATE);
+  const g = ev.events[0].guests;
+  const L2 = ['אלמוג', 'ברקן', 'גבאי', 'דגן', 'הלפרין'];
+  for (let i = 220; i < 1000; i++) g.push({ ...g[i % 220], id: 'b' + i, name: `${FIRST[i % 12]} ${LAST[Math.floor(i / 12) % 19]}-${L2[Math.floor(i / 228) % 5]}${'א'.repeat(1 + (i % 3))}`, phone: '' });
+  g[999] = { ...g[999], name: 'זהבה אחרונה' };
+  const p = await open(browser, 'phone', base, JSON.stringify(ev));
+  const r = await p.evaluate(() => ({ rows: document.querySelectorAll('[data-tour="guests.list"] [data-gid]').length, els: document.querySelectorAll('*').length }));
+  ok(r.rows <= 200, 'with 1,000 guests, at most 200 rows are drawn', `${r.rows} rows, ${r.els} elements`);
+  ok(await p.locator('button', { hasText: /^הציגו עוד 200/ }).count() === 1, 'and "הציגו עוד" is there for the rest');
+  await p.locator('input[type="search"]').fill('זהבה');
+  await sleep(800);
+  ok(await p.locator('button[aria-label="עריכה: זהבה אחרונה"]').count() === 1, 'the search finds guest #1,000');
+  await p.locator('input[type="search"]').fill('');
+  await sleep(500);
+  await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await p.locator('[data-tour="guests.form"] input[placeholder="שם ושם משפחה"]').fill('נוי אלפית');
+  await p.locator('[data-tour="guests.form"] input[placeholder="שם ושם משפחה"]').press('Enter');
+  await sleep(400);
+  await p.locator('[data-tour="guests.form"] button', { hasText: 'הראו ברשימה' }).tap();
+  await sleep(1500);
+  const shown = await p.evaluate(() => {
+    const b = document.querySelector('button[aria-label="עריכה: נוי אלפית"]');
+    if (!b) return null;
+    const q = b.getBoundingClientRect();
+    return { top: Math.round(q.top), vh: innerHeight, focused: document.activeElement === b };
+  });
+  ok(shown && shown.top > 0 && shown.top < shown.vh && shown.focused, 'row #1,001 is reached by "הראו ברשימה"', shown ? `top ${shown.top}` : 'not drawn');
+  ok(p._errs.length === 0, '[phone] no page errors (1,000 guests)', p._errs.join(' | '));
+  await p.context().close();
+}
+
 // ── 7. The ways in, and the contacts picker (G-20 / AV-25 / G-10 / G-19) ───
 async function waysAndContacts(browser, base, kind) {
   console.log(`[${kind}] the four ways in, and the contacts picker`);
@@ -492,6 +526,7 @@ try {
   await longNames(browser, base);
   for (const kind of ['phone', 'desk']) await waysAndContacts(browser, base, kind);
   await dupsFolded(browser, base);
+  await bigList(browser, base);
 } finally {
   await browser.close();
   await stop();

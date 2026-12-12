@@ -754,3 +754,37 @@ describe("GuestManagerScreen — a phone row, and the guest just added (192)", (
     expect(line.textContent).toMatch(/· חברים|· משפחה/);
   });
 });
+
+/* 192 — P-05 (second pass). All 1,000 rows were mounted. Now 200 are drawn,
+ * the rest one tap away — and search, filters and bulk actions still cover the
+ * whole list. */
+describe("GuestManagerScreen — a long list is drawn 200 rows at a time (192)", () => {
+  const MANY = Array.from({ length: 250 }, (_, i) => ({ id: "m" + i, name: i === 240 ? "זהבה מיוחדת" : "אורח " + i, side: "bride", group: "חברים", count: 1 }));
+  const rows = () => document.querySelectorAll("[data-tour='guests.list'] [data-gid]").length;
+
+  it("draws 200, says so, and draws the rest on request", () => {
+    renderGuests({ guests: MANY });
+    expect(rows()).toBe(200);
+    expect(screen.getByText(/מוצגים 200 מתוך 250/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "הציגו עוד 50 (מתוך 50 שנותרו)" }));
+    expect(rows()).toBe(250);
+    expect(screen.queryByText(/מוצגים/)).toBeNull();
+  });
+
+  it("the search still finds a guest past the first 200", async () => {
+    renderGuests({ guests: MANY });
+    expect(screen.queryByRole("button", { name: "עריכה: זהבה מיוחדת" })).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^חיפוש אורח/), { target: { value: "זהבה" } });
+    expect(await screen.findByRole("button", { name: "עריכה: זהבה מיוחדת" })).toBeTruthy();
+  });
+
+  it("'הראו ברשימה' reaches a guest added as row 251", () => {
+    const { syncTo, applyLast } = renderGuests({ guests: MANY });
+    fireEvent.change(screen.getByPlaceholderText("שם ושם משפחה"), { target: { value: "נוי חדשה" } });
+    fireEvent.keyDown(screen.getByPlaceholderText("שם ושם משפחה"), { key: "Enter" });
+    syncTo({ guests: applyLast().guests });
+    expect(screen.queryByRole("button", { name: "עריכה: נוי חדשה" })).toBeNull();
+    fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "הראו ברשימה" }));
+    expect(screen.getByRole("button", { name: "עריכה: נוי חדשה" })).toBeTruthy();
+  });
+});
