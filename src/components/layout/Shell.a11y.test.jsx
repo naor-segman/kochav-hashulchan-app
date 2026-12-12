@@ -4,6 +4,8 @@ import { MemoryRouter } from "react-router-dom";
 import { render, screen } from "../../test/dom.js";
 import { normalizeEvent } from "../../utils/eventHelpers.js";
 import { COMPANY } from "../../data/company.js";
+import { NOT_FOUND_TITLE } from "../../data/seo.js";
+import NotFoundScreen from "../../screens/NotFoundScreen.jsx";
 
 /* Audit 192 AV-09 / AV-10: the current rail item carried only a class, its
  * name read "2אורחים220", every host screen had the site's one <title>, and
@@ -45,6 +47,11 @@ describe("Shell — where you are", () => {
   it("the tab names the screen and the event", () => {
     render(ui("tables"));
     expect(document.title).toBe(`שולחנות · החתונה של דנה ויוסי · ${COMPANY.name}`);
+  });
+
+  it("an event address that is no screen keeps the 404's tab, not the event's (192 AV-10 follow-up)", () => {
+    render(<MemoryRouter initialEntries={["/events/e1/floorplan"]}><Shell screen="floorplan" activeEvent={ev} go={vi.fn()} showToast={vi.fn()}><NotFoundScreen landmark={false} /></Shell></MemoryRouter>);
+    expect(document.title).toBe(NOT_FOUND_TITLE);
   });
 
   it("the event map's tab is the event", () => {

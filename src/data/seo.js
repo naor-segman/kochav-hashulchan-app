@@ -180,8 +180,16 @@ export function titleFor(pathname) {
   const page = seoFor(pathname);
   if (page) return pageTitle(page);
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  return Object.hasOwn(ROUTE_TITLES, clean) ? `${ROUTE_TITLES[clean]} · ${COMPANY.name}` : null;
+  if (Object.hasOwn(ROUTE_TITLES, clean)) return `${ROUTE_TITLES[clean]} · ${COMPANY.name}`;
+  // The door screen renders outside the event Shell that titles every other
+  // event screen, so its tab read the site's home title (192 AV-10
+  // follow-up). /checkin is its printed-QR alias.
+  if (/^\/events\/[^/]+\/(entrance|checkin)$/.test(clean)) return `${ENTRANCE_TITLE} · ${COMPANY.name}`;
+  return null;
 }
+
+/** The door screen's tab — the rail's name for it (eventAreas.js). */
+export const ENTRANCE_TITLE = "עמדת הכניסה";
 
 /** The ids this file carries copy for — used by the test that pins the two. */
 export const seoServiceIds = () => Object.keys(SERVICE_SEO);

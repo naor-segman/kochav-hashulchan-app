@@ -159,7 +159,11 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
       return;
     }
     if (isHub) setPageTitle(eventName || "אירוע חדש");
-    else setPageTitle(screenLabel, eventName);
+    // Every routed event screen has a rail label. One without is the event's
+    // 404 (NotFoundScreen, a child — its effect ran first and titled the tab
+    // "הדף לא נמצא"); writing the event's name over it titled a missing page
+    // as the event (192 AV-10 follow-up).
+    else if (screenLabel) setPageTitle(screenLabel, eventName);
   }, [inEvent, isHub, screenLabel, eventName, pathname]);
   const [announce, setAnnounce] = useState("");
   const firstScreen = useRef(true);
