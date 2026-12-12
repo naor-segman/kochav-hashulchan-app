@@ -276,6 +276,41 @@ try {
         check(`[${view}] messages: the button shows the whole list`, all > 25, all);
       }
       check(`[${view}] messages: no sideways scroll`, (await sideways(p)) === 0);
+      // Every stage, not only the one open by default (192 r3): "פרטי הגעה"
+      // previews the guest's personal entry-card link — a long percent-encoded
+      // /card/… URL with no break point — and the page scrolled sideways
+      // (scrollX -235) and zoomed out on a phone. The link exists only with an
+      // invite token, so the event gets one.
+      await p.evaluate(() => {
+        const s = JSON.parse(localStorage.getItem("kochav_hashulchan_v1"));
+        const ev = s.events.find(e => e.id === "e1");
+        ev.tokens = { ...(ev.tokens || {}), invite: ev.tokens?.invite || "tok-invite-0000" };
+        localStorage.setItem("kochav_hashulchan_v1", JSON.stringify(s));
+      });
+      await p.reload();
+      await p.waitForSelector('[data-tour="messages.guests"]');
+      await sleep(300);
+      const ih0 = await p.evaluate(() => innerHeight);
+      const stages = await p.evaluate(() => [...document.querySelectorAll("main button[aria-expanded]")].map(b => b.innerText.split("\n")[0].trim()).filter(Boolean));
+      let sawCard = false;
+      for (let i = 0; i < stages.length; i++) {
+        const opened = await p.evaluate((i) => {
+          const b = [...document.querySelectorAll("main button[aria-expanded]")][i];
+          if (!b) return false;
+          if (b.getAttribute("aria-expanded") !== "true") b.click();
+          return true;
+        }, i);
+        if (!opened) continue;
+        await sleep(250);
+        const st = await p.evaluate(() => ({
+          ih: innerHeight,
+          card: [...document.querySelectorAll('[data-tour="messages.preview"]')].some(n => n.textContent.includes("/card/")),
+        }));
+        sawCard ||= st.card;
+        const sx = await sideways(p);
+        check(`[${view}] messages: stage '${stages[i]}' open — no sideways scroll, no zoom-out`, sx === 0 && st.ih === ih0, { sx, ih: st.ih, ih0, card: st.card });
+      }
+      check(`[${view}] messages: a stage previews the entry-card link (so the check above measured it)`, sawCard, stages);
       await c.close();
     }
 

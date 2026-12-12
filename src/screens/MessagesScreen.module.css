@@ -56,8 +56,13 @@
   color: var(--muted);
 }
 
+/* overflow-wrap: anywhere (192 r3) — the "פרטי הגעה" preview holds the
+   guest's entry-card link, a long percent-encoded /card/… URL with no break
+   point: on a phone it pushed the page sideways (scrollX -393) and the
+   browser zoomed out to fit it. */
 .preview {
   white-space: pre-line;
+  overflow-wrap: anywhere;
   font-size: var(--step--1);
   line-height: 1.65;
   color: var(--text);
