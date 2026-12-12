@@ -360,7 +360,8 @@ try {
   //    r3: the ✕ was always there on a touch screen with a finger's reach over
   //    table 28 — 42 of 121 of the table's points removed the bar, silently.
   //    Now: picked first (tap / click / focus), drawn beside the landmark,
-  //    and a removal offers "החזירו".
+  //    and a removal offers "החזירו" (r3 verifier: in the corner on a
+  //    desktop, only its button takes a tap, reachable by the keyboard).
   if (want("marker")) {
     const image = await png(b);
     const tap = (p, view, x, y) => view === "desk" ? p.mouse.click(x, y) : p.touchscreen.tap(x, y);
@@ -415,17 +416,29 @@ try {
         const barNow = (await stored(p)).floorPlan.elements.find(e => e.label === "בר");
         check(`[${view}] marker: a finger held on the name drags the bar`, !!barNow && x0 - barNow.x > 0.03, { x: [x0, barNow?.x] });
       } else {
-        // Delete on a focused landmark hands focus to the next one (192 AV-17),
-        // with no ✕ on it — and "החזירו" puts the removed one back.
+        // Delete on a focused landmark hands focus on (192 AV-17) — since r3
+        // to "החזירו", which stands just before the sketch in the page. r3
+        // verifier: it was last in the page, dozens of Tabs away; it said
+        // "הוסר" of "רחבת ריקודים"; its 8 s ran out under focus.
         await p.getByRole("group", { name: "רחבת ריקודים — הזיזו עם החצים" }).focus();
         await p.keyboard.press("Delete");
         await p.waitForTimeout(400);
         const f = await p.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.tagName);
         const left0 = (await stored(p)).floorPlan.elements.map(e => e.label);
-        check(`[desk] marker: Delete removes the landmark and focus moves to the next one`, !left0.includes("רחבת ריקודים") && f === "בר — הזיזו עם החצים", { focus: f, left: left0 });
-        await p.getByRole("button", { name: "החזירו" }).click();
+        check(`[desk] marker: Delete removes the landmark and focus moves to "החזירו"`, !left0.includes("רחבת ריקודים") && f === "החזירו את \u201cרחבת ריקודים\u201d לסקיצה", { focus: f, left: left0 });
+        const said = await p.evaluate(() => [...document.querySelectorAll("[role=status]")].map(e => e.textContent).find(t => /^הסרתם/.test(t)) || null);
+        check(`[desk] marker: the removal is said "הסרתם את “רחבת ריקודים” מהסקיצה…", never "הוסר"`, /^הסרתם את \u201cרחבת ריקודים\u201d מהסקיצה/.test(said || "") && !/הוסר/.test(await p.evaluate(() => document.body.innerText)), { said });
+        await p.keyboard.press("Tab");
+        const f1 = await p.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+        await p.keyboard.press("Shift+Tab");
+        const f2 = await p.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+        check(`[desk] marker: from "החזירו" one Tab reaches the sketch's landmark, one Shift+Tab comes back`, f1 === "בר — הזיזו עם החצים" && f2 === "החזירו את \u201cרחבת ריקודים\u201d לסקיצה", { f1, f2 });
+        await p.waitForTimeout(10000);
+        check(`[desk] marker: focused, "החזירו" outlasts its 8 s`, (await p.getByRole("button", { name: /^החזירו/ }).count()) === 1, {});
+        await p.keyboard.press("Enter");
         await p.waitForTimeout(400);
-        check(`[desk] marker: "החזירו" brings it back`, (await stored(p)).floorPlan.elements.map(e => e.label).includes("רחבת ריקודים"), {});
+        const f3 = await p.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+        check(`[desk] marker: Enter on "החזירו" brings it back, focus on it`, (await stored(p)).floorPlan.elements.map(e => e.label).includes("רחבת ריקודים") && f3 === "רחבת ריקודים — הזיזו עם החצים", { focus: f3 });
       }
       // Picked by a tap on its name: the ✕ appears, its own at its centre, ≥44 on touch.
       await marker.scrollIntoViewIfNeeded();
@@ -442,9 +455,33 @@ try {
       await p.waitForTimeout(500);
       const left = (await stored(p)).floorPlan.elements.map(e => e.label);
       check(`[${view}] marker: the ✕ removes the bar`, !left.includes("בר"), left);
-      const undo = await hitBox(p.getByRole("button", { name: "החזירו" }));
+      const UNDO = p.getByRole("button", { name: /^החזירו/ });
+      const undo = await hitBox(UNDO);
       check(`[${view}] marker: "החזירו" is offered, its own at its centre${view !== "desk" ? ", ≥44 tall" : ""}`, undo.centre && (view === "desk" || undo.h >= 44), undo);
-      const uc = await p.getByRole("button", { name: "החזירו" }).evaluate(el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      // r3 verifier: at 1440 the strip sat over the landmark palette. Only its
+      // button takes a tap now — its words let a tap through — and on a
+      // desktop it sits in the corner; whatever is under the button is
+      // counted, and on a desktop must be nothing of the editor's.
+      const geo = await UNDO.evaluate((btn) => {
+        const bar = btn.parentElement, r = btn.getBoundingClientRect(), w = bar.querySelector("span").getBoundingClientRect();
+        bar.style.visibility = "hidden";
+        const under = document.elementFromPoint(w.left + w.width / 2, w.top + w.height / 2);
+        bar.style.visibility = "";
+        const through = document.elementFromPoint(w.left + w.width / 2, w.top + w.height / 2);
+        const ed = document.querySelector('[data-tour="tables.sketch"]').closest("main")?.querySelectorAll('[data-tour^="tables."] button, [data-tour^="tables."] [tabindex="0"]') ?? [];
+        const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        return { through: through === under, coveredControls: [...ed].filter(e => hits(e.getBoundingClientRect(), r)).map(e => e.getAttribute("aria-label") || e.textContent.trim()).slice(0, 5),
+          box: [r.left, r.top, r.width, r.height].map(Math.round), vw: innerWidth };
+      });
+      check(`[${view}] marker: a tap on the strip's words goes through to what they cover`, geo.through, geo);
+      if (view === "desk") check(`[desk] marker: "החזירו" sits in the corner, over none of the editor's controls`, geo.coveredControls.length === 0 && geo.box[0] + geo.box[2] > geo.vw * 0.75, geo);
+      else console.log(`      [${view}] controls under "החזירו" at this scroll:`, JSON.stringify(geo.coveredControls));
+      if (view === "desk") {
+        await p.mouse.move(geo.box[0] + geo.box[2] / 2, geo.box[1] + geo.box[3] / 2);
+        await p.waitForTimeout(10000);
+        check(`[desk] marker: under the mouse, "החזירו" outlasts its 8 s`, (await UNDO.count()) === 1, {});
+      }
+      const uc = await UNDO.evaluate(el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
       await tap(p, view, uc.x, uc.y);
       await p.waitForTimeout(500);
       check(`[${view}] marker: "החזירו" puts the bar back`, (await stored(p)).floorPlan.elements.map(e => e.label).includes("בר"), {});

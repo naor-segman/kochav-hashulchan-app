@@ -288,9 +288,11 @@ function VenueMarker({ element, containerRef, selected, onSelect, onDeselect, on
         // left edge puts it on its right, or a phone clipped it away.
         className={[styles.venueRemove, element.x < 0.25 ? styles.venueRemoveRight : ""].filter(Boolean).join(" ")}
         onPointerDown={e => e.stopPropagation()}
-        // Focus was on the ✕ (a keyboard Enter, or a click that focused it):
-        // it goes on to the next landmark rather than to <body> (192 AV-17).
-        onClick={e => { e.stopPropagation(); onRemove({ refocus: document.activeElement === e.currentTarget }); }}
+        // The keyboard's Enter (a click with no pointer, detail 0) hands focus
+        // on rather than dropping it to <body> (192 AV-17). A tap or a mouse
+        // click does not: a tap focuses the ✕ too, and focus handed to
+        // "החזירו" would stop its clock until the next tap somewhere else.
+        onClick={e => { e.stopPropagation(); onRemove({ refocus: e.detail === 0 && document.activeElement === e.currentTarget }); }}
         title={"הסירו " + meta.label}
         aria-label={"הסירו " + meta.label}
       >✕</button>}
@@ -327,6 +329,16 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   const [removedEl, setRemovedEl] = useState(null);
   const removedTimer = useRef(null);
   useEffect(() => () => clearTimeout(removedTimer.current), []);
+  // While a pointer or focus is on "החזירו" its clock stops, and it starts
+  // again in full when they leave (WCAG 2.2.1, 192 r3 verifier): 8 seconds
+  // ran out under a finger, and a keyboard could hardly get there in time.
+  const startUndoClock = () => {
+    clearTimeout(removedTimer.current);
+    removedTimer.current = setTimeout(() => setRemovedEl(null), UNDO_MS);
+  };
+  const holdUndoClock = () => clearTimeout(removedTimer.current);
+  const undoBtnRef = useRef(null);
+  const removedLabel = removedEl && (removedEl.el.label || venueElement(removedEl.el.kind)?.label || "אחר");
   // The frame the sketch sits in is measured, not the sketch: a hall read off
   // a venue map draws the sketch wider than a phone and scrolls it in this
   // frame (192 T-05), as the hall tab does.
@@ -609,12 +621,14 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
     const els = floorPlan.elements ?? [];
     const i = els.findIndex(el => el.id === id);
     if (refocus) {
-      focusAfterRemove.current = { next: (els[i + 1] ?? els[i - 1])?.id ?? null };
+      // To "החזירו" (192 r3): Enter undoes, Tab goes on into the sketch. It
+      // went to the next landmark, and "החזירו" was last in the page, past
+      // every table on the sketch — dozens of Tabs, in 8 seconds.
+      focusAfterRemove.current = { undo: true, next: (els[i + 1] ?? els[i - 1])?.id ?? null };
     }
     if (i >= 0) {
-      clearTimeout(removedTimer.current);
       setRemovedEl({ el: els[i], index: i });
-      removedTimer.current = setTimeout(() => setRemovedEl(null), UNDO_MS);
+      startUndoClock();
     }
     setSelectedElId(null);
     patchEvent(e => ({
@@ -628,11 +642,14 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
 
   // "החזירו": the landmark goes back where it was, in its place in the list
   // (so the hall tab draws it the same), unless one with its id is back already.
-  const undoRemove = () => {
+  const undoRemove = (e) => {
     const r = removedEl;
     clearTimeout(removedTimer.current);
     setRemovedEl(null);
     if (!r) return;
+    // From the keyboard, focus goes to the landmark it brought back — the
+    // strip is gone, and focus would fall to <body>.
+    if (e?.detail === 0) focusAfterRemove.current = { next: r.el.id };
     patchEvent(e => {
       const cur = e.floorPlan?.elements ?? [];
       if (cur.some(el => el.id === r.el.id)) return e;
@@ -646,7 +663,8 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
     const want = focusAfterRemove.current;
     if (!want) return;
     focusAfterRemove.current = null;
-    const next = want.next && containerRef.current?.querySelector(`[data-venue-id="${want.next}"]`);
+    const next = (want.undo && undoBtnRef.current)
+      || (want.next && containerRef.current?.querySelector(`[data-venue-id="${want.next}"]`));
     // Focus moves on; the ✕ does not come with it. Picking the next landmark
     // here put a live ✕ on it the moment the last one was removed.
     focusOnly.current = true;
@@ -861,6 +879,21 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
         </div>
       )}
 
+      {/* "החזירו" after a landmark is removed. Fixed to the screen, but in the
+          page it stands here, just before the sketch: a Tab from it goes on
+          to the landmarks, and the keyboard is sent to it (192 r3 verifier —
+          it was last in the page). "הסרתם", not "הוסר": the landmark's name
+          may be feminine ("רחבת ריקודים", "חופה", "במה"). */}
+      {removedEl && (
+        <div className={styles.undoBar}
+          onPointerEnter={holdUndoClock} onPointerLeave={startUndoClock}
+          onFocus={holdUndoClock} onBlur={startUndoClock}>
+          <span role="status">הסרתם את &ldquo;{removedLabel}&rdquo; מהסקיצה</span>
+          <button type="button" ref={undoBtnRef} className={styles.undoBtn} onClick={undoRemove}
+            aria-label={"החזירו את \u201c" + removedLabel + "\u201d לסקיצה"}>החזירו</button>
+        </div>
+      )}
+
       {/* Floor plan image with table chips */}
       <div className={wide ? styles.sketchFrame : undefined} ref={frameRef}>
       <div data-tour="tables.sketch"
@@ -977,13 +1010,6 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
           </div>
         )}
       </DragOverlay>
-
-      {removedEl && (
-        <div className={styles.undoBar} role="status">
-          <span>&ldquo;{removedEl.el.label || venueElement(removedEl.el.kind)?.label || "אחר"}&rdquo; הוסר מהסקיצה</span>
-          <button type="button" className={styles.undoBtn} onClick={undoRemove}>החזירו</button>
-        </div>
-      )}
 
       {needsAccount && <MapNeedsAccount onClose={() => setNeedsAccount(false)} />}
       {sketchTour.open && <GuidedTour key="floorplan" steps={TOURS.floorplan} onClose={sketchTour.close} />}

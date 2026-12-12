@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import { useState } from "react";
-import { render, screen, fireEvent } from "../../test/dom.js";
+import { render, screen, fireEvent, act } from "../../test/dom.js";
 
 // A build with no cloud (dist-local), whatever the environment says.
 vi.mock("../../lib/supabase.js", () => ({ supabase: null, isSupabaseConfigured: false }));
@@ -11,6 +11,7 @@ vi.mock("../../hooks/useAuth.js", () => ({
   AuthProvider: ({ children }) => children,
 }));
 const { default: FloorPlanEditor } = await import("./FloorPlanEditor.jsx");
+const UNDO = (name) => "החזירו את \u201c" + name + "\u201d לסקיצה";
 
 /* 192 — the sketch editor, the audit's findings pinned. */
 
@@ -69,21 +70,23 @@ describe("a landmark on the sketch answers the keyboard (192 AV-17)", () => {
 
 describe("a landmark removed from the keyboard hands focus on (192 AV-17, verifier)", () => {
   const els = [{ id: "f1", kind: "stage", x: 0.3, y: 0.5 }, { id: "f2", kind: "bar", x: 0.7, y: 0.5 }];
-  it("Delete on one moves focus to the next landmark, not to <body>", () => {
+  // Since 192 r3 to "החזירו" (it went to the next landmark, and "החזירו" was
+  // dozens of Tabs away, last in the page).
+  it("Delete on one moves focus to \"החזירו\", not to <body>", () => {
     mount({ floorPlan: { image: IMG, tablePositions: {}, elements: els } });
     const m = screen.getByRole("group", { name: "במה — הזיזו עם החצים" });
     m.focus();
     fireEvent.keyDown(m, { key: "Delete" });
-    expect(document.activeElement).toBe(screen.getByRole("group", { name: "בר — הזיזו עם החצים" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: UNDO("במה") }));
   });
-  it("the last one gone, focus goes to the landmark palette", () => {
+  it("the last one gone, focus goes to \"החזירו\" too (it went to the landmark palette)", () => {
     mount({ floorPlan: { image: IMG, tablePositions: {}, elements: [els[1]] } });
     fireEvent.click(screen.getByRole("group", { name: "בר — הזיזו עם החצים" }));
     const x = screen.getByRole("button", { name: "הסירו בר" });
     x.focus();
     fireEvent.click(x);
     expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement.closest('[data-tour="tables.fixtures"]')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: UNDO("בר") }));
   });
 });
 
@@ -152,19 +155,86 @@ describe("a landmark's ✕ is there only once the landmark is picked, and a remo
     fireEvent.click(mark("בר"));
     fireEvent.click(screen.getByRole("button", { name: "הסירו בר" }));
     expect(state().floorPlan.elements.map(e => e.id)).toEqual(["f1", "f3"]);
-    expect(screen.getByText(/הוסר מהסקיצה/).textContent).toContain("בר");
-    fireEvent.click(screen.getByRole("button", { name: "החזירו" }));
+    expect(screen.getByText(/^הסרתם את/).textContent).toBe("הסרתם את \u201cבר\u201d מהסקיצה");
+    fireEvent.click(screen.getByRole("button", { name: UNDO("בר") }), { detail: 1 });
     expect(state().floorPlan.elements).toEqual(els);
-    expect(screen.queryByRole("button", { name: "החזירו" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^החזירו/ })).toBeNull();
   });
 
-  it("removed by the keyboard, focus moves to the next landmark without a ✕ on it", () => {
-    mount(ev0);
+  it("removed by the keyboard, focus moves to \"החזירו\"; Enter there brings it back with focus on it and no ✕", () => {
+    const { state } = mount(ev0);
     const m = screen.getByRole("group", { name: "במה — הזיזו עם החצים" });
     m.focus();
     fireEvent.keyDown(m, { key: "Delete" });
-    expect(document.activeElement).toBe(screen.getByRole("group", { name: "בר — הזיזו עם החצים" }));
-    expect(screen.queryByRole("button", { name: "הסירו בר" })).toBeNull();
-    expect(screen.getByRole("button", { name: "החזירו" })).toBeTruthy();
+    const undo = screen.getByRole("button", { name: UNDO("במה") });
+    expect(document.activeElement).toBe(undo);
+    expect(screen.queryAllByRole("button", { name: /^הסירו / })).toHaveLength(0);
+    fireEvent.click(undo); // Enter on a button: a click with detail 0
+    expect(state().floorPlan.elements).toEqual(els);
+    expect(document.activeElement).toBe(mark("במה"));
+    expect(screen.queryAllByRole("button", { name: /^הסירו / })).toHaveLength(0);
+  });
+
+  /* 192 r3 verifier nits on the undo strip: it said "הוסר" of "רחבת ריקודים";
+     it sat last in the page; its 8 s ran out under a pointer or focus. */
+  it("the removal is said without a gender: \"הסרתם את “רחבת ריקודים”\", never \"הוסר\"", () => {
+    mount(ev0);
+    fireEvent.click(mark("רחבת ריקודים"));
+    fireEvent.click(screen.getByRole("button", { name: "הסירו רחבת ריקודים" }));
+    expect(screen.getByText(/^הסרתם את/).getAttribute("role")).toBe("status");
+    expect(screen.getByText(/^הסרתם את/).textContent).toBe("הסרתם את \u201cרחבת ריקודים\u201d מהסקיצה");
+    expect(document.body.textContent).not.toMatch(/הוסר/);
+  });
+
+  it("in the page \"החזירו\" stands just before the sketch, a Tab from the landmarks", () => {
+    mount(ev0);
+    fireEvent.click(mark("בר"));
+    fireEvent.click(screen.getByRole("button", { name: "הסירו בר" }));
+    const strip = screen.getByRole("button", { name: UNDO("בר") }).parentElement;
+    const sketch = screen.getByAltText("מפת אולם").closest("[data-tour='tables.sketch']");
+    expect(strip.nextElementSibling.contains(sketch)).toBe(true);
+  });
+
+  // A tap focuses the ✕ as well. Focus handed on to "החזירו" would stop its
+  // clock until the next tap somewhere else.
+  it("a tap or a click on the ✕ moves focus nowhere, and the clock runs", () => {
+    Element.prototype.scrollIntoView ??= () => {};
+    vi.useFakeTimers();
+    try {
+      mount(ev0);
+      fireEvent.click(mark("בר"));
+      const x = screen.getByRole("button", { name: "הסירו בר" });
+      x.focus();
+      fireEvent.click(x, { detail: 1 });
+      expect(document.activeElement).not.toBe(screen.getByRole("button", { name: UNDO("בר") }));
+      act(() => { vi.advanceTimersByTime(8500); });
+      expect(screen.queryByRole("button", { name: UNDO("בר") })).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("the clock stops while a pointer or focus is on \"החזירו\", and restarts in full when it leaves", () => {
+    // The sketch's first-visit tour opens on a timer too; jsdom has no
+    // scrollIntoView for it.
+    Element.prototype.scrollIntoView ??= () => {};
+    vi.useFakeTimers();
+    try {
+      mount(ev0);
+      fireEvent.click(mark("בר"));
+      fireEvent.click(screen.getByRole("button", { name: "הסירו בר" }));
+      const undo = () => screen.queryByRole("button", { name: UNDO("בר") });
+      act(() => { vi.advanceTimersByTime(5000); });
+      fireEvent.pointerOver(undo());
+      act(() => { vi.advanceTimersByTime(30000); });
+      expect(undo()).toBeTruthy();
+      fireEvent.pointerOut(undo());
+      fireEvent.focus(undo());
+      act(() => { vi.advanceTimersByTime(30000); });
+      expect(undo()).toBeTruthy();
+      fireEvent.blur(undo());
+      act(() => { vi.advanceTimersByTime(7000); });
+      expect(undo()).toBeTruthy();
+      act(() => { vi.advanceTimersByTime(1500); });
+      expect(undo()).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 });
