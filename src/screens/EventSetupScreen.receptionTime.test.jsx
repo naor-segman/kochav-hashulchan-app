@@ -61,3 +61,14 @@ describe("EventSetupScreen — the Hebrew date the guests see", () => {
     expect(line.textContent).not.toMatch(/בלו״ז/);
   });
 });
+
+/* 192 CD-08: the business example is the same one /start gives, and no
+ * company is named after the product's old name ('כוכב'). */
+describe("EventSetupScreen — the business example", () => {
+  it("is 'חברת אורן בע\"מ', as on /start", () => {
+    render(<EventSetupScreen activeEvent={{ ...ev, type: "אירוע עסקי" }} patchEvent={vi.fn()} go={() => {}} showToast={vi.fn()} />);
+    const org = screen.getByLabelText(/שם הארגון/);
+    expect(org.getAttribute("placeholder")).toBe('לדוגמה: חברת אורן בע"מ');
+    expect(document.body.innerHTML).not.toContain("כוכב");
+  });
+});

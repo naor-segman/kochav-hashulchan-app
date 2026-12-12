@@ -327,7 +327,7 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
                   <input
                     className={base.input}
                     value={form.organizationName}
-                    placeholder='לדוגמה: חברת כוכב בע"מ'
+                    placeholder='לדוגמה: חברת אורן בע"מ'
                     onChange={e => set("organizationName", e.target.value)}
                   />
                 </Field>
