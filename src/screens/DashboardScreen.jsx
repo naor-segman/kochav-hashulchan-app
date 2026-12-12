@@ -199,7 +199,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
       </div>
 
       {/* ── Event list ── */}
-      <section className={styles.eventList}>
+      <section>
           <h2 className={styles.sectionHead}>האירועים שלי ({events.length})</h2>
           <div className={styles.eventGrid}>
             {orderedEvents.map(ev => {
