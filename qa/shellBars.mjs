@@ -68,10 +68,43 @@ async function eventName(browser, base) {
   }
 }
 
+// ── sub: a page explanation cut short can be opened whole ("עוד") ──────────
+async function subLine(browser, base) {
+  const views = [['iPhone 13 on its side', devices['iPhone 13 landscape']], ['360x640', at(360, 640)], ['iPhone 13', devices['iPhone 13']], ['1440', at(1440, 900, false)]];
+  for (const [label, opts] of views) {
+    const c = await context(browser, opts);
+    const p = await c.newPage();
+    for (const scr of ['guests', 'collab', 'quotes', 'site', 'setup']) {
+      await p.goto(base + '/events/e1/' + scr); await sleep(900);
+      const m = () => p.evaluate(() => {
+        const el = document.querySelector('[data-tour="page.head"] p');
+        if (!el) return null;
+        const more = el.parentElement.querySelector('button[aria-controls]');
+        let hit = null;
+        if (more) { const r = more.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); hit = !!h && more.contains(h); }
+        return { cut: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1, more: more?.textContent, hit, expanded: more?.getAttribute('aria-expanded') };
+      });
+      const r0 = await m();
+      if (!r0) continue;
+      if (!r0.cut) { ok(!r0.more, `[${label}] /${scr}: the explanation is whole, no "עוד"`, JSON.stringify(r0)); continue; }
+      ok(r0.more === 'עוד' && r0.hit, `[${label}] /${scr}: the explanation is cut, and "עוד" is there under a finger`, JSON.stringify(r0));
+      if (r0.more !== 'עוד') continue;
+      await p.locator('[data-tour="page.head"] button[aria-controls]').click(); await sleep(300);
+      const r1 = await m();
+      ok(!r1.cut && r1.expanded === 'true' && r1.more === 'פחות', `[${label}] /${scr}: after "עוד" the whole explanation shows`, JSON.stringify(r1));
+      await p.locator('[data-tour="page.head"] button[aria-controls]').click(); await sleep(300);
+    }
+    const hs = await hscroll(p);
+    ok(hs === 0, `[${label}] no sideways scroll`, String(hs));
+    await c.close();
+  }
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
   if (ONLY.includes('name')) await eventName(browser, base);
+  if (ONLY.includes('sub')) await subLine(browser, base);
 } finally {
   await browser.close();
   await stop();
