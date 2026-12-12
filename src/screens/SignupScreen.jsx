@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import Icon from "../components/ui/Icon.jsx";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { track, EVENTS } from "../lib/analytics.js";
@@ -10,9 +10,21 @@ import Logo from "../components/brand/Logo.jsx";
 import SupportLine from "../components/support/SupportLine.jsx";
 import AuthAside from "../components/auth/AuthAside.jsx";
 import { authErrorMessage, isAuthInputError } from "../utils/authErrors.js";
+import { peekDraftCarry } from "../utils/draftCarry.js";
+
+/* How often the "check your email" screen looks for the confirmation, and for
+ * how long (192 ACC-03). A sign-in attempt each time: Supabase answers
+ * "email_not_confirmed" until the link is clicked — on this device or any
+ * other. Its sign-in limit is 30 per 5 minutes per address of the network;
+ * every 20 s is 15, and only while this tab is on screen. */
+export const CONFIRM_POLL_MS = 20_000;
+const CONFIRM_POLL_FOR_MS = 15 * 60_000;
+
+const isUnconfirmed = (err) =>
+  err?.code === "email_not_confirmed" || /email not confirmed/i.test(String(err?.message || ""));
 
 export default function SignupScreen() {
-  const { user, loading, signUp } = useAuth();
+  const { user, loading, signUp, signIn } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   // Signup used to land on the dashboard unconditionally. That is wrong when
@@ -36,6 +48,17 @@ export default function SignupScreen() {
   const [resentDone,  setResentDone]  = useState(false);
   const [resentBusy,  setResentBusy]  = useState(false);
   const [resentError, setResentError] = useState("");
+  // The address already had an account (192 MP-02): with email confirmation
+  // on, Supabase answers a signup for a registered address exactly like a new
+  // one — and sends nothing. The page said "בדקו את האימייל שלכם" for an email
+  // that never came.
+  const [exists,      setExists]      = useState(false);
+  const [checkBusy,   setCheckBusy]   = useState(false);
+  const [checkNote,   setCheckNote]   = useState("");
+  // What was typed, kept in memory only for the wait — the sign-in attempts
+  // below. Never stored.
+  const credsRef = useRef(null);
+  const checkingRef = useRef(false);
 
   useEffect(() => {
     if (!loading && user) navigate(from, { replace: true });
@@ -44,7 +67,7 @@ export default function SignupScreen() {
   // The form that had the focus is replaced by "check your email"; the focus
   // goes to its heading instead of falling to <body> (AX6).
   const doneHeadingRef = useRef(null);
-  useEffect(() => { if (done) doneHeadingRef.current?.focus(); }, [done]);
+  useEffect(() => { if (done) doneHeadingRef.current?.focus(); }, [done, exists]);
 
   // Fields are readOnly and the button aria-disabled while busy — NOT
   // `disabled`, which drops the keyboard focus to <body> on submit (AX6).
@@ -77,15 +100,21 @@ export default function SignupScreen() {
 
     setBusy(true);
     try {
+      // Started from inside a draft ("הצטרפו" in the app): the account says
+      // so, so the device the link is opened on can tell the host where the
+      // event they built is (192 ACC-03).
+      const draftHere = peekDraftCarry();
       const { needsConfirmation } = await signUp(email.trim(), password, {
         terms_version: LEGAL_DOCS.version,
         terms_accepted_at: new Date().toISOString(),
+        ...(draftHere ? { draft_on_signup_device: true } : {}),
       });
       // Step 1 of the funnel. Fired on success only — a failed attempt is a
       // different question, and counting it here would inflate the top of the
       // funnel with people who never got in.
       track(EVENTS.SIGNED_UP, { needs_confirmation: needsConfirmation });
       if (needsConfirmation) {
+        credsRef.current = { email: email.trim(), password };
         setDone(true);
       } else {
         navigate(from, { replace: true });
@@ -97,6 +126,60 @@ export default function SignupScreen() {
       setBusy(false);
     }
   };
+
+  /* ── The wait (192 MP-02, ACC-03) ───────────────────────────────────────
+     The screen used to wait for nothing: the host confirmed on the phone, and
+     this computer went on saying "בדקו את האימייל" — while the phone, with no
+     event in the account, invited them to build it again. Two events, two
+     names. Now this screen signs in by itself the moment the address is
+     confirmed (the draft built here then joins the account and uploads),
+     and the first attempt, right away, also tells a registered address from a
+     new one: a new one answers "not confirmed yet"; a registered one answers
+     "wrong password" — or, with the right one, simply signs in. */
+  const checkConfirmed = useCallback(async (manual) => {
+    const creds = credsRef.current;
+    if (!creds || checkingRef.current) return "busy";
+    checkingRef.current = true;
+    if (manual) { setCheckBusy(true); setCheckNote(""); }
+    try {
+      await signIn(creds.email, creds.password);
+      return "in";                       // `user` arrives; the effect above navigates
+    } catch (err) {
+      if (isUnconfirmed(err)) {
+        if (manual) setCheckNote("עוד לא אושר. לחצו על הקישור שבאימייל — אפשר גם מהטלפון — והמסך הזה ייכנס לבד.");
+        return "waiting";
+      }
+      if (isAuthInputError(err)) { credsRef.current = null; setExists(true); return "exists"; }
+      if (manual) setCheckNote(authErrorMessage(err, "signIn"));
+      return err?.status === 429 ? "stop" : "waiting";
+    } finally {
+      checkingRef.current = false;
+      if (manual) setCheckBusy(false);
+    }
+  }, [signIn]);
+
+  useEffect(() => {
+    if (!done) return undefined;
+    let stopped = false;
+    const until = Date.now() + CONFIRM_POLL_FOR_MS;
+    const tick = async () => {
+      if (stopped || document.visibilityState === "hidden") return;
+      const r = await checkConfirmed(false);
+      if (r === "in" || r === "exists" || r === "stop" || Date.now() > until) stop();
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") tick(); };
+    const timer = setInterval(tick, CONFIRM_POLL_MS);
+    const stop = () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", tick);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", tick);
+    tick();
+    return stop;
+  }, [done, checkConfirmed]);
 
   if (loading) return null;
 
@@ -115,6 +198,33 @@ export default function SignupScreen() {
     }
   };
 
+  if (done && exists) {
+    return (
+      <main id="main" tabIndex={-1} className={styles.page}>
+        <div className={styles.formSide}>
+          <div className={styles.card}>
+            <div className={styles.brand}>
+              <Logo className={styles.brandLogo} title={COMPANY.name} />
+            </div>
+            <h1 className={styles.title} tabIndex={-1} ref={doneHeadingRef}>כבר יש חשבון עם הכתובת הזו</h1>
+            <p className={styles.confirmBody}>
+              הכתובת <strong dir="ltr">{email}</strong> כבר רשומה, ולכן לא נשלח אליה אימייל.
+              היכנסו עם הסיסמה של החשבון — ואם היא לא זכורה לכם, נשלח קישור לבחירת סיסמה חדשה.
+            </p>
+            <Link to="/login" state={{ email: email.trim(), from }} className={styles.submitBtn} style={{ textAlign: "center", textDecoration: "none" }}>
+              כניסה לחשבון
+            </Link>
+            <Link to="/login" state={{ email: email.trim(), forgot: true, from }} className={styles.switchLink} style={{ textAlign: "center" }}>
+              שכחתם סיסמה?
+            </Link>
+            <SupportLine className={styles.help} />
+          </div>
+        </div>
+        <AuthAside />
+      </main>
+    );
+  }
+
   if (done) {
     return (
       <main id="main" tabIndex={-1} className={styles.page}>
@@ -128,6 +238,19 @@ export default function SignupScreen() {
               שלחנו קישור אישור לכתובת <strong>{email}</strong>.
               לחצו על הקישור לאישור החשבון.
             </p>
+            <p className={styles.waitNote} role="status">
+              אפשר לאשר גם מהטלפון: המסך הזה ייכנס לחשבון לבד ברגע שהאישור יגיע
+              {peekDraftCarry() ? ", והאירוע שבניתם כאן יעבור אליו." : "."}
+            </p>
+            {checkNote && <p className={styles.waitNote} role="alert">{checkNote}</p>}
+            <button
+              type="button"
+              className={styles.resendBtn}
+              onClick={() => checkConfirmed(true)}
+              aria-disabled={checkBusy || undefined}
+            >
+              {checkBusy ? "בודקים…" : "כבר אישרתי — כניסה"}
+            </button>
             {resentDone ? (
               <p className={styles.confirmSuccess} role="status">✓ הקישור נשלח שוב — בדקו את תיבת הדואר</p>
             ) : (

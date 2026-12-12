@@ -10,23 +10,37 @@ import Icon from "../components/ui/Icon.jsx";
 import { COMPANY } from "../data/company.js";
 import { authErrorMessage, isAuthInputError } from "../utils/authErrors.js";
 
+/** The address was never confirmed — by code, or by an older server's wording. */
+function isUnconfirmed(err) {
+  return err?.code === "email_not_confirmed" || /email not confirmed/i.test(String(err?.message || ""));
+}
+
 export default function LoginScreen() {
   const { user, loading, signIn, cloudPaused } = useAuth();
   const navigate  = useNavigate();
   const location  = useLocation();
   const from      = location.state?.from || "/app";
 
-  const [email,       setEmail]       = useState("");
+  // Prefilled when the signup page found the address already registered (MP-02).
+  const [email,       setEmail]       = useState(location.state?.email || "");
   const [password,    setPassword]    = useState("");
   const [error,       setError]       = useState(location.state?.error || "");
   const [invalid,     setInvalid]     = useState(false); // the credentials were wrong
   const [busy,        setBusy]        = useState(false);
   const [showPw,      setShowPw]      = useState(false);
-  const [forgotMode,  setForgotMode]  = useState(false);
-  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotMode,  setForgotMode]  = useState(!!location.state?.forgot);
+  const [forgotEmail, setForgotEmail] = useState(location.state?.email || "");
   const [forgotBusy,  setForgotBusy]  = useState(false);
   const [forgotDone,  setForgotDone]  = useState(false);
   const [forgotError, setForgotError] = useState("");
+  // The address is not confirmed yet (192 MP-10). The link could only be sent
+  // again from the signup page's "check your email" screen — gone once left —
+  // so a host who came back days later was told to look for an email they no
+  // longer had, with nothing to press.
+  const [unconfirmed,  setUnconfirmed]  = useState("");   // the address it is about
+  const [resendBusy,   setResendBusy]   = useState(false);
+  const [resendDone,   setResendDone]   = useState(false);
+  const [resendError,  setResendError]  = useState("");
 
   // The form that had the focus is replaced by the confirmation; put the focus
   // on the confirmation rather than let it fall to <body> (AX6).
@@ -62,6 +76,9 @@ export default function LoginScreen() {
     if (busy) return;
     setError("");
     setInvalid(false);
+    setUnconfirmed("");
+    setResendDone(false);
+    setResendError("");
     setBusy(true);
     try {
       await signIn(email.trim(), password);
@@ -69,8 +86,24 @@ export default function LoginScreen() {
     } catch (err) {
       setError(authErrorMessage(err, "signIn"));
       setInvalid(isAuthInputError(err));
+      if (isUnconfirmed(err)) setUnconfirmed(email.trim());
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (!supabase || resendBusy || !unconfirmed) return;
+    setResendError("");
+    setResendBusy(true);
+    try {
+      const { error: err } = await supabase.auth.resend({ type: "signup", email: unconfirmed });
+      if (err) throw err;
+      setResendDone(true);
+    } catch (err) {
+      setResendError(authErrorMessage(err, "resend"));
+    } finally {
+      setResendBusy(false);
     }
   };
 
@@ -182,6 +215,25 @@ export default function LoginScreen() {
             </div>
 
             {error && <p id="login-error" role="alert" className={styles.errorMsg}>{error}</p>}
+
+            {unconfirmed && (resendDone ? (
+              <p className={styles.confirmSuccess} role="status">
+                ✓ שלחנו שוב קישור אישור ל-<span dir="ltr">{unconfirmed}</span> — לחצו עליו, וחזרו לכאן להיכנס.
+              </p>
+            ) : (
+              <div className={styles.resendWrap}>
+                {resendError && <p id="login-resend-error" role="alert" className={styles.resendError}>{resendError}</p>}
+                <button
+                  type="button"
+                  className={styles.resendBtn}
+                  onClick={handleResend}
+                  aria-disabled={resendBusy || undefined}
+                  aria-describedby={resendError ? "login-resend-error" : undefined}
+                >
+                  {resendBusy ? "שולחים…" : "שלחו שוב את קישור האישור"}
+                </button>
+              </div>
+            ))}
 
             <button
               type="submit"
