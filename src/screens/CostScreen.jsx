@@ -122,16 +122,17 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
      amounts for good — no question, no undo, and on a phone the ✕ sits right
      under the "בפועל" field (192 DP-01, AV-04). A row that holds money is now
      asked about, the way tasks and vendors already are; an empty row still goes
-     at once. Focus then moves to the next row's name (or "+ הוסיפו קטגוריה"),
-     not to <body>. */
+     at once. Focus then moves to the next row's ✕ (or "+ הוסיפו קטגוריה"),
+     not to <body>. A button, not the row's name field: focusing a text field
+     after a tap raises the phone's keyboard over the table (192, verifier). */
   const tableRef = useRef(null);
   const focusRowAt = useRef(null);
   useEffect(() => {
     if (focusRowAt.current == null) return;
     const i = focusRowAt.current;
     focusRowAt.current = null;
-    const names = tableRef.current?.querySelectorAll("[data-cat-name]") ?? [];
-    const target = names[Math.min(i, names.length - 1)]
+    const dels = tableRef.current?.querySelectorAll("[data-cat-del]") ?? [];
+    const target = dels[Math.min(i, dels.length - 1)]
       ?? tableRef.current?.querySelector("[data-cat-add]");
     target?.focus();
   }, [cats]);
@@ -370,7 +371,6 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
                   <div className={styles.colCat}>
                     <input
                       className={styles.nameInput}
-                      data-cat-name=""
                       value={c.name}
                       onChange={e => setField(c.id, "name", e.target.value)}
                       placeholder="שם קטגוריה"
@@ -424,6 +424,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
                   <div className={styles.colDel}>
                     <button
                       className={styles.delBtn}
+                      data-cat-del=""
                       onClick={() => removeRow(c)}
                       type="button"
                       title="הסירו שורה"

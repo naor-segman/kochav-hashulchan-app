@@ -219,7 +219,10 @@ describe("CostScreen — removing a category that holds money asks first (192 DP
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "הסירו את ריק" })); });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(patchEvent.mock.calls.at(-1)[0].costs.categories.map(c => c.id)).toEqual(["c2"]);
-    expect(document.activeElement).toBe(screen.getByDisplayValue("שני"));
+    // The next row's ✕, not its name field: a text field focused after a tap
+    // raises the phone's keyboard over the table (192, verifier).
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "הסירו את שני" }));
+    expect(document.activeElement.tagName).not.toBe("INPUT");
   });
 });
 
