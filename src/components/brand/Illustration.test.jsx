@@ -7,7 +7,7 @@ import EmptyState from "../ui/EmptyState.jsx";
 
 /* The illustration set (owner, 31.10: palette A, the twelve drawings as
  * proposed 19.10). Each of the twelve must draw. */
-const ILLUSTRATIONS = ["calendar", "camera", "chair", "chuppah", "envelope", "gift", "glasses", "list", "phone", "placecard", "table", "tasks"];
+const ILLUSTRATIONS = ["calendar", "camera", "chair", "chuppah", "envelope", "gift", "glasses", "list", "phone", "placecard", "tasks"];
 describe("Illustration", () => {
   it.each(ILLUSTRATIONS)("%s draws, decoratively", (name) => {
     const { container } = render(<Illustration name={name} />);

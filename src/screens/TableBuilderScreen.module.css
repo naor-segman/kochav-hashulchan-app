@@ -186,3 +186,6 @@
 
 /* A refused edit says why on its own line under the row's inputs. */
 .rowError { grid-column: 1 / -1; }
+
+/* The empty hall shows the words, not a drawing of a table (owner 12.12). */
+.emptyLogo { width: 168px; height: auto; display: block; }
