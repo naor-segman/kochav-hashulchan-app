@@ -23,8 +23,20 @@ function initCategories(ev) {
   return DEFAULT_CATEGORIES.map(c => ({ ...c, budget: "", actual: "" }));
 }
 
+/* An amount is never below zero. `min="0"` on the field only governs the
+   spinner — typed "-500" was stored and SUBTRACTED from the totals, so a stray
+   minus took ₪500 off the planned budget (192 DP-17, G4-05). Clamped here, so
+   a negative stored before this fix stops counting too, and on input below so
+   the field and the totals agree. */
 function parseAmt(v) {
-  return parseFloat(v) || 0;
+  return Math.max(0, parseFloat(v) || 0);
+}
+
+/** What a typed amount is stored as: as typed, unless it is negative — then 0. */
+function cleanAmount(v) {
+  const t = String(v ?? "");
+  if (t.trim().startsWith("-")) return "0";
+  return t;
 }
 
 function fmtILS(n) {
@@ -102,11 +114,42 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
   }, [cats, patchEvent, ev.id]);
 
   const setField = (id, field, value) => {
-    setCats(prev => prev.map(c => c.id === id ? { ...c, [field]: value } : c));
+    const v = field === "budget" || field === "actual" ? cleanAmount(value) : value;
+    setCats(prev => prev.map(c => c.id === id ? { ...c, [field]: v } : c));
   };
 
-  const removeRow = (id) => {
-    setCats(prev => prev.filter(c => c.id !== id));
+  /* Removing a category. One tap on the ✕ used to delete the row and its
+     amounts for good — no question, no undo, and on a phone the ✕ sits right
+     under the "בפועל" field (192 DP-01, AV-04). A row that holds money is now
+     asked about, the way tasks and vendors already are; an empty row still goes
+     at once. Focus then moves to the next row's ✕ (or "+ הוסיפו קטגוריה"),
+     not to <body>. A button, not the row's name field: focusing a text field
+     after a tap raises the phone's keyboard over the table (192, verifier). */
+  const tableRef = useRef(null);
+  const focusRowAt = useRef(null);
+  useEffect(() => {
+    if (focusRowAt.current == null) return;
+    const i = focusRowAt.current;
+    focusRowAt.current = null;
+    const dels = tableRef.current?.querySelectorAll("[data-cat-del]") ?? [];
+    const target = dels[Math.min(i, dels.length - 1)]
+      ?? tableRef.current?.querySelector("[data-cat-add]");
+    target?.focus();
+  }, [cats]);
+
+  const removeRow = async (c) => {
+    const holdsMoney = parseAmt(c.budget) > 0 || parseAmt(c.actual) > 0;
+    if (holdsMoney) {
+      const label = c.name?.trim() || "הקטגוריה";
+      const ok = await confirm(
+        `למחוק את "${label}"?\nהסכומים שהזנתם בה יימחקו מהתקציב.`,
+        { danger: true, confirmLabel: "מחקו" },
+      );
+      if (!ok) return;
+    }
+    const at = cats.findIndex(x => x.id === c.id);
+    focusRowAt.current = Math.max(0, at);
+    setCats(prev => prev.filter(x => x.id !== c.id));
   };
 
   const addRow = () => {
@@ -153,6 +196,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
   const nAttending = useMemo(() =>
     (ev?.guests ?? []).filter(g => g.rsvp !== "declined").length, [ev]);
   const netExpected  = estIncome - totalBudget;
+  const hasEstimate  = estIncome > 0;
 
   // One read per mount. Not realtime and not polled: a gift arriving while the
   // host stares at the budget screen is not worth a subscription, and the number
@@ -307,7 +351,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
         <SectionLabel>פירוט קטגוריות</SectionLabel>
 
         <div className={styles.tableWrap}>
-          <div className={styles.table}>
+          <div className={styles.table} ref={tableRef}>
             {/* Header */}
             <div className={[styles.tableRow, styles.tableHead].join(" ")}>
               <span className={styles.colCat}>קטגוריה</span>
@@ -338,6 +382,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
                       className={styles.amtInput}
                       type="number"
                       min="0"
+                      inputMode="numeric"
                       value={c.budget}
                       aria-label={"תקציב — " + (c.name || "קטגוריה")}
                       placeholder="0"
@@ -349,6 +394,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
                       className={styles.amtInput}
                       type="number"
                       min="0"
+                      inputMode="numeric"
                       value={c.actual}
                       aria-label={"בפועל — " + (c.name || "קטגוריה")}
                       placeholder="0"
@@ -378,10 +424,11 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
                   <div className={styles.colDel}>
                     <button
                       className={styles.delBtn}
-                      onClick={() => removeRow(c.id)}
+                      data-cat-del=""
+                      onClick={() => removeRow(c)}
                       type="button"
                       title="הסירו שורה"
-                      aria-label="הסירו"
+                      aria-label={`הסירו את ${c.name?.trim() || "הקטגוריה"}`}
                     ><Icon name="close" size={14} /></button>
                   </div>
                 </div>
@@ -393,14 +440,16 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
               <div className={styles.colCat}>
                 <span className={styles.totalsLabel}>סה״כ</span>
               </div>
-              <div className={styles.colAmt}>
+              {/* Labelled like the rows above it: on a phone the header row is
+                  hidden, and the totals read as two bare numbers (192 DP-16). */}
+              <div className={styles.colAmt} data-label="תקציב">
                 <span className={styles.totalsNum}>
                   {totalBudget > 0
                     ? "₪" + totalBudget.toLocaleString("he-IL", { maximumFractionDigits: 0 })
                     : "—"}
                 </span>
               </div>
-              <div className={styles.colAmt}>
+              <div className={styles.colAmt} data-label="בפועל">
                 <span className={[
                   styles.totalsNum,
                   totalActual > totalBudget && totalBudget > 0 ? styles.totalsOver : "",
@@ -410,7 +459,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
                     : "—"}
                 </span>
               </div>
-              <div className={styles.colDiff}>
+              <div className={styles.colDiff} data-label="הפרש">
                 {totalActual > 0 ? (
                   <span className={[
                     styles.diffBadge,
@@ -453,7 +502,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
                 >ביטול</button>
               </div>
             ) : (
-              <button className={styles.addBtn} onClick={() => setAdding(true)} type="button">
+              <button className={styles.addBtn} data-cat-add="" onClick={() => setAdding(true)} type="button">
                 + הוסיפו קטגוריה
               </button>
             )}
@@ -508,15 +557,15 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
           {" "}"נרשמו בדף המתנה" הוא מה שאורחים הצהירו עליו בעצמם בקישור המתנה —
           הצהרה, לא כסף שנספר.
         </p>
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap", margin: "8px 0 16px" }}>
-          <div style={{ flex: "1 1 160px", minWidth: 0 }}>
+        <div className={styles.bulkRow}>
+          <div className={styles.bulkField}>
             {/* htmlFor: the field was unnamed to a screen reader (29.9 review).
                 And the label says the amount is multiplied — beside "each
                 record is one gift" it read as a contradiction. */}
-            <label htmlFor="bulk-gift" style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--text2)", marginBottom: 6 }}>
+            <label htmlFor="bulk-gift" className={styles.bulkLabel}>
               מילוי מהיר — מתנה משוערת לאדם (₪), כפול מספר האנשים ברשומה
             </label>
-            <input id="bulk-gift" className={base.input} type="number" min="0" step="50" value={bulkGift}
+            <input id="bulk-gift" className={base.input} type="number" min="0" step="50" inputMode="numeric" value={bulkGift}
               placeholder="למשל 400" onChange={e => setBulkGift(e.target.value)} />
           </div>
           <button className={base.btnSecondary} onClick={applyBulkEstimate} disabled={parseAmt(bulkGift) <= 0}>
@@ -524,7 +573,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
           </button>
         </div>
         {nAttending > 0 && (
-          <p className={base.fieldHint} style={{ marginTop: -8, marginBottom: 12 }}>
+          <p className={[base.fieldHint, styles.estHint].join(" ")}>
             {/* Rows, and it says so. A gift is per household, so rows are the
                 right unit here — but the word was "אורחים", which the door
                 screen uses for PEOPLE: 16 here and 48 there for one event (107). */}
@@ -573,9 +622,12 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
               </span>
             </div>
           )}
+          {/* A net needs an income to net against. With no gift estimate at all
+              this read "−₪40,000" in red — "according to the estimate" when
+              there was none (192 DP-19). */}
           <div className={styles.stat}>
-            <span className={[styles.statNum, netExpected < 0 ? styles.statOver : ""].join(" ")}>
-              {(estIncome > 0 || totalBudget > 0) ? fmtNet(netExpected) : "—"}
+            <span className={[styles.statNum, hasEstimate && netExpected < 0 ? styles.statOver : ""].join(" ")}>
+              {hasEstimate ? fmtNet(netExpected) : "—"}
             </span>
             <span className={styles.statLabel}>צפי נטו (צפוי − מתוכנן)</span>
           </div>
@@ -647,7 +699,9 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
               </div>
             ))}
             <p className={styles.bigNote}>
-              {netExpected > 0
+              {!hasEstimate
+                ? "הזינו מתנה משוערת (במילוי המהיר למעלה או במסך האורחים) כדי לראות אם המתנות מכסות את ההוצאה."
+                : netExpected > 0
                 ? `לפי ההערכה, המתנות מכסות את ההוצאה המתוכננת ועוד ${fmtILS(netExpected)}.`
                 : netExpected < 0
                 ? `לפי ההערכה, חסרים ${fmtILS(Math.abs(netExpected))} כדי לכסות את ההוצאה המתוכננת.`

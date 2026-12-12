@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
+import { authLinkParams, linkFailed } from "../lib/authRedirect.js";
 import styles from "./LoginScreen.module.css";
 import Logo from "../components/brand/Logo.jsx";
 import SupportLine from "../components/support/SupportLine.jsx";
@@ -27,15 +28,18 @@ import { authErrorMessage, isAuthInputError } from "../utils/authErrors.js";
  * one from right here — not "go back to the login screen and start over".
  */
 function readLink() {
-  if (typeof window === "undefined") return { tokenHash: "", spent: false, fromRecoveryLink: false };
-  const q = new URLSearchParams(window.location.search);
-  const hash = window.location.hash || "";
-  const tokenHash = q.get("type") === "recovery" ? (q.get("token_hash") || "") : "";
+  // The address as it was OPENED (192 ACC-13): supabase-js reads an old
+  // link's fragment while the client is created and wipes it, before this
+  // lazy screen renders — the page then found nothing, said "הקישור הזה כבר
+  // לא פעיל", and the recovery session it had just been given sat unused.
+  const p = authLinkParams("/reset-password");
+  const recovery = p.type === "recovery";
   return {
-    tokenHash,
+    tokenHash: recovery ? (p.token_hash || "") : "",
     // Supabase's own link, when it failed, lands with #error_code=otp_expired.
-    spent: /[#&]error(_code)?=/.test(hash),
-    fromRecoveryLink: /[#&?]type=recovery(&|$)/.test(hash),
+    spent: linkFailed(p),
+    // An old link that Supabase verified on the way here: its token is in it.
+    fromRecoveryLink: recovery && !!p.access_token,
   };
 }
 
@@ -76,14 +80,22 @@ export default function ResetPasswordScreen() {
     if (!supabase || link.tokenHash) return undefined;
     const fromRecoveryLink = link.fromRecoveryLink;
 
+    let live = true;
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") setReady(true);
     });
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session && fromRecoveryLink) setReady(true);
+    // The link's token counts only if the client ACCEPTED it — initialize()
+    // returns the result of reading the address. A made-up fragment on a
+    // signed-in browser is refused there, and the session it already had is
+    // not a recovery session.
+    (async () => {
+      const init = fromRecoveryLink ? await supabase.auth.initialize() : null;
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!live) return;
+      if (session && fromRecoveryLink && !init?.error) setReady(true);
       setChecking(false);
-    });
-    return () => data.subscription.unsubscribe();
+    })().catch(() => { if (live) setChecking(false); });
+    return () => { live = false; data.subscription.unsubscribe(); };
   }, [link]);
 
   // Fields readOnly and the button aria-disabled while busy — not `disabled`,

@@ -37,6 +37,9 @@ describe("copying a link field by hand (149)", () => {
     expect(screen.getByRole("alertdialog").textContent).toContain("כמו הקישור לאתר האירוע,");
     // The dialog used to prefix "הקישור ל" to a phrase that already said it.
     expect(screen.getByRole("alertdialog").textContent).not.toContain("הקישור להקישור");
+    // "הכל שבניתם" is not Hebrew; "כל מה שבניתם" is (192, verifier).
+    expect(screen.getByRole("alertdialog").textContent).toContain("כל מה שבניתם עד עכשיו עובר איתכם");
+    expect(screen.getByRole("alertdialog").textContent).not.toContain("הכל שבניתם");
   });
 
   it("with an account: the copy goes through and nothing opens", () => {

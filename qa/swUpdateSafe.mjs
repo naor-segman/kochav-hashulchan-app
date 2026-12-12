@@ -62,15 +62,21 @@ const srv = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': TYPES[extname(f)] || 'application/octet-stream', 'cache-control': 'public, max-age=0, must-revalidate' });
   createReadStream(f).pipe(res);
 });
-await new Promise(r => srv.listen(4798, '127.0.0.1', r));
-const BASE = 'http://127.0.0.1:4798';
+const PORT = Number(process.env.QA_PORT) || 4798;
+await new Promise(r => srv.listen(PORT, '127.0.0.1', r));
+const BASE = `http://127.0.0.1:${PORT}`;
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// A device that runs the host app (an event of its own). Since 192 PWA-07 a
+// guest page registers the service worker only on such a device.
+const HOST_DEVICE = () => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [{ id: 'qa', name: 'qa', guests: [], tables: [] }] }));
 
 async function session(path, next = B) {
   root = A;
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await ctx.addInitScript(HOST_DEVICE);
   const p = await ctx.newPage();
   let navs = 0;
   p.on('framenavigated', f => { if (f === p.mainFrame()) navs++; });
@@ -99,10 +105,33 @@ try {
     await sleep(6000);
     ok(!s.reloaded(), 'no reload while the field has focus');
     ok(await value(s.p) === 'half-typed-addr@exam', 'the typed text is still there', await value(s.p));
+    // 192 PWA-03: leaving the field (a tap outside, or the phone put down)
+    // used to count as safe, and the typed text went with the reload.
     await s.p.evaluate(() => document.activeElement.blur());
+    await sleep(7000);
+    ok(!s.reloaded(), 'typed and left (not sent): still no reload (192 PWA-03)');
+    ok(await value(s.p) === 'half-typed-addr@exam', 'the typed text is still there after blur', await value(s.p));
+    // Sent / the sheet closed: the field leaves the page.
+    await s.p.evaluate(() => document.getElementById('qa-field').remove());
     for (let i = 0; i < 20 && !s.reloaded(); i++) await sleep(500);
-    ok(s.reloaded(), 'once nothing is focused, the update is applied');
+    ok(s.reloaded(), 'once the typed field is gone, the update is applied');
     await s.ctx.close();
+  }
+
+  console.log('\n── guest page on a guest\'s phone (192 PWA-07): installs nothing');
+  {
+    root = A;
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const p = await ctx.newPage();
+    const files = new Set();
+    p.on('request', r => files.add(new URL(r.url()).pathname));
+    await p.goto(BASE + '/rsvp/xxxxxxxx');
+    await sleep(6000);
+    const reg = await p.evaluate(() => navigator.serviceWorker.getRegistration().then(r => !!r));
+    ok(!reg, 'no service worker registered on a guest\'s phone');
+    const host = [...files].filter(f => /\/assets\/(VendorsScreen|SeatingScreen|TableBuilderScreen|DashboardScreen|App)-/.test(f));
+    ok(host.length === 0, 'no host screen downloaded for an RSVP visit', `${files.size} requests; host files: ${host.join(', ') || 'none'}`);
+    await ctx.close();
   }
 
   console.log('\n── guest page (/rsvp/…): typed into, then left for WhatsApp');

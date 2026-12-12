@@ -100,6 +100,61 @@ function seoPages() {
   }
 }
 
+/**
+ * Ask for the first screen's chunks from the HTML, by address (192 r3, the
+ * P-11 regression — the reasoning is in src/routeChunks.js).
+ *
+ * After the bundle is generated this resolves every name in CHUNK_SOURCES to
+ * its emitted chunk, the chunks that chunk imports statically (transitively)
+ * and their CSS, and writes one inline script into index.html that preloads
+ * the set for `location.pathname`. Done in generateBundle, before the files
+ * are written, so the service worker's precache revision of index.html and
+ * the SEO copies seoPages() makes from it all carry the script.
+ */
+function routePreload() {
+  let root = ''
+  return {
+    name: 'route-preload',
+    apply: 'build',
+    enforce: 'post',
+    configResolved(config) { root = config.root.replace(/\\/g, '/').replace(/\/?$/, '/') },
+    async generateBundle(_options, bundle) {
+      const { CHUNK_SOURCES, preloadScript } = await import('./src/routeChunks.js')
+      const html = bundle['index.html']
+      if (!html) return
+      const chunks = Object.values(bundle).filter(c => c.type === 'chunk')
+      const byFile = new Map(chunks.map(c => [c.fileName, c]))
+      const entry = chunks.filter(c => c.isEntry).map(c => c.fileName)
+      const files = {}
+      for (const [name, src] of Object.entries(CHUNK_SOURCES)) {
+        const own = chunks.find(c => c.facadeModuleId && c.facadeModuleId.replace(/\\/g, '/') === root + src)
+        if (!own) this.error(`routePreload: no chunk for ${name} (${src}) — is it still loaded lazily?`)
+        const out = new Set()
+        const walk = (c) => {
+          if (!c || out.has(c.fileName) || entry.includes(c.fileName)) return
+          out.add(c.fileName)
+          for (const css of c.viteMetadata?.importedCss || []) out.add(css)
+          for (const f of c.imports) walk(byFile.get(f))
+        }
+        walk(own)
+        files[name] = [...out]
+      }
+      // The entry's stylesheet first, on every address: the first paint waits
+      // on it alone (routeChunks.js preloadScript).
+      const lead = chunks.filter(c => c.isEntry).flatMap(c => [...(c.viteMetadata?.importedCss || [])])
+      const tag = `<script>${preloadScript(files, lead)}</script>`
+      // Right AFTER the entry's <script>: the entry is the one request
+      // everything waits on, and over HTTP/1.1 (six connections) the script
+      // placed first queued it behind 17 preloads. And BEFORE the stylesheet:
+      // an inline script after a stylesheet waits for it to load, which held
+      // every preload back by a whole round trip.
+      const entryTag = /<script type="module"[^>]*><\/script>/
+      if (!entryTag.test(String(html.source))) this.error('routePreload: no entry <script> in index.html')
+      html.source = String(html.source).replace(entryTag, (m) => `${m}\n    ${tag}`)
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   test: {
@@ -155,7 +210,14 @@ export default defineConfig({
         theme_color: '#14161A',
         background_color: '#FFFFFF',
         display: 'standalone',
-        start_url: '/',
+        // The installed app opens on the host's events, not on the marketing
+        // page (192 PWA-04): a host working without an account met "מתכננים
+        // אירוע?" and "התחילו חינם" on every launch, with nothing saying
+        // "האירועים שלי". /app is the event list, or the start form when there
+        // are none. `id` keeps the identity existing installs were given by
+        // the old start_url, so they update instead of becoming a second app.
+        id: '/',
+        start_url: '/app',
         lang: 'he',
         dir: 'rtl',
         icons: [
@@ -190,14 +252,31 @@ export default defineConfig({
         // Facebook — and no page of the app ever displays it, yet the png glob
         // put it in every install. jsQR stays: the door screen scans offline.
         //
-        // fonts/*.woff2: the serif was TTF until audit 3.10 (H7) and so never
-        // matched the woff2 glob; as WOFF2 it would have slipped into the
-        // precache. It stays runtime-cached below, as it always was.
-        globIgnores: ['**/AdminApp-*.{js,css}', '**/xlsx-*.js', '**/og-image.png', 'fonts/*.woff2'],
+        // fonts/frl-*.woff2: the serif was TTF until audit 3.10 (H7) and so
+        // never matched the woff2 glob; as WOFF2 it would have slipped into
+        // the precache. It is the landing page's display face and stays
+        // runtime-cached below, as it always was.
+        //
+        // The UI face (Open Sans, os-*.woff2, 8 files, ~105 KB) IS precached
+        // (192 PWA-10). Runtime caching never caught it: four of the files are
+        // preloaded by index.html, i.e. fetched before the service worker
+        // controls the page, so after the first visit every one of them failed
+        // offline and the installed app fell back to another font.
+        globIgnores: ['**/AdminApp-*.{js,css}', '**/xlsx-*.js', '**/og-image.png', 'fonts/frl-*.woff2'],
         // The self-hosted serif and the hero are what the landing page IS. They
         // are not matched by the glob (ignored above, or mp4/jpg), so the
         // installed app fell back to a system font and a blank hero offline.
         runtimeCaching: [
+          {
+            // The host's own events are NEVER answered from the cache (audit
+            // SY-11, 11.12). Hydration, the foreground re-read and conflict
+            // recovery all read them; a 5-minute-old copy served after a 5 s
+            // timeout made a slow phone show — and merge against — the event
+            // as it was before the other device's edit. Offline, the app
+            // already has everything in localStorage, so the cache adds nothing.
+            urlPattern: /^https:\/\/[^/]+\.supabase\.co\/rest\/v1\/events(\?|$)/i,
+            handler: 'NetworkOnly',
+          },
           {
             // Supabase GETs were cached for 24 HOURS behind a 5-second network
             // timeout. On any connection slower than that — venue wifi, the
@@ -249,6 +328,7 @@ export default defineConfig({
         ],
       },
     }),
+    routePreload(),
     seoPages(),
   ],
 })

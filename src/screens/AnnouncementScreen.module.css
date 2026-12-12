@@ -92,6 +92,8 @@
 .layout_bottom:has(.photo) .date,
 .layout_center:has(.photo) .venue,
 .layout_bottom:has(.photo) .venue,
+.layout_center:has(.photo) .eventName,
+.layout_bottom:has(.photo) .eventName,
 .layout_center:has(.photo) .countdown,
 .layout_bottom:has(.photo) .countdown,
 .layout_center:has(.photo) .message,
@@ -141,6 +143,14 @@
   margin: 0;
   font-size: var(--step-0);
   color: var(--a-muted);
+}
+
+/* A business event's own name, under the organisation (192 SI-15). */
+.eventName {
+  margin: 0;
+  font-size: var(--step-1);
+  font-weight: 700;
+  color: var(--a-ink);
 }
 
 .countdown {

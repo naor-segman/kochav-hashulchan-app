@@ -32,7 +32,7 @@ const mount = (ev = EV) => {
 describe("a message whose link is missing", () => {
   it("asks before sending; cancelling opens nothing and marks nothing", async () => {
     const patchEvent = mount();
-    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ" }));
+    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ לטל שוורץ" }));
     expect(await screen.findByText(/היא תצא בלי קישור/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
     await waitFor(() => expect(screen.queryByText(/היא תצא בלי קישור/)).toBeNull());
@@ -42,18 +42,18 @@ describe("a message whose link is missing", () => {
 
   it("sending anyway opens WhatsApp, and the stage does not ask again", async () => {
     mount({ ...EV, guests: [...EV.guests, { id: "g2", name: "דן לוי", rsvp: "pending", phone: "0527654321" }] });
-    fireEvent.click(screen.getAllByRole("button", { name: "שלחו בוואטסאפ" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ לטל שוורץ" }));
     fireEvent.click(await screen.findByRole("button", { name: "שלחו בלי קישור" }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     // טל's row now asks "נשלח?" (ת2), so דן's is the one send button left.
-    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ" }));   // דן לוי
+    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ לדן לוי" }));   // דן לוי
     await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
     expect(screen.queryByText(/היא תצא בלי קישור/)).toBeNull();
   });
 
   it("a stage WITH a link sends at once", async () => {
     mount({ ...EV, tokens: { rsvp: "r1234567" } });
-    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ" }));
+    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ לטל שוורץ" }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(/היא תצא בלי קישור/)).toBeNull();
   });

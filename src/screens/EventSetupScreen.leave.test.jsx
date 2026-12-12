@@ -31,7 +31,10 @@ describe("EventSetupScreen — leaving with unsaved edits (E4)", () => {
     fireEvent.change(venue, { target: { value: "בית" } });
     fireEvent.change(screen.getByDisplayValue(ev.name), { target: { value: "  " } });
     unmount();
-    expect(patchEvent.mock.calls[0][0]).toMatchObject({ name: ev.name, venue: "בית" });
+    // The blank name is not sent at all, so the event keeps its name; only the
+    // field the host changed goes out (11.12 — a whole-form write reverted a
+    // rename made on the other device).
+    expect(patchEvent.mock.calls[0][0]).toEqual({ venue: "בית" });
   });
 
   it("nothing is written when nothing was changed, and a save is not repeated on leave", () => {

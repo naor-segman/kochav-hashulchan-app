@@ -117,7 +117,7 @@ export function parseVCards(text) {
     } else if (f.name === "ORG") card.org = clean(splitUnescaped(f.value).map(unescape).join(" "));
     else if (f.name === "TEL") {
       const v = f.value.replace(/^tel:/i, "");
-      const phone = normalizePhone(v);
+      const phone = contactPhone(v);
       if (phone && !card.phones.includes(phone)) {
         // The preferred number first ("TYPE=pref", "PREF=1", iPhone's "pref").
         if (/\bPREF\b/i.test(f.params)) card.phones.unshift(phone);
@@ -129,6 +129,19 @@ export function parseVCards(text) {
 }
 
 /**
+ * A contact's number as the app keeps it. Israeli numbers become the local
+ * 05… form; a number written with ANOTHER country's code keeps its "+"
+ * (192 G-24): "+1 212 555 1234" was stored "12125551234", which no phone
+ * dials and nobody reading the list recognises as American. Matching is
+ * unaffected — every comparison digitises first.
+ */
+function contactPhone(raw) {
+  const p = normalizePhone(raw);
+  if (!p) return "";
+  return /^\s*(\+|00)/.test(String(raw)) && !p.startsWith("0") ? "+" + p : p;
+}
+
+/**
  * The Contact Picker returns `{ name: string[], tel: string[] }` per contact.
  * @returns {{ id: string, name: string, phones: string[] }[]}
  */
@@ -136,7 +149,7 @@ export function fromPickerContacts(list) {
   return dedupe((list || []).map(c => {
     const phones = [];
     for (const t of c?.tel || []) {
-      const p = normalizePhone(t);
+      const p = contactPhone(t);
       if (p && !phones.includes(p)) phones.push(p);
     }
     return { name: clean((c?.name || [])[0]), phones };

@@ -4,6 +4,7 @@ import { useShareGate } from "../components/share/useShareGate.jsx";
 import Icon from "../components/ui/Icon.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
 import QrCode from "../components/ui/QrCode.jsx";
+import LinkText from "../components/share/LinkText.jsx";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
 import SectionMark from "../components/ui/SectionMark.jsx";
 import base from "../styles/screenBase.module.css";
@@ -25,9 +26,9 @@ import { track, EVENTS } from "../lib/analytics.js";
  *   • the QR for every link, for printing on signage, on the invitation and at
  *     the door.
  *
- * The URL boxes are LTR. That is enforced in the stylesheet, not by this
- * attribute alone — see the note on .linkInput for what was measured and why
- * the attribute on its own does nothing here.
+ * The URL boxes are LTR text that wraps (LinkText, 192 SI-26): as one-line
+ * inputs, a phone showed nine boxes of "http://…/save-t", and with the
+ * production origin it would have shown the domain alone.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 export default function ShareLinksScreen({ activeEvent: ev, go, showToast }) {
@@ -108,14 +109,7 @@ export default function ShareLinksScreen({ activeEvent: ev, go, showToast }) {
                       </div>
                     ) : (
                       <div className={styles.linkRow}>
-                        <input
-                          className={[base.input, styles.linkInput].join(" ")}
-                          readOnly
-                          dir="ltr"
-                          value={url}
-                          aria-label={`קישור ל${sl.label}`}
-                          onFocus={e => e.target.select()}
-                        />
+                        <LinkText url={url} label={`קישור ל${sl.label}`} className={styles.linkInput} />
                         <button
                           className={[base.btnSm, styles.copyBtn].join(" ")}
                           onClick={() => guard(sl.label, () => copyLink(sl.key, url))}

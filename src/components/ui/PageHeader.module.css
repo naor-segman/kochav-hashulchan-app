@@ -50,6 +50,36 @@
   max-width: 62ch;
 }
 
+/* The explanation and, when it is cut, its "עוד" (192 r3). */
+.subWrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+.subWrap > .pageSub { flex: 0 1 auto; min-width: 0; }
+
+.subMore {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  padding: 0 2px;
+  font: inherit;
+  font-size: var(--step--1);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.55;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.subMore:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) {
+  /* A 44px target that does not make the line taller. */
+  .subMore { min-height: 44px; min-width: 44px; margin-block: -12px; }
+}
+
 .aside {
   flex-shrink: 0;
   max-width: 100%;
@@ -67,4 +97,56 @@
   .aside {
     width: 100%;
   }
+}
+
+/* On a phone the title leads, alone: the 48px drawing beside it and a
+   three-line explanation under it stood between the host and the screen's
+   first control on every event screen (audit 192 M-03). The explanation keeps
+   ONE line, as the audit asked; "עוד" beside it opens the rest in place (it
+   kept two until 192 r3 verify, and the guests screen's name field was under
+   the fold). */
+@media (max-width: 480px), (max-height: 500px) and (pointer: coarse) {
+  .pageHead { margin-bottom: 12px; gap: 8px; }
+  .pageTitle { font-size: var(--step-2); }
+  .mark { display: none; }
+  .pageSub {
+    font-size: var(--step--1);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    overflow: hidden;
+  }
+}
+
+/* On its side a phone has 342px of height and 750px of width: the
+   explanation sits beside the title on its one line instead of under it, so
+   a form's first field is on the first screen (audit 192 M-20 — it started at
+   339 of 342). */
+@media (max-height: 500px) and (pointer: coarse) {
+  .pageHead { margin-bottom: 8px; }
+  .titleWrap { display: flex; align-items: baseline; gap: 12px; }
+  .pageTitle { margin-bottom: 0; white-space: nowrap; }
+  .subWrap { flex: 1 1 0; align-items: baseline; }
+  .pageSub {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Opened with "עוד": the whole explanation, on as many lines as it takes —
+   after the rules above, which it undoes. */
+.subWrap > .pageSubOpen {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+  overflow: visible;
+  white-space: normal;
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  .subWrap:has(.pageSubOpen) { align-items: flex-end; }
 }

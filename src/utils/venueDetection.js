@@ -5,13 +5,48 @@
  */
 import { detectedTableNames } from "./tableNames.js";
 import { aspectOf } from "./eventHelpers.js";
-import { readFunctionFailure, functionFailureMessage } from "./functionError.js";
+import { readFunctionFailure } from "./functionError.js";
 import { detectedGeometry } from "./detectedGeometry.js";
 import { TABLE_SHAPES } from "../data/constants.js";
 import { uid } from "./uid.js";
 import { isReserveLabel, tablesInOrder } from "./tableOrder.js";
 
 const EVENT_NOT_SAVED = "האירוע עוד לא נשמר בחשבון. חכו רגע ונסו שוב.";
+
+/* What a host is told when reading the map failed for a reason that is not
+ * theirs to fix in the picture (192 T-11). The toast read "שגיאה בזיהוי:
+ * Failed to send a request to the Edge Function", and "שגיאה בזיהוי: boom" —
+ * the transport's English or whatever the server put in `error`. The function's
+ * own Hebrew `note` is still shown when it sends one; anything else becomes one
+ * of these, and the technical text goes to the console for whoever debugs. */
+export const DETECT_OFFLINE = "אין חיבור לשרת — בדקו את החיבור לאינטרנט ונסו שוב.";
+export const DETECT_FAILED  = "קריאת המפה לא הצליחה כרגע. נסו שוב בעוד כמה דקות.";
+export const DETECT_SIGNED_OUT = "החיבור לחשבון פג. התחברו מחדש ונסו שוב.";
+export const DETECT_TOO_LARGE = "התמונה גדולה מדי. נסו צילום קטן יותר של המפה.";
+export const DETECT_BAD_TYPE = "סוג הקובץ לא נתמך. העלו תמונה בפורמט JPG או PNG.";
+
+const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+/** A failure that never reached the function: no status, or the client's own
+ *  fetch errors (supabase-js FunctionsFetchError / FunctionsRelayError, a
+ *  browser TypeError "Failed to fetch"). */
+const isTransport = (err) => {
+  const name = String(err?.name || "");
+  const msg = String(err?.message || err || "");
+  return name === "FunctionsFetchError" || name === "FunctionsRelayError" || name === "TypeError"
+    || /failed to (send|fetch)|network|load failed/i.test(msg);
+};
+
+/** The Hebrew sentence for a failure with no note of its own. */
+export function detectFailureMessage(failure, err) {
+  if (offline()) return DETECT_OFFLINE;
+  const status = failure?.status ?? null;
+  const code = String(failure?.code || "");
+  if (status === 401 || /^unauthorized$/i.test(code)) return DETECT_SIGNED_OUT;
+  if (status === 413 || /too large/i.test(code)) return DETECT_TOO_LARGE;
+  if (/unsupported mime/i.test(code)) return DETECT_BAD_TYPE;
+  if (err ? isTransport(err) : (status === null && isTransport({ message: code }))) return DETECT_OFFLINE;
+  return DETECT_FAILED;
+}
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -57,13 +92,18 @@ export async function requestDetection(supabase, image, size, eventId) {
     if (failure?.code === "too_many_tables") {
       return { ok: false, level: "warn", message: failure.note || "האולם גדול מכדי לזהות אותו בבת אחת. נסו לצלם אותו בחלקים." };
     }
-    if (failure) return { ok: false, level: "err", message: "שגיאה בזיהוי: " + functionFailureMessage(failure) };
+    if (failure) {
+      if (failure.note) return { ok: false, level: "err", message: failure.note };
+      console.warn("detect-floor-plan failed:", failure.status, failure.code);
+      return { ok: false, level: "err", message: detectFailureMessage(failure, null) };
+    }
     if (!data?.tables?.length) {
       return { ok: false, level: "warn", message: data?.note || "לא זוהו שולחנות. נסו תמונה ברורה יותר." };
     }
     return { ok: true, data };
   } catch (err) {
-    return { ok: false, level: "err", message: "שגיאה בזיהוי: " + (err?.message || String(err)) };
+    console.warn("detect-floor-plan request threw:", err?.name, err?.message || err);
+    return { ok: false, level: "err", message: detectFailureMessage(null, err) };
   }
 }
 

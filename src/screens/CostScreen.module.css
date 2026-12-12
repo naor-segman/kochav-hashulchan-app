@@ -143,9 +143,9 @@
     margin-block-end: 2px;
   }
 
-  /* The totals row has no labelled cells — it stays one line. */
-  .totalsRow { grid-template-columns: 1fr auto; }
-  .totalsRow .colCat { grid-column: auto; }
+  /* The totals row is laid out like the rows above it, with its cells
+     labelled the same way — as "1fr auto" it read "סה״כ ₪130,000 ₪107,000"
+     with nothing saying which number was the budget (192 DP-16). */
 
   .colDel { justify-self: end; }
 }
@@ -249,6 +249,13 @@
   font-family: inherit;
   box-sizing: border-box;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+/* The browser's own placeholder grey is 4.23:1 on --bg; --muted is 4.9:1
+   there (192 AV-24). */
+.amtInput::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 .amtInput:hover:not(:focus) {
@@ -401,8 +408,11 @@
 .swOver { background: var(--red); }
 
 .bigChart { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
-.bigRow { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; align-items: center; }
-.bigLabel { font-size: var(--step--1); font-weight: 600; color: var(--text2); white-space: nowrap; }
+/* 128px, not 96: "נרשמו בדף המתנה" is ~105px at this size and ran past its
+   column into the bar's gap on a desktop too (192 DP-20). It may wrap rather
+   than overflow if a font renders it wider. */
+.bigRow { display: grid; grid-template-columns: 128px 1fr auto; gap: 10px; align-items: center; }
+.bigLabel { font-size: var(--step--1); font-weight: 600; color: var(--text2); line-height: 1.25; }
 /* Money in vs money out. Green already carries "in" semantically; "out" is the
    neutral ink bar, not a second brand colour — the pair reads as one scale. */
 .bigTrack { height: 14px; background: var(--bg); border-radius: 0; overflow: hidden; }
@@ -413,9 +423,23 @@
 .bigNote { margin: 10px 0 0; font-size: var(--step--1); color: var(--muted); line-height: 1.6; }
 
 @media (max-width: 600px) {
-  .chartRow, .bigRow { grid-template-columns: 72px 1fr auto; gap: 8px; }
+  .chartRow { grid-template-columns: 72px 1fr auto; gap: 8px; }
   .chartName, .bigLabel { font-size: var(--step--2); }
   .chartVal, .bigVal { font-size: var(--step--2); }
+
+  /* The income chart's labels are sentences ("נרשמו בדף המתנה", 95px), and a
+     72px nowrap column ran them under the bar (192 DP-20). On a phone the
+     label and the amount share a line and the bar takes the full width
+     beneath them. */
+  .bigRow {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "label val" "track track";
+    row-gap: 4px;
+    column-gap: 8px;
+  }
+  .bigLabel { grid-area: label; }
+  .bigVal   { grid-area: val; }
+  .bigTrack { grid-area: track; }
 }
 
 /* Touch targets — see qa/mobile.mjs. The delete button in a budget row was
@@ -536,4 +560,31 @@
   font-size: var(--step--3);
   color: var(--muted);
   font-weight: 600;
+}
+
+/* ── Quick gift estimate (was inline styles, 192 DP-22) ── */
+.bulkRow {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin: 8px 0 16px;
+}
+
+.bulkField {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.bulkLabel {
+  display: block;
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--text2);
+  margin-bottom: 6px;
+}
+
+.estHint {
+  margin-top: -8px;
+  margin-bottom: 12px;
 }

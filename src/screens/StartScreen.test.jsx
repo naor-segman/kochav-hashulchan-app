@@ -96,13 +96,13 @@ describe("StartScreen — event type is a Hebrew string, not an English key", ()
     render(<StartScreen onStart={onStart} />);
     pickType("אירוע עסקי");
 
-    typeInto("שם הארגון", 'חברת כוכב בע"מ');
+    typeInto("שם הארגון", 'חברת אורן בע"מ');
     fireEvent.click(screen.getByText(/בואו נתחיל/));
     const seed = onStart.mock.calls[0][0];
     expect(seed.type).toBe("אירוע עסקי");
-    expect(seed.organizationName).toBe('חברת כוכב בע"מ');
+    expect(seed.organizationName).toBe('חברת אורן בע"מ');
     // A business event is named after itself — no "האירוע של" wrapper.
-    expect(seed.name).toBe('חברת כוכב בע"מ');
+    expect(seed.name).toBe('חברת אורן בע"מ');
   });
 
   it("names an \"אחר\" event after the person alone, not \"אחר — משה\" (סב60a)", () => {
@@ -148,6 +148,31 @@ describe("StartScreen — event type is a Hebrew string, not an English key", ()
     fireEvent.change(screen.getByLabelText(/תאריך/), { target: { value: "2027-06-01" } });
     fireEvent.click(screen.getByText(/בואו נתחיל/));
     expect(onStart.mock.calls[0][0].date).toBe("2027-06-01");
+  });
+});
+
+describe("StartScreen — the heading, the label and the example ask for one thing (audit 192 SS-10, CD-08)", () => {
+  const field = () => screen.getByLabelText(/^שם/, { selector: "input" });
+  it("a brit asks for the family name with a family-name example, not a first name", () => {
+    render(<StartScreen onStart={vi.fn()} />);
+    pickType("ברית");
+    expect(screen.getByLabelText("שם המשפחה").getAttribute("placeholder")).toBe("משפחת כהן");
+  });
+  it("a family event: 'איזו משפחה חוגגת?' over 'שם המשפחה', not over a hero's name", () => {
+    render(<StartScreen onStart={vi.fn()} />);
+    pickType("אירוע משפחתי");
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("איזו משפחה חוגגת?");
+    expect(screen.getByLabelText("שם המשפחה").getAttribute("placeholder")).toBe("משפחת כהן");
+  });
+  it("a birthday's example is still a person's name", () => {
+    render(<StartScreen onStart={vi.fn()} />);
+    pickType("יום הולדת");
+    expect(field().getAttribute("placeholder")).toBe("דניאל");
+  });
+  it("the company example is not the retired brand's word", () => {
+    render(<StartScreen onStart={vi.fn()} />);
+    pickType("אירוע עסקי");
+    expect(screen.getByLabelText("שם הארגון").getAttribute("placeholder")).not.toMatch(/כוכב/);
   });
 });
 

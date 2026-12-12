@@ -91,11 +91,12 @@ describe("Hebrew abbreviations and foreign numbers", () => {
     // stay glued into the name, so they were unreachable from Messages.
     const [a] = parseGuestList("Aunt Sarah +1 212 555 1234");
     expect(a.name).toBe("Aunt Sarah");
-    expect(a.phone).toBe("12125551234");
+    // Stored with its "+" (192): it is what says "foreign" when read back.
+    expect(a.phone).toBe("+12125551234");
 
     const [b] = parseGuestList("Uncle Dave +44 20 7946 0958");
     expect(b.name).toBe("Uncle Dave");
-    expect(b.phone).toBe("442079460958");
+    expect(b.phone).toBe("+442079460958");
   });
 
   it("still prefers the Israeli form when both could match", () => {

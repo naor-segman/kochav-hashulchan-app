@@ -1,8 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../ui/Icon.jsx";
+import { useConfirm } from "../ui/useConfirm.jsx";
+import { loadContactsDraft, saveContactsDraft, clearContactsDraft } from "../../utils/contactsDraft.js";
 import base from "../../styles/screenBase.module.css";
 import styles from "./ContactsPicker.module.css";
 import { parseVCards, fromPickerContacts, contactsToRows, canPickContacts, splitCompanions } from "../../utils/vcard.js";
+import { normalizePhone } from "../../utils/parseGuestList.js";
 
 /**
  * 152 — guests from the phone's contacts.
@@ -25,27 +28,64 @@ import { parseVCards, fromPickerContacts, contactsToRows, canPickContacts, split
  * @param {string} [continueLabel]
  * @param {string|null} [blocked]  a reason continuing is not possible yet
  *                                 (the shared table: "which side are you?")
+ * @param {import("react").ReactNode} [footerExtra]  drawn inside the sticky
+ *                             footer, beside the button — for a choice that
+ *                             gates it (the shared table's "which side",
+ *                             192 G-15: it sat ~800px above the button)
+ * @param {string} [draftKey]  where the picks are kept on this device until
+ *                             they are added or the person starts over (owner
+ *                             11.12: "חשוב שזה ישמור את מה שהם עושים")
  */
-export default function ContactsPicker({ onPicked, onCancel, existingGuests = [], continueLabel = "המשך לבדיקה", blocked = null }) {
-  const [contacts, setContacts] = useState(null);
-  const [mode, setMode] = useState("list");            // "list" | "swipe"
-  const [picks, setPicks] = useState({});              // id → { count, text }
+export default function ContactsPicker({ onPicked, onCancel, existingGuests = [], continueLabel = "המשך לבדיקה", blocked = null, draftKey = null, footerExtra = null }) {
+  const [restored] = useState(() => loadContactsDraft(draftKey));
+  const [contacts, setContacts] = useState(restored?.contacts ?? null);
+  const [mode, setMode] = useState(restored?.mode ?? "list");   // "list" | "swipe"
+  const [picks, setPicks] = useState(restored?.picks ?? {});     // id → { count, text }
   const [query, setQuery] = useState("");
-  const [at, setAt] = useState(0);                     // the swipe card
+  const [at, setAt] = useState(restored?.at ?? 0);               // the swipe card
   const [trail, setTrail] = useState([]);              // swipe undo: [{ id, prev }]
-  const [draft, setDraft] = useState({ count: 1, text: "" });
-  const [dx, setDx] = useState(0);
+  const [draft, setDraft] = useState(() => {
+    const c = restored?.contacts?.[restored.at];
+    return c && restored.picks[c.id] ? { ...restored.picks[c.id] } : { count: 1, text: "" };
+  });
+  const [lean, setLean] = useState(0);                 // -1 skip · 0 · 1 invite — only while dragging
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState(null);
+  // A skip that took back an earlier pick (192, G-10): said, with the way back.
+  const [unpicked, setUnpicked] = useState(null);   // contact name
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
   const dragFrom = useRef(null);
+  const dxRef = useRef(0);
+  const leanRef = useRef(0);
+  const frame = useRef(0);
   const cardRef = useRef(null);
   const pickerOK = canPickContacts();
+  const { confirm, dialog } = useConfirm();
+
+  // Kept on the device after every change (152). Writing storage is all this
+  // does — no state is set here.
+  useEffect(() => {
+    if (draftKey && contacts) saveContactsDraft(draftKey, { contacts, picks, at, mode });
+  }, [draftKey, contacts, picks, at, mode]);
+
+  const startOver = async () => {
+    if (Object.keys(picks).length && !await confirm(
+      `למחוק את הבחירה (${Object.keys(picks).length}) ולהתחיל מחדש?`,
+      { danger: true, confirmLabel: "למחוק ולהתחיל מחדש" },
+    )) return;
+    if (draftKey) clearContactsDraft(draftKey);
+    setContacts(null); setPicks({}); setAt(0); setTrail([]); setMode("list");
+    setDraft({ count: 1, text: "" }); setQuery(""); setError(null);
+  };
 
   const known = useMemo(() => {
-    const phones = new Set(existingGuests.map(g => String(g?.phone || "").replace(/\D/g, "")).filter(Boolean));
+    // The contacts' numbers are normalised (vcard.js), so the list's are too:
+    // a guest typed as "+972 54-765-4321" is the contact 0547654321 (G-08).
+    const phones = new Set(existingGuests.map(g => normalizePhone(g?.phone)).filter(Boolean));
     const names = new Set(existingGuests.map(g => String(g?.name || "").trim()).filter(Boolean));
-    return (c) => names.has(c.name) || c.phones.some(p => phones.has(p));
+    // Digits on both sides: a foreign contact's number keeps its "+" (192 G-24).
+    return (c) => names.has(c.name) || c.phones.some(p => phones.has(String(p).replace(/\D/g, "")));
   }, [existingGuests]);
 
   const load = (list) => {
@@ -104,6 +144,9 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
   const current = contacts && at < contacts.length ? contacts[at] : null;
   const decide = (invite) => {
     if (!current) return;
+    // Skipping a contact picked earlier (in the list, with seats and names)
+    // takes the pick back — it did that silently.
+    setUnpicked(!invite && picks[current.id] ? current.name : null);
     setTrail(t => [...t, { id: current.id, prev: picks[current.id] }]);
     setPicks(p => {
       const next = { ...p };
@@ -114,11 +157,11 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
     const nextC = contacts[at + 1];
     setDraft(nextC && picks[nextC.id] ? { ...picks[nextC.id] } : { count: 1, text: "" });
     setAt(at + 1);
-    setDx(0);
   };
   const undo = () => {
     const last = trail[trail.length - 1];
     if (!last) return;
+    setUnpicked(null);
     setTrail(t => t.slice(0, -1));
     setPicks(p => {
       const next = { ...p };
@@ -144,26 +187,60 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
     }
     setMode(m);
   };
+  // The drag moves the card straight through its style, once per frame — no
+  // React render per pointer move, no transition chasing the finger (owner
+  // 11.12: "די מקרטע"), and no rotation (it blurred the text). React renders
+  // only when the colour has to change.
+  const paint = () => {
+    frame.current = 0;
+    const el = cardRef.current;
+    if (el) el.style.transform = dxRef.current ? `translate3d(${Math.round(dxRef.current)}px, 0, 0)` : "";
+  };
   const onDown = (e) => {
     if (e.target.closest("button, input, textarea")) return;
     dragFrom.current = e.clientX;
+    dxRef.current = 0;
+    setDragging(true);
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
-  const onMove = (e) => { if (dragFrom.current != null) setDx(e.clientX - dragFrom.current); };
+  const onMove = (e) => {
+    if (dragFrom.current == null) return;
+    dxRef.current = e.clientX - dragFrom.current;
+    if (!frame.current) frame.current = requestAnimationFrame(paint);
+    const l = dxRef.current > 24 ? 1 : dxRef.current < -24 ? -1 : 0;
+    if (l !== leanRef.current) { leanRef.current = l; setLean(l); }
+  };
   const onUp = () => {
     if (dragFrom.current == null) return;
     dragFrom.current = null;
-    if (dx > 90) decide(true);
-    else if (dx < -90) decide(false);
-    else setDx(0);
+    const d = dxRef.current;
+    dxRef.current = 0;
+    leanRef.current = 0;
+    if (frame.current) { cancelAnimationFrame(frame.current); frame.current = 0; }
+    setDragging(false);
+    setLean(0);
+    if (d > 80) decide(true);
+    else if (d < -80) decide(false);
+    else if (cardRef.current) cardRef.current.style.transform = "";   // glides back
   };
 
   const shown = useMemo(() => {
     if (!contacts) return [];
     const q = query.trim();
     if (!q) return contacts;
-    const qd = q.replace(/\D/g, "");
-    return contacts.filter(c => c.name.includes(q) || (qd.length >= 3 && c.phones.some(p => p.includes(qd))));
+    // Searched the way the phone's own contacts app shows the number (G-11):
+    // "+972 52…", "972…" or "00972…" is the stored 052…. A part of a number
+    // keeps its digits as typed; the country code is swapped for the 0.
+    const raw = q.replace(/\D/g, "").replace(/^00/, "");
+    const withCode = raw.startsWith("972");
+    const qd = withCode ? raw.replace(/^9720?/, "0") : raw;
+    // With the country code the number is read from its start ("972" alone is
+    // every Israeli number); a bare part of a number can sit anywhere in it.
+    const phoneHit = (p) => (withCode ? p.startsWith(qd) : qd.length >= 3 && p.includes(qd));
+    // Every word of the name, in any order: "כהן מיכל" finds מיכל כהן.
+    const words = q.split(/\s+/).filter(w => /\p{L}/u.test(w));
+    return contacts.filter(c => (words.length > 0 && words.every(w => c.name.includes(w)))
+      || c.phones.some(phoneHit));
   }, [contacts, query]);
 
   // ── no contacts yet: how to get them ───────────────────────────────────────
@@ -209,11 +286,18 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
     );
   }
 
+  // "כמות מוזמנים" under the − / number / + (owner 11.12) — the number alone
+  // did not say what it counts.
   const stepper = (count, set, label) => (
-    <div className={styles.stepper} role="group" aria-label={"כמה אנשים — " + label}>
-      <button type="button" className={styles.stepBtn} aria-label="פחות" onClick={() => set(Math.max(1, count - 1))} disabled={count <= 1}>−</button>
-      <output className={styles.stepVal} aria-live="polite">{count}</output>
-      <button type="button" className={styles.stepBtn} aria-label="יותר" onClick={() => set(Math.min(30, count + 1))} disabled={count >= 30}>+</button>
+    <div className={styles.stepWrap}>
+      <div className={styles.stepper} role="group" aria-label={"כמות מוזמנים — " + label}>
+        <button type="button" className={styles.stepBtn} aria-label="פחות" onClick={() => set(Math.max(1, count - 1))} disabled={count <= 1}>−</button>
+        <output className={styles.stepVal} aria-live="polite">{count}</output>
+        <button type="button" className={styles.stepBtn} aria-label="יותר" onClick={() => set(Math.min(30, count + 1))} disabled={count >= 30}>+</button>
+      </div>
+      {/* One person: what the number is. More: the total, spelled out
+          (owner 11.12: "סך הכל … אנשים"). */}
+      <span className={styles.stepCaption} aria-hidden="true">{count > 1 ? `סך הכל ${count} אנשים` : "כמות מוזמנים"}</span>
     </div>
   );
   const companionsField = (count, text, set, label) => count > 1 && (
@@ -221,22 +305,24 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
       className={[base.input, styles.companions].join(" ")}
       value={text}
       onChange={e => set(e.target.value)}
-      placeholder={`שמות ${count - 1 === 1 ? "המצטרף" : "המצטרפים"} (לא חובה) — מופרדים בפסיק`}
+      placeholder={count - 1 === 1 ? "שם המצטרף, למשל: מיכל (לא חובה)" : "למשל: מיכל, אורי (לא חובה)"}
       aria-label={"שמות המצטרפים — " + label}
     />
   );
 
   return (
     <div className={styles.wrap}>
+      {dialog}
       <div className={styles.top}>
         <span className={styles.total}>{contacts.length} אנשי קשר</span>
-        <div className={base.seg} role="group" aria-label="איך לבחור">
-          {[["list", "רשימה"], ["swipe", "אחד-אחד"]].map(([m, l]) => (
+        <button type="button" className={styles.undo} onClick={startOver}>להתחיל מחדש</button>
+      </div>
+      <div className={[base.seg, styles.modes].join(" ")} role="group" aria-label="איך לבחור">
+          {[["list", "לבחור מרשימה"], ["swipe", "לבחור בהחלקה"]].map(([m, l]) => (
             <button key={m} type="button" aria-pressed={mode === m}
               className={[base.segBtn, styles.modeBtn, mode === m ? base.segActive : ""].filter(Boolean).join(" ")}
               onClick={() => switchMode(m)}>{l}</button>
           ))}
-        </div>
       </div>
 
       {mode === "list" ? (
@@ -278,8 +364,7 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
           <div
             key={current.id}
             ref={cardRef}
-            className={styles.card}
-            style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 24}deg)` : undefined }}
+            className={[styles.card, dragging ? styles.dragging : "", lean > 0 ? styles.cardYes : lean < 0 ? styles.cardNo : ""].filter(Boolean).join(" ")}
             tabIndex={0}
             aria-label={`${current.name}. חץ ימינה — מוזמן, חץ שמאלה — לדלג`}
             onKeyDown={e => {
@@ -292,22 +377,39 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
             onPointerUp={onUp}
             onPointerCancel={onUp}
           >
-            {dx > 40 && <span className={[styles.stamp, styles.stampYes].join(" ")}>מוזמן</span>}
-            {dx < -40 && <span className={[styles.stamp, styles.stampNo].join(" ")}>דילוג</span>}
+            {/* The owner (11.12): the green and red have to stand out ON the
+                name — the whole card takes the colour, not a small tag. */}
+            {lean > 0 && <span className={[styles.stamp, styles.stampYes].join(" ")}>✓ מוזמן</span>}
+            {lean < 0 && <span className={[styles.stamp, styles.stampNo].join(" ")}>✕ דילוג</span>}
             <span className={styles.cardName}>{current.name}</span>
             {current.phones[0] && <bdi dir="ltr" className={styles.phone}>{current.phones[0]}</bdi>}
             {known(current) && <span className={styles.known}>כבר ברשימה</span>}
+            {/* Picked already (in the list, or on an earlier pass). */}
+            {picks[current.id] && (
+              <span className={styles.picked}>
+                {picks[current.id].count > 1 ? `נבחר כבר · ${picks[current.id].count} מקומות` : "נבחר כבר"}
+              </span>
+            )}
             {stepper(draft.count, v => setDraft(d => ({ ...d, count: v })), current.name)}
             {companionsField(draft.count, draft.text, v => setDraft(d => ({ ...d, text: v })), current.name)}
           </div>
+          {/* "מוזמן" first in the DOM — the RIGHT side in this RTL row, where
+              the swipe that invites goes (192, G-10: it sat on the left
+              while "ימינה — מוזמן"). */}
           <div className={styles.decide}>
-            <button type="button" className={[base.btnSecondary, styles.skip].join(" ")} onClick={() => decide(false)}>
-              <Icon name="close" size={16} /> לדלג
-            </button>
             <button type="button" className={base.btnPrimary} onClick={() => decide(true)}>
               <Icon name="check" size={16} /> מוזמן
             </button>
+            <button type="button" className={[base.btnSecondary, styles.skip].join(" ")} onClick={() => decide(false)}>
+              <Icon name="close" size={16} /> לדלג
+            </button>
           </div>
+          {unpicked && (
+            <p className={styles.unpicked} role="status">
+              {unpicked} הוסר/ה מהבחירה.{" "}
+              <button type="button" className={styles.undo} onClick={undo}><Icon name="undo" size={14} /> להחזיר</button>
+            </p>
+          )}
           <p className={styles.hint}>
             אפשר גם להחליק: ימינה — מוזמן, שמאלה — לדלג.
             {trail.length > 0 && <> <button type="button" className={styles.undo} onClick={undo}><Icon name="undo" size={14} /> חזרה אחורה</button></>}
@@ -321,12 +423,16 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
       )}
 
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {blocked && picked.length > 0 && <p className={styles.error}>{blocked}</p>}
       <div className={styles.footer}>
+        {footerExtra && <div className={styles.footerExtra}>{footerExtra}</div>}
+        {/* In the footer, beside the button it disables — not at the end of
+            a long list, out of sight while the button sits greyed (192 G-15). */}
+        {blocked && picked.length > 0 && <p className={[styles.error, styles.footerExtra].join(" ")}>{blocked}</p>}
         <span className={styles.count} aria-live="polite">
           נבחרו {picked.length}{seats > picked.length ? ` · ${seats} מקומות` : ""}
         </span>
-        <button type="button" className={base.btnSecondary} onClick={onCancel}>ביטול</button>
+        {draftKey && <span className={styles.saved}>הבחירה נשמרת במכשיר — אפשר לסגור ולחזור אליה.</span>}
+        <button type="button" className={base.btnSecondary} onClick={onCancel}>סגירה</button>
         <button type="button" className={base.btnPrimary} onClick={finish} disabled={picked.length === 0 || !!blocked}>
           {continueLabel}
         </button>

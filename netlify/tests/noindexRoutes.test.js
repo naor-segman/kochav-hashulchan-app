@@ -12,7 +12,9 @@ import { readFileSync } from "node:fs";
 const code = (path) => readFileSync(new URL(path, import.meta.url), "utf8")
   .split("\n").map(l => l.replace(/#.*$/, "")).join("\n");
 const toml = code("../../netlify.toml");
-const app = readFileSync(new URL("../../src/App.jsx", import.meta.url), "utf8");
+// Both route tables: the guest pages moved to GuestApp.jsx (192 P-11).
+const app = readFileSync(new URL("../../src/App.jsx", import.meta.url), "utf8")
+  + readFileSync(new URL("../../src/GuestApp.jsx", import.meta.url), "utf8");
 
 const tokenSegments = [...new Set([...app.matchAll(/path="\/([a-z-]+)\/:token/g)].map(m => m[1]))].sort();
 

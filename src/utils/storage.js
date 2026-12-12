@@ -122,9 +122,34 @@ function withoutImages(state) {
   return { ids, state: { ...state, events } };
 }
 
+/* ── Whether this device is saving at all (audit CD-03, 11.12) ─────────────
+ * A blocked storage (private mode, a policy) failed every write in silence,
+ * and a full one said so in a four-second toast — after which every edit
+ * showed its own "✓" while nothing was kept. Now the state is held here and
+ * the shell shows a banner that stays until a write succeeds again. */
+let writeFailing = false;
+const writeListeners = new Set();
+function setWriteFailing(v) {
+  if (writeFailing === v) return;
+  writeFailing = v;
+  writeListeners.forEach(fn => fn());
+}
+/** For useSyncExternalStore: is the last write to the device failing? */
+export const storageWriteFailing = () => writeFailing;
+export function subscribeStorageWrite(fn) {
+  writeListeners.add(fn);
+  return () => writeListeners.delete(fn);
+}
+
 /** Persist the full app state snapshot to localStorage. Returns true on success
  *  (true also when only the floor-plan images had to be left out — see above). */
 export function persist(state, key = STORAGE_KEY) {
+  const ok = persistOnce(state, key);
+  setWriteFailing(!ok);
+  return ok;
+}
+
+function persistOnce(state, key) {
   try {
     localStorage.setItem(key, JSON.stringify(state));
     notSaved.delete(key);

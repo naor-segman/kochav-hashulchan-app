@@ -91,31 +91,15 @@
 .linkRow {
   display: flex;
   gap: 8px;
-  align-items: center;
+  align-items: flex-start;
   margin-block-start: 4px;
 }
 
-/* MEASURED, because the obvious story about this is wrong. A URL is not
-   scrambled by an RTL field: every character in it is strong-LTR and it carries
-   no leading or trailing neutral, so bidi resolves the whole thing as one LTR
-   run and it renders identically in an rtl box and an ltr box — checked with
-   Range rects on both, same order (https · kochav.app · save-the-date · i1).
-   The one case that is NOT safe is a trailing neutral: "…/rsvp/" with a missing
-   token ends on a slash, which takes the PARAGRAPH direction and jumps to the
-   far end of the line.
-   So `direction` is set here rather than left to the dir="ltr" attribute —
-   .input in screenBase sets `direction: rtl` and a class beats an attribute
-   selector, which made the attribute alone a silent no-op. Doubled class name
-   to win on specificity without !important, the same way .copyBtn does.
-   text-align stays `right` so the boxes line up with every other field. */
+/* The link, whole (LinkText). Grows to the row; under 520px it takes its own
+   line (below). A URL is one strong-LTR run, so it reads the same in either
+   direction box — measured with Range rects (the note this replaced). */
 .linkInput.linkInput {
   flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--step--2);
-  color: var(--muted);
-  font-family: monospace;
-  direction: ltr;
-  text-align: right;
 }
 
 /* Ten of these down the screen. As filled --cta buttons they would be ten

@@ -6,6 +6,8 @@ import { guestEventType, guestHosts } from "../utils/guestRoutes.js";
 import { rsvpSuccessLinks } from "../utils/rsvpLinks.js";
 import { daysUntilIsrael } from "../utils/dateFormat.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import { MEAL_OPTIONS } from "../data/constants.js";
 import { COMPANION_NAME_HINT, missingCompanionSeats } from "../utils/guestForm.js";
 import { buildEventIcs, icsFileName, downloadIcs, knownStartTime } from "../utils/calendarFile.js";
@@ -89,6 +91,7 @@ export default function RSVPScreen() {
   const [submitError, setSubmitError] = useState("");
   const [answer, setAnswer] = useState(null); // "yes" | "maybe" | "no"
   useGuestTitle(event ? `אישור הגעה · ${guestHosts(event)}` : loadState === "unreachable" ? OFFLINE_TAB : loadState === "error" && DEAD_LINK_TAB);
+  const [attempt, retryLoad] = useGuestRetry(loadState === "unreachable");
 
   // Each step replaces the whole card, and focus stayed on the button that
   // was pressed — a button no longer in the page — so a screen reader was
@@ -96,9 +99,14 @@ export default function RSVPScreen() {
   // first render: that is a page load) focus moves to the new step's h1.
   const stepHeading = useRef(null);
   const firstStep = useRef(true);
+  //
+  // And the new step starts at its top (192 G-13). The page was scrolled down
+  // to reach the submit button, the step was replaced in place, and the guest
+  // landed mid-card: the thank-you photo above the screen, the check cut off.
   useEffect(() => {
     if (firstStep.current) { firstStep.current = false; return; }
-    stepHeading.current?.focus();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    stepHeading.current?.focus({ preventScroll: true });
   }, [step]);
 
   useEffect(() => {
@@ -127,7 +135,7 @@ export default function RSVPScreen() {
     }
     load();
     return () => { cancelled = true; };
-  }, [token]);
+  }, [token, attempt]);
 
   const handleYesClick   = () => { setAnswer("yes");   setStep("details"); };
   const handleMaybeClick = () => { setAnswer("maybe"); setStep("details"); };
@@ -175,7 +183,11 @@ export default function RSVPScreen() {
     }
   };
 
-  const handleSubmitNo = async () => {
+  // A <form> now (192 G-11): Go / Enter on the phone keyboard did nothing on
+  // this step, while it sent the yes/maybe form.
+  const handleSubmitNo = async (e) => {
+    e?.preventDefault();
+    if (!name.trim()) return;
     setSubmitError("");
     setSubmitting(true);
     try {
@@ -239,6 +251,7 @@ export default function RSVPScreen() {
               <span className={styles.errorIcon} aria-hidden="true"><Icon name="alert" size={26} /></span>
               <h1 className={styles.errorTitle}>{UNREACHABLE_TEXT.title}</h1>
               <p className={styles.errorBody}>{UNREACHABLE_TEXT.body}</p>
+              <GuestRetry onRetry={() => { setLoadState("loading"); retryLoad(); }} />
             </div>
           </div>
         </main>
@@ -455,8 +468,16 @@ export default function RSVPScreen() {
                   onChange={e => setCountText((String(e.target.value).match(/^\d+/) || [""])[0].slice(0, 2))}
                   onBlur={() => setCountText(String(guestsCount))}
                   dir="ltr"
+                  aria-describedby={Number(countText) > 20 ? "rsvp-count-max" : undefined}
                   disabled={submitting}
                 />
+                {/* Said, not done silently (192 G-16): 25 showed in the field
+                    and 20 was sent, with nothing on the page about a limit. */}
+                {Number(countText) > 20 && (
+                  <p className={styles.fieldHelp} id="rsvp-count-max" role="status">
+                    אפשר לאשר כאן עד 20 — לקבוצה גדולה יותר פנו לבעלי האירוע.
+                  </p>
+                )}
               </div>
 
               {/* Every extra seat should carry a name (12.8) — but this form is
@@ -615,6 +636,7 @@ export default function RSVPScreen() {
               <p className={styles.noConfirmBody}>נשמח אם תשאיר/י שם, כדי שנדע לעדכן את הרשימה.</p>
             </div>
 
+            <form onSubmit={handleSubmitNo} noValidate>
             <div className={styles.field}>
               <label className={styles.fieldLabel} htmlFor="rsvp-no-name">שם מלא *</label>
               <input
@@ -625,6 +647,7 @@ export default function RSVPScreen() {
                 onChange={e => setName(e.target.value)}
                 placeholder="ישראל ישראלי"
                 autoComplete="name"
+                enterKeyHint="send"
                 disabled={submitting}
               />
             </div>
@@ -634,12 +657,13 @@ export default function RSVPScreen() {
             )}
 
             <button
+              type="submit"
               className={styles.btnSubmitNo}
-              onClick={handleSubmitNo}
               disabled={submitting || !name.trim()}
             >
               {submitting ? "שולח…" : "שלחו"}
             </button>
+            </form>
             <GuestPrivacyNote />
 
             <button

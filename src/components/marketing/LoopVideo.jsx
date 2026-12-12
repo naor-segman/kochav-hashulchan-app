@@ -9,7 +9,7 @@ import styles from "./LoopVideo.module.css";
  * product videos kept playing under prefers-reduced-motion, which only the hero
  * honoured. Under reduced motion or save-data this is the poster, still.
  */
-export default function LoopVideo({ src, poster, label, className = "", buttonClassName = "" }) {
+export default function LoopVideo({ src, mp4, poster, label, className = "", buttonClassName = "" }) {
   const still = useStillOnly();
   const ref = useRef(null);
   const [paused, setPaused] = useState(false);
@@ -27,8 +27,20 @@ export default function LoopVideo({ src, poster, label, className = "", buttonCl
   };
   return (
     <>
-      <video ref={ref} className={className} src={src} poster={poster} autoPlay muted loop playsInline
-             preload="metadata" aria-label={label || undefined} />
+      {/* An H.264 copy where there is one (192 MP-13), FIRST: Safari on an
+          older iPad plays no WebM and a <video src> has no second choice, and
+          the H.264 encode of the seating film is 0.84 MB against the WebM's
+          3.9 MB — every browser that plays both takes the small one. */}
+      {mp4 ? (
+        <video ref={ref} className={className} poster={poster} autoPlay muted loop playsInline
+               preload="metadata" aria-label={label || undefined}>
+          <source src={mp4} type="video/mp4" />
+          <source src={src} type="video/webm" />
+        </video>
+      ) : (
+        <video ref={ref} className={className} src={src} poster={poster} autoPlay muted loop playsInline
+               preload="metadata" aria-label={label || undefined} />
+      )}
       <button type="button" className={[styles.toggle, buttonClassName].filter(Boolean).join(" ")} onClick={toggle}
               aria-label={paused ? "הפעלת הסרטון" : "עצירת הסרטון"}>
         <span aria-hidden="true">{paused ? "▶" : "❚❚"}</span>

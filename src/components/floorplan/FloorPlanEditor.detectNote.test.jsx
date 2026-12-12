@@ -9,6 +9,8 @@ import { render, screen } from "../../test/dom.js";
  * said so nowhere — only the privacy policy did. The line under the toolbar
  * says it where the choice is made, in the policy's own terms. */
 
+// The button is there only where detection can run (192 T-17).
+vi.mock("../../lib/supabase.js", () => ({ supabase: { functions: {} }, isSupabaseConfigured: true }));
 vi.mock("../../hooks/usePlan.js", () => ({ usePlan: () => ({ plan: "free", limits: {} }) }));
 vi.mock("../../hooks/useAuth.js", () => ({
   useAuth: () => ({ user: { id: "u1" }, loading: false }),

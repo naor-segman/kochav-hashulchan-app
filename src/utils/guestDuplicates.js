@@ -13,10 +13,12 @@
  * on one line, so the host decides — merge, or "שני אנשים שונים", remembered
  * in `ev.dismissedDuplicates` so the pair is not raised again.
  */
-import { nameMatchKey } from "./parseGuestList.js";
+import { nameMatchKey, normalizePhone } from "./parseGuestList.js";
 import { remapGuestId } from "./guestRemap.js";
 
-const digits = (s) => String(s ?? "").replace(/\D/g, "");
+/* One key per NUMBER, however it was written: "+972 54-765-4321" and
+   "0547654321" are the same phone (192, G-08 — bare digits kept the 972). */
+const phoneKey = (s) => normalizePhone(s);
 const fullName = (s) => String(s ?? "").trim().split(/\s+/).filter(Boolean).length >= 2;
 
 /** The key a dismissed pair is remembered by — the same whichever comes first. */
@@ -60,7 +62,7 @@ export function findDuplicates(guests, dismissed = []) {
   for (const grp of groupBy(g => nameMatchKey(g.name))) {
     for (let i = 1; i < grp.length; i++) add(grp[0], grp[i], "name");
   }
-  for (const grp of groupBy(g => (digits(g.phone).length >= 9 ? digits(g.phone) : ""))) {
+  for (const grp of groupBy(g => (phoneKey(g.phone).length >= 9 ? phoneKey(g.phone) : ""))) {
     for (let i = 1; i < grp.length; i++) add(grp[0], grp[i], "phone");
   }
   // A full name on its own row, and the same name as someone's companion.

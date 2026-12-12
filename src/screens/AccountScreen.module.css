@@ -540,6 +540,10 @@
     min-height: 44px;
   }
   .planCardBtn { min-height: 44px; }
+  /* "שנו סיסמה" was 94x36 and the fields 42px — the only controls on the
+     screen under 44 (192 ACC-10). */
+  .pwBtn,
+  .input { min-height: 44px; }
 }
 
 /* Password change form */
@@ -547,6 +551,18 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.pwField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fieldLabel {
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--text2);
 }
 
 .input {
@@ -582,9 +598,15 @@
   cursor: pointer;
 }
 
-.pwBtn:disabled {
+.pwBtn:disabled,
+.pwBtn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.pwEyeBtn:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }
 
 .successMsg {

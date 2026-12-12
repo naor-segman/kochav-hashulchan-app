@@ -291,6 +291,13 @@
   width: auto;
 }
 
+/* Agorot typed into the amount are not sent: said under the field, with the
+   amount that is (192 G-17). --text2 on the card's --surface. */
+.amountNote {
+  font-size: var(--step-0);
+  color: var(--text2);
+}
+
 /* ── Text inputs ──────────────────────────────────────────────────────────── */
 /* 16px minimum: anything smaller makes iOS Safari zoom the page on focus, and
    this form is filled in one-handed on a phone. */
@@ -634,6 +641,18 @@
   font-weight: 400;
   letter-spacing: 0.02em;
 }
+
+/* 192 G-18 — onward from the thank-you card. */
+.successLinks { display: flex; flex-direction: column; gap: 10px; margin-top: 24px; }
+.successLink, .successLinkGhost {
+  display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 20px;
+  border-radius: var(--radius); font-size: var(--step-0); font-weight: 700; text-decoration: none;
+}
+.successLink { background: var(--cta); color: var(--on-accent); }
+.successLink:hover { background: var(--cta-dark); }
+.successLinkGhost { border: 1px solid var(--border2); color: var(--text); background: var(--surface); }
+.successLinkGhost:hover { border-color: var(--text2); }
+.successLink:focus-visible, .successLinkGhost:focus-visible { outline: 2px solid var(--cta); outline-offset: 3px; }
 
 /* ── Responsive ───────────────────────────────────────────────────────────── */
 

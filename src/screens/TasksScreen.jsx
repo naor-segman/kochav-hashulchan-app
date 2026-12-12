@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../components/ui/Icon.jsx";
 import { uid } from "../utils/uid.js";
 import { fmtDate } from "../utils/dateFormat.js";
@@ -107,6 +107,19 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
     resetForm(); setEditId(null); setAdding(false); setNewName(null);
   };
 
+  /* ✎ on a task while the form is already open re-filled a form ~2,000px up
+     the page on a phone: nothing visible happened, and the host could edit the
+     wrong task later (192 DP-06). autoFocus brought it into view only on
+     mount. Every ✎ now brings the form into view and puts the cursor in its
+     first field. */
+  const formRef = useRef(null);
+  const [editTick, setEditTick] = useState(0);
+  useEffect(() => {
+    if (!editTick) return;
+    formRef.current?.scrollIntoView?.({ block: "start" });
+    titleRef.current?.focus({ preventScroll: true });
+  }, [editTick]);
+
   const startEdit = (t) => {
     setTitleErr(null);
     setEditId(t.id);
@@ -114,6 +127,7 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
               category: taskCategory(t), owner: (t.owner || "").trim() });
     setNewName(null);
     setAdding(true);
+    setEditTick(n => n + 1);
   };
 
   const move = (id, status) =>
@@ -240,7 +254,7 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
         </div>
 
         {adding && (
-          <div className={styles.formCard}>
+          <div className={styles.formCard} ref={formRef}>
             <SectionLabel>{editId ? "עריכת משימה" : "משימה חדשה"}</SectionLabel>
             <div className={base.grid2}>
               <Field label="מה צריך לעשות" required>

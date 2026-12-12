@@ -28,6 +28,12 @@ describe("titles for the routes that are not indexed", () => {
     expect(titleFor("/constructor")).toBeNull();     // not an Object.prototype key
   });
 
+  it("the door screen, outside the event Shell, has its own tab (192 AV-10 follow-up)", () => {
+    expect(titleFor("/events/e1/entrance")).toBe(`עמדת הכניסה · ${COMPANY.name}`);
+    expect(titleFor("/events/e1/checkin/")).toBe(`עמדת הכניסה · ${COMPANY.name}`);
+    expect(titleFor("/events/e1/entrance/x")).toBeNull();
+  });
+
   it("none of them is indexable — a title must not smuggle /login into the sitemap", () => {
     const indexed = new Set(SEO_PAGES.map(p => p.path));
     for (const path of Object.keys(ROUTE_TITLES)) expect(indexed.has(path), path).toBe(false);

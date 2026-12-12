@@ -122,16 +122,59 @@
   overflow-wrap: anywhere;
 }
 
-/* Below 600px screenBase gives the row a 520px minimum and the grid scrolls
-   inside its card. The four fixed columns take 378 of that, which left the name
-   56px of text — "שולחן 1" broke onto two lines and a long name onto five.
-   The name column gets a floor of its own instead; the card already scrolls
-   sideways, so the row growing by ~50px costs nothing new. */
+/* ── The list (192 T-01) ─────────────────────────────────────────────────
+   A computer: one line per table, in columns under a header. A phone: each
+   table a card — the name, then seats / type / seated with their own small
+   labels (the header is not there), then עריכה and מחקו at 44px. It used to
+   keep the columns and scroll the grid sideways inside its card, with no sign
+   that it scrolled: the actions of every row, and the Save of a row being
+   edited, were past the edge of the screen. */
+.cNum { text-align: center; }
+.cLabel { display: none; }
+.cActions { display: flex; gap: 6px; justify-content: flex-end; }
+.eField { display: block; min-width: 0; }
+
 @media (max-width: 600px) {
-  .tRowNamed {
-    grid-template-columns: minmax(140px, 1fr) 68px 80px 80px 150px;
+  .headRow { display: none; }
+  .list .tRowNamed {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "name    name name"
+      "seats   type seated"
+      "actions actions actions";
+    gap: 8px;
+    padding: 12px;
   }
+  .cName   { grid-area: name; }
+  .cSeats  { grid-area: seats; }
+  .cType   { grid-area: type; }
+  .cSeated { grid-area: seated; }
+  .cActions { grid-area: actions; justify-content: stretch; }
+  .cNum { text-align: start; }
+  .cLabel {
+    display: block;
+    margin-bottom: 2px;
+    font-size: var(--step--2);
+    font-weight: 700;
+    color: var(--text2);
+  }
+  .rowBtn { flex: 1; min-height: 44px; }
+
+  .list .editRow {
+    grid-template-areas:
+      "name    name    name"
+      "cap     type    shape"
+      "actions actions actions";
+  }
+  .eName  { grid-area: name; }
+  .eCap   { grid-area: cap; }
+  .eType  { grid-area: type; }
+  .eShape { grid-area: shape; }
+  .eField .cLabel { display: block; }
+  .eField :is(input, select) { width: 100%; }
 }
+
+.cNumInput { text-align: center; }
 
 /* Touch: the two tabs measured 41.5px tall on a phone (qa/hitAreaFull,
    audit 3.10 leftovers). The tab itself grows; a mouse keeps the 8px pad. */

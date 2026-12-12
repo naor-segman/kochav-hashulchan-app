@@ -310,17 +310,50 @@
 }
 .mobileLink:hover { color: var(--nav-text); }
 
+/* The two doors, side by side at the top of the menu (192 MP-06). */
+.mobileAccount {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+  padding: 8px 0 10px;
+  border-bottom: 1px solid var(--nav-border);
+}
+
+.mobileLoginBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  color: var(--nav-text);
+  text-decoration: none;
+  font-size: var(--step-1);
+  font-weight: 700;
+  border: 2px solid rgba(var(--nav-text-rgb), .55);
+  border-radius: 0;
+}
+.mobileLoginBtn:hover { border-color: var(--nav-text); }
+
 .mobileMenuCta {
-  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
   text-align: center;
   background: var(--cta);
   color: var(--on-accent);
   text-decoration: none;
   font-size: var(--step-1);
   font-weight: 700;
-  padding: 12px 20px;
+  padding: 0 16px;
   border-radius: 0;
   box-shadow: var(--shadow-cta);
+}
+
+.mobileLoginBtn:focus-visible,
+.mobileMenuCta:focus-visible {
+  outline: 2px solid var(--accent-on-dark);
+  outline-offset: 2px;
 }
 
 /* The breakpoint that used to live in two sheets. It hides the desktop links

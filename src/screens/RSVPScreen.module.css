@@ -573,10 +573,14 @@
   font-family: inherit;
   cursor: pointer;
   padding: 8px;
+  /* A real target (192 G-10): it was 27px tall on a phone. */
+  min-height: 44px;
   text-align: center;
   text-decoration: underline;
   text-underline-offset: 3px;
-  margin-top: 4px;
+  /* Clear of the privacy link above it, whose 44px hit area (grown with
+     ::after on touch screens) reached down over this button's top. */
+  margin-top: 14px;
   transition: color 0.15s;
 }
 

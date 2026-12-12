@@ -109,9 +109,73 @@ html {
   scroll-padding-block-end: var(--consent-space, 0px);
 }
 
+/* A phone form with a save bar stuck to the foot of the screen
+   (data-sticky-actions, EventSetupScreen): focus scrolling stops short of the
+   bar too. A field reached with the keyboard's "next" sat under the bar, and
+   an error line under it below the screen (audit 192 SS-05). */
+@media (max-width: 599px) {
+  html:has([data-sticky-actions]) {
+    scroll-padding-block-end: calc(var(--consent-space, 0px) + var(--sticky-savebar-room));
+  }
+}
+
 body {
   /* + the guided tour's room to scroll while it is open (GuidedTour.jsx). The
      tour waits for the cookie answer, so the two never stack in practice. */
   padding-block-end: calc(var(--consent-space, 0px) + var(--tour-space, 0px));
 }
 
+
+/* No zoom on tap (owner 11.12, on an iPhone: "זה מגדיל את המסך ומוציא אותו
+   מאיזון"). iOS Safari zooms the page into any field whose text is under
+   16px and does not zoom back out, so every field on a touch screen is 16px.
+   Measured 11.12 on an emulated iPhone: almost every field in the app was 15px
+   (--step-0), some 12–13px — every one of them zoomed. The id raises this
+   above the screens' own field classes without !important. A field that is
+   already larger says so with data-large-field (the entrance search, 17px). */
+@media (pointer: coarse) {
+  #root :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [data-large-field]), textarea, select) {
+    font-size: var(--font-size-base);
+  }
+}
+
+/* A window open over the page (a native <dialog>, opened with showModal):
+   the page behind does not scroll. Owner 11.12, editing a table from the hall
+   map on an iPhone: a swipe on the sheet scrolled the map behind it, and the
+   repainting made the sheet stutter. iOS lets a modal dialog's page scroll
+   unless it is locked. Touch screens only — on a computer, hiding the
+   scrollbar would shift the page sideways (reset.css keeps it on purpose). */
+@media (pointer: coarse) {
+  html:has(dialog[open]),
+  html:has(dialog[open]) body,
+  /* The in-app confirm (ConfirmDialog — a div, not a <dialog>): a swipe on
+     its backdrop scrolled the guest list behind it 1,400px (192, M-14). */
+  html:has([role="alertdialog"][aria-modal="true"]),
+  html:has([role="alertdialog"][aria-modal="true"]) body {
+    overflow: hidden;
+  }
+}
+
+/* ── Windows high contrast / forced colours (audit 192 AV-18) ──────────────
+   Forced colours replace every background with the system's, so whatever this
+   app draws as a FILL disappears: the capacity bar on the tables screen went
+   blank, the selected way of adding guests looked like the other three, and
+   the current step and view tab differed only by weight. Two rules, by role
+   rather than by class, so they reach every screen:
+   - a chosen option (aria-pressed / aria-current / aria-selected) gets a
+     Highlight outline;
+   - a meter's fill — a sized child of an aria-hidden bar, the shape every bar
+     here takes — is drawn in Highlight inside a CanvasText frame. */
+@media (forced-colors: active) {
+  #root :is([aria-pressed="true"], [aria-current="page"], [aria-current="step"], [aria-selected="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  #root [aria-hidden="true"]:has(> [style*="width"]) {
+    border: 1px solid CanvasText;
+  }
+  #root [aria-hidden="true"] > [style*="width"] {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

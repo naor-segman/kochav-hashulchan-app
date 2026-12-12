@@ -48,6 +48,16 @@ export default function SampleInvitationScreen({ user = null }) {
   // The visitor has touched the phone: the hint goes, the self-scroll stops.
   const [touched, setTouched] = useState(false);
   const touchedRef = useRef(false);
+  const stopRef = useRef(() => {});
+  /* On a touch screen the phone starts LOCKED (192 SI-06): a swipe on it
+     scrolls this page, not the 4,000px site inside it. The device covered
+     350 of 390px and was taller than the screen, so the only places that
+     scrolled the page were 20px strips at the edges — a visitor had to scroll
+     through the whole sample before reaching the text and the button below.
+     A tap on the phone (or on the hint above it) unlocks it; "חזרה לגלילת
+     העמוד" locks it again. With a mouse there is no trap, so no lock. */
+  const coarse = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
+  const [locked, setLocked] = useState(coarse);
   const [scale, setScale] = useState(0.7);
   useEffect(() => {
     const el = screenRef.current;
@@ -86,6 +96,7 @@ export default function SampleInvitationScreen({ user = null }) {
       setTouched(true);
       halt();
     };
+    stopRef.current = stop;
     // replace(), never a push: the frame shares the tab's history, and a push
     // would make the parent page's Back button walk the loop backwards.
     const go = (path) => { try { frame.contentWindow.location.replace(path); } catch { /* gone */ } };
@@ -127,6 +138,14 @@ export default function SampleInvitationScreen({ user = null }) {
     };
   }, [src]);
 
+  // The hint and the locked phone do what they say (192 SI-28): the visitor's
+  // hand takes over — the self-scroll stops and the page inside is theirs.
+  const takeOver = () => {
+    stopRef.current();
+    setLocked(false);
+    frameRef.current?.focus();
+  };
+
   const backToInvitation = () => {
     // replace(), not assign(): the parent page's Back button stays the parent's.
     frameRef.current?.contentWindow?.location.replace(src);
@@ -165,12 +184,20 @@ export default function SampleInvitationScreen({ user = null }) {
             <div className={styles.deviceCol}>
               {/* Owner, 8.12: "עכשיו אני רואה שזה באמת עובד בתוך הטלפון! אבל
                   זה לא היה לי מספיק ברור". Gone at the first touch. */}
+              {/* A real button now (192 SI-28): styled as one, it was a <p>
+                  that did nothing when tapped. */}
               {!touched && (
-                <p className={styles.hint} role="note">לחצו על הסמארטפון <span aria-hidden="true">👆</span></p>
+                <button type="button" className={styles.hint} onClick={takeOver}>
+                  לחצו על הסמארטפון <span aria-hidden="true">👆</span>
+                </button>
               )}
               <div className={styles.device} aria-label="ההזמנה לדוגמה, בתוך טלפון">
                 <span className={styles.island} aria-hidden="true" />
                 <div className={styles.screen} ref={screenRef}>
+                  {locked && (
+                    <button type="button" className={styles.unlock} onClick={takeOver}
+                      aria-label="לדפדף בתוך ההזמנה לדוגמה" />
+                  )}
                   <iframe
                     ref={frameRef}
                     className={styles.frame}
@@ -182,10 +209,19 @@ export default function SampleInvitationScreen({ user = null }) {
               </div>
               {/* While the phone plays itself it is not "away" — the loop
                   brings itself back. Once the visitor took over, it is. */}
-              {away && touched && (
-                <button type="button" className={styles.backBtn} onClick={backToInvitation}>
-                  חזרה להזמנה
-                </button>
+              {((away && touched) || (coarse && !locked)) && (
+                <div className={styles.deviceActions}>
+                  {away && touched && (
+                    <button type="button" className={styles.backBtn} onClick={backToInvitation}>
+                      חזרה להזמנה
+                    </button>
+                  )}
+                  {coarse && !locked && (
+                    <button type="button" className={styles.backBtn} onClick={() => setLocked(true)}>
+                      חזרה לגלילת העמוד
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>

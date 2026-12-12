@@ -173,3 +173,113 @@ describe("CostScreen — the quick gift estimate asks before replacing", () => {
     expect(patchEvent).toHaveBeenCalledTimes(1);
   });
 });
+
+/* 192 DP-01 / AV-04: one tap on a row's ✕ deleted the category and its
+ * amounts for good. A row that holds money now asks first; an empty row still
+ * goes at once, and focus lands on the next row instead of <body>. */
+describe("CostScreen — removing a category that holds money asks first (192 DP-01, AV-04)", () => {
+  const withRows = () => ({ ...ev, costs: { categories: [
+    { id: "c1", name: "אולם",     budget: "40000", actual: "12000" },
+    { id: "c2", name: "קייטרינג", budget: "90000", actual: "" },
+    { id: "c3", name: "ריק",      budget: "",      actual: "" },
+  ] } });
+
+  it("names the category on the button", () => {
+    render(<CostScreen activeEvent={withRows()} patchEvent={() => {}} showToast={() => {}} />);
+    expect(screen.getByRole("button", { name: "הסירו את אולם" })).toBeInTheDocument();
+    expect(screen.queryAllByRole("button", { name: "הסירו" })).toHaveLength(0);
+  });
+
+  it("asks, and keeps the row and its amounts on cancel", async () => {
+    const patchEvent = vi.fn();
+    render(<CostScreen activeEvent={withRows()} patchEvent={patchEvent} showToast={() => {}} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "הסירו את אולם" })); });
+    expect(screen.getByText(/למחוק את "אולם"\?/)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "ביטול" })); });
+    expect(screen.getByDisplayValue("אולם")).toBeInTheDocument();
+    expect(patchEvent).not.toHaveBeenCalled();
+  });
+
+  it("removes it once the host agrees", async () => {
+    const patchEvent = vi.fn();
+    render(<CostScreen activeEvent={withRows()} patchEvent={patchEvent} showToast={() => {}} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "הסירו את אולם" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "מחקו" })); });
+    const written = patchEvent.mock.calls.at(-1)[0].costs.categories;
+    expect(written.map(c => c.id)).toEqual(["c2", "c3"]);
+  });
+
+  it("an empty row goes without asking, and focus moves to the next row", async () => {
+    const patchEvent = vi.fn();
+    const e = { ...ev, costs: { categories: [
+      { id: "c1", name: "ריק", budget: "", actual: "" },
+      { id: "c2", name: "שני", budget: "", actual: "" },
+    ] } };
+    render(<CostScreen activeEvent={e} patchEvent={patchEvent} showToast={() => {}} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "הסירו את ריק" })); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patchEvent.mock.calls.at(-1)[0].costs.categories.map(c => c.id)).toEqual(["c2"]);
+    // The next row's ✕, not its name field: a text field focused after a tap
+    // raises the phone's keyboard over the table (192, verifier).
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "הסירו את שני" }));
+    expect(document.activeElement.tagName).not.toBe("INPUT");
+  });
+});
+
+/* 192 DP-17 / G4-05: "-500" was stored and subtracted from the totals. */
+describe("CostScreen — an amount is never negative (192 DP-17, G4-05)", () => {
+  it("a typed minus is stored as 0 and the totals do not drop", () => {
+    const patchEvent = vi.fn();
+    const e = { ...ev, costs: { categories: [
+      { id: "c1", name: "אולם",   budget: "1000", actual: "1000" },
+      { id: "c2", name: "מוזיקה", budget: "",     actual: "" },
+    ] } };
+    render(<CostScreen activeEvent={e} patchEvent={patchEvent} showToast={() => {}} />);
+    fireEvent.change(screen.getByLabelText("תקציב — מוזיקה"), { target: { value: "-500" } });
+    expect(patchEvent.mock.calls.at(-1)[0].costs.categories[1].budget).toBe("0");
+    const stat = screen.getByText("תקציב מתוכנן").previousSibling;
+    expect(stat.textContent).toContain("1,000");
+  });
+
+  it("a negative already stored is not subtracted from the totals", () => {
+    const e = { ...ev, costs: { categories: [
+      { id: "c1", name: "אולם",     budget: "-5",   actual: "-5" },
+      { id: "c2", name: "קייטרינג", budget: "1000", actual: "1000" },
+    ] } };
+    render(<CostScreen activeEvent={e} patchEvent={() => {}} showToast={() => {}} />);
+    expect(screen.getByText("תקציב מתוכנן").previousSibling.textContent).toContain("1,000");
+    expect(screen.getByText("תקציב מתוכנן").previousSibling.textContent).not.toContain("995");
+  });
+});
+
+/* 192 DP-16: on a phone the totals row read as two bare numbers. */
+describe("CostScreen — the totals row says which number is which (192 DP-16)", () => {
+  it("labels the totals' budget, actual and difference cells", () => {
+    const { container } = render(<CostScreen activeEvent={ev} patchEvent={() => {}} showToast={() => {}} />);
+    const totals = screen.getByText("סה״כ").closest("div").parentElement;
+    const labels = [...totals.querySelectorAll("[data-label]")].map(n => n.dataset.label);
+    expect(labels).toEqual(["תקציב", "בפועל", "הפרש"]);
+    expect(container).toBeTruthy();
+  });
+});
+
+/* 192 DP-19: "צפי נטו −₪40,000" and "לפי ההערכה, חסרים" with no estimate. */
+describe("CostScreen — no net verdict without a gift estimate (192 DP-19)", () => {
+  it("shows '—' and asks for an estimate instead of a deficit", () => {
+    const e = { ...ev, costs: { categories: [{ id: "c1", name: "אולם", budget: "40000", actual: "" }] } };
+    const { container } = render(<CostScreen activeEvent={e} patchEvent={() => {}} showToast={() => {}} />);
+    const net = screen.getByText("צפי נטו (צפוי − מתוכנן)").previousSibling;
+    expect(net.textContent).toBe("—");
+    expect(container.textContent).not.toContain("לפי ההערכה, חסרים");
+    expect(container.textContent).toContain("הזינו מתנה משוערת");
+  });
+
+  it("still nets once there is an estimate", () => {
+    const e = { ...ev,
+      guests: [{ id: "a", name: "דנה", count: 2, rsvp: "yes", estGift: 1000 }],
+      costs: { categories: [{ id: "c1", name: "אולם", budget: "4000", actual: "" }] } };
+    const { container } = render(<CostScreen activeEvent={e} patchEvent={() => {}} showToast={() => {}} />);
+    expect(screen.getByText("צפי נטו (צפוי − מתוכנן)").previousSibling.textContent).toBe("−₪3,000");
+    expect(container.textContent).toContain("לפי ההערכה, חסרים ₪3,000");
+  });
+});

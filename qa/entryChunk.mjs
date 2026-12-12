@@ -5,7 +5,10 @@
 // from index.html, and checks that the host's screens did not slide back into
 // it: a guest opening an RSVP link should not download the dashboard, the
 // account screen or the guided tour's copy. Measured 3.10: 772.9 KB / 228.2 KB
-// gzip before the host screens went lazy, 605.5 / 181.1 after.
+// gzip before the host screens went lazy, 605.5 / 181.1 after. 192 P-11
+// (12.12): App.jsx itself left the entry — it mounted the host's event store
+// and cloud sync above every route, a guest's RSVP page included — 626.5 /
+// 185.9 → 467.4 / 135.9.
 //   node qa/entryChunk.mjs              build and measure
 //   DIST=<dir> node qa/entryChunk.mjs   measure an existing build
 import { execFileSync } from 'child_process';
@@ -15,7 +18,7 @@ import { join } from 'path';
 import { gzipSync } from 'zlib';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
-const BUDGET_KB = 650;   // raw; 605.5 measured — a screen's worth of headroom, not a screen
+const BUDGET_KB = 520;   // raw; 467.4 measured 12.12 — a screen's worth of headroom, not a screen
 let fails = 0;
 const ok = (c, what, detail = '') => {
   if (!c) fails++;
@@ -46,7 +49,12 @@ try {
     ['the guided tour copy (data/tours.js)', 'יש לכם תוכנית של האולם'],
     ['the account screen', 'מחיקת נתונים מקומיים מהמכשיר'],
     ['the dashboard', 'שכפלו אירוע'],
+    // useEvents / the sync engine (192 P-11): a guest's phone ran it.
+    ['the host\'s sync engine (useEvents)', 'storage-floorplan-not-saved'],
+    ['the host\'s merge (deletedRows)', 'deletedRows'],
   ]) ok(!text.includes(needle), `not in the entry: ${what}`);
+  const app = readdirSync(join(dist, 'assets')).filter(f => /^App-.*\.js$/.test(f));
+  ok(app.length === 1, 'the host app is a chunk of its own (192 P-11)', app.join(', ') || 'none');
 
   const chunks = readdirSync(join(dist, 'assets')).filter(f => /^(Shell|DashboardScreen|AccountScreen|LoginScreen)-.*\.js$/.test(f));
   ok(chunks.length === 4, 'Shell, dashboard, account and login are chunks of their own', chunks.join(', '));

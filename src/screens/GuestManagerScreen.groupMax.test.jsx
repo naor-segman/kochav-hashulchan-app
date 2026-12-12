@@ -18,7 +18,11 @@ describe("group names are capped where they are typed", () => {
     expect(screen.getByRole("textbox")).toHaveAttribute("maxlength", String(GROUP_NAME_MAX));
   });
   it("both creation points in the guest manager pass it", () => {
-    const src = readFileSync("src/screens/GuestManagerScreen.jsx", "utf8");
-    expect(src.match(/maxLength(: |=\{)GROUP_NAME_MAX/g)).toHaveLength(2);
+    // The prompt in the screen, and the "אחר" box in the guest form (moved to
+    // its own component in 192).
+    const screenSrc = readFileSync("src/screens/GuestManagerScreen.jsx", "utf8");
+    const formSrc = readFileSync("src/components/guests/GuestForm.jsx", "utf8");
+    expect(screenSrc.match(/maxLength: GROUP_NAME_MAX/g)).toHaveLength(1);
+    expect(formSrc.match(/maxLength=\{GROUP_NAME_MAX\}/g)).toHaveLength(1);
   });
 });

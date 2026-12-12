@@ -263,3 +263,6 @@
 }
 .howHelp summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .howHelp p { margin: 2px 0 0; line-height: 1.6; max-width: 62ch; }
+
+/* Was an inline style (192 DP-22). */
+.forecastBtn { margin-bottom: 14px; }

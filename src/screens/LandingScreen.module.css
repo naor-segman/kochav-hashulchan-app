@@ -210,10 +210,16 @@
 }
 
 /* the visual column of a feeling / the watch section */
-.visual { display: grid; justify-items: center; width: 100%; min-width: 0; }
+/* A size container (192 AV-14): the laptop was sized by the VIEWPORT
+   (80vw), so at 1024 it was 480px in a 414px column — clipped at the page's
+   edge, its pause button half off-screen. It is sized by its column now. */
+.visual { display: grid; justify-items: center; width: 100%; min-width: 0; container-type: inline-size; }
 /* laptop with the phone leaning on its corner */
 .duo { position: relative; width: 100%; max-width: 620px; padding-bottom: 40px; }
-.duoLaptop { --w: min(480px, 80vw); }
+/* 88%, not 100%: the laptop's base is 12% wider than its lid. */
+.duoLaptop { --w: min(480px, 88cqi); }
+/* The phone capture that stands in for the laptop below 700px (192 MP-13). */
+.soloPhone { --w: min(260px, 70cqi); }
 .duoPhone {
   --w: min(150px, 30vw);
   position: absolute; inset-inline-start: 0; inset-block-end: 0;
@@ -260,6 +266,22 @@
 .celebrateName { font-size: clamp(1.35rem, 4.6vw, 1.9rem); font-weight: 800; color: var(--text); line-height: 1.1; letter-spacing: -.01em; }
 .celebrateText { font-size: var(--step--1); line-height: 1.55; color: var(--text2); }
 .celebrateGo { margin-top: auto; font-weight: 800; font-size: var(--step--1); color: var(--accent-text); }
+/* A card that names two celebrations (192 r3): a way in for each, side by
+   side, each a full tap. The card itself is not a link, so it does not darken
+   under the pointer as if it were one. */
+.celebrateCardPair:hover { background: var(--blush-soft); }
+.celebratePair { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+.celebratePairLink {
+  display: inline-flex; align-items: center;
+  min-height: 44px; padding-inline: 12px;
+  background: var(--surface);
+  border: 1px solid var(--blush-line);
+  font-weight: 800; font-size: var(--step--1); color: var(--accent-text);
+  text-decoration: none;
+  transition: background var(--transition);
+}
+.celebratePairLink:hover { background: var(--blush); }
+.celebratePairLink:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 
 /* ── 6 · human ────────────────────────────────────────────────────────── */
 .human { background: var(--surface); border-top: 1px solid var(--border); }

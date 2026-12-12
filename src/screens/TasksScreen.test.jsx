@@ -139,3 +139,25 @@ describe("TasksScreen — starter list carries its topic", () => {
     expect(photo).toMatchObject({ category: "vendors", owner: "" });
   });
 });
+
+/* 192 DP-06: ✎ on a second task while the form was open re-filled the form
+   ~2,000px up the page on a phone — nothing visible happened. */
+describe("TasksScreen — every ✎ brings the form into view (192 DP-06)", () => {
+  it("the second edit scrolls the form into view and focuses its title", () => {
+    const scrolled = [];
+    const orig = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this); };
+    try {
+      mount({ tasks: [T("ראשונה"), T("שנייה")] });
+      fireEvent.click(screen.getByRole("button", { name: "עריכת ראשונה" }));
+      const before = scrolled.length;
+      fireEvent.click(screen.getByRole("button", { name: "עריכת שנייה" }));
+      expect(scrolled.length).toBe(before + 1);
+      const title = screen.getByDisplayValue("שנייה");
+      expect(scrolled.at(-1).contains(title)).toBe(true);
+      expect(document.activeElement).toBe(title);
+    } finally {
+      Element.prototype.scrollIntoView = orig;
+    }
+  });
+});

@@ -97,6 +97,14 @@ export function naturalize(input) {
   // "(זוג)" — two in all. Before the bracket check below, which would
   // otherwise leave it in the name.
   s = s.replace(/\(\s*זוג\s*\)\s*$/u, " x2").trim();
+  // "דוד ושרה לוי +2" — the couple, and that many more (192, G-09). The "+2"
+  // below would return the line as it is, and "דוד ושרה לוי" became one
+  // person's name with three seats: the partner lost, and one seat short.
+  const coupleN = s.match(/^(\p{L}[\p{L}'"״׳-]*)\s+(ו\p{L}[\p{L}'"״׳-]+)\s+(\p{L}[\p{L}'"״׳-]+)\s*\+\s*(\d{1,2})$/u);
+  if (coupleN && isAndWord(coupleN[2]) && !UNCOUNTED.test(coupleN[3])) {
+    const more = parseInt(coupleN[4], 10);
+    return `${coupleN[1]} ${coupleN[3]} +${more + 1} (${coupleN[2].slice(1)} ${coupleN[3]})`;
+  }
   // Already in the parser's own shape: leave the tested paths alone.
   if (/\(|\+\s*\d/.test(s)) return s;
   s = numberWordsToDigits(s);
@@ -149,12 +157,17 @@ export function naturalize(input) {
  * was read as a name, or a name too long to be one. The review screen marks it
  * (importReview.js "unsure"), so it is looked at, never silently wrong.
  */
-const UNSURE_WORDS = /(?:^|\s)(?:עם|בליווי|ועוד|עוד|בא|באה|באים|באות|מגיע|מגיעה|מגיעים|מגיעות|ומשפחה|משפחה|המשפחה|ומשפחתו|והילדים|הילדים|ילדים|ילדיו|ילדיה|אנשים|נפשות|מלווים)(?=\s|$)/u;
+// "וילדיהם", "ומשפחתם", "והנכדים" too (192, G-09): "אבי ואילנה כהן וילדיהם"
+// went in as one seat with no flag at all.
+const UNSURE_WORDS = /(?:^|\s)(?:עם|בליווי|ועוד|עוד|בא|באה|באים|באות|מגיע|מגיעה|מגיעים|מגיעות|ומשפחה|משפחה|המשפחה|ומשפחתו|ומשפחתה|ומשפחתם|משפחתם|והילדים|הילדים|ילדים|ילדיו|ילדיה|וילדיו|וילדיה|ילדיהם|וילדיהם|ילדיהן|וילדיהן|והנכדים|ונכדיהם|אנשים|נפשות|מלווים)(?=\s|$)/u;
 export function looksUnsure(name) {
   const n = collapse(String(name ?? ""));
   if (!n) return false;
   const words = n.split(" ");
   // "דנה ויוסי" — maybe two people, maybe one (a surname with ו): asked, not guessed.
   const twoFirstNames = words.length === 2 && isAndWord(words[1]);
-  return UNSURE_WORDS.test(n) || n.includes("+") || words.length >= 5 || twoFirstNames;
+  // A number glued into the name — "אורי לוי 05012345678", one digit too many
+  // to be a phone, so the parser left it where the host can see it (G-09).
+  const digitsInName = /\d{7,}/.test(n.replace(/[-\s]/g, ""));
+  return UNSURE_WORDS.test(n) || n.includes("+") || words.length >= 5 || twoFirstNames || digitsInName;
 }

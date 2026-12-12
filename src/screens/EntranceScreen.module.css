@@ -433,6 +433,8 @@
 /* --red-border is the light-family red; --red itself is 3.0:1 on this ground
    and would be the "contrast measured against the wrong ground" bug again. */
 .rowDeclined { font-size: var(--step--2); color: var(--red-border); font-weight: 700; }
+/* --warn on the row's white is 5.3:1. */
+.rowPending { font-size: var(--step--2); color: var(--warn); font-weight: 700; }
 
 .rowTable {
   flex-shrink: 0;
@@ -760,19 +762,34 @@
   padding: 0;
 }
 
+/* The sheet's body scrolls and its two buttons do not: "הוסיפו וסמנו כהגיעו"
+   was 657–713 on a 664px phone, below the fold of its own sheet, and under the
+   keyboard while the name was typed (192 M-15). The overlay follows the
+   visual viewport (EntranceScreen sets its top and height), so "the bottom of
+   the sheet" is the top of the keyboard. */
 .sheet {
   width: 100%;
   max-width: 520px;
-  max-height: 92dvh;
-  overflow-y: auto;
-  padding: 20px 16px 28px;
+  max-height: 92%;
+  overflow: hidden;
+  padding: 20px 16px 16px;
   border-radius: 0;
   background: var(--nav-bg2);
   color: var(--nav-text);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   box-sizing: border-box;
+}
+
+.sheetBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .sheetTitle { font-size: var(--step-2); font-weight: 800; }
@@ -835,7 +852,14 @@
 .freeCardFree { font-size: var(--step--3); color: var(--nav-muted); }
 .freeCardOn .freeCardFree { color: var(--accent-on-dark); }
 
-.sheetActions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.sheetActions {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--nav-border);
+}
 
 .sheetSave {
   min-height: 56px;
@@ -899,3 +923,60 @@
 
 /* A way out of a dead link (WORKPLAN 108) — the one shared rule (ב9). */
 .homeLink { composes: homeLinkOnDark from "../styles/homeLink.module.css"; }
+
+/* ── While a name is typed (192 M-07, DP-03) ──
+   The counter, its bar and the view tabs are not rendered, and the search box
+   sticks under the bar, so the results begin right beneath it — above a
+   phone's keyboard — and the box stays in reach while they scroll. */
+.searchDock { display: block; }
+
+.searching .searchDock {
+  position: sticky;
+  top: var(--door-bar-h, 0px);
+  z-index: 40;
+  background: var(--nav-bg);
+  padding-top: 12px;
+}
+
+/* ── "בוטלה ההגעה של …" — the undo after un-marking a row (192 DP-13) ──
+   Floats above the page, like the app's toast: near-black ground, white text
+   (18.1:1). */
+.undo {
+  position: fixed;
+  inset-inline: 16px;
+  bottom: 16px;
+  z-index: 150;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 520px;
+  margin-inline: auto;
+  padding-block: 8px;
+  padding-inline: 16px 8px;
+  background: var(--text);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-lg);
+  border-radius: 0;
+}
+
+.undoText {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.undoBtn {
+  flex: none;
+  min-height: 44px;
+  min-width: 72px;
+  padding: 0 14px;
+  border: 1px solid var(--on-accent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--on-accent);
+  font-family: inherit;
+  font-size: var(--step-0);
+  font-weight: 800;
+  cursor: pointer;
+}

@@ -75,7 +75,7 @@ export default function ShareGateDialog({ what, onClose }) {
             בנוסף, רשימה ששמורה רק כאן נעלמת אם תנקו את הדפדפן או תעברו לטלפון.
           </p>
           <p className={styles.lineStrong}>
-            הכל שבניתם עד עכשיו עובר איתכם. לא מתחילים מחדש.
+            כל מה שבניתם עד עכשיו עובר איתכם. לא מתחילים מחדש.
           </p>
         </div>
 

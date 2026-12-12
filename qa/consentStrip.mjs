@@ -4,7 +4,8 @@
  * הטופס"). At 320/390/1280 on the four auth routes, after scrolling to the
  * bottom: no control of the form still under the strip; the three controls on
  * one row; the two answers exactly the same width; no horizontal scroll. And
- * outside the forms the full sheet is unchanged.
+ * outside the forms, on a desktop, the full sheet is unchanged — on a phone
+ * (and on the host's screens) it is the strip since 192 MP-09/G4-02.
  *
  * The banner only exists when analytics is configured, so — like
  * cookieConsent.mjs — this builds its own copy with a placeholder id into a
@@ -26,7 +27,7 @@ execFileSync("node", ["node_modules/vite/bin/vite.js", "build", "--outDir", OUT,
   cwd: ROOT, stdio: "inherit",
   env: { ...process.env, VITE_SUPABASE_URL: "", VITE_SUPABASE_ANON_KEY: "", VITE_GA_ID: "G-TEST12345" },
 });
-const { base, stop } = await startPreview(5198, ROOT, ["--outDir", OUT]);
+const { base, stop } = await startPreview(Number(process.env.QA_PORT) || 5198, ROOT, ["--outDir", OUT]);
 // No banner at all means the build has no analytics id — that is a FAIL, not a pass.
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium", args: ["--no-proxy-server"] });
 let fails = 0;
@@ -53,14 +54,23 @@ try {
     console.log(ok ? "ok  " : "FAIL", w, r, JSON.stringify(res));
     await p.close();
   }
-  // Outside the sign-in forms: still the sheet.
+  // Outside the sign-in forms on a desktop: still the sheet. On a phone, the
+  // strip (192 MP-09: the sheet was 39% of an iPhone, over the hero's CTAs).
+  {
+    const d = await b.newPage({ viewport: { width: 1280, height: 800 } });
+    await d.goto(base + "/home", { waitUntil: "networkidle" }); await d.waitForTimeout(500);
+    const sheetH = await d.evaluate(() => Math.round(document.querySelector("[data-consent-pending]")?.getBoundingClientRect().height ?? 0));
+    const sheetOk = sheetH > 150;
+    if (!sheetOk) fails++;
+    console.log(sheetOk ? "ok  " : "FAIL", "/home at 1280 is still the full sheet", sheetH);
+    await d.close();
+  }
   const p = await b.newPage({ viewport: { width: 390, height: 700 } });
   await p.goto(base + "/home", { waitUntil: "networkidle" }); await p.waitForTimeout(500);
-  const sheetH = await p.evaluate(() => Math.round(document.querySelector("[data-consent-pending]")?.getBoundingClientRect().height ?? 0));
-  // Asserted, not printed (review 5.10): outside the forms it is still the full sheet.
-  const sheetOk = sheetH > 180;
-  if (!sheetOk) fails++;
-  console.log(sheetOk ? "ok  " : "FAIL", "/home is still the full sheet", sheetH);
+  const stripH = await p.evaluate(() => Math.round(document.querySelector("[data-consent-pending]")?.getBoundingClientRect().height ?? 0));
+  const stripOk = stripH > 0 && stripH <= 130;
+  if (!stripOk) fails++;
+  console.log(stripOk ? "ok  " : "FAIL", "/home at 390 is the strip (192 MP-09)", stripH);
   // And every page leaves room for it now, not only the sign-in forms: after
   // scrolling to the bottom of /home and /terms no footer link is under it.
   for (const r of ["/home", "/terms"]) {

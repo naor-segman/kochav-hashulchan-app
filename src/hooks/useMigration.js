@@ -12,6 +12,12 @@ export const MIGRATION_STATUS = {
   FAILED:    "failed",
 };
 
+// Best effort, like tourState.js (audit CD-07, 11.12): a full or blocked
+// storage threw out of an effect, and after a SUCCESSFUL upload turned the
+// result into "failed" with a raw English DOMException on screen.
+const readFlag  = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const writeFlag = (k) => { try { localStorage.setItem(k, "1"); } catch { /* blocked: the prompt may return */ } };
+
 function getDismissedKey(userId) {
   return `kochav_migration_dismissed_${userId}`;
 }
@@ -36,7 +42,7 @@ function getDismissedKey(userId) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function useMigration(events, patchEventById, user, drafts = {}) {
-  const { guestDrafts = [], adoptGuestDrafts, declineGuestDrafts, ready = true } = drafts;
+  const { guestDrafts = [], adoptGuestDrafts, declineGuestDrafts, ready = true, paused = false } = drafts;
   const [status,       setStatus]       = useState(MIGRATION_STATUS.IDLE);
   const [progress,     setProgress]     = useState({ done: 0, total: 0 });
   const [error,        setError]        = useState(null);
@@ -54,14 +60,16 @@ export function useMigration(events, patchEventById, user, drafts = {}) {
     // Until useEvents has loaded THIS account, `events` is still the
     // logged-out view — its drafts are offered through `guestDrafts`, not
     // counted here as the account's own unsynced events.
-    if (!ready) return;
+    // Nor while the session is lost (resync check): the read goes out with no
+    // session, and the answer is empty.
+    if (!ready || paused) return;
 
     // Run at most once per logged-in user per session
     if (checkedForRef.current === user.id) return;
     checkedForRef.current = user.id;
 
     // User explicitly dismissed migration for this account
-    if (localStorage.getItem(getDismissedKey(user.id)) === "1") return;
+    if (readFlag(getDismissedKey(user.id)) === "1") return;
 
     // No unsynced events — nothing to migrate
     const unsynced = events.filter(e => !e.cloudId);
@@ -80,11 +88,11 @@ export function useMigration(events, patchEventById, user, drafts = {}) {
     // `events` is deliberately excluded: this asks the cloud what is missing
     // once per login, and depending on the list would re-ask on every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, ready]);
+  }, [user, ready, paused]);
 
   const dismiss = useCallback(() => {
     if (guestDrafts.length && declineGuestDrafts) declineGuestDrafts();
-    if (user && shouldPrompt) localStorage.setItem(getDismissedKey(user.id), "1");
+    if (user && shouldPrompt) writeFlag(getDismissedKey(user.id));
     setShouldPrompt(false);
     setStatus(MIGRATION_STATUS.IDLE);
     setError(null);
@@ -126,17 +134,21 @@ export function useMigration(events, patchEventById, user, drafts = {}) {
       }
 
       // Mark dismissed so the prompt won't reappear for this user
-      localStorage.setItem(getDismissedKey(user.id), "1");
+      writeFlag(getDismissedKey(user.id));
       setShouldPrompt(false);
       setStatus(MIGRATION_STATUS.SUCCESS);
-    } catch (err) {
-      setError(err?.message ?? "שגיאה בייבוא האירועים");
+    } catch {
+      // A sentence, not err.message (a raw English network or storage error).
+      setError("לא הצלחנו להעלות את האירועים לחשבון כרגע. בדקו את החיבור לאינטרנט ונסו שוב — שום דבר לא נמחק מהמכשיר.");
       setStatus(MIGRATION_STATUS.FAILED);
     }
   }, [user, events, patchEventById, guestDrafts.length, adoptGuestDrafts]);
 
   return {
-    shouldPrompt: shouldPrompt || guestDrafts.length > 0,
+    // The account's own events without a cloud row are now uploaded on their
+    // own (useEvents.pushUnpushed), so the offer goes once none is left — it
+    // stayed up reading "נמצא 0 אירועים מקומיים" (resync check).
+    shouldPrompt: (shouldPrompt && events.some(e => !e.cloudId)) || guestDrafts.length > 0,
     status,
     progress,
     error,

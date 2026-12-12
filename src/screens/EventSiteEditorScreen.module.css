@@ -7,7 +7,8 @@
    320px they pushed the row 35px past the viewport (window.scrollX moved 35)
    and squeezed the link field — `flex: 1`, i.e. basis 0 — down to 26px. */
 .shareRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
-.shareInput { flex: 1 1 180px; min-width: 0; font-size: var(--step--2); }
+/* The guest-mode way on, under the "ready, not open yet" line (192 SI-04). */
+.guestCta { margin-top: 10px; }
 
 /* Share-with-guests message rows */
 .msgRow {
@@ -69,6 +70,20 @@
 .schedTitleInput { flex: 1 1 150px; min-width: 0; }
 .dirSelect { width: 90px; flex-shrink: 0; }
 
+/* A shuttle, its own block (192 SI-11): a head with its number and delete,
+   then its fields — the same ground as the FAQ blocks below. */
+.itemEdit { border: 1px solid var(--border); border-radius: 0; padding: 12px; margin-bottom: 10px; background: var(--bg); }
+.itemHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.itemTitle { font-size: var(--step--1); font-weight: 800; color: var(--text); }
+
+/* A section switched off that has content (192 SI-05). --warn on its own
+   tint: 4.70:1, measured on that ground, not on white. */
+.offHint {
+  margin: 0 0 10px; padding: 8px 10px;
+  background: var(--warn-bg); border: 1px solid var(--warn-border);
+  font-size: var(--step--1); font-weight: 600; color: var(--warn);
+}
+
 /* FAQ edit */
 .faqEdit { border: 1px solid var(--border); border-radius: 0; padding: 12px; margin-bottom: 10px; background: var(--bg); }
 .faqEditTop { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
@@ -90,6 +105,14 @@
 
 @media (max-width: 480px) {
   .coverPreview { width: 100px; height: 66px; }
+  /* The message previews were one ellipsised line 142px wide — the host could
+     not read what they were about to send (192 SI-27). The actions take their
+     own line and the text gets up to three. */
+  .msgInfo { flex-basis: 100%; }
+  .msgPreview {
+    white-space: normal;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+  }
 }
 
 /* Gallery editor */
@@ -103,6 +126,33 @@
   border-radius: 0; border: none; background: var(--scrim-55); color: var(--white);
   font-size: var(--step--2); cursor: pointer; line-height: 1;
 }
+/* 24px on a phone was a mistap waiting to happen (192 SI-12): the hit area
+   grows to 44px around the drawn ✕, as the section switches' does. */
+@media (pointer: coarse) {
+  .galleryDel::after {
+    content: ""; position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px; height: 44px;
+  }
+}
+.galleryDel:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+/* "התמונה הוסרה · ביטול" — a status line that keeps its height, so the card
+   does not jump when it appears. */
+.undoLine { margin: 8px 0 0; min-height: 1.5em; font-size: var(--step--1); color: var(--text2); }
+.undoBtn {
+  background: none; border: none; padding: 0 2px; min-height: 0;
+  font: inherit; font-weight: 800; color: var(--accent-text);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+  position: relative;
+}
+@media (pointer: coarse) {
+  .undoBtn::after {
+    content: ""; position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 100%; min-width: 44px; height: 44px;
+  }
+}
+.undoBtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (max-width: 480px){ .galleryEdit { grid-template-columns: repeat(3, 1fr); } }
 
 /* ── Heading-font picker ─────────────────────────────────────────────────── */
@@ -165,7 +215,7 @@
    shared button family, which makes "copy a link" look like the primary action
    on a screen whose primary action is publish. Adjacent-sibling selector so
    only this one button is touched and the ghost buttons next to it are not. */
-.shareInput + button {
+.copyBtn.copyBtn {
   background: var(--surface);
   border-color: var(--border2);
   color: var(--text);
@@ -173,7 +223,7 @@
   box-shadow: none;
 }
 
-.shareInput + button:hover:not(:disabled) {
+.copyBtn.copyBtn:hover:not(:disabled) {
   background: var(--bg);
   border-color: var(--text2);
   color: var(--text);

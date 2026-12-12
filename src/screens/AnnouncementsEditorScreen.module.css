@@ -58,11 +58,7 @@
   flex-wrap: wrap;
 }
 
-.shareInput {
-  flex: 1;
-  min-width: 200px;
-  font-size: var(--step--1);
-}
+.shareRow { align-items: flex-start; }
 
 
 
@@ -191,7 +187,7 @@
    shared button family, which makes "copy a link" look like the primary action
    on a screen whose primary action is publish. Adjacent-sibling selector so
    only this one button is touched and the ghost buttons next to it are not. */
-.shareInput + button {
+.copyBtn.copyBtn {
   background: var(--surface);
   border-color: var(--border2);
   color: var(--text);
@@ -199,7 +195,7 @@
   box-shadow: none;
 }
 
-.shareInput + button:hover:not(:disabled) {
+.copyBtn.copyBtn:hover:not(:disabled) {
   background: var(--bg);
   border-color: var(--text2);
   color: var(--text);
@@ -223,3 +219,7 @@
     height: 44px;
   }
 }
+
+/* "אתר האירוע" inside the show-site hint (192 SI-14): text, so --accent-text. */
+.inlineLink { color: var(--accent-text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.inlineLink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

@@ -23,6 +23,21 @@
 .later:hover { color: var(--text); }
 .save:focus-visible, .later:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
+/* On a phone the words and the buttons share one 44px row: it was a 133px
+   card on every event screen, and at 360×640 the details form had no field
+   on its first screen (audit 192 M-03). Words over a row of their own still
+   left the guests screen's name field under the fold (192 r3 verify); the
+   words now wrap to two short lines beside the buttons, and only where even
+   that does not fit (320px) do the buttons drop under them. The bold half
+   repeats the button. */
+@media (max-width: 480px), (max-height: 500px) and (pointer: coarse) {
+  .bar { margin: 8px 12px 0; padding: 6px 10px; gap: 2px 10px; flex-wrap: wrap; }
+  .text { flex: 1 1 110px; font-size: var(--step--1); line-height: 1.45; }
+  .text strong { display: none; }
+  .save { padding: 0 12px; font-size: var(--step--1); }
+  .later { padding: 0 8px; font-size: var(--step--1); }
+}
+
 /* Chrome, not the deliverable: it printed above the first sheet of name cards
    and the seating printout, and pushed a card onto an extra page (found 8.12,
    printing 171 to PDF). Same rule as the shell's own bars. */

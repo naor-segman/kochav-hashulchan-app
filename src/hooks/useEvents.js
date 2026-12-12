@@ -3,12 +3,14 @@ import { loadState, persist, userStorageKey } from "../utils/storage.js";
 import { normalizeEvent, normalizeDeletedRows, normalizeRotations, updateEventTimestamp, TOKEN_KEYS, TOMBSTONED_COLLECTIONS, RSVP_APPLIED_MAX } from "../utils/eventHelpers.js";
 import { isSupabaseConfigured } from "../lib/supabase.js";
 import { mergeArrivals } from "../utils/arrival.js";
-import { syncBaseOf, threeWayScalars, threeWayGuests, threeWaySeating, canonical, arrivalBase } from "../utils/syncBase.js";
+import { syncBaseOf, threeWayScalars, threeWayGuests, threeWaySeating, threeWaySet, canonical, arrivalBase, guestFingerprints } from "../utils/syncBase.js";
 import { addPendingDelete, markDeleteLanded, readPendingDeletes, withoutPendingDeletes } from "../utils/pendingEventDeletes.js";
 import { takeDraftCarry, readDeclinedDrafts, addDeclinedDrafts } from "../utils/draftCarry.js";
+import { nextTableNames } from "../utils/tableNames.js";
 import {
   SYNC_STATUS,
   fetchCloudEvents,
+  fetchCloudEvent,
   CLOUD_EVENTS_LIMIT,
   createCloudEvent,
   updateCloudEvent,
@@ -322,7 +324,7 @@ function mergeSeating(cloudSeating, localSeating, cloudKnowsGuest, tableExists) 
  * the cloud side, so they would read as different on every login. */
 const UNION_KEYS = ["guests", "tables", "constraints", "tasks", "vendors", "deletedRows", "seating",
   "lockedGuests", "lockedTables", "customGroups", "customTableTypes", "messagesSent", "rsvpApplied",
-  "messageTemplates", "costs"];
+  "messageTemplates", "costs", "dismissedDuplicates"];
 function holdsMoreThanCloud(merged, cloudNormalized) {
   const c = pruneArrangement(cloudNormalized);
   if (UNION_KEYS.some(k => canonical(merged[k]) !== canonical(c[k]))) return true;
@@ -358,6 +360,9 @@ function pruneArrangement(ev) {
     ...(fp && positions ? { floorPlan: { ...fp, tablePositions: positions } } : {}),
   };
 }
+
+/** A "שני אנשים שונים" pair key ("idA|idB") whose two guests both still exist. */
+const pairExists = (guestIds) => (key) => String(key).split("|").every(id => guestIds.has(id));
 
 /** Union two id lists, dropping ids that no longer exist after the merge. */
 function unionIds(cloudIds, localIds, exists) {
@@ -465,6 +470,62 @@ function sendCloudDelete(cloudId, userId) {
   deleteCloudEvent(cloudId, userId)
     .then(() => markDeleteLanded(userId, cloudId))
     .catch(() => { /* kept; the next load or "online" sends it again */ });
+}
+
+/* Two fix-ups after the merge, applied at both exits (audit 11.12).
+ *
+ * G1-04 — a decline on one device and an RSVP change on the other merged field
+ * by field into a state nobody chose: the RSVP came from the phone ("maybe"),
+ * the seat removal from the computer's decline (freeDeclinedSeats), and the
+ * guest dropped out of the seating with no message. A seat that only the
+ * DECLINING side took away is given back when the merged answer is no longer
+ * a decline.
+ *
+ * G1-06 — tables added on both devices got the same automatic name, two
+ * "שולחן 30", while the app refuses that name everywhere else (the WhatsApp
+ * table message, the printed card and the violation list address a table by
+ * name). The one only this device added is renumbered. */
+function afterMergeFixups(ev, local, cloud) {
+  if (!local || !cloud) return ev;
+  let out = ev;
+  const tableIds = new Set((ev.tables || []).map(t => t?.id));
+  const rsvpOf = (side, id) => (side.guests || []).find(g => g?.id === id)?.rsvp;
+  for (const g of ev.guests || []) {
+    if (!g?.id || g.rsvp === "declined" || (out.seating || {})[g.id]) continue;
+    const lSeat = local.seating?.[g.id], cSeat = cloud.seating?.[g.id];
+    const seat = (!lSeat && rsvpOf(local, g.id) === "declined" && cSeat) ? cSeat
+               : (!cSeat && rsvpOf(cloud, g.id) === "declined" && lSeat) ? lSeat : null;
+    if (seat && tableIds.has(seat)) out = { ...out, seating: { ...(out.seating || {}), [g.id]: seat } };
+  }
+  // A locked guest sits where the device that LOCKED them put them (resync
+  // check, 11.12): the computer seated and locked מאיה at table 4, the phone's
+  // automatic seating moved her to 17, and the newer copy took the seat while
+  // the lock survived — a lock that no longer held anything.
+  for (const gid of out.lockedGuests || []) {
+    const lLocked = (local.lockedGuests || []).includes(gid), cLocked = (cloud.lockedGuests || []).includes(gid);
+    if (lLocked === cLocked) continue;
+    const seat = lLocked ? local.seating?.[gid] : cloud.seating?.[gid];
+    if (seat && tableIds.has(seat) && (out.seating || {})[gid] !== seat) {
+      out = { ...out, seating: { ...(out.seating || {}), [gid]: seat } };
+    }
+  }
+  const cloudTableIds = new Set((cloud.tables || []).map(t => t?.id));
+  const seen = new Map();
+  let tables = out.tables || [];
+  for (const t of tables) {
+    const name = String(t?.name ?? "").trim();
+    if (!name || !t?.id) continue;
+    if (!seen.has(name)) { seen.set(name, t.id); continue; }
+    // Rename the copy the cloud has never seen; if both are new, the later one.
+    const firstId = seen.get(name);
+    const renameId = !cloudTableIds.has(t.id) ? t.id : (!cloudTableIds.has(firstId) ? firstId : null);
+    if (!renameId) continue;
+    const [fresh] = nextTableNames(tables, 1);
+    tables = tables.map(x => (x?.id === renameId ? { ...x, name: fresh } : x));
+    if (renameId === firstId) seen.set(name, t.id);
+  }
+  if (tables !== out.tables) out = { ...out, tables };
+  return out;
 }
 
 export function mergeCloudWithLocal(
@@ -598,10 +659,19 @@ export function mergeCloudWithLocal(
         seating: threeWaySeating(mergeSeating(localMatch.seating, ce.seating,
                                               (id) => localGuestIds.has(id), (id) => tableIdsAll.has(id)),
                                  localMatch.seating, ce.seating, localMatch.syncBase).seating,
-        lockedGuests: [...(localMatch.lockedGuests || []).filter(id => guestIdsAll.has(id)),
-                       ...newFromCloud(ce.lockedGuests, localGuestIds, guestIdsAll)],
-        lockedTables: [...(localMatch.lockedTables || []).filter(id => tableIdsAll.has(id)),
-                       ...newFromCloud(ce.lockedTables, localTableIds, tableIdsAll)],
+        // Against the base where there is one (audit G1-01): a lock only the
+        // other device set or removed is its decision, whichever copy is newer.
+        lockedGuests: threeWaySet([...(localMatch.lockedGuests || []).filter(id => guestIdsAll.has(id)),
+                                   ...newFromCloud(ce.lockedGuests, localGuestIds, guestIdsAll)],
+                                  localMatch.lockedGuests, ce.lockedGuests, localMatch.syncBase, "lockedGuests",
+                                  (id) => guestIdsAll.has(id)).list,
+        lockedTables: threeWaySet([...(localMatch.lockedTables || []).filter(id => tableIdsAll.has(id)),
+                                   ...newFromCloud(ce.lockedTables, localTableIds, tableIdsAll)],
+                                  localMatch.lockedTables, ce.lockedTables, localMatch.syncBase, "lockedTables",
+                                  (id) => tableIdsAll.has(id)).list,
+        dismissedDuplicates: threeWaySet(unionStrings(localMatch.dismissedDuplicates, ce.dismissedDuplicates),
+                                         localMatch.dismissedDuplicates, ce.dismissedDuplicates, localMatch.syncBase,
+                                         "dismissedDuplicates", pairExists(guestIdsAll)).list,
         customGroups: unionStrings(localMatch.customGroups, ce.customGroups),
         customTableTypes: unionStrings(localMatch.customTableTypes, ce.customTableTypes),
         // A null floor plan here means this device never opened it — not a
@@ -646,8 +716,11 @@ export function mergeCloudWithLocal(
         // tombstones, so a delete that has not landed yet may come back — and
         // that is the recoverable failure of the two.
         constraints: unionById(localMatch.constraints, ce.constraints, tombs.constraints),
-        tasks:       unionById(localMatch.tasks,       ce.tasks,       tombs.tasks),
-        vendors:     unionById(localMatch.vendors,     ce.vendors,     tombs.vendors),
+        // Per field against the base, like tables (audit G1-03).
+        tasks:       threeWayGuests(unionById(localMatch.tasks, ce.tasks, tombs.tasks),
+                                    localMatch.tasks, ce.tasks, localMatch.syncBase?.tasks, true).rows,
+        vendors:     threeWayGuests(unionById(localMatch.vendors, ce.vendors, tombs.vendors),
+                                    localMatch.vendors, ce.vendors, localMatch.syncBase?.vendors, true).rows,
         messagesSent:     mergeSentMaps(localMatch.messagesSent, ce.messagesSent),
         // Applied is a one-way fact: an id applied on EITHER device stays applied.
         rsvpApplied:      mergeApplied(ce.rsvpApplied, localMatch.rsvpApplied),
@@ -671,7 +744,7 @@ export function mergeCloudWithLocal(
       // moved since the last sync takes the cloud's value (סב55, syncBase.js).
       const { event: scalarsMerged } = threeWayScalars(localWon, localMatch, ce, localMatch.syncBase);
       return markUnpushed(pruneArrangement(normalizeEvent({
-        ...scalarsMerged, syncBase: cloudBase,
+        ...afterMergeFixups(scalarsMerged, localMatch, ce), syncBase: cloudBase,
       })), true);
     }
 
@@ -726,19 +799,37 @@ export function mergeCloudWithLocal(
       const tableIds      = new Set(tables.map(t => t.id));
       const guestIds      = new Set(guests.map(g => g.id));
 
+      // Task and vendor rows per field against the base (audit G1-03).
+      const taskW = threeWayGuests(unionById(result.tasks, localMatch.tasks, tombs.tasks),
+                                   localMatch.tasks, result.tasks, localMatch.syncBase?.tasks, false);
+      const vendorW = threeWayGuests(unionById(result.vendors, localMatch.vendors, tombs.vendors),
+                                     localMatch.vendors, result.vendors, localMatch.syncBase?.vendors, false);
       // Per guest against the base (ב2), as in the other branch.
       const seatW = threeWaySeating(mergeSeating(result.seating, localMatch.seating,
                                                  (id) => cloudGuestIds.has(id), (id) => tableIds.has(id)),
                                     localMatch.seating, result.seating, localMatch.syncBase);
 
+      const lockGW = threeWaySet(unionIds(result.lockedGuests,
+                                          (localMatch.lockedGuests || []).filter(id => !cloudGuestIds.has(id)),
+                                          (id) => guestIds.has(id)),
+                                 localMatch.lockedGuests, result.lockedGuests, localMatch.syncBase, "lockedGuests",
+                                 (id) => guestIds.has(id));
+      const lockTW = threeWaySet(unionIds(result.lockedTables,
+                                          (localMatch.lockedTables || []).filter(id => !cloudTableIds.has(id)),
+                                          (id) => tableIds.has(id)),
+                                 localMatch.lockedTables, result.lockedTables, localMatch.syncBase, "lockedTables",
+                                 (id) => tableIds.has(id));
+      const dupW = threeWaySet(unionStrings(result.dismissedDuplicates, localMatch.dismissedDuplicates),
+                               localMatch.dismissedDuplicates, result.dismissedDuplicates, localMatch.syncBase,
+                               "dismissedDuplicates", pairExists(guestIds));
       result = {
         ...result,
         deletedRows: storedTombs,
         guests,
         tables,
         constraints: unionById(result.constraints, localMatch.constraints, tombs.constraints),
-        tasks:       unionById(result.tasks,       localMatch.tasks,       tombs.tasks),
-        vendors:     unionById(result.vendors,     localMatch.vendors,     tombs.vendors),
+        tasks:       taskW.rows,
+        vendors:     vendorW.rows,
         messagesSent:     mergeSentMaps(result.messagesSent, localMatch.messagesSent),
         rsvpApplied:      mergeApplied(result.rsvpApplied, localMatch.rsvpApplied),
         messageTemplates: unionByKey(result.messageTemplates, localMatch.messageTemplates),
@@ -752,12 +843,11 @@ export function mergeCloudWithLocal(
         // A plain union brought back a lock the OTHER device had removed — the
         // host unlocks a table on the phone, and the laptop's stale copy locks
         // it again on its next load (107, 29.9). Same rule as seating.
-        lockedGuests: unionIds(result.lockedGuests,
-                               (localMatch.lockedGuests || []).filter(id => !cloudGuestIds.has(id)),
-                               (id) => guestIds.has(id)),
-        lockedTables: unionIds(result.lockedTables,
-                               (localMatch.lockedTables || []).filter(id => !cloudTableIds.has(id)),
-                               (id) => tableIds.has(id)),
+        // …and, where there is a base, three-way (audit G1-01): a lock set
+        // here since the last sync is kept even though the cloud copy is newer.
+        lockedGuests: lockGW.list,
+        lockedTables: lockTW.list,
+        dismissedDuplicates: dupW.list,
         customGroups: unionStrings(result.customGroups, localMatch.customGroups),
         customTableTypes: unionStrings(result.customTableTypes, localMatch.customTableTypes),
         // This device's own edit count — never the cloud's (it has none).
@@ -768,7 +858,8 @@ export function mergeCloudWithLocal(
       // something the cloud overruled (סב55). Kept, and marked for pushing.
       const tw = threeWayScalars(result, localMatch, ce, localMatch.syncBase);
       result = tw.event;
-      localKept = tw.localKept || gw.localKept || tw2.localKept || seatW.localKept;
+      localKept = tw.localKept || gw.localKept || tw2.localKept || seatW.localKept
+        || taskW.localKept || vendorW.localKept || lockGW.localKept || lockTW.localKept || dupW.localKept;
     }
 
     // Positions for tables the cloud has never seen. The rescue below only fires
@@ -819,7 +910,7 @@ export function mergeCloudWithLocal(
     // Applied at BOTH exits. The local-wins branch above returns early, and
     // putting this only here silently skipped the exact case it is for.
     if (!localMatch) return result;
-    const pruned = pruneArrangement(result);
+    const pruned = pruneArrangement(afterMergeFixups(result, localMatch, ce));
     return markUnpushed(pruned, localKept || holdsMoreThanCloud(pruned, normalized));
   });
 
@@ -858,6 +949,48 @@ export function mergeCloudWithLocal(
   }
 
   return merged;
+}
+
+/** Rejects when `p` has not settled within `ms`. */
+function withTimeout(p, ms) {
+  let t;
+  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error("timeout")), ms); })])
+    .finally(() => clearTimeout(t));
+}
+
+/* Events this device holds that an authoritative read says were deleted on
+ * another device (the same rule as the drop loop at the bottom of
+ * mergeCloudWithLocal). Said to the host (audit SY-09, 11.12): the open event
+ * used to vanish mid-edit and drop them on an empty start form with no word. */
+export function droppedByCloud(localEvents, cloudEvents, { cloudIsAuthoritative = false, fetchedAt = Infinity } = {}) {
+  if (!cloudIsAuthoritative) return [];
+  const ids = new Set(cloudEvents.map(e => e.id));
+  const cids = new Set(cloudEvents.map(e => e.cloudId).filter(Boolean));
+  return localEvents.filter(le => le?.cloudId && !ids.has(le.id) && !cids.has(le.cloudId)
+    && Math.max(le.updatedAt ?? 0, le.createdAt ?? 0) < fetchedAt);
+}
+
+/* Guests this device edited since the last sync that the merge removed —
+ * deleted on the other device meanwhile (audit G1-08). Their edit is gone with
+ * them; the host is told instead of finding out later. */
+export function lostRowsNotice(sent, merged) {
+  if (!sent || !merged) return null;
+  const have = new Set((merged.guests || []).map(g => g?.id));
+  const base = sent.syncBase?.guests;
+  const now = guestFingerprints(sent.guests, sent.seating) || {};
+  const lost = (sent.guests || []).filter(g => g?.id && !have.has(g.id)
+    && base && typeof base[g.id] === "string" && base[g.id] !== now[g.id]);
+  if (!lost.length) return null;
+  return lost.length === 1
+    ? `${lost[0].name || "אורח"} נמחק/ה מהרשימה במכשיר אחר, אחרי שעדכנתם אותו/ה כאן.`
+    : `${lost.length} אורחים שעדכנתם כאן נמחקו מהרשימה במכשיר אחר.`;
+}
+
+export function droppedNotice(dropped) {
+  if (!dropped.length) return null;
+  const lostEdits = dropped.some(e => e.version !== e.syncedVersion);
+  const what = dropped.length === 1 ? `האירוע "${dropped[0].name || "ללא שם"}" נמחק במכשיר אחר` : `${dropped.length} אירועים נמחקו במכשיר אחר`;
+  return lostEdits ? `${what}. שינויים שעשיתם בו כאן ולא הספיקו להישמר בענן — לא נשמרו.` : `${what}.`;
 }
 
 /**
@@ -927,7 +1060,7 @@ function takeGuestDrafts(ids, userId) {
 //   • localStorage always stays in sync as the offline cache / fallback.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function useEvents(user) {
+export function useEvents(user, { paused = false } = {}) {
   // Initial (pre-auth) view = guest bucket, drafts only. A cloudId-bearing event
   // in the shared bucket is stale data from a previous logged-in session (older
   // builds used one global key) and must never surface to a guest.
@@ -962,10 +1095,29 @@ export function useEvents(user) {
   // every SYNC_STATUS.ERROR, null when the failure was anything else, so the
   // toast never shows an old ceiling for a new network error.
   const [syncNote, setSyncNote] = useState(null);
+  // The account's events could not be read from the cloud (audit SY-07). On a
+  // fresh device that left an empty list that looked like "no events yet", so
+  // the host re-created the wedding as a duplicate. Retried below until it
+  // works; the dashboard says so instead of offering the start form.
+  const [loadFailed, setLoadFailed] = useState(false);
+  // A sentence the app shows once (a toast) about something the merge did
+  // that the host would not otherwise see: an event deleted on another device
+  // (SY-09), a guest they had just edited removed there (G1-08).
+  const [syncNotice, setSyncNotice] = useState(null);
+  const notify = useCallback((text) => { if (text) setSyncNotice({ text, at: Date.now() }); }, []);
+  const loadFailedRef = useRef(false);
+  useEffect(() => { loadFailedRef.current = loadFailed; }, [loadFailed]);
 
   // Refs let callbacks read the latest values without stale-closure issues.
   const eventsRef    = useRef(events);
   const userRef      = useRef(user);
+  // The session ended under the user and the account is kept on screen
+  // (useAuth, audit ACC-01): nothing goes to or comes from the cloud — a read
+  // without a session returns NOTHING under RLS, which an authoritative merge
+  // would take as "every event was deleted". Edits stay on the device and
+  // are sent once the same account signs back in.
+  const pausedRef    = useRef(paused);
+  useEffect(() => { pausedRef.current = paused; }, [paused]);
   const loadedForRef = useRef(null);
   // Which account the in-memory `events` belong to → the localStorage key to
   // persist under. null = guest. Prevents writing one user's events under
@@ -984,6 +1136,7 @@ export function useEvents(user) {
   // Event ids with a cloud update on the wire, and those owed another one when
   // it lands (71b, see pushUpdate).
   const inFlightRef    = useRef(new Set());
+  const lastFetchRef   = useRef(0);   // when the account's events were last read (refreshFromCloud)
   const owedRef        = useRef(new Set());
 
   useEffect(() => () => { Object.values(syncTimers.current).forEach(clearTimeout); }, []);
@@ -1077,7 +1230,9 @@ export function useEvents(user) {
     setHydration({ for: userId, drafts: carry ? [] : offered });
 
     // No cloud configured → auth never yields a user, so this path is unreachable.
-    if (!isSupabaseConfigured) return;
+    // Paused (the account kept on screen without a session): the local view
+    // only — the read would come back empty and look like a deletion.
+    if (!isSupabaseConfigured || pausedRef.current) return;
 
     // Reconcile with the cloud in an async flow (keeps setState out of the
     // synchronous effect body). Merge base = the seeded per-user view.
@@ -1093,7 +1248,11 @@ export function useEvents(user) {
         // Stamped BEFORE the request goes out: anything created after this
         // moment is newer than the answer coming back.
         const fetchedAt = Date.now();
-        const fetched = await fetchCloudEvents(userId);
+        lastFetchRef.current = fetchedAt;
+        // A read that never answers (resync check: over 200 s of "loading" on
+        // a phone with nothing local) counts as failed after 20 s — the
+        // dashboard then says so and offers to try again.
+        const fetched = await withTimeout(fetchCloudEvents(userId), 20000);
         if (cancelled || ownerRef.current !== userId) return;
         // The fetch resolved, so it did not error, and it came back short of
         // the page limit, so nothing was cut off the end. Both have to hold
@@ -1102,11 +1261,13 @@ export function useEvents(user) {
         setCloudCapped(!authoritative);
         const cloudEvents = withoutPendingDeletes(userId, fetched,
           { authoritative, retry: (id) => sendCloudDelete(id, userId) });
+        notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt })));
         setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, {
           cloudIsAuthoritative: authoritative,
           fetchedAt,
         }));
         setSyncStatus(SYNC_STATUS.SYNCED);
+        setLoadFailed(false);
         // Then send what this device holds and the cloud does not — an edit
         // made before the tab closed, or offline. The load never pushed, so it
         // waited for the next edit (סב46). After the render that applies the
@@ -1116,10 +1277,11 @@ export function useEvents(user) {
         if (cancelled) return;
         setSyncNote(null);
         setSyncStatus(SYNC_STATUS.ERROR); // keep the seeded local view on failure
+        setLoadFailed(true);
       }
     })();
     return () => { cancelled = true; };
-  }, [userId]);
+  }, [userId, notify]);
 
   // ── MUTATIONS ────────────────────────────────────────────────────────────────
 
@@ -1141,10 +1303,16 @@ export function useEvents(user) {
       if (err instanceof CloudConflictError) {
         try {
           const fetchedAt = Date.now();
-          const fetched = await fetchCloudEvents(uid);
+          // Just this event's row (audit G1-09). Only when it is gone — or the
+          // single read fails — the whole account is read, which is also what
+          // lets the merge treat a deletion on the other device as one.
+          let row = null;
+          try { row = ev.cloudId ? await fetchCloudEvent(ev.cloudId) : null; } catch { row = null; }
+          const fetched = row ? [row] : await fetchCloudEvents(uid);
+          const authoritative = row ? false : fetched.length < CLOUD_EVENTS_LIMIT;
           if (ownerRef.current !== uid) return;
           const cloudEvents = withoutPendingDeletes(uid, fetched,
-            { authoritative: fetched.length < CLOUD_EVENTS_LIMIT, retry: (id) => sendCloudDelete(id, uid) });
+            { authoritative, retry: (id) => sendCloudDelete(id, uid) });
 
           // Merged HERE rather than inside a `setEvents(prev => …)` updater,
           // because the retry below needs the result and React does not run an
@@ -1154,7 +1322,7 @@ export function useEvents(user) {
           // for the same purpose, and every render has flushed during the
           // awaited fetch above.
           const mergeOpts = {
-            cloudIsAuthoritative: fetched.length < CLOUD_EVENTS_LIMIT,
+            cloudIsAuthoritative: authoritative,
             fetchedAt,
             // We are here BECAUSE the server rejected this event's write, so
             // this device is holding content the cloud does not have. See the
@@ -1162,6 +1330,8 @@ export function useEvents(user) {
             unpushedIds: new Set([ev.id]),
           };
           const next = mergeCloudWithLocal(eventsRef.current, cloudEvents, mergeOpts);
+          notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, mergeOpts))
+            || lostRowsNotice(ev, next.find(e => e.id === ev.id)));
           // The STATE is merged against the latest state, not the snapshot
           // above: eventsRef only catches up after a render, so a second
           // recovery (or an edit) landing in the same tick was overwritten by
@@ -1206,7 +1376,7 @@ export function useEvents(user) {
       setSyncNote(cloudQuotaNote(err));
       setSyncStatus(SYNC_STATUS.ERROR);
     }
-  }, []);
+  }, [notify]);
 
   /* One push per event on the wire (71b). The debounce fires 1.5 s after the
    * last edit; a push that takes longer than that (venue wifi) was joined by a
@@ -1249,7 +1419,8 @@ export function useEvents(user) {
     setEvents(prev => [normalized, ...prev]);
 
     const currentUser = userRef.current;
-    if (!currentUser || !isSupabaseConfigured) return;
+    // Paused: kept here, uploaded by pushUnpushed once the account is back.
+    if (!currentUser || !isSupabaseConfigured || pausedRef.current) return;
 
     setSyncStatus(SYNC_STATUS.SYNCING);
     creatingRef.current.add(normalized.id);
@@ -1315,7 +1486,7 @@ export function useEvents(user) {
   const pushNow = useCallback((id) => {
     const ev          = eventsRef.current.find(e => e.id === id);
     const currentUser = userRef.current;
-    if (!ev || !currentUser || !isSupabaseConfigured) return;
+    if (!ev || !currentUser || !isSupabaseConfigured || pausedRef.current) return;
 
     // No cloudId means the initial create failed — offline on the train, say.
     // Without a retry the event stayed local-only for good: every later edit
@@ -1388,23 +1559,123 @@ export function useEvents(user) {
       pushNowRef.current(id);
     }
   }, []);
-  // Events the cloud already has a row for, plus drafts the host carried in by
-  // signing up from inside them (33d). Any other event with no cloudId is a
-  // draft accepted through the banner — which uploads it itself — or a failed
-  // create, which the next edit retries as before.
+  // Events the cloud already has a row for, and every event of this account
+  // that has none yet: a draft carried in by signing up from inside it (33d),
+  // or a create that failed. A failed create used to wait for the next edit of
+  // THAT event — an event the host only looked at stayed on one device for
+  // good, and the other device showed a different list (owner 11.12). Events
+  // offered from the logged-out bucket are not in this list until accepted.
   const pushUnpushed = useCallback(() => {
     for (const e of eventsRef.current) {
       if (syncTimers.current[e.id]) continue;
-      if (!e.cloudId && carriedRef.current.delete(e.id)) { pushNowRef.current(e.id); continue; }
-      if (e.cloudId && e.version !== e.syncedVersion) pushNowRef.current(e.id);
+      if (!e.cloudId) { carriedRef.current.delete(e.id); pushNowRef.current(e.id); continue; }
+      if (e.version !== e.syncedVersion) pushNowRef.current(e.id);
     }
   }, []);
   // After each load from the cloud (loadedTick), once the merge has rendered.
   useEffect(() => { if (loadedTick) pushUnpushed(); }, [loadedTick, pushUnpushed]);
+  // Back in the foreground (the phone unlocked, the tab picked up again): read
+  // the cloud again. The account's events were read once per sign-in or page
+  // load, so a phone left open showed the event list as it was hours ago —
+  // an event added on the computer never appeared (owner 11.12). Same merge
+  // as the load (newest wins, this device's unpushed work kept); not more
+  // than every 20 seconds, and not while this device's own pushes are out.
+  const refreshFromCloud = useCallback(async (force = false) => {
+    const uid = userRef.current?.id;
+    if (!uid || !isSupabaseConfigured || loadedForRef.current !== uid || pausedRef.current) return false;
+    if (!force && Date.now() - lastFetchRef.current < 20000) return false;
+    if (inFlightRef.current.size || creatingRef.current.size || Object.keys(syncTimers.current).length) return false;
+    lastFetchRef.current = Date.now();
+    try {
+      const fetchedAt = Date.now();
+      const fetched = await fetchCloudEvents(uid);
+      if (ownerRef.current !== uid) return true;
+      const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
+      setCloudCapped(!authoritative);
+      const cloudEvents = withoutPendingDeletes(uid, fetched,
+        { authoritative, retry: (id) => sendCloudDelete(id, uid) });
+      notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt })));
+      setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }));
+      if (loadFailedRef.current) { setLoadFailed(false); setSyncStatus(SYNC_STATUS.SYNCED); }
+      setLoadedTick(t => t + 1);
+    } catch { /* offline — the retry below, or the next return to the foreground, tries again */ }
+    return true;
+  }, [notify]);
+  useEffect(() => {
+    // Back in front: read the cloud, and send what is owed. When the read is
+    // throttled or skipped, still send (audit PWA-02: a push that failed on
+    // broken wifi waited for the next edit; the phone showed nothing).
+    const onShow = () => {
+      if (document.visibilityState !== "visible") return;
+      refreshFromCloud().then(read => { if (!read) pushUnpushed(); });
+    };
+    const onFocus = () => { refreshFromCloud().then(read => { if (!read) pushUnpushed(); }); };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refreshFromCloud, pushUnpushed]);
+
+  /* Failed writes and a failed load are retried on their own (audit PWA-02,
+   * SY-03, SY-07): 5 s, 15 s, then every minute while it keeps failing. Before,
+   * a failure waited for the next edit, the next reload or a real "online"
+   * event — none of which comes while the phone sits on venue wifi that is up
+   * but broken. A server ceiling (syncNote) is not retried: it cannot pass. */
+  const failing = (syncStatus === SYNC_STATUS.ERROR && !syncNote) || loadFailed;
+  const syncStatusRef = useRef(syncStatus);
+  useEffect(() => { syncStatusRef.current = syncStatus; }, [syncStatus]);
+  // The attempt count lives OUTSIDE the effect (resync check, 11.12): each
+  // retry passes through SYNCING, which ends the effect, and a count kept
+  // inside it restarted at the 5 s step every time — 720 requests an hour per
+  // device against a server that kept refusing. Only a success resets it.
+  const retryCountRef = useRef(0);
+  useEffect(() => {
+    if (syncStatus === SYNC_STATUS.SYNCED && !loadFailed) retryCountRef.current = 0;
+  }, [syncStatus, loadFailed]);
+  useEffect(() => {
+    if (!failing || paused) return;
+    const BACKOFF = [5000, 15000, 60000, 120000, 300000];
+    let timer;
+    const tick = () => {
+      if (syncStatusRef.current !== SYNC_STATUS.ERROR && !loadFailedRef.current) return;
+      retryCountRef.current += 1;
+      if (loadFailedRef.current) refreshFromCloud(true);
+      else pushUnpushed();
+      timer = setTimeout(tick, BACKOFF[Math.min(retryCountRef.current, BACKOFF.length - 1)]);
+    };
+    timer = setTimeout(tick, BACKOFF[Math.min(retryCountRef.current, BACKOFF.length - 1)]);
+    return () => clearTimeout(timer);
+  }, [failing, paused, refreshFromCloud, pushUnpushed]);
+
+  // Signed back in after the session was lost: read, and send what was done
+  // meanwhile.
+  const wasPaused = useRef(paused);
+  useEffect(() => {
+    if (wasPaused.current && !paused) {
+      refreshFromCloud(true).then(read => { if (!read) pushUnpushed(); });
+    }
+    wasPaused.current = paused;
+  }, [paused, refreshFromCloud, pushUnpushed]);
+
+  // While the app stays in front, read again every two minutes (resync check:
+  // a computer left open on the guest list never saw the phone's change until
+  // it was switched away and back). Same throttle and same skip-while-pushing
+  // as the return to the foreground.
+  useEffect(() => {
+    if (!userId || !isSupabaseConfigured) return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") refreshFromCloud();
+    }, 120000);
+    return () => clearInterval(id);
+  }, [userId, refreshFromCloud]);
+
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === "hidden") flushPending(); };
     const onOnline = () => {
       flushPending(); pushUnpushed();
+      if (loadFailedRef.current) refreshFromCloud(true);
       const uid = userRef.current?.id;
       if (uid && isSupabaseConfigured) readPendingDeletes(uid).forEach(id => sendCloudDelete(id, uid));
     };
@@ -1416,7 +1687,7 @@ export function useEvents(user) {
       window.removeEventListener("pagehide", flushPending);
       window.removeEventListener("online", onOnline);
     };
-  }, [flushPending, pushUnpushed]);
+  }, [flushPending, pushUnpushed, refreshFromCloud]);
 
   const patchEventById = useCallback((id, patch) => {
     // Internal cloudId-only patches must not bump updatedAt/version or trigger
@@ -1488,6 +1759,8 @@ export function useEvents(user) {
    */
   const eventsReady = userId ? hydratedFor === userId : true;
 
-  return { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, eventsReady, cloudCapped,
+  const retryLoad = useCallback(() => { refreshFromCloud(true); }, [refreshFromCloud]);
+
+  return { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncNotice, eventsReady, cloudCapped, loadFailed, retryLoad,
            guestDrafts: hydration.drafts, adoptGuestDrafts, declineGuestDrafts };
 }

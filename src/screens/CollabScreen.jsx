@@ -17,6 +17,11 @@ import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitl
 import { collabGroupOptions } from "../utils/guestRoutes.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 import ContactsPicker from "../components/guests/ContactsPicker.jsx";
+import { collabDraftKey, clearContactsDraft } from "../utils/contactsDraft.js";
+import { guestWriteError } from "../utils/publicTokens.js";
+import { useConfirm } from "../components/ui/useConfirm.jsx";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 
 // DEV mock so the page can be designed without a live token.
 const MOCK = { cloudId: null, name: "חתונת נועה וטל", type: "חתונה", brideName: "נועה", groomName: "טל", coupleType: "bride-groom", sideLabels: null };
@@ -47,6 +52,136 @@ const GROUP_MAX = 60;
 const storableGroups = (groups) =>
   (Array.isArray(groups) ? groups : []).filter(g => typeof g === "string" && [...g.trim()].length <= GROUP_MAX);
 
+/* 192 G-02 — typing whose save failed is kept ON THE DEVICE, per link, until
+ * the table takes it. It lived only in React state: the page said "מה
+ * שהקלדתם נשמר כאן", and a reload showed the old value — the typing gone. It
+ * was never sent again either, even with the connection back.
+ *
+ * Each entry is { row, known, fail? }: `known` says the table already had the
+ * row when it was stashed, so a row another relative deleted meanwhile is not
+ * brought back from the dead on the next load. `fail` is why its last save
+ * failed ({ msg, retryAt, tries }, see saveFailure), kept so a reload does not
+ * blame a row the table REFUSED on the connection and start its try count
+ * over (192 r3). */
+const unsavedKey = (token) => "collab_unsaved:" + token;
+function readUnsaved(token) {
+  try {
+    const o = JSON.parse(localStorage.getItem(unsavedKey(token)) || "{}");
+    return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  } catch { return {}; }
+}
+function writeUnsaved(token, map) {
+  try {
+    if (Object.keys(map).length) localStorage.setItem(unsavedKey(token), JSON.stringify(map));
+    else localStorage.removeItem(unsavedKey(token));
+  } catch { /* storage refused — the row is still held on screen */ }
+}
+
+/* 192 r3 — typing that never reached the table before the link closed was
+ * kept on the device for good: every later visit to the dead link listed the
+ * guest's name and phone, and nothing ever cleared it. The closed page now
+ * offers to clear it, and it clears itself LOST_DAYS after this device first
+ * found the link closed. The clock starts at that first sight — not at the
+ * typing — so a stash on a live link is never dropped by it, and a link that
+ * opens again stops it. */
+const LOST_DAYS = 30;
+const closedKey = (token) => "collab_closed:" + token;
+function forgetLost(token) {
+  try { localStorage.removeItem(unsavedKey(token)); localStorage.removeItem(closedKey(token)); }
+  catch { /* nothing more to do */ }
+}
+/** Notes when this device first saw the link closed; true once that is LOST_DAYS ago. */
+function lostExpired(token, now = Date.now()) {
+  try {
+    const since = Number(localStorage.getItem(closedKey(token)));
+    if (!since) { localStorage.setItem(closedKey(token), String(now)); return false; }
+    return now - since >= LOST_DAYS * 86_400_000;
+  } catch { return false; }
+}
+
+/* 192 G-04 — what this device folded, per link, so a reload does not open
+ * every row of a long list again. `seen` is every row this device has shown:
+ * a COMPLETE row it has never seen (a fresh load of someone else's list, rows
+ * others added since) starts folded — a family list of 25 open rows was
+ * 14,000px of phone. A row that still needs something starts open, because
+ * that is the row someone has to type into — but only while there are a few
+ * of them. A list still being filled in is mostly such rows, and opened all
+ * at once it was the same 14,798px the finding measured (192 r3): past
+ * OPEN_INCOMPLETE_MAX they start folded too, each still saying what it is
+ * missing, one tap from its fields. */
+const OPEN_INCOMPLETE_MAX = 3;
+const foldKey = (token) => "collab_fold:" + token;
+function readFold(token) {
+  try {
+    const o = JSON.parse(localStorage.getItem(foldKey(token)) || "null");
+    if (!o || !Array.isArray(o.folded) || !Array.isArray(o.seen)) return null;
+    return { folded: new Set(o.folded), seen: new Set(o.seen) };
+  } catch { return null; }
+}
+function writeFold(token, folded, seen) {
+  try { localStorage.setItem(foldKey(token), JSON.stringify({ folded: [...folded], seen: [...seen] })); }
+  catch { /* folding is a convenience */ }
+}
+function initialFolded(rows, saved) {
+  const ids = new Set(rows.map(r => r.id));
+  const out = new Set();
+  const unseen = rows.filter(r => !saved?.seen.has(r.id));
+  const openIncomplete = unseen.filter(r => !isComplete(r)).length <= OPEN_INCOMPLETE_MAX;
+  for (const r of rows) {
+    if (saved?.seen.has(r.id)) { if (saved.folded.has(r.id)) out.add(r.id); }
+    else if (isComplete(r) || !openIncomplete) out.add(r.id);
+  }
+  return new Set([...out].filter(id => ids.has(id)));
+}
+
+/* Why a save failed, and whether trying again can help (192 G-14). A closed
+ * link was reported as a connection problem — "נסו לערוך שוב כשהחיבור
+ * יחזור" — about a link no connection would ever reopen. The server's own
+ * reason decides.
+ *
+ * Only a request that never reached the table is the line, and only that is
+ * sent again whenever the table answers. Anything else is the table refusing
+ * the row for a reason this page does not know (a database error): it was
+ * sent again every poll, for ever, and blamed on the connection (192 round
+ * 2). It is tried a few more times a minute apart, then left for the person
+ * to change, and says so. `tries` counts these refusals in a row. */
+//
+// "במכשיר הזה", not "בטלפון הזה": the same lines show on a laptop, where a
+// relative was told their typing was kept "on this phone" (192 r3). The
+// contacts picker on this page says "נשמרת במכשיר" for the same thing.
+const KEPT_HERE = "מה שהקלדתם שמור במכשיר הזה.";
+const AUTO_RETRY_TEXT = `לא נשמר עדיין — נשלח שוב לבד כשהחיבור יחזור. ${KEPT_HERE}`;
+const REFUSED_RETRY_TEXT = `הטבלה לא קיבלה את השורה — ננסה שוב בעוד דקה. ${KEPT_HERE}`;
+const REFUSED_TEXT = `הטבלה לא מקבלת את השורה הזו. נסו לשנות אותה, ואם זה חוזר — שלחו את הפרטים לבעלי האירוע. ${KEPT_HERE}`;
+const REFUSED_TRIES = 3;
+const isConnectionError = (err) => {
+  const m = String(err?.message || err || "").toLowerCase();
+  return err instanceof TypeError || err?.name === "AbortError" || err?.name === "TimeoutError"
+    || /failed to fetch|network|load failed|fetch failed|timed? ?out|offline/.test(m);
+};
+/* A failure read back from the device on load (192 r3). A row with no record
+ * of why — stashed before this was kept, or by a save still in flight when the
+ * page closed — is treated as the connection, as before. Anything else comes
+ * back as it was: the table's refusal keeps its words, its try count and its
+ * minute's wait; one the person was told to change is still not sent by
+ * itself. */
+function restoredFailure(fail) {
+  if (!fail || typeof fail !== "object" || typeof fail.msg !== "string" || !fail.msg) return { msg: AUTO_RETRY_TEXT, retryAt: 0 };
+  const retryAt = fail.retryAt === null ? null : Number.isFinite(fail.retryAt) ? fail.retryAt : 0;
+  const tries = Number.isInteger(fail.tries) && fail.tries > 0 ? fail.tries : undefined;
+  return { msg: fail.msg, retryAt, ...(tries ? { tries } : {}) };
+}
+function saveFailure(err, prev) {
+  const m = String(err?.message || err || "").toLowerCase();
+  if (/rate limited/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: Date.now() + 60_000 };
+  if (/invalid (album )?token|limit reached|name required/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: null };
+  if (isConnectionError(err)) return { msg: AUTO_RETRY_TEXT, retryAt: 0 };
+  const tries = (prev?.tries || 0) + 1;
+  return tries >= REFUSED_TRIES
+    ? { msg: REFUSED_TEXT, retryAt: null, tries }
+    : { msg: REFUSED_RETRY_TEXT, retryAt: Date.now() + 60_000, tries };
+}
+
 export default function CollabScreen() {
   const { token } = useParams();
   const [ev, setEv] = useState(null);
@@ -54,13 +189,17 @@ export default function CollabScreen() {
   const [rows, setRows] = useState([]);
   useGuestTitle(ev ? `רשימת האורחים · ${ev.name || ""}` : state === "unreachable" ? OFFLINE_TAB : state === "notfound" && DEAD_LINK_TAB);
   // Rows whose last save failed — kept held so the poll can't revert them.
-  const [failed, setFailed] = useState(() => new Set());
+  // id → { msg, retryAt }: what to say, and when it may be sent again by
+  // itself (0 = whenever the table answers, null = not by itself).
+  const [failed, setFailed] = useState(() => new Map());
   const [deleteFailed, setDeleteFailed] = useState(null);   // the row's name, or null
   // Rows folded down to their name line (owner, 7.12 — 155: "ברשימות ארוכות
   // זה ממש ממש ארוך"). Per device, not shared: one relative folding the list
-  // must not fold it for the others. A row nobody folded — a new one, or one
-  // another relative just added — is open.
+  // must not fold it for the others. Kept on the device per link, and
+  // complete rows this device has not seen start folded (192 G-04) — see
+  // initialFolded. A row added or polled in while the page is open is open.
   const [folded, setFolded] = useState(() => new Set());
+  const seenRows = useRef(new Set());
   const [excelFailed, setExcelFailed]   = useState(false);
   const [me, setMe] = useState(() => { try { return localStorage.getItem("collab_me") || ""; } catch { return ""; } });
   // 152 — guests from this person's phone contacts. They say which side they
@@ -69,12 +208,44 @@ export default function CollabScreen() {
   const [contactsOpen, setContactsOpen] = useState(false);
   const [mySide, setMySide] = useState(() => { try { return localStorage.getItem("collab_side:" + token) || ""; } catch { return ""; } });
   const [myGroup, setMyGroup] = useState("");
+  const [whoOpen, setWhoOpen] = useState(false);   // "change" pressed on the side/group line
+  const contactsRef = useRef(null);
+  const contactsToggle = useRef(null);
+  // Where focus goes once the contacts panel has re-rendered (192 r3): the
+  // control that was pressed is gone, and without this it fell to <body>.
+  //   "contacts" — the side/group question answered: into the picker
+  //   "who"      — "שינוי" pressed: the chosen side, in the footer
+  //   "change"   — side/group changed in the footer: back to its "שינוי"
+  //   "toggle"   — the panel closed: back to "מאנשי הקשר בטלפון"
+  const focusNext = useRef(null);
   const dropped = useRef(new Set());    // rows deleted while a contacts batch is still writing
+  const { confirm, dialog } = useConfirm();
+  const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
 
   const editing   = useRef(new Set());  // row ids being edited locally right now
   const timers    = useRef(new Map());  // id -> debounce timeout
   const serverIds = useRef(new Set());  // ids the server has ever returned
   const edits     = useRef(new Map());  // id -> edit counter, to know which save is the latest
+  // The latest of each, for the poll and the 'online' listener, which outlive
+  // the render that set them up.
+  const rowsRef   = useRef([]);
+  const failedRef = useRef(failed);
+  const evRef     = useRef(null);
+  const meRef     = useRef(me);
+  const retryRef  = useRef(() => {});
+  const [retryNudge, setRetryNudge] = useState(0);
+  // 192 G-03 — the row "+ הוסיפו שורה" just added, to bring into view and
+  // type into. On a phone it landed below the fold with focus left on the
+  // button: nothing visibly happened, so relatives tapped again and again.
+  const newRowId = useRef(null);
+  const loadIds = useRef(null);         // the table's rows at load, for the first resend
+  // Rows whose held edit was dropped because another relative deleted the row
+  // while it waited — said, with what was typed, instead of re-creating it.
+  const [deletedElsewhere, setDeletedElsewhere] = useState([]);
+  const goneIds = useRef(new Set());
+  // The closed page's list of unsaved typing, cleared by the person or by age (192 r3).
+  const [lostCleared, setLostCleared] = useState(false);
+  useEffect(() => { rowsRef.current = rows; failedRef.current = failed; meRef.current = me; });
 
   // Merge a freshly-polled full list into local state without clobbering rows
   // the user is currently editing or a locally-added row not yet saved.
@@ -127,6 +298,12 @@ export default function CollabScreen() {
   useEffect(() => {
     let cancelled = false;
     let poll = null;
+    let check = null;           // one look at the table; true when it answered
+    // A dead link: start (or check) the clock on the typing it still holds (192 r3).
+    const linkClosed = () => {
+      if (Object.keys(readUnsaved(token)).length && lostExpired(token)) { forgetLost(token); setLostCleared(true); }
+      setState("notfound");
+    };
     (async () => {
       let data, list;
       try {
@@ -141,16 +318,48 @@ export default function CollabScreen() {
       }
       if (cancelled) return;
       if (data) {
+        try { localStorage.removeItem(closedKey(token)); } catch { /* ignore */ }
+        evRef.current = data;
         setEv(data); setState("ready");
         list.forEach(r => serverIds.current.add(r.id));
-        setRows(list);
+        // Typing this device could not save last time (192 G-02), laid back
+        // over the table's copy and sent again as soon as the page is up.
+        const stash = readUnsaved(token);
+        const byId = new Map(list.map(r => [r.id, r]));
+        const restored = new Map();
+        let merged = list;
+        for (const [id, entry] of Object.entries(stash)) {
+          const row = entry?.row;
+          if (!row || typeof row !== "object" || row.id !== id) { delete stash[id]; continue; }
+          if (byId.has(id)) {
+            merged = merged.map(r => (r.id === id ? { ...r, ...row } : r));
+          } else if (!entry.known) {
+            merged = [row, ...merged];
+          } else {
+            delete stash[id];                       // another relative deleted it meanwhile
+            continue;
+          }
+          editing.current.add(id);
+          restored.set(id, restoredFailure(entry.fail));
+        }
+        writeUnsaved(token, stash);
+        setRows(merged);
+        const savedFold = readFold(token);
+        setFolded(initialFolded(merged, savedFold));
+        seenRows.current = new Set([...(savedFold?.seen || []), ...merged.map(r => r.id)]);
+        if (restored.size) {
+          failedRef.current = restored;
+          setFailed(restored);
+          loadIds.current = new Set(list.map(r => r.id));
+          setRetryNudge(n => n + 1);               // sent once this render has landed
+        }
         // Poll for others' changes (anon has no direct table read for security,
         // so Realtime isn't available — the token RPC is the safe channel).
         if (data.cloudId) {
-          poll = setInterval(async () => {
+          check = async () => {
             try {
               const fresh = await fetchCollabGuests(token);
-              if (cancelled || !Array.isArray(fresh)) return;
+              if (cancelled || !Array.isArray(fresh)) return true;
               // A closed or changed link answers with an empty list, not an
               // error — and merged, it emptied the table in front of the family,
               // who were then told to check their connection when they added a
@@ -158,46 +367,39 @@ export default function CollabScreen() {
               // is checked against the link itself.
               if (fresh.length === 0 && serverIds.current.size > 0) {
                 const still = await fetchCollabEvent(token);
-                if (cancelled) return;
-                if (!still) { clearInterval(poll); setState("notfound"); return; }
+                if (cancelled) return true;
+                if (!still) { clearInterval(poll); linkClosed(); return true; }
               }
               mergePolled(fresh);
-            } catch { /* a failed poll changes nothing; the next one retries */ }
-          }, 3000);
+              // The table answered, so the line is back: anything still
+              // waiting goes again (192 G-02) — checked against THIS answer,
+              // so a row another relative deleted meanwhile is not re-created.
+              retryRef.current(new Set(fresh.map(r => r.id)));
+              return true;
+            } catch { return false; /* a failed poll changes nothing; the next one retries */ }
+          };
+          poll = setInterval(check, 3000);
         }
       } else if (import.meta.env.DEV) {             // dev only (106)
         setEv(MOCK); setState("ready");
       } else {
-        setState("notfound");
+        linkClosed();
       }
     })();
     const pending = timers.current;
-    return () => { cancelled = true; if (poll) clearInterval(poll); pending.forEach(clearTimeout); };
-  }, [token, mergePolled]);
-
-  // Every state is the page's one <main> (38a).
-  if (state === "loading")  return <main className={styles.state}><span className={styles.star} aria-hidden="true">✦</span><p role="status">טוען…</p></main>;
-  // The RPCs return nothing both when the token is wrong AND when the host has
-  // switched the link off, and from here the two are indistinguishable — so the
-  // copy has to cover both without guessing which one happened.
-  if (state === "notfound") return (
-    <main className={styles.state}>
-      <span className={styles.star}><Icon name="alert" size={26} /></span>
-      <h1 className={styles.stateTitle}>{INVALID_LINK_TEXT.title}</h1>
-      <p className={styles.stateHint}>{INVALID_LINK_TEXT.body}</p>
-      <Link to="/" className={styles.homeLink}>לדף הבית</Link>
-    </main>
-  );
-
-  if (state === "unreachable") return (
-    <main className={styles.state}>
-      <span className={styles.star}><Icon name="alert" size={26} /></span>
-      <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
-      <p className={styles.stateHint}>{UNREACHABLE_TEXT.body}</p>
-    </main>
-  );
-
-  const sides = getSideLabels(ev);
+    // Back online: look at the table at once rather than at the next poll.
+    // If it does not answer yet, only rows it never had are sent; a row it
+    // had waits for an answer that says it is still there.
+    const onOnline = async () => {
+      if (check && await check()) return;
+      if (!cancelled) retryRef.current(null);
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      cancelled = true; if (poll) clearInterval(poll); pending.forEach(clearTimeout);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [token, mergePolled, attempt]);
 
   // Persist a row (debounced). Nameless drafts stay local until they get a name,
   // so clicking "add" doesn't spam the shared table with empty rows.
@@ -209,30 +411,189 @@ export default function CollabScreen() {
   // 20260811010000_collab_companions_restore.sql); against a database still
   // running the pre-restore RPC, the names are simply not sent to us and the
   // first edit of any field writes an empty list over them.
+  //
+  // Declared above the early returns and reading the event through a ref, so
+  // the poll and the 'online' listener can send a held row again (192 G-02).
+  const stashRow = (row) => {
+    const stash = readUnsaved(token);
+    const fail = stash[row.id]?.fail;
+    stash[row.id] = { row, known: serverIds.current.has(row.id), ...(fail ? { fail } : {}) };
+    writeUnsaved(token, stash);
+  };
+  // Why the row's save failed, kept with the typing (192 r3).
+  const stashFailure = (id, f) => {
+    const stash = readUnsaved(token);
+    if (!stash[id]) return;
+    stash[id] = { ...stash[id], fail: { msg: f.msg, retryAt: f.retryAt, ...(f.tries ? { tries: f.tries } : {}) } };
+    writeUnsaved(token, stash);
+  };
+  const forgetRow = (id) => {
+    const stash = readUnsaved(token);
+    if (id in stash) { delete stash[id]; writeUnsaved(token, stash); }
+  };
+  // The ref is updated AT ONCE, not at the next render: the poll and the
+  // 'online' listener read it to decide what to send, and a refusal counted
+  // a render late let the next poll send the row again regardless.
+  const updateFailed = (fn) => {
+    const next = fn(failedRef.current);
+    if (next === failedRef.current) return;
+    failedRef.current = next;
+    setFailed(next);
+  };
+  const markFailed = (id, err) => updateFailed(prev => {
+    const f = saveFailure(err, prev.get(id));
+    stashFailure(id, f);
+    return new Map(prev).set(id, f);
+  });
+  const clearFailed = (id) => updateFailed(prev => {
+    if (!prev.has(id)) return prev;
+    const stash = readUnsaved(token);
+    if (stash[id]?.fail) { stash[id] = { ...stash[id] }; delete stash[id].fail; writeUnsaved(token, stash); }
+    const n = new Map(prev); n.delete(id); return n;
+  });
   const scheduleWrite = (row) => {
     const t = timers.current;
     if (t.has(row.id)) clearTimeout(t.get(row.id));
-    if (!(row.name || "").trim() || !ev.cloudId) return;
+    if (!(row.name || "").trim() || !evRef.current?.cloudId) return;
+    stashRow(row);
     const gen = edits.current.get(row.id) || 0;
     t.set(row.id, setTimeout(async () => {
       t.delete(row.id);
       try {
-        await upsertCollabGuest(token, { ...row, updated_by: me || null });
+        await upsertCollabGuest(token, { ...row, updated_by: meRef.current || null });
         // Released only if this save is the LATEST edit and no newer one is
         // waiting. A slow save finishing after the next keystroke released the
         // row, the poll wrote the older copy into the field, and the letters
         // typed in between were lost for good (fifth review 30.9).
-        if ((edits.current.get(row.id) || 0) === gen && !t.has(row.id)) editing.current.delete(row.id);
-        setFailed(prev => { const n = new Set(prev); n.delete(row.id); return n; });
-      } catch {
+        if ((edits.current.get(row.id) || 0) === gen && !t.has(row.id)) {
+          editing.current.delete(row.id);
+          forgetRow(row.id);
+        }
+        clearFailed(row.id);
+      } catch (err) {
         // Do NOT release the row. Clearing `editing` on failure let the 3s poll
         // overwrite the user's typing with the stale server value — they'd
         // watch a phone number they had just corrected snap back, with no error
-        // shown anywhere. Keep it held and say so.
-        setFailed(prev => new Set(prev).add(row.id));
+        // shown anywhere. Keep it held, kept on the device, and say why.
+        markFailed(row.id, err);
       }
     }, 600));
   };
+  // Every held row the reason allows, sent again: on 'online', after each
+  // poll the table answered, and once on load for typing restored from the
+  // device. A row with a newer edit already on its way is left to it.
+  //
+  // `tableIds` is what the table holds right now (null: not known — it did
+  // not answer). A row the table HAD and no longer has was deleted by another
+  // relative while this edit waited; sending it re-created the guest, and it
+  // came back into the hosts' list (192 round 2). It is dropped and said
+  // instead. With no answer, such a row waits for one.
+  const retryFailed = (tableIds) => {
+    const now = Date.now();
+    const gone = [];
+    for (const [id, f] of failedRef.current) {
+      if (goneIds.current.has(id)) continue;     // already dropped; the state has not caught up
+      const row = rowsRef.current.find(r => r.id === id);
+      if (serverIds.current.has(id)) {
+        if (!tableIds) continue;
+        if (!tableIds.has(id)) { if (row) gone.push(row); continue; }
+      }
+      if (f.retryAt === null || now < f.retryAt || timers.current.has(id)) continue;
+      if (row) scheduleWrite(row);
+    }
+    if (!gone.length) return;
+    const ids = new Set(gone.map(r => r.id));
+    for (const id of ids) {
+      goneIds.current.add(id);
+      if (timers.current.has(id)) { clearTimeout(timers.current.get(id)); timers.current.delete(id); }
+      editing.current.delete(id);
+      forgetRow(id);
+    }
+    setRows(prev => prev.filter(r => !ids.has(r.id)));
+    updateFailed(prev => { const n = new Map(prev); ids.forEach(id => n.delete(id)); return n; });
+    setDeletedElsewhere(prev => [...prev, ...gone.filter(r => (r.name || "").trim())]);
+  };
+  useEffect(() => { retryRef.current = retryFailed; });
+  // After the refs above are current — effects run in the order declared.
+  useEffect(() => { if (retryNudge) retryRef.current(loadIds.current); }, [retryNudge]);
+  useEffect(() => {
+    const want = focusNext.current;
+    if (!want) return;
+    focusNext.current = null;
+    if (want === "toggle") { contactsToggle.current?.focus(); return; }
+    const box = contactsRef.current;
+    if (!box) return;
+    const el = want === "change" ? box.querySelector("[data-who-change]")
+      : want === "who" ? (box.querySelector('[data-who-side][aria-pressed="true"]') || box.querySelector("[data-who-side]"))
+      : box.querySelector("button:not([disabled]), input:not([type=hidden]), select");
+    el?.focus({ preventScroll: true });
+  });
+  useEffect(() => {
+    if (!newRowId.current) return;
+    const input = document.getElementById(`collab-name-${newRowId.current}`);
+    if (!input) return;
+    newRowId.current = null;
+    input.focus({ preventScroll: true });
+    input.closest("[data-row]")?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  });
+
+  // Every state is the page's one <main> (38a).
+  if (state === "loading")  return <main className={styles.state}><span className={styles.star} aria-hidden="true">✦</span><p role="status">טוען…</p></main>;
+  // The RPCs return nothing both when the token is wrong AND when the host has
+  // switched the link off, and from here the two are indistinguishable — so the
+  // copy has to cover both without guessing which one happened.
+  if (state === "notfound") {
+    // Typing that never reached the table before the link closed (192 G-14).
+    // The page used to swap to this screen and the typing was simply gone;
+    // now it is listed, so it can be sent to the host another way.
+    const lost = lostCleared ? [] : (failed.size
+      ? rows.filter(r => failed.has(r.id))
+      : Object.values(readUnsaved(token)).map(e => e?.row).filter(Boolean)
+    ).filter(r => (r.name || "").trim());
+    const clearLost = async () => {
+      const ok = await confirm(
+        "למחוק מהמכשיר הזה את מה שהקלדתם ולא נשמר?\nאחרי המחיקה לא יהיה אפשר לראות את זה שוב.",
+        { danger: true, confirmLabel: "מחיקה" },
+      );
+      if (!ok) return;
+      forgetLost(token);
+      setLostCleared(true);
+    };
+    return (
+      <main className={styles.state}>
+        <span className={styles.star} aria-hidden="true"><Icon name="alert" size={26} /></span>
+        <h1 className={styles.stateTitle}>{INVALID_LINK_TEXT.title}</h1>
+        <p className={styles.stateHint}>{INVALID_LINK_TEXT.body}</p>
+        {lost.length > 0 && (
+          <div className={styles.lost}>
+            <h2 className={styles.lostTitle}>מה שהקלדתם ולא הספיק להישמר — שלחו לבעלי האירוע:</h2>
+            <ul className={styles.lostList}>
+              {lost.map(r => (
+                <li key={r.id}>
+                  {r.name.trim()}{(r.phone || "").trim() && <> · <bdi dir="ltr">{r.phone.trim()}</bdi></>}
+                </li>
+              ))}
+            </ul>
+            <p className={styles.lostNote}>זה שמור רק במכשיר הזה, ויימחק ממנו לבד אחרי {LOST_DAYS} יום.</p>
+            <button type="button" className={styles.lostClear} onClick={clearLost}>מחקו מהמכשיר</button>
+          </div>
+        )}
+        <Link to="/" className={styles.homeLink}>לדף הבית</Link>
+        {dialog}
+      </main>
+    );
+  }
+
+  if (state === "unreachable") return (
+    <main className={styles.state}>
+      <span className={styles.star} aria-hidden="true"><Icon name="alert" size={26} /></span>
+      <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
+      <p className={styles.stateHint}>{UNREACHABLE_TEXT.body}</p>
+      <GuestRetry onRetry={() => { setState("loading"); retryLoad(); }} />
+    </main>
+  );
+
+  const sides = getSideLabels(ev);
 
   const editRow = (id, patch) => {
     editing.current.add(id);
@@ -259,6 +620,32 @@ export default function CollabScreen() {
     // field (collabRowMissing), so an unset one says "חסר: צד" until chosen.
     const row = { id: uid(), name: "", phone: "", side: "", guest_group: "", guests_count: 1, companions: [], notes: "" };
     setRows(prev => [row, ...prev]);
+    newRowId.current = row.id;
+  };
+
+  /* 192 G-01: one tap on the X, eight pixels from the name field, deleted the
+   * row at once — and the host's app then removes that guest from the guest
+   * list, their seat and every rule that names them. Any relative holding the
+   * link could erase a seated guest with a stray thumb. A row the table already
+   * holds is asked about first; an empty draft nobody saved is just dropped. */
+  const askRemove = async (row) => {
+    const name = (row.name || "").trim();
+    if (serverIds.current.has(row.id) || name) {
+      // Only a COMPLETE row is surely in the hosts' list — useCollabSync
+      // applies nothing else, and drops a delete of a row it never applied.
+      // Said flatly about a named draft, the warning was not true (192
+      // round 2); an incomplete row may still have been complete earlier,
+      // so for it the sentence is conditional.
+      const reach = isComplete(row)
+        ? `השורה תימחק גם מרשימת האורחים של ${hostsLabel(ev)}, כולל המקום שנקבע לה בהושבה.`
+        : `אם השורה כבר נכנסה לרשימת האורחים של ${hostsLabel(ev)}, היא תימחק גם משם.`;
+      const ok = await confirm(
+        `למחוק את ${name || "השורה"} מהטבלה?\n${reach}`,
+        { danger: true, confirmLabel: "מחיקה" },
+      );
+      if (!ok) return;
+    }
+    removeRow(row.id);
   };
 
   const removeRow = async (id) => {
@@ -272,10 +659,12 @@ export default function CollabScreen() {
     dropped.current.add(id);
     const gone = rows.find(r => r.id === id);
     setRows(prev => prev.filter(r => r.id !== id));
-    if (!ev.cloudId) return;
+    if (!ev.cloudId) { forgetRow(id); return; }
     try {
       await deleteCollabGuest(token, id);
       setDeleteFailed(null);
+      forgetRow(id);
+      clearFailed(id);
     } catch {
       // A failed delete used to be silent: the row vanished and came back on
       // the next 3-second poll, with no word why (second review, סב36). Put it
@@ -296,6 +685,13 @@ export default function CollabScreen() {
   };
 
   const chooseSide = (s) => { setMySide(s); try { localStorage.setItem("collab_side:" + token, s); } catch { /* ignore */ } };
+  // Both answered: the choice closes, and the control that was pressed goes
+  // with it. Asked before the contacts, focus moves into them; changed from
+  // the footer, it goes back to that footer's "שינוי" — not to the picker's
+  // first button ("להתחיל מחדש"), off screen above it.
+  const whoDone = () => { focusNext.current = whoOpen ? "change" : "contacts"; setWhoOpen(false); };
+  const openWho = () => { focusNext.current = "who"; setWhoOpen(true); };
+  const closeContacts = () => { focusNext.current = "toggle"; setContactsOpen(false); };
 
   // Contacts picked on this phone → rows of the shared table. Written one
   // after another, not 200 requests at once. A row the person edits or deletes
@@ -307,15 +703,17 @@ export default function CollabScreen() {
     }));
     fresh.forEach(r => editing.current.add(r.id));
     setRows(prev => [...fresh, ...prev]);
+    clearContactsDraft(collabDraftKey(token));
     setContactsOpen(false);
     if (!ev.cloudId) return;
     for (const row of fresh) {
       if ((edits.current.get(row.id) || 0) > 0 || dropped.current.has(row.id)) continue;
+      stashRow(row);
       try {
         await upsertCollabGuest(token, { ...row, updated_by: me || null });
-        if (!edits.current.get(row.id) && !timers.current.has(row.id)) editing.current.delete(row.id);
-      } catch {
-        setFailed(prev => new Set(prev).add(row.id));
+        if (!edits.current.get(row.id) && !timers.current.has(row.id)) { editing.current.delete(row.id); forgetRow(row.id); }
+      } catch (err) {
+        markFailed(row.id, err);
       }
     }
   };
@@ -343,12 +741,36 @@ export default function CollabScreen() {
   const completeCount = rows.filter(isComplete).length;
 
   const allFolded = rows.length > 0 && rows.every(r => folded.has(r.id));
-  const foldAll = () => setFolded(allFolded ? new Set() : new Set(rows.map(r => r.id)));
-  const foldRow = id => setFolded(prev => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
+  // Every fold the person makes is kept on this device (192 G-04).
+  const keepFold = (next) => {
+    rows.forEach(r => seenRows.current.add(r.id));
+    writeFold(token, next, seenRows.current);
     return next;
-  });
+  };
+  const foldAll = () => setFolded(keepFold(allFolded ? new Set() : new Set(rows.map(r => r.id))));
+  const foldRow = id => {
+    const next = new Set(folded);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setFolded(keepFold(next));
+  };
+
+  // Side and group, for the contacts: asked before them, or again on "שינוי".
+  const whoPicker = (
+    <div className={styles.whoRow}>
+      <div className={styles.sidePick} role="group" aria-label="מאיזה צד אתם">
+        {["bride", "groom"].map(s => (
+          <button key={s} type="button" aria-pressed={mySide === s} data-who-side
+            className={[styles.sideBtn, mySide === s ? styles.sideOn : ""].filter(Boolean).join(" ")}
+            onClick={() => { chooseSide(s); if (myGroup) whoDone(); }}>{sides[s]}</button>
+        ))}
+      </div>
+      <select className={[styles.input, styles.whoGroup].join(" ")} aria-label="הקבוצה של מי שתבחרו" value={myGroup}
+        onChange={e => { setMyGroup(e.target.value); if (mySide) whoDone(); }}>
+        <option value="" disabled>קבוצה</option>
+        {collabGroupOptions(GROUP_OPTIONS, storableGroups(ev.customGroups), myGroup).map(g => <option key={g} value={g}>{g}</option>)}
+      </select>
+    </div>
+  );
 
   return (
     <div className={styles.page}>
@@ -363,49 +785,62 @@ export default function CollabScreen() {
         <main>
         <div className={styles.card}>
           <h1 className={styles.title}>טבלת האורחים השיתופית</h1>
+          {/* One sentence, not three (192 G-04): on a phone the intro card
+              alone pushed the first row below the screen. */}
           <p className={styles.sub}>
-            כולם עורכים את אותה טבלה יחד, בזמן אמת. הוסיפו את המוזמנים שלכם —
-            שם וטלפון בהקלדה או מרשימה. רשומה מלאה נכנסת אוטומטית לרשימה של {hostsLabel(ev)}.
+            כולם עורכים יחד, בזמן אמת. שורה מלאה נכנסת לבד לרשימה של {hostsLabel(ev)}.
           </p>
 
           <label className={styles.meRow}>
-            <span className={styles.meLabel}>השם שלכם (אופציונלי)</span>
+            <span className={styles.meLabel}>השם שלכם (לא חובה)</span>
             <input className={styles.input} value={me} placeholder="כדי שידעו מי הוסיף"
               onChange={e => saveMe(e.target.value)} />
           </label>
 
           <div className={styles.toolbar}>
             <button className={styles.btn} onClick={addRow}>+ הוסיפו שורה</button>
-            <button className={styles.btnGhost} onClick={() => setContactsOpen(o => !o)} aria-expanded={contactsOpen}>
+            <button ref={contactsToggle} className={styles.btnGhost} onClick={() => setContactsOpen(o => !o)} aria-expanded={contactsOpen}>
               <Icon name="phone" /> מאנשי הקשר בטלפון
             </button>
-            {/* The label says WHICH list you get. A plain "הורדה לאקסל" is also
-                the guest manager's button, which hands you a different file. */}
-            <button className={styles.btnGhost} onClick={downloadExcel} disabled={rows.length === 0}><Icon name="download" /> הורדת הטבלה לאקסל</button>
           </div>
           {contactsOpen && (
-            <div className={styles.contacts}>
-              <div className={styles.contactsWho}>
-                <span className={styles.meLabel}>מאיזה צד אתם? (פעם אחת — נשמר בטלפון הזה)</span>
-                <div className={styles.sidePick} role="group" aria-label="מאיזה צד אתם">
-                  {["bride", "groom"].map(s => (
-                    <button key={s} type="button" aria-pressed={mySide === s}
-                      className={[styles.sideBtn, mySide === s ? styles.sideOn : ""].filter(Boolean).join(" ")}
-                      onClick={() => chooseSide(s)}>{sides[s]}</button>
-                  ))}
+            <div className={styles.contacts} ref={contactsRef}>
+              {/* 192 r3 — which side and group, asked BEFORE the contacts.
+                  In the picker's sticky footer (G-15) the question, both
+                  sides, the group and "בחרו כאן…" took 299px of a 568px
+                  screen until answered — over half of it, while the person
+                  was ticking names. Asked first, it is never far from the
+                  button it would have unlocked (the button is never locked
+                  by it), and the footer only ever holds one line about it. */}
+              {!mySide || !myGroup ? (
+                <div className={styles.contactsWho} role="group" aria-labelledby="collab-who-q">
+                  <span id="collab-who-q" className={styles.whoLabel}>קודם, מאיזה צד אתם ולאיזו קבוצה?</span>
+                  <span className={styles.whoHint}>כל מי שתבחרו מאנשי הקשר יתווסף לשם. אפשר לשנות אחר כך.</span>
+                  {whoPicker}
+                  <button type="button" className={styles.whoCancel} onClick={closeContacts}>ביטול</button>
                 </div>
-                <select className={styles.input} aria-label="הקבוצה של מי שתבחרו" value={myGroup} onChange={e => setMyGroup(e.target.value)}>
-                  <option value="" disabled>קבוצה</option>
-                  {collabGroupOptions(GROUP_OPTIONS, storableGroups(ev.customGroups), myGroup).map(g => <option key={g} value={g}>{g}</option>)}
-                </select>
-              </div>
-              <ContactsPicker
-                existingGuests={rows.map(r => ({ name: (r.name || "").trim(), phone: r.phone }))}
-                continueLabel="הוסיפו לטבלה"
-                blocked={!mySide ? "בחרו למעלה מאיזה צד אתם." : !myGroup ? "בחרו למעלה קבוצה." : null}
-                onCancel={() => setContactsOpen(false)}
-                onPicked={addFromContacts}
-              />
+              ) : (
+                <ContactsPicker
+                  draftKey={collabDraftKey(token)}
+                  existingGuests={rows.map(r => ({ name: (r.name || "").trim(), phone: r.phone }))}
+                  continueLabel="הוסיפו לטבלה"
+                  onCancel={closeContacts}
+                  onPicked={addFromContacts}
+                  // One line, with a way to change it (G-15); "שינוי" opens
+                  // the choice in place, by the person's own hand.
+                  footerExtra={!whoOpen ? (
+                    <div className={styles.whoLine}>
+                      <span>יתווספו ל{sides[mySide]} · {myGroup}</span>
+                      <button type="button" className={styles.whoChange} data-who-change onClick={openWho}>שינוי</button>
+                    </div>
+                  ) : (
+                    <div className={styles.contactsWho}>
+                      <span className={styles.whoLabel}>מאיזה צד אתם ולאיזו קבוצה?</span>
+                      {whoPicker}
+                    </div>
+                  )}
+                />
+              )}
             </div>
           )}
           {excelFailed && (
@@ -413,8 +848,32 @@ export default function CollabScreen() {
           )}
           <GuestPrivacyNote text="מה שתוסיפו גלוי לכל מי שיש לו את הקישור לטבלה, ועובר לבעלי האירוע." />
           <div className={styles.counts}>
-            {rows.length} רשומות · <span className={styles.ok}>{completeCount} מלאות ומסונכרנות</span>
+            {/* "מלאות", not "מלאות ומסונכרנות": the line wrapped to two on a
+                phone, and the intro just above already says a complete row
+                goes into the hosts' list by itself (192 r3, G-04). */}
+            {rows.length} רשומות · <span className={styles.ok}>{completeCount} מלאות</span>
             {rows.length - completeCount > 0 && <> · <span className={styles.warn}>{rows.length - completeCount} חסרות פרטים</span></>}
+          </div>
+          {/* The list's own tools, on one line under the counts (192 G-04):
+              folding, and the download — a secondary action, so not a third
+              full-width button above the rows. The label says WHICH list you
+              get: a plain "הורדה לאקסל" is also the guest manager's button,
+              which hands you a different file. */}
+          <div className={styles.listTools}>
+            {rows.length > 1 && (
+              <button type="button" className={styles.foldAll} onClick={foldAll}>
+                <Icon name={allFolded ? "chevronDown" : "chevronUp"} size={16} />
+                {/* Short, so it shares a line with the download on a phone (192 r3). */}
+                {allFolded ? "פתחו הכול" : "קפלו הכול"}
+              </button>
+            )}
+            <button type="button" className={styles.linkBtn} onClick={downloadExcel} disabled={rows.length === 0}>
+              {/* On a 320px phone "הורדת" is dropped so the line holds both
+                  tools; what you get — this table, as Excel — stays (192 r3). */}
+              <Icon name="download" size={16} />
+              {/* One flex item, so the words keep their space and one underline. */}
+              <span><span className={styles.narrowHide}>הורדת</span> הטבלה לאקסל</span>
+            </button>
           </div>
         </div>
 
@@ -427,11 +886,24 @@ export default function CollabScreen() {
             המחיקה של {deleteFailed} לא נשמרה — בדקו חיבור ונסו שוב.
           </p>
         )}
-        {rows.length > 1 && (
-          <button type="button" className={styles.foldAll} onClick={foldAll}>
-            <Icon name={allFolded ? "chevronDown" : "chevronUp"} size={16} />
-            {allFolded ? "פתחו את הפרטים של כולם" : "קפלו את הפרטים של כולם"}
-          </button>
+        {deletedElsewhere.length > 0 && (
+          <div className={styles.saveWarn} role="status">
+            <p className={styles.goneText}>
+              {/* Agreement follows the count all the way through: "השינויים
+                  … הם לא נשלחו" for several rows (192 r3). */}
+              {deletedElsewhere.length === 1
+                ? "שורה נמחקה מהטבלה על ידי מישהו אחר בזמן שהשינוי שלכם בה חיכה לחיבור, ולכן הוא לא נשלח:"
+                : "שורות נמחקו מהטבלה על ידי מישהו אחר בזמן שהשינויים שלכם בהן חיכו לחיבור, ולכן הם לא נשלחו:"}
+            </p>
+            <ul className={styles.goneList}>
+              {deletedElsewhere.map(r => (
+                <li key={r.id}>
+                  {r.name.trim()}{(r.phone || "").trim() && <> · <bdi dir="ltr">{r.phone.trim()}</bdi></>}
+                </li>
+              ))}
+            </ul>
+            <button type="button" className={styles.goneOk} onClick={() => setDeletedElsewhere([])}>הבנתי</button>
+          </div>
         )}
         <div className={styles.rowsList}>
           {rows.map(r => {
@@ -441,33 +913,20 @@ export default function CollabScreen() {
             const seats = r.guests_count || 1;
             const bodyId = `collab-row-${r.id}`;
             return (
-              <div key={r.id} className={[styles.guestCard, complete ? styles.cardOk : styles.cardWarn].join(" ")}>
+              <div key={r.id} data-row={r.id} className={[styles.guestCard, complete ? styles.cardOk : styles.cardWarn].join(" ")}>
                 <div className={styles.cardTop}>
                   <button type="button" className={styles.fold} onClick={() => foldRow(r.id)}
                     aria-expanded={!isFolded} aria-controls={bodyId}
                     aria-label={`הפרטים של ${r.name?.trim() || "השורה"}`}>
                     <Icon name={isFolded ? "chevronDown" : "chevronUp"} size={16} />
                   </button>
-                  <input className={[styles.input, styles.nameInput].join(" ")} value={r.name || ""} placeholder="שם מלא" aria-label="שם מלא"
+                  <input id={`collab-name-${r.id}`} className={[styles.input, styles.nameInput].join(" ")} value={r.name || ""} placeholder="שם מלא" aria-label="שם מלא"
                     onChange={e => editRow(r.id, { name: e.target.value })} />
-                  <button className={styles.del} onClick={() => removeRow(r.id)} aria-label="מחיקת שורה" title="מחיקה"><Icon name="close" size={14} /></button>
                 </div>
                 {failed.has(r.id) && (
-                  <p className={styles.saveWarn} role="status">
-                    לא נשמר — נסו לערוך שוב כשהחיבור יחזור. מה שהקלדתם נשמר כאן.
-                  </p>
+                  <p className={styles.saveWarn} role="status">{failed.get(r.id).msg}</p>
                 )}
 
-                {/* Folded, the row is its name, one line of what it holds,
-                    and whether it saved — enough to find someone in a long
-                    list without scrolling through every field. */}
-                {isFolded && (
-                  <p className={styles.foldedLine}>
-                    {[`${seats} ${seats === 1 ? "מקום" : "מקומות"}`,
-                      r.side ? sides[r.side] : "",
-                      r.guest_group || ""].filter(Boolean).join(" · ")}
-                  </p>
-                )}
 
                 {/* `hidden`, not unmounted: aria-controls keeps pointing at
                     something, and nothing typed is lost by folding. */}
@@ -542,11 +1001,38 @@ export default function CollabScreen() {
                 />
                 </div>
 
+                {/* The status, and at the far end of the card's last line the
+                    delete — away from the name field it used to sit beside
+                    (192 G-01), and asked about before anything is removed. */}
+                <div className={styles.cardFoot}>
+                {/* The status takes the line's width and wraps INSIDE it, so
+                    the delete stays beside it: as a wrapping row the button
+                    dropped onto a line of its own under every "חסר: …" chip,
+                    and each incomplete card grew by 60px, open or folded
+                    (192 G-04, round 2). */}
+                <div className={styles.footStatus}>
+                {/* Folded, the row is its name, one line of what it holds,
+                    and whether it saved — enough to find someone in a long
+                    list without scrolling through every field. A complete
+                    folded row says "saved" with the tick in that same line,
+                    so it costs one line under the name, not two (192 G-04). */}
+                {isFolded && (
+                  <p className={styles.foldedLine}>
+                    {complete && <span className={styles.foldedOk}><Icon name="check" size={13} /><span className={styles.srOnly}>מלאה — מסונכרנת לרשימה. </span></span>}
+                    {[`${seats} ${seats === 1 ? "מקום" : "מקומות"}`,
+                      r.side ? sides[r.side] : "",
+                      r.guest_group || ""].filter(Boolean).join(" · ")}
+                  </p>
+                )}
                 {complete
-                  ? <div className={styles.rowOk}><Icon name="check" size={13} /> מלאה — מסונכרנת לרשימה</div>
+                  ? (!isFolded && <div className={styles.rowOk}><Icon name="check" size={13} /> מלאה — מסונכרנת לרשימה</div>)
                   : (
                     <div className={styles.rowWarn}>
-                      <Icon name="alert" size={13} /> חסר: {miss.join(", ")} — לא תסתנכרן עד שיושלם
+                      {/* Folded, the chip is what is missing and no more: the
+                          consequence is said in full on the open card, and
+                          on a folded list of incomplete rows it wrapped every
+                          card to three lines (192 r3, G-04). */}
+                      <Icon name="alert" size={13} /> חסר: {miss.join(", ")}{!isFolded && " — לא תסתנכרן עד שיושלם"}
                       {/* Never a scolding, always an instruction: the one case
                           where a person can be genuinely stuck is not knowing
                           the name, so say what to write. */}
@@ -555,6 +1041,12 @@ export default function CollabScreen() {
                       )}
                     </div>
                   )}
+                </div>
+                  <button type="button" className={styles.del} onClick={() => askRemove(r)}
+                    aria-label={`מחיקת השורה של ${r.name?.trim() || "שורה ריקה"}`}>
+                    <Icon name="trash" size={15} /> <span className={styles.delText}>מחיקה</span>
+                  </button>
+                </div>
                 {r.updated_by && <div className={styles.byLine}>עודכן ע"י {r.updated_by}</div>}
               </div>
             );
@@ -562,6 +1054,7 @@ export default function CollabScreen() {
         </div>
         </main>
 
+        {dialog}
         <footer className={styles.footer}>
           <Link to="/" className={styles.footerLink}><span aria-hidden="true">✦</span> נבנה עם {COMPANY.name}</Link>
         </footer>

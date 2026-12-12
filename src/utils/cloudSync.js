@@ -406,6 +406,25 @@ export async function fetchCloudEvents(userId) {
 }
 
 /**
+ * ONE event's row, for conflict recovery (audit G1-09, 11.12): every conflict
+ * used to re-read every event of the account with its full payload, on the
+ * phone's cellular connection. null when the row is gone (deleted elsewhere).
+ *
+ * @param {string} cloudId events.id
+ * @returns {Promise<object|null>} the local-shaped event, or null
+ */
+export async function fetchCloudEvent(cloudId) {
+  if (!isSupabaseConfigured || !supabase || !cloudId) return null;
+  const { data, error } = await supabase
+    .from("events")
+    .select("*")
+    .eq("id", cloudId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapCloudEventToLocalEvent(data) : null;
+}
+
+/**
  * The guest rows of ONE event as the cloud holds them right now — for the
  * host's door screen, which overlays the greeter's marks while it is open
  * (WORKPLAN ב2). The owner reads their own row under RLS. Read-only: nothing

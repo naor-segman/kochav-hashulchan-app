@@ -27,7 +27,9 @@ vi.mock("../../data/features.js", () => ({ ALBUM_ENABLED: true }));
 // that every public token route has a way in.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const APP = readFileSync(new URL("../../App.jsx", import.meta.url), "utf8");
+// Both route tables: the guest pages moved to GuestApp.jsx (192 P-11).
+const APP = readFileSync(new URL("../../App.jsx", import.meta.url), "utf8")
+  + readFileSync(new URL("../../GuestApp.jsx", import.meta.url), "utf8");
 
 /**
  * Every `/x/:token…` route App.jsx actually declares, as its literal prefix.

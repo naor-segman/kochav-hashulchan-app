@@ -56,24 +56,24 @@ const renderHub = (over = {}, props = {}) =>
 describe("EventHubScreen — rows are not seats", () => {
   it("reports guest ROWS and guest SEATS as two different numbers", () => {
     renderHub();
-    // 4 rows, 13 seats. `guests.length` for both would read "4 רשומות · 4 מקומות".
-    expect(screen.getByText("4 רשומות · 13 מקומות")).toBeInTheDocument();
+    // 4 rows, 13 seats. `guests.length` for both would read "4 רשומות · 4 אורחים".
+    expect(screen.getByText("4 רשומות · 13 אורחים לשבץ")).toBeInTheDocument();
   });
 
   it("treats a row with no count as exactly one seat, never zero", () => {
     // `g.count` is optional on legacy rows. `s + g.count` (no `|| 1`) yields NaN
-    // and the hub renders "NaN מקומות"; `s + (g.count || 0)` silently loses the
+    // and the hub renders "NaN אורחים"; `s + (g.count || 0)` silently loses the
     // whole row and undercounts the venue.
     renderHub({ guests: [{ id: "a", name: "א" }, { id: "b", name: "ב", count: 3 }] });
-    expect(screen.getByText("2 רשומות · 4 מקומות")).toBeInTheDocument();
+    expect(screen.getByText("2 רשומות · 4 אורחים לשבץ")).toBeInTheDocument();
   });
 
   it("computes the seating percentage over SEATS, not over rows", () => {
     // Seated seats 4 + 2 = 6 of 13 → 46%. Counting rows gives 2 of 4 = 50%,
     // which is close enough to look right and wrong enough to matter.
     renderHub();
-    expect(screen.getByText("46% מהמקומות שובצו")).toBeInTheDocument();
-    expect(screen.queryByText("50% מהמקומות שובצו")).toBeNull();
+    expect(screen.getByText("46% שובצו · 6 מתוך 13 לשבץ")).toBeInTheDocument();
+    expect(screen.queryByText(/^50% שובצו/)).toBeNull();
   });
 
   it("counts capacity in seats and tables in tables", () => {
@@ -93,7 +93,7 @@ describe("EventHubScreen — rows are not seats", () => {
         { id: "c", name: "ג", count: 1 },
       ],
     });
-    expect(screen.getByText("1 אישרו מתוך 3")).toBeInTheDocument();
+    expect(screen.getByText("רשומה אחת אישרה מתוך 3")).toBeInTheDocument();
   });
 
   it("a declined guest needs no seat — same numbers as the seating screen", () => {
@@ -105,13 +105,18 @@ describe("EventHubScreen — rows are not seats", () => {
       seating: { g1: "t1", g2: "t1", g4: "t2" },
     });
     // 3 active rows, 4 + 1 + 2 = 7 seats; seated 4 + 2 = 6 → 86%.
-    expect(screen.getByText("3 רשומות · 7 מקומות · 1 לא מגיעים")).toBeInTheDocument();
-    expect(screen.getByText("86% מהמקומות שובצו")).toBeInTheDocument();
+    expect(screen.getByText("3 רשומות · 7 אורחים לשבץ · רשומה אחת לא מגיעה")).toBeInTheDocument();
+    expect(screen.getByText("86% שובצו · 6 מתוך 7 לשבץ")).toBeInTheDocument();
+  });
+
+  it("one person is 'אורח אחד', not '1 אורחים' (192 SS-09 follow-up)", () => {
+    renderHub({ guests: [guest("g1", 1), { ...guest("g2", 2), rsvp: "declined" }], seating: {} });
+    expect(screen.getByText("רשומה אחת · אורח אחד לשבץ · רשומה אחת לא מגיעה")).toBeInTheDocument();
   });
 
   it("an all-declined list is not called empty", () => {
     renderHub({ guests: [{ ...guest("g1", 2), rsvp: "declined" }], seating: {} });
-    expect(screen.getByText("1 לא מגיעים")).toBeInTheDocument();
+    expect(screen.getByText("רשומה אחת לא מגיעה")).toBeInTheDocument();
     expect(screen.queryByText("הרשימה ריקה")).toBeNull();
   });
 
@@ -187,6 +192,16 @@ describe("EventHubScreen — the moment the event is created", () => {
     expect(screen.queryByText(/מזל טוב/)).toBeNull();
   });
 
+  // Audit 192 SY-08: signed out, "saved" means this browser, and says so.
+  it("signed out, says the event is saved in this browser", () => {
+    renderAt({ pathname: "/events/e1", state: { created: true } });
+    expect(screen.getByText(/הכל נשמר תוך כדי, בדפדפן הזה/)).toBeInTheDocument();
+    // …and names the event and any other device — not "גם בטלפון" to a host
+    // who may be holding one (192 r3).
+    expect(screen.getByText(/כדי לפתוח את האירוע גם במכשיר אחר, פתחו חשבון/)).toBeInTheDocument();
+    expect(screen.queryByText(/בטלפון/)).toBeNull();
+  });
+
   it("is not there when the hub is opened any other way", () => {
     renderAt("/events/e1");
     expect(screen.queryByText(/האירוע נפתח/)).toBeNull();
@@ -196,10 +211,35 @@ describe("EventHubScreen — the moment the event is created", () => {
 describe("EventHubScreen — no wall of zeros on an empty event", () => {
   it("hides the numbers when there are no guests and no date, shows them otherwise", () => {
     const { unmount } = renderHub({ guests: [], seating: {}, date: "" });
-    expect(screen.queryByText("מוזמנים")).toBeNull();
+    expect(screen.queryByText("אורחים הוזמנו")).toBeNull();
     unmount();
     renderHub();
-    expect(screen.getByText("מוזמנים")).toBeInTheDocument();
+    expect(screen.getByText("אורחים הוזמנו")).toBeInTheDocument();
+  });
+});
+
+describe("EventHubScreen — every count names its unit (audit 192 SS-09, M-13, AV-03)", () => {
+  it("the 'confirmed' tile counts people and says so; the RSVP line counts rows and says so", () => {
+    // 2 rows confirmed = 5 + 2 = 7 people; 1 row declined; 4 rows in all.
+    const { container } = renderHub({
+      guests: [
+        { id: "a", name: "א", count: 5, rsvp: "confirmed" },
+        { id: "b", name: "ב", count: 2, rsvp: "confirmed" },
+        { id: "c", name: "ג", count: 3, rsvp: "declined" },
+        { id: "d", name: "ד", count: 1 },
+      ],
+    });
+    const tile = (label) => [...container.querySelectorAll("dt")].find(dt => dt.textContent === label)?.parentElement.querySelector("dd").textContent;
+    expect(tile("אורחים אישרו")).toBe("7");
+    expect(tile("אורחים הוזמנו")).toBe("11");
+    expect(screen.getByText("2 רשומות אישרו מתוך 4")).toBeInTheDocument();
+    expect(screen.getByText("3 רשומות · 8 אורחים לשבץ · רשומה אחת לא מגיעה")).toBeInTheDocument();
+    // Those who need a chair are "לשבץ", and the "% שובצו" tile names that
+    // base: plain "אורחים" was 11 in one tile and 8 in the line (192 r3).
+    expect([...container.querySelectorAll("dt")].some(dt => dt.textContent === "שובצו מתוך 8 לשבץ")).toBe(true);
+    expect(container.textContent).not.toMatch(/\d+ אורחים(?! לשבץ| הוזמנו| אישרו)/);
+    // "מקומות" is left for the chairs at the tables.
+    expect(screen.getByText("2 שולחנות · 22 מקומות")).toBeInTheDocument();
   });
 });
 
@@ -207,7 +247,7 @@ describe("EventHubScreen — review 6.10", () => {
   it("'מוזמנים' counts everyone invited, the declined included", () => {
     // 4 + 6 + 1 + 2 = 13 people, plus a declined family of 3 → 16 invited.
     const { container } = renderHub({ guests: [...EV.guests, { id: "d", name: "ד", count: 3, rsvp: "declined" }] });
-    const cell = [...container.querySelectorAll("dt")].find(dt => dt.textContent === "מוזמנים").parentElement;
+    const cell = [...container.querySelectorAll("dt")].find(dt => dt.textContent === "אורחים הוזמנו").parentElement;
     expect(cell.querySelector("dd").textContent).toBe("16");
   });
 
@@ -264,6 +304,6 @@ describe("EventHubScreen — the created moment's contract (review 6.10, test ga
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     renderHub({ guests: [], seating: {}, date: iso });
     expect(screen.getByText("ימים לאירוע")).toBeInTheDocument();
-    expect(screen.getByText("מוזמנים")).toBeInTheDocument();
+    expect(screen.getByText("אורחים הוזמנו")).toBeInTheDocument();
   });
 });

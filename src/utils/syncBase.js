@@ -298,6 +298,64 @@ export function threeWayGuests(mergedRows, localRows, cloudRows, baseGuests, pre
   return { rows, localKept };
 }
 
+/* Task and vendor rows, per field like tables (audit G1-03, 11.12): a task
+ * ticked done on the computer was reverted by any unrelated, later edit on the
+ * phone, because the newer copy of the event brought its own copy of the row. */
+function rowFingerprints(rows, key) {
+  if (!Array.isArray(rows)) return null;
+  const out = {};
+  for (const r of normalizeEvent({ [key]: rows })[key] || []) {
+    if (!r?.id) continue;
+    out[r.id] = Object.keys(r).filter(k => k !== "id")
+      .map(k => [k, fieldFp(k, r[k])]).filter(([k, fp]) => fp !== fieldFp(k, undefined))
+      .map(([k, fp]) => `${code(k)}:${fp}`).join(",");
+  }
+  return out;
+}
+
+/* Id sets with a base (audit G1-01, G1-02, 11.12): guest and table locks and
+ * the pairs marked "שני אנשים שונים". They went whole with whichever copy was
+ * newer — an unrelated edit on the other device wiped a lock, or put back one
+ * that was removed. Stored as the sorted ids, since a SET merge needs the base
+ * set itself, not a fingerprint. */
+const SET_FIELDS = { lockedGuests: "lg", lockedTables: "lt", dismissedDuplicates: "dd" };
+const setString = (list) => JSON.stringify([...new Set((Array.isArray(list) ? list : []).map(String))].sort());
+
+/**
+ * Three-way merge of an id set. Per id: both sides agree → that; they differ →
+ * the side that moved from the base. No base (an older copy) → `fallback`, the
+ * list the old rule built. Order: `fallback` first, then additions.
+ * Returns `{ list, localKept }`.
+ */
+export function threeWaySet(fallback, local, cloud, syncBase, field, exists = () => true) {
+  const raw = syncBase?.[SET_FIELDS[field]];
+  if (typeof raw !== "string") return { list: (fallback || []).filter(exists), localKept: false };
+  let base;
+  try { base = new Set(JSON.parse(raw)); } catch { return { list: (fallback || []).filter(exists), localKept: false }; }
+  const L = new Set((local || []).map(String)), C = new Set((cloud || []).map(String));
+  const keep = new Set();
+  let localKept = false;
+  for (const id of new Set([...L, ...C])) {
+    const l = L.has(id), c = C.has(id);
+    let v;
+    if (l === c) v = l;
+    else {
+      const lMoved = l !== base.has(id);
+      v = lMoved ? l : c;
+      if (lMoved && l) localKept = true;
+    }
+    if (v && exists(id)) keep.add(id);
+  }
+  const out = [];
+  for (const id of [...(fallback || []), ...(local || []), ...(cloud || [])]) {
+    const k = String(id);
+    if (keep.has(k) && !out.includes(id)) { out.push(id); keep.delete(k); }
+  }
+  // A local removal the cloud still holds is also "more than the cloud".
+  if (!localKept) for (const id of C) if (!out.map(String).includes(id) && exists(id)) { localKept = true; break; }
+  return { list: out, localKept };
+}
+
 /** Fingerprints of `ev`'s scalar fields, as normalizeEvent would store them —
  *  so a copy read back from the cloud and the copy that was sent agree — and
  *  of every guest's fields, under `guests`. */
@@ -308,6 +366,11 @@ export function syncBaseOf(ev) {
     if (g) { f.guests = g; f.arrivalsBase = "1"; f.seatingBase = "1"; }
     const t = tableFingerprints(ev?.tables);
     if (t) f.tables = t;
+    const tk = rowFingerprints(ev?.tasks, "tasks");
+    if (tk) f.tasks = tk;
+    const vd = rowFingerprints(ev?.vendors, "vendors");
+    if (vd) f.vendors = vd;
+    for (const [field, k] of Object.entries(SET_FIELDS)) f[k] = setString(ev?.[field]);
     f.siteKeys = siteKeysString(siteOf(ev));
   }
   return f;

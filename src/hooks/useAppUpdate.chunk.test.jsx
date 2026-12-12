@@ -76,3 +76,21 @@ describe("a guest page that was tapped", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 });
+
+// 192, PWA-05: offline the reload cannot fetch anything new — it only threw
+// the page away, after which the Excel button's own message could not show.
+describe("a failed chunk load while offline", () => {
+  it("does not reload, and leaves the failure to the caller", () => {
+    const desc = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
+    Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+    try {
+      renderHook(() => useAppUpdate());
+      const e = new Event("vite:preloadError", { cancelable: true });
+      window.dispatchEvent(e);
+      expect(reload).not.toHaveBeenCalled();
+      expect(e.defaultPrevented).toBe(false);
+    } finally {
+      Object.defineProperty(navigator, "onLine", { configurable: true, get: desc.get });
+    }
+  });
+});

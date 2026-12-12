@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { VB, topSize, chairSize, chairs, bounds, fullness } from "./mapTableGeometry.js";
 import styles from "./MapTable.module.css";
 
@@ -15,7 +16,7 @@ import styles from "./MapTable.module.css";
     about 0.85 × size wide, a banquet table wider and shorter. */
 /** `angle` (158) turns the table as the venue's map draws it — the tabletop and
     its chairs, never the number, which stays upright to be read. */
-export default function MapTable({ shape = "round", capacity = 10, taken = 0, label, size = 100, angle = 0, showCount = true, countClassName = "", reserve = false, shortCount = false, children }) {
+function MapTable({ shape = "round", capacity = 10, taken = 0, label, size = 100, angle = 0, showCount = true, countClassName = "", reserve = false, shortCount = false, children }) {
   const cap = Math.max(1, Math.round(capacity) || 1);
   const full = Math.max(0, Math.round(taken) || 0);
   const state = fullness(full, cap);
@@ -79,3 +80,7 @@ export default function MapTable({ shape = "round", capacity = 10, taken = 0, la
     </span>
   );
 }
+
+// A pure drawing of primitive props: a hall of 150 tables re-rendered every one
+// of them — chairs, geometry — when a single table changed (11.12).
+export default memo(MapTable);

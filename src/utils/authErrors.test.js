@@ -62,3 +62,17 @@ describe("authErrorMessage (37b)", () => {
     }
   });
 });
+
+describe("only a password's strength is 'weak' (192 ACC-08)", () => {
+  it("'Password update requires reauthentication' is not a weak password", () => {
+    const msg = authErrorMessage(new Error("Password update requires reauthentication"), "changePassword");
+    expect(msg).not.toMatch(/חלשה/);
+    expect(msg).not.toMatch(LATIN);
+  });
+  it("its code says what to do", () => {
+    expect(authErrorMessage(api("reauthentication_needed", 400), "changePassword")).toMatch(/להיכנס מחדש/);
+  });
+  it("an older server's strength wording still maps to weak", () => {
+    expect(authErrorMessage(new Error("Password should be at least 6 characters"), "signUp")).toMatch(/חלשה/);
+  });
+});

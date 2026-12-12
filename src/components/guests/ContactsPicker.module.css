@@ -14,7 +14,8 @@
 
 .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .total { font-weight: 800; }
-.modeBtn { white-space: nowrap; }
+.modes { inline-size: 100%; }
+.modeBtn { white-space: nowrap; min-block-size: 44px; }
 
 /* ── list ─────────────────────────────────────────────────────────────── */
 .list {
@@ -70,6 +71,9 @@
 }
 .stepBtn:disabled { color: var(--muted); cursor: default; }
 .stepBtn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: -3px; }
+.stepWrap { display: inline-grid; justify-items: center; gap: 2px; }
+.stepCaption { font-size: var(--step--2); font-weight: 700; color: var(--text2); }
+.cardYes .stepCaption, .cardNo .stepCaption { color: var(--on-accent); }
 .stepVal { min-inline-size: 28px; text-align: center; font-weight: 800; }
 .companions { flex: 1 1 220px; min-inline-size: 0; }
 
@@ -88,21 +92,42 @@
   box-shadow: var(--shadow-md);
   touch-action: pan-y;
   user-select: none;
-  transition: transform 0.12s ease-out;
+  transition: transform 0.18s ease-out;
 }
+/* Under the finger: no transition, so the card does not lag behind it. */
+.dragging { transition: none; }
 .card:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 .cardName { font-size: var(--step-1); font-weight: 800; text-align: center; overflow-wrap: anywhere; }
 .card .companions { inline-size: 100%; flex: none; }
 .stamp {
   position: absolute;
   inset-block-start: 8px;
+  font-size: var(--step-0);
+  font-weight: 800;
+  padding: 4px 12px;
+}
+.stampYes { inset-inline-start: 10px; color: var(--green); background: var(--surface); }
+.stampNo { inset-inline-end: 10px; color: var(--red); background: var(--surface); }
+
+/* While dragged: the whole card, and the name on it, take the colour. */
+/* A solid fill from the first 24px of the drag, white text on it (owner 11.12:
+   the pale tint read as an unclear orange, seen only at the end). */
+.cardYes { border-color: var(--green-dark); background: var(--green); }
+.cardNo { border-color: var(--red); background: var(--red); }
+.cardYes .cardName, .cardYes .phone,
+.cardNo .cardName, .cardNo .phone { color: var(--on-accent); }
+.decide { display: flex; gap: 10px; }
+/* "נבחר כבר" on a card picked earlier — a state, the green family. */
+.picked {
   font-size: var(--step--1);
   font-weight: 800;
+  color: var(--green);
+  background: var(--green-bg);
+  border: 1px solid var(--green-border);
   padding: 2px 10px;
 }
-.stampYes { inset-inline-start: 10px; color: var(--green); background: var(--green-bg); }
-.stampNo { inset-inline-end: 10px; color: var(--red-text); background: var(--red-bg); }
-.decide { display: flex; gap: 10px; }
+.cardYes .picked, .cardNo .picked { color: var(--text); }
+.unpicked { margin: 0; font-size: var(--step--1); font-weight: 700; color: var(--text); text-align: center; }
 .skip { color: var(--text); }
 .hint { margin: 0; font-size: var(--step--1); color: var(--text2); text-align: center; }
 .undo {
@@ -140,3 +165,6 @@
 }
 /* The count on its own line, the two buttons together under it. */
 .count { flex: 1 1 100%; font-weight: 800; }
+/* A choice the button depends on, and why the button is greyed (192 G-15). */
+.footerExtra { flex: 1 1 100%; }
+.saved { flex: 1 1 100%; font-size: var(--step--1); color: var(--text2); }

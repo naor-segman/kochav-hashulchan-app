@@ -11,7 +11,10 @@ import { prefixed } from "../utils/hebrewPrefix.js";
 import { COMPANY } from "../data/company.js";
 import { guestHosts, guestEventType } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
+import { rsvpSuccessLinks } from "../utils/rsvpLinks.js";
 
 const MOCK_EVENT = {
   name: "חתונת נועה וטל",
@@ -44,6 +47,7 @@ export default function GiftScreen() {
   const [loading, setLoading]     = useState(true);
   const [unreachable, setUnreachable] = useState(false);
   useGuestTitle(event ? `מתנה וברכה · ${guestHosts(event)}` : unreachable ? OFFLINE_TAB : !loading && DEAD_LINK_TAB);
+  const [attempt, retryLoad] = useGuestRetry(unreachable);
   const [amount, setAmount]       = useState(null);   // number | "custom" | null
   const [customAmt, setCustomAmt] = useState("");
   const [message, setMessage]     = useState("");
@@ -65,6 +69,7 @@ export default function GiftScreen() {
         return;
       }
       if (!cancelled) {
+        setUnreachable(false);
         if (!ev && !import.meta.env.DEV) {
           setEvent(null);
         } else {
@@ -74,10 +79,27 @@ export default function GiftScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [token]);
+  }, [token, attempt]);
 
+  // Whole shekels, typed on the digit keypad (192 G-17). The field was
+  // type=number with no inputmode, so iOS showed the symbols keyboard, and
+  // "150.75" went out as ₪150 with nothing said.
+  // The field keeps what was typed (digits, "." and ","), because it is
+  // typed ONE KEY AT A TIME: cutting at "." on every keystroke turned
+  // "150" "." "7" "5" into 15075 and sent a hundred times the amount
+  // (192 round 2). A comma followed by three digits is the Israeli
+  // thousands mark ("1,200" is 1200); any other comma or a "." starts
+  // agorot, which are not sent, and a line under the field says so with
+  // the amount that will be sent.
+  const cleanAmount = (v) => String(v).replace(/[^\d.,]/g, "").replace(/^0+(?=\d)/, "").slice(0, 10);
+  const splitAmount = (v) => {
+    const s = String(v).replace(/,(?=\d{3}(?!\d))/g, "").replace(/,/g, ".");
+    const [whole, ...rest] = s.split(".");
+    return { whole: parseInt(whole, 10) || 0, cut: rest.length > 0 };
+  };
+  const custom = splitAmount(customAmt);
   const finalAmount = amount === "custom"
-    ? (parseInt(customAmt, 10) || 0)
+    ? custom.whole
     : (amount || 0);
 
   const validate = () => {
@@ -129,6 +151,7 @@ export default function GiftScreen() {
           <span className={styles.loadingStar} aria-hidden="true">✦</span>
           <h1 className={styles.loadingText}>{UNREACHABLE_TEXT.title}</h1>
           <p className={styles.loadingText}>{UNREACHABLE_TEXT.body}</p>
+          <GuestRetry onRetry={() => { setUnreachable(false); setLoading(true); retryLoad(); }} />
         </main>
       </div>
     );
@@ -212,6 +235,16 @@ export default function GiftScreen() {
                 they round-trip through the cloud mappers. */}
             <p className={styles.successClosing}>את המתנה עצמה אפשר להעניק ביום האירוע</p>
             <p className={styles.successClosing}>שיהיה בשעה טובה</p>
+
+            {/* A way on (192 G-18): the only link on this screen was the
+                logo, to the product's home page. The wall is where the
+                blessing just went; the site, when it is published. */}
+            <div className={styles.successLinks}>
+              <Link to={`/gift/${token}/wall`} className={styles.successLink}>לקיר הברכות ←</Link>
+              {rsvpSuccessLinks(ev).inviteUrl && (
+                <Link to={rsvpSuccessLinks(ev).inviteUrl} className={styles.successLinkGhost}>לאתר האירוע</Link>
+              )}
+            </div>
           </div>
         </main>
       </div>
@@ -298,16 +331,20 @@ export default function GiftScreen() {
                   amount === "custom" ? styles.inputActive : "",
                 ].filter(Boolean).join(" ")}
                 id="gift-amount"
-                type="number"
-                min="50"
-                max={GIFT_MAX_ILS}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="off"
                 // The minimum was stated only in the error after pressing send
                 // (106). Said up front, where the amount is typed.
                 placeholder="₪50 ומעלה"
-                aria-describedby={errors.amount ? "gift-amount-err" : undefined}
+                aria-describedby={[
+                  errors.amount ? "gift-amount-err" : "",
+                  amount === "custom" && custom.cut && custom.whole > 0 ? "gift-amount-whole" : "",
+                ].filter(Boolean).join(" ") || undefined}
                 value={customAmt}
                 onChange={e => {
-                  setCustomAmt(e.target.value);
+                  setCustomAmt(cleanAmount(e.target.value));
                   setAmount("custom");
                   setErrors(p => { const n = { ...p }; delete n.amount; return n; });
                 }}
@@ -316,6 +353,11 @@ export default function GiftScreen() {
             {/* Under the field, not above the chips: on a phone the amount's
                 message sat above the screen when the send button was pressed
                 (sixth review 30.9, measured at 390px). */}
+            {amount === "custom" && custom.cut && custom.whole > 0 && (
+              <span className={styles.amountNote} id="gift-amount-whole" role="status">
+                {`המתנה נשלחת בשקלים שלמים — יישלחו ₪${shekels(custom.whole)}`}
+              </span>
+            )}
             {errors.amount && (
               <span className={styles.fieldErr} id="gift-amount-err" role="alert">{errors.amount}</span>
             )}

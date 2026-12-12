@@ -52,9 +52,27 @@
         href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800;900&family=Rubik:wght@500;600;700;800&display=swap"
       />
     </noscript>
+    <!-- The wait, painted with the page (192 r3). The app renders once its
+         first screen is loaded (main.jsx) so that React does not hold the page
+         back 300 ms behind a fallback; until then this is what is on screen,
+         instead of a blank page. React replaces it on its first commit. It is
+         the same mark as components/feedback/Loading.jsx, which takes over if
+         a later wait needs one. Tokens come from the entry stylesheet. The
+         label is the regular weight on purpose: it is the one weight whose
+         Hebrew and Latin files are already preloaded above, so the wait does
+         not send a phone on a slow line for two more fonts before the app's
+         own chunks (measured: os-hebrew-600 and os-latin-600 took two of the
+         six HTTP/1.1 sockets). -->
+    <style>
+      .boot-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 56px 24px; color: var(--muted); }
+      .boot-wait-mark { font-size: var(--step-2); color: var(--blush-deep); animation: boot-pulse 1.6s ease-in-out infinite; }
+      .boot-wait-label { font-size: var(--step-0); font-weight: var(--font-weight-regular); }
+      @keyframes boot-pulse { 0%, 100% { opacity: 0.45; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1); } }
+      @media (prefers-reduced-motion: reduce) { .boot-wait-mark { animation: none; opacity: 0.8; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot-wait" role="status" aria-busy="true" data-boot><span class="boot-wait-mark" aria-hidden="true">✦</span><span class="boot-wait-label">טוען…</span></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

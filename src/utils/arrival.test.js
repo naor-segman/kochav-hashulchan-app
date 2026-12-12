@@ -179,6 +179,25 @@ describe("search finds the person actually standing at the door", () => {
     expect(res[1].declined).toBe(true);
   });
 
+  // 192 DP-03: "מאיה" listed three families found "דרך מאיה" (אליה…, יוסי…)
+  // above the first guest actually called מאיה, because the sort was by row
+  // name alone.
+  it("own-name matches come before companion matches, and phone matches last", () => {
+    const res = searchGuests([
+      { id: "c1", name: "אליה אזולאי", count: 2, companions: ["מאיה כהן"] },
+      { id: "p1", name: "אבי", count: 1, phone: "050-1234567" },
+      { id: "n1", name: "מאיה אזולאי", count: 1 },
+      { id: "c2", name: "אליה מלכה",   count: 2, companions: ["מאיה לוי"] },
+      { id: "n2", name: "מאיה ביטון",  count: 1 },
+    ], "מאיה");
+    expect(res.map(r => r.guest.id)).toEqual(["n1", "n2", "c1", "c2"]);
+    const byPhone = searchGuests([
+      { id: "p1", name: "אבי", count: 1, phone: "050-1234567" },
+      { id: "n1", name: "דני 4567", count: 1 },
+    ], "4567");
+    expect(byPhone.map(r => r.guest.id)).toEqual(["n1", "p1"]);
+  });
+
   it("finding a declined guest cannot push the counter past its total", () => {
     const guests = [{ ...aunt, rsvp: "declined", arrivedSeats: [0, 1, 2, 3, 4] }];
     expect(arrivalTotals(guests, {})).toMatchObject({ arrivedSeats: 0, totalSeats: 0, pct: 0 });

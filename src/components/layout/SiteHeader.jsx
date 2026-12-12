@@ -226,6 +226,21 @@ export default function SiteHeader({ user = null, active = null }) {
         // data-site-menu-open: the cookie sheet steps aside while this is open —
         // it covered the menu's last items on a phone (review 5.10).
         <div className={styles.mobileMenu} data-site-menu-open="">
+          {/* The doors first (192 MP-06): כניסה was the last row, cut off on
+              an iPhone 13 (42 of 49px showing; 17px at 360x640), and
+              "הרשמה חינם" needed a scroll inside the menu — under six
+              services with their blurbs. A returning host opens the menu to
+              sign in; it is the first thing in it now. */}
+          <div className={styles.mobileAccount}>
+            {user ? (
+              <Link to="/app" className={styles.mobileMenuCta} onClick={closeMenu}>לאירועים שלי ←</Link>
+            ) : (
+              <>
+                <Link to="/login" className={styles.mobileLoginBtn} onClick={closeMenu}>כניסה</Link>
+                <Link to="/signup" className={styles.mobileMenuCta} onClick={closeMenu}>הרשמה חינם ←</Link>
+              </>
+            )}
+          </div>
           {/* The same line under each service as in the desktop menu (owner,
               12.10: "תוסיף את השורות גם בתפריט בטלפון"). */}
           <p className={styles.mobileGroup}>השירותים שלנו</p>
@@ -237,14 +252,6 @@ export default function SiteHeader({ user = null, active = null }) {
           ))}
           <Link to="/sample-invitation" className={styles.mobileLink} onClick={closeMenu}>הזמנה לדוגמה</Link>
           <Link to="/pricing" className={styles.mobileLink} onClick={closeMenu}>{PRICING_LABEL}</Link>
-          {user ? (
-            <Link to="/app" className={styles.mobileMenuCta} onClick={closeMenu}>לאירועים שלי ←</Link>
-          ) : (
-            <>
-              <Link to="/login" className={styles.mobileLink} onClick={closeMenu}>כניסה</Link>
-              <Link to="/signup" className={styles.mobileMenuCta} onClick={closeMenu}>הרשמה חינם ←</Link>
-            </>
-          )}
         </div>
       )}
     </header>

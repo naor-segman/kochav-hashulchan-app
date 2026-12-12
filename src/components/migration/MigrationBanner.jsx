@@ -87,7 +87,13 @@ export default function MigrationBanner({ migration }) {
     );
   }
 
-  // Default: idle prompt
+  // Default: idle prompt — and only with something to import (192 ACC-11).
+  // It read "נמצא 0 אירועים מקומיים — ניתן לייבא" after a signup carried
+  // the draft in and the upload had already sent it. useMigration now drops
+  // the offer once nothing is left (d3d46d7); the banner no longer trusts
+  // that alone to keep a zero off the screen.
+  if (!unsyncedCount) return null;
+
   const countLabel = unsyncedCount === 1
     ? "אירוע מקומי אחד"
     : `${unsyncedCount} אירועים מקומיים`;
