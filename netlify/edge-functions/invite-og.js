@@ -27,12 +27,33 @@ const COUPLE_TYPES = new Set(["חתונה", "אירוס", "חינה"]);
 export const ROUTES = [
   { re: /^\/invite\/([^/]+)/,             type: "invite", label: null },
   { re: /^\/rsvp\/([^/]+)/,               type: "rsvp",   label: "אישור הגעה",       desc: "לחצו כדי לאשר הגעה." },
-  { re: /^\/invitation\/([^/]+)/,         type: "invite", label: "הזמנה" },
-  { re: /^\/save-the-date\/([^/]+)/,      type: "invite", label: "שמרו את התאריך" },
+  { re: /^\/invitation\/([^/]+)/,         type: "invite", label: "הזמנה",          ann: "invitation" },
+  { re: /^\/save-the-date\/([^/]+)/,      type: "invite", label: "שמרו את התאריך", ann: "saveTheDate" },
   { re: /^\/card\/([^/]+)/,               type: "invite", label: "הזמנה" },
   { re: /^\/album\/([^/]+)\/?$/,          type: "album",  label: "אלבום התמונות",   desc: "העלו תמונות מהאירוע וראו מה צילמו כולם." },
   { re: /^\/gift\/([^/]+)\/?$/,           type: "gift",   label: "מתנה וברכה",      desc: "השאירו ברכה למארחים." },
 ];
+
+/* 151 — the host's own uploaded invitation, as the preview's picture.
+ *
+ * When the page IS an image the host made (Canva and the like), that image is
+ * the truest preview there is. Only an image: a PDF cannot be an og:image, so
+ * it keeps the site's own. Only from this project's event-site bucket: the
+ * address comes out of the host's payload, and a crawler should not be sent
+ * anywhere else on the host's say-so. Returns null for "keep the default".
+ * Inlined rules (an edge function cannot import from src/ — the client's are
+ * readyInvitation / normalizeReadyFile in src/data/announcementTemplates.js). */
+export function readyOgImage(ev, annKey, supaUrl) {
+  const a = annKey && ev?.announcements?.[annKey];
+  if (!a || a.mode !== "ready" || !a.ready || a.ready.kind !== "image") return null;
+  const src = typeof a.ready.src === "string" ? a.ready.src : "";
+  const base = String(supaUrl || "").replace(/\/+$/, "");
+  if (!base.startsWith("https://")) return null;
+  if (!src.startsWith(`${base}/storage/v1/object/public/event-site/`)) return null;
+  if (/[\s"'<>]/.test(src)) return null;
+  const dim = (v) => (Number.isInteger(v) && v > 0 && v < 100000 ? v : null);
+  return { src, width: dim(a.ready.width), height: dim(a.ready.height) };
+}
 
 // "2026-10-01" → "1.10.2026", from the string's own parts. `new Date()` on a
 // date-only string parses as UTC and lands on the previous day here.
@@ -143,9 +164,23 @@ export default async (request, context) => {
       .replace(/(<meta property="og:url" content=")[^"]*(")/i, (_m, a, b) => a + self + b)
       .replace(/(<link rel="canonical" href=")[^"]*(")/i, (_m, a, b) => a + self + b);
 
+    // 151: the host's own invitation image. The shell's size tags describe
+    // the 1200x630 product card, so they are replaced with this image's —
+    // or dropped when it has none, rather than left lying.
+    const img = readyOgImage(ev, route.ann, SUPA);
+    let final = out;
+    if (img) {
+      const i = esc(img.src);
+      final = final
+        .replace(/(<meta property="og:image" content=")[^"]*(")/i, (_m, a, b) => a + i + b)
+        .replace(/(<meta name="twitter:image" content=")[^"]*(")/i, (_m, a, b) => a + i + b)
+        .replace(/(<meta property="og:image:width" content=")[^"]*(")/i, (m, a, b) => (img.width ? a + img.width + b : ""))
+        .replace(/(<meta property="og:image:height" content=")[^"]*(")/i, (m, a, b) => (img.height ? a + img.height + b : ""));
+    }
+
     const headers = new Headers(res.headers);
     headers.delete("content-length");
-    return new Response(out, { status: res.status, headers });
+    return new Response(final, { status: res.status, headers });
   } catch {
     return res;
   }

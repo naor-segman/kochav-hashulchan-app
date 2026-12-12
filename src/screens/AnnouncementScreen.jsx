@@ -3,7 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { fetchEventByToken, UNREACHABLE_TEXT, INVALID_LINK_TEXT } from "../utils/publicTokens.js";
 import { isSupabaseConfigured } from "../lib/supabase.js";
 import { getSiteTheme, getSiteFont } from "../data/eventSiteTemplates.js";
-import { normalizeAnnouncement } from "../data/announcementTemplates.js";
+import { normalizeAnnouncement, readyInvitation } from "../data/announcementTemplates.js";
 import { buildEventIcs, icsFileName, downloadIcs, knownStartTime } from "../utils/calendarFile.js";
 import { fmtDate, daysUntilIsrael } from "../utils/dateFormat.js";
 import styles from "./AnnouncementScreen.module.css";
@@ -179,6 +179,15 @@ export default function AnnouncementScreen({ kind, localEvent }) {
     );
   }
 
+  /* 151 — the host uploaded a finished invitation (Canva and the like). The
+     guest sees ONLY it (owner 12.12: "לא מופיע כלום רק זה"): no names, date,
+     RSVP, calendar or footer under it. */
+  const ready = readyInvitation(ann);
+  if (ready) {
+    return <ReadyInvitation file={ready} vars={vars}
+      label={`${kind === "saveTheDate" ? "שמרו את התאריך" : "ההזמנה"} — ${guestHosts(event) || event.name || ""}`} />;
+  }
+
   const names = [event.brideName, event.groomName].filter(Boolean).join(" ♥ ")
              || event.celebrantName || event.organizationName
              // ברית, בריתה, יום הולדת, אירוע משפחתי and אחר keep their one
@@ -281,5 +290,44 @@ export default function AnnouncementScreen({ kind, localEvent }) {
         </Link>
       </footer>
     </div>
+  );
+}
+
+/* Can this browser show a PDF inside the page?
+ *
+ * `navigator.pdfViewerEnabled` is the standard answer, but it is not enough
+ * on a phone: Chrome on Android reports false and downloads instead; iPhone
+ * Safari reports true yet paints only the first page into a frame that does
+ * not scroll; WhatsApp's in-app browser follows its platform's webview. So the
+ * PDF is drawn inline only where the pointer is a mouse — a desktop — and
+ * EVERY browser gets the "פתחו את ההזמנה" button, which opens the file in the
+ * phone's own viewer (full screen on iPhone, the PDF app on Android). */
+function canEmbedPdf() {
+  if (typeof navigator === "undefined" || navigator.pdfViewerEnabled !== true) return false;
+  try { return window.matchMedia("(pointer: fine)").matches; } catch { return false; }
+}
+
+/** The host's own invitation, and nothing else (151). */
+function ReadyInvitation({ file, label, vars }) {
+  const [embed] = useState(canEmbedPdf);
+  if (file.kind === "image") {
+    return (
+      <main className={styles.readyRoot} style={vars} data-ready-kind="image">
+        <h1 className={styles.srOnly}>{label}</h1>
+        <img className={styles.readyImg} src={file.src} alt={label}
+          width={file.width || undefined} height={file.height || undefined} />
+      </main>
+    );
+  }
+  return (
+    <main className={[styles.readyRoot, styles.readyPdfRoot].join(" ")} style={vars} data-ready-kind="pdf" data-pdf-inline={embed ? "yes" : "no"}>
+      <h1 className={styles.srOnly}>{label}</h1>
+      <a className={styles.readyOpen} href={file.src} target="_blank" rel="noopener noreferrer">
+        <Icon name="mail" /> פתחו את ההזמנה
+      </a>
+      {embed && (
+        <iframe className={styles.readyFrame} src={file.src} title={label} />
+      )}
+    </main>
   );
 }
