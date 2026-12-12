@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import { supabase } from "../lib/supabase.js";
@@ -21,7 +21,7 @@ import {
 } from "../utils/storage.js";
 import { supportMailto } from "../data/company.js";
 import { fmtShortDate } from "../utils/dateFormat.js";
-import { authErrorMessage } from "../utils/authErrors.js";
+import { authErrorMessage, isAuthInputError } from "../utils/authErrors.js";
 import { openConsentSettings } from "../utils/consent.js";
 import { analyticsConfigured } from "../lib/analytics.js";
 
@@ -110,11 +110,19 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
   const [pwForm,          setPwForm]          = useState({ current: "", next: "", confirm: "" });
   const [pwSaving,        setPwSaving]        = useState(false);
   const [pwError,         setPwError]         = useState("");
+  // Which field the error is about: "current" | "next" | "confirm" | "" (ACC-09).
+  const [pwInvalid,       setPwInvalid]       = useState("");
   const [pwDone,          setPwDone]          = useState(false);
   const [showPw,          setShowPw]          = useState(false);
 
+  // Set while the host signs out ON PURPOSE (192 ACC-07). The session ends
+  // before signOut() returns, so this guard — written for someone who reached
+  // /account signed out — fired first and sent them to the sign-in page
+  // reading "כדי להמשיך לשם צריך להיכנס", as if they had been stopped; and
+  // signing back in returned them here rather than to their events.
+  const leavingRef = useRef(false);
   useEffect(() => {
-    if (!loading && !user) {
+    if (!loading && !user && !leavingRef.current) {
       navigate("/login", { replace: true, state: { from: "/account" } });
     }
   }, [loading, user, navigate]);
@@ -173,9 +181,11 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
     }
     setSigningOut(true);
     setSignOutError("");
+    leavingRef.current = true;
     try {
       await signOut();
     } catch {
+      leavingRef.current = false;
       setSigningOut(false);
       setSignOutError("ההתנתקות לא הושלמה ואתם עדיין מחוברים. בדקו את החיבור לאינטרנט ונסו שוב.");
       return;
@@ -252,24 +262,36 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
 
   const handlePasswordChange = async (e) => {
     e.preventDefault();
+    if (pwSaving) return;
     setPwError("");
-    if (!pwForm.current) { setPwError("יש להזין את הסיסמה הנוכחית."); return; }
-    if (pwForm.next.length < 6) { setPwError("הסיסמה החדשה חייבת להכיל לפחות 6 תווים."); return; }
-    if (pwForm.next !== pwForm.confirm) { setPwError("הסיסמאות אינן תואמות."); return; }
+    setPwInvalid("");
+    const fail = (msg, field = "") => { setPwError(msg); setPwInvalid(field); };
+    if (!pwForm.current) return fail("יש להזין את הסיסמה הנוכחית.", "current");
+    if (pwForm.next.length < 6) return fail("הסיסמה החדשה חייבת להכיל לפחות 6 תווים.", "next");
+    if (pwForm.next !== pwForm.confirm) return fail("הסיסמאות אינן תואמות.", "confirm");
     setPwSaving(true);
     // Re-authenticate to verify current password before allowing the change.
-    const { error: authErr } = await supabase.auth.signInWithPassword({
-      email: user.email, password: pwForm.current,
-    });
+    // Only a refusal of what was TYPED is "wrong password" (192 ACC-08): offline
+    // and rate-limited said the same, so a host with the right password was
+    // told it was wrong — and went on to reset it.
+    let authErr, error;
+    try {
+      ({ error: authErr } = await supabase.auth.signInWithPassword({
+        email: user.email, password: pwForm.current,
+      }));
+    } catch (err) { authErr = err; }
     if (authErr) {
       setPwSaving(false);
-      setPwError("הסיסמה הנוכחית שגויה.");
+      if (isAuthInputError(authErr)) fail("הסיסמה הנוכחית שגויה.", "current");
+      else fail(authErrorMessage(authErr, "changePassword"));
       return;
     }
-    const { error } = await supabase.auth.updateUser({ password: pwForm.next });
+    try {
+      ({ error } = await supabase.auth.updateUser({ password: pwForm.next }));
+    } catch (err) { error = err; }
     setPwSaving(false);
     if (error) {
-      setPwError(authErrorMessage(error, "changePassword"));
+      fail(authErrorMessage(error, "changePassword"), isAuthInputError(error) ? "next" : "");
     } else {
       setPwDone(true);
       setPwForm({ current: "", next: "", confirm: "" });
@@ -317,45 +339,69 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
               <p className={styles.successMsg}><Icon name="check" size={14} /> הסיסמה שונתה בהצלחה.</p>
             ) : (
               <form onSubmit={handlePasswordChange} className={styles.pwForm} noValidate>
-                <div className={styles.pwFieldWrap}>
+                {/* Labelled fields (192 ACC-09): the placeholders were their only
+                    names, gone the moment typing starts, and nothing announced
+                    an error. Each field now has a label, the error is an alert
+                    tied to the field it is about, and the eye is reachable by
+                    keyboard. */}
+                <div className={styles.pwField}>
+                  <label className={styles.fieldLabel} htmlFor="acc-pw-current">סיסמה נוכחית</label>
+                  <div className={styles.pwFieldWrap}>
+                    <input
+                      id="acc-pw-current"
+                      className={styles.input}
+                      type={showPw ? "text" : "password"}
+                      value={pwForm.current}
+                      onChange={e => setPwForm(p => ({ ...p, current: e.target.value }))}
+                      dir="ltr"
+                      autoComplete="current-password"
+                      readOnly={pwSaving}
+                      aria-invalid={pwInvalid === "current" || undefined}
+                      aria-describedby={pwError && pwInvalid === "current" ? "acc-pw-error" : undefined}
+                      required
+                    />
+                    <button type="button" className={styles.pwEyeBtn}
+                      onClick={() => setShowPw(v => !v)}
+                      aria-label={showPw ? "הסתירו סיסמה" : "הציגו סיסמה"}>
+                      <Icon name={showPw ? "eyeOff" : "eye"} size={18} />
+                    </button>
+                  </div>
+                </div>
+                <div className={styles.pwField}>
+                  <label className={styles.fieldLabel} htmlFor="acc-pw-next">סיסמה חדשה</label>
                   <input
+                    id="acc-pw-next"
                     className={styles.input}
                     type={showPw ? "text" : "password"}
-                    placeholder="סיסמה נוכחית"
-                    value={pwForm.current}
-                    onChange={e => setPwForm(p => ({ ...p, current: e.target.value }))}
+                    placeholder="לפחות 6 תווים"
+                    value={pwForm.next}
+                    onChange={e => setPwForm(p => ({ ...p, next: e.target.value }))}
                     dir="ltr"
-                    autoComplete="current-password"
+                    autoComplete="new-password"
+                    readOnly={pwSaving}
+                    aria-invalid={pwInvalid === "next" || undefined}
+                    aria-describedby={pwError && pwInvalid === "next" ? "acc-pw-error" : undefined}
                     required
                   />
-                  <button type="button" className={styles.pwEyeBtn}
-                    onClick={() => setShowPw(v => !v)} tabIndex={-1}
-                    aria-label={showPw ? "הסתירו סיסמה" : "הציגו סיסמה"}>
-                    <Icon name={showPw ? "eyeOff" : "eye"} size={18} />
-                  </button>
                 </div>
-                <input
-                  className={styles.input}
-                  type={showPw ? "text" : "password"}
-                  placeholder="סיסמה חדשה (לפחות 6 תווים)"
-                  value={pwForm.next}
-                  onChange={e => setPwForm(p => ({ ...p, next: e.target.value }))}
-                  dir="ltr"
-                  autoComplete="new-password"
-                  required
-                />
-                <input
-                  className={styles.input}
-                  type={showPw ? "text" : "password"}
-                  placeholder="אימות סיסמה חדשה"
-                  value={pwForm.confirm}
-                  onChange={e => setPwForm(p => ({ ...p, confirm: e.target.value }))}
-                  dir="ltr"
-                  autoComplete="new-password"
-                  required
-                />
-                {pwError && <p className={styles.errorMsg}>{pwError}</p>}
-                <button type="submit" className={styles.pwBtn} disabled={pwSaving || !pwForm.current || !pwForm.next || !pwForm.confirm}>
+                <div className={styles.pwField}>
+                  <label className={styles.fieldLabel} htmlFor="acc-pw-confirm">אימות סיסמה חדשה</label>
+                  <input
+                    id="acc-pw-confirm"
+                    className={styles.input}
+                    type={showPw ? "text" : "password"}
+                    value={pwForm.confirm}
+                    onChange={e => setPwForm(p => ({ ...p, confirm: e.target.value }))}
+                    dir="ltr"
+                    autoComplete="new-password"
+                    readOnly={pwSaving}
+                    aria-invalid={pwInvalid === "confirm" || undefined}
+                    aria-describedby={pwError && pwInvalid === "confirm" ? "acc-pw-error" : undefined}
+                    required
+                  />
+                </div>
+                {pwError && <p id="acc-pw-error" role="alert" className={styles.errorMsg}>{pwError}</p>}
+                <button type="submit" className={styles.pwBtn} disabled={!pwForm.current || !pwForm.next || !pwForm.confirm} aria-disabled={pwSaving || undefined}>
                   {pwSaving ? "מאמת ושומר…" : "שנו סיסמה"}
                 </button>
               </form>
@@ -433,21 +479,18 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
 
               {/* Current usage */}
               {(() => {
-                const { maxEvents, maxGuests } = getPlanLimits(planKey);
+                const { maxGuests } = getPlanLimits(planKey);
                 return (
                   <div className={styles.usageSection}>
+                    {/* "אירועים בשימוש 2 / 1" stood here (192 ACC-14): the free
+                        plan's account-wide maxEvents, under rows that each say
+                        "חינם" and above cards that say "תשלום אחד — לאירוע
+                        אחד". It read as "over your limit" in a model where a
+                        package is per event and an account holds any number.
+                        The count alone is what is true. */}
                     <div className={styles.usageRow}>
-                      <span className={styles.usageLabel}>אירועים בשימוש</span>
-                      {/* dir="ltr": the glyphs came out "10 / 3" for 3 of 10, and a
-                          slash between two numbers is read as a fraction, left to
-                          right. (The token reading order was never wrong — measured.
-                          It is the fraction reading that breaks.) Same fix as the
-                          admin chip; the ∞ makes unspacing read worse here. */}
-                      <span className={styles.usageVal} dir="ltr">
-                        {eventCount}
-                        {" / "}
-                        {maxEvents === Infinity ? "∞" : maxEvents}
-                      </span>
+                      <span className={styles.usageLabel}>אירועים בחשבון</span>
+                      <span className={styles.usageVal}>{eventCount}</span>
                     </div>
                     <div className={styles.usageRow}>
                       <span className={styles.usageLabel}>מגבלת אורחים לאירוע</span>
