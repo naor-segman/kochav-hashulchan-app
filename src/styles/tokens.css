@@ -57,6 +57,7 @@
      bars are (audit 192 AV-06). */
   --shell-topbar-h:       62px;
   --shell-topbar-h-phone: 52px;
+  --shell-topbar-h-land:  48px;   /* a phone on its side: 44px controls + 2px each way */
   --shell-areabar-h:      46px;
   --shell-scroll-gap:     8px;
   /* Room kept clear above a sticky save bar at the foot of a phone form: the

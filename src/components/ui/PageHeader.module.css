@@ -87,8 +87,20 @@
   }
 }
 
-/* On its side a phone has 342px: one line of explanation (audit 192 M-20). */
+/* On its side a phone has 342px of height and 750px of width: the
+   explanation sits beside the title on its one line instead of under it, so
+   a form's first field is on the first screen (audit 192 M-20 — it started at
+   339 of 342). */
 @media (max-height: 500px) and (pointer: coarse) {
-  .pageSub { -webkit-line-clamp: 1; line-clamp: 1; }
-  .pageTitle { margin-bottom: 2px; }
+  .pageHead { margin-bottom: 8px; }
+  .titleWrap { display: flex; align-items: baseline; gap: 12px; }
+  .pageTitle { margin-bottom: 0; white-space: nowrap; }
+  .pageSub {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }

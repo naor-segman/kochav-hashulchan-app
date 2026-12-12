@@ -16,3 +16,8 @@
   align-items: center;
   gap: 6px;
 }
+
+/* A phone on its side (audit 192 M-20): 342px tall. */
+@media (max-height: 500px) and (pointer: coarse) {
+  .sectionLabel { margin-bottom: 8px; }
+}

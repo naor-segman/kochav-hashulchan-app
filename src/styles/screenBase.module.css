@@ -27,7 +27,7 @@
 @media (max-height: 500px) and (pointer: coarse) {
   .page,
   .pageWide {
-    padding-block-start: 12px;
+    padding-block-start: 8px;
   }
 }
 
@@ -66,6 +66,14 @@
   .card {
     padding: 18px 16px;
     border-radius: 0;
+    margin-bottom: 14px;
+  }
+}
+/* A phone on its side: 342px tall, so the card's air is the phone's, not the
+   desktop's (audit 192 M-20). */
+@media (max-height: 500px) and (pointer: coarse) {
+  .card {
+    padding: 14px 20px;
     margin-bottom: 14px;
   }
 }

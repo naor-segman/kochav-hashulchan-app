@@ -285,6 +285,16 @@ try {
     ok(land.bar <= 52, 'landscape: the top bar is the phone one', `${land.bar}px`);
     ok(land.barTopAfterScroll < 0, 'landscape: it scrolls away with the page', `top ${land.barTopAfterScroll} after 200px`);
     ok(land.main <= 150, 'landscape: the page starts under 150px of chrome', `main at ${land.main} of 342 (was 233 / 154)`);
+    // The form's first field whole on the first screen, and a finger on it
+    // lands on it (M-20: it started at 339 of 342).
+    const first = await landsOn(l, 'main input:not([type="hidden"])');
+    const lvh = await vh(l);
+    ok(first.found && first.bottom <= lvh && first.mine, 'landscape: the first field is whole on the first screen', `${first.top}–${first.bottom} of ${lvh}`);
+    const sub = await l.evaluate(() => {
+      const t = document.querySelector('main h1').getBoundingClientRect(), s = document.querySelector('main h1 + p')?.getBoundingClientRect();
+      return s ? { same: Math.abs(s.top - t.top) < t.height, w: Math.round(s.width) } : null;
+    });
+    ok(!!sub && sub.same && sub.w > 100, 'landscape: the explanation shares the title\'s line', JSON.stringify(sub));
     await l.context().close();
     // Desktop is left as it was.
     const d = await page('desk');

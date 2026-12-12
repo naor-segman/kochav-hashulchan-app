@@ -822,7 +822,7 @@
    all. On a short touch screen: the phone's mark, a 52px bar that scrolls
    away with the page, and the area tabs not sticky either. */
 @media (max-height: 500px) and (pointer: coarse) {
-  .topbar { position: static; height: var(--shell-topbar-h-phone); }
+  .topbar { position: static; height: var(--shell-topbar-h-land); }
   .areaBar { position: static; }
   .logoArt { display: none; }
   .logoMarkArt { display: block; }
