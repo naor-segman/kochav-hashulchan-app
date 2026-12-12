@@ -21,7 +21,11 @@ export function useAdminLogout() {
     // `supabase` is null when the environment has no cloud configured. The
     // navigate still runs, so the operator is not stranded on a panel screen
     // they can no longer authenticate against.
-    if (supabase) await supabase.auth.signOut();
+    // This device only (owner, 12.12): the default "global" scope revoked
+    // every device's session — the phone and the computer signed in as the
+    // same account were thrown out too. The customer app has done the same
+    // since the 11.12 sync fix.
+    if (supabase) await supabase.auth.signOut({ scope: "local" });
     navigate("/admin/login", { replace: true });
   }, [navigate]);
 }
