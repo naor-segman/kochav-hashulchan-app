@@ -202,9 +202,11 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   const nAssigned      = ev.guests.filter(g => ev.seating[g.id]).length;
   // A shortage the waiting list keeps saying while it lasts (192 SEAT-06) —
   // the run's toast was gone in six seconds.
+  // The same chairs the run's toast counts (chairGap), so the two agree.
   const shortfall      = useMemo(() => waitingShortfall({
     waiting: unassigned, allGuests: ev.guests, tables: ev.tables, seating: ev.seating,
-  }), [unassigned, ev.guests, ev.tables, ev.seating]);
+    lockedTables: ev.lockedTables || [], reserveTables: ev.tables.filter(isReserve).map(t => t.id),
+  }), [unassigned, ev.guests, ev.tables, ev.seating, ev.lockedTables]);
   // Displayed counters are active-only on BOTH sides, so a declined-but-seated
   // guest can't inflate the numerator into "6/5" records or "19/17" seats.
   const {
@@ -420,7 +422,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
             const waiting = activeGuests.filter(g => !withReserve[g.id]);
             showToast(`${seated}. ${still === 1 ? "אחת עדיין ממתינה" : `${still} עדיין ממתינות`} — ` + waitingReason({
               waiting, allGuests: ev.guests, tables: ev.tables, seating: withReserve,
-              lockedTables: ev.lockedTables || [], constraints: ev.constraints }), "warn");
+              lockedTables: ev.lockedTables || [], reserveTables: reserveIds, constraints: ev.constraints }), "warn");
           } else {
             showToast(`${seated} ✓`);
           }

@@ -51,27 +51,46 @@ export function autoRunMessage({ active, allGuests, tables, seating, lockedTable
 }
 
 /**
+ * The chair arithmetic both the run's message and the waiting list's standing
+ * line read, so the two can never name different numbers for one state (192
+ * SEAT-06 follow-up: the toast said "חסרים עוד 45 מקומות" while the card under
+ * it said "חסרים 35" — the card counted the reserve table's ten chairs as
+ * free, the toast did not). "Open" is what a run fills: not locked, not
+ * reserve. A declined guest still listed at a table holds no chair — the same
+ * rule as the table cards and computeViolations.
+ */
+export function chairGap({ waiting, allGuests, tables, seating, lockedTables = [], reserveTables = [] }) {
+  const byId = new Map(allGuests.map(g => [g.id, g]));
+  const used = new Map();
+  for (const [gid, tid] of Object.entries(seating)) {
+    const g = byId.get(gid);
+    if (g && g.rsvp !== "declined") used.set(tid, (used.get(tid) || 0) + size(g));
+  }
+  const locked = new Set(lockedTables);
+  const spare = new Set(reserveTables.filter(id => !locked.has(id)));
+  const freeAt = (t) => Math.max(0, (Number(t.capacity) || 0) - (used.get(t.id) || 0));
+  const regular = tables.filter(t => !spare.has(t.id));
+  const open = regular.filter(t => !locked.has(t.id));
+  return {
+    open, spare,
+    openFree:   open.reduce((n, t) => n + freeAt(t), 0),
+    lockedFree: regular.filter(t => locked.has(t.id)).reduce((n, t) => n + freeAt(t), 0),
+    spareFree:  tables.filter(t => spare.has(t.id)).reduce((n, t) => n + freeAt(t), 0),
+    need:       waiting.reduce((n, g) => n + size(g), 0),
+    maxOpenCap: open.reduce((m, t) => Math.max(m, Number(t.capacity) || 0), 0),
+    maxCap:     tables.reduce((m, t) => Math.max(m, Number(t.capacity) || 0), 0),
+  };
+}
+
+/**
  * Why `waiting` (rows with no table) cannot be seated, and the fix — the
  * second half of autoRunMessage, also used after the reserve question and the
  * assistant's "seat the rest" (192 SEAT-06), which used to report only what
  * they DID seat, with a ✓, while people were still standing.
  */
 export function waitingReason({ waiting, allGuests, tables, seating, lockedTables = [], reserveTables = [], constraints = [] }) {
-  const byId = new Map(allGuests.map(g => [g.id, g]));
-  const used = new Map();
-  for (const [gid, tid] of Object.entries(seating)) {
-    const g = byId.get(gid);
-    if (g) used.set(tid, (used.get(tid) || 0) + size(g));
-  }
-  const locked = new Set(lockedTables);
-  const spare = new Set(reserveTables.filter(id => !locked.has(id)));
-  tables = tables.filter(t => !spare.has(t.id));
-  const open = tables.filter(t => !locked.has(t.id));
-  const freeAt = (t) => Math.max(0, (Number(t.capacity) || 0) - (used.get(t.id) || 0));
-  const openFree = open.reduce((n, t) => n + freeAt(t), 0);
-  const lockedFree = tables.filter(t => locked.has(t.id)).reduce((n, t) => n + freeAt(t), 0);
-  const waitingSeats = waiting.reduce((n, g) => n + size(g), 0);
-  const maxCap = open.reduce((m, t) => Math.max(m, Number(t.capacity) || 0), 0);
+  const { open, spare, openFree, lockedFree, need: waitingSeats, maxOpenCap: maxCap } =
+    chairGap({ waiting, allGuests, tables, seating, lockedTables, reserveTables });
 
   let why;
   if (!open.length && spare.size) {
@@ -105,29 +124,28 @@ export function waitingReason({ waiting, allGuests, tables, seating, lockedTable
 
 /**
  * A shortage the waiting list should keep saying while it lasts (192 SEAT-06):
- * the run's toast explained it and was gone in six seconds. Only the reasons
- * that hold whatever the host does on this screen — fewer chairs in the whole
- * hall than people waiting, or a row bigger than every table — so it is never
- * wrong before a run or after a manual edit. Every chair counts as free here,
- * reserve and locked ones included: if even those are not enough, seats are
- * missing. null when there is no such shortage.
+ * the run's toast explained it and was gone in six seconds. The number is the
+ * run's own — seats missing at the tables a run fills (chairGap) — so the line
+ * and the toast agree. Chairs the run leaves alone (reserve, locked) are named
+ * beside it: the host can still seat people there by hand, and when they are
+ * not enough either, that is said too. null when there is no such shortage.
  */
-export function waitingShortfall({ waiting, allGuests, tables, seating }) {
+export function waitingShortfall({ waiting, allGuests, tables, seating, lockedTables = [], reserveTables = [] }) {
   if (!waiting.length || !tables.length) return null;
-  const byId = new Map(allGuests.map(g => [g.id, g]));
-  const used = new Map();
-  for (const [gid, tid] of Object.entries(seating)) {
-    const g = byId.get(gid);
-    if (g && g.rsvp !== "declined") used.set(tid, (used.get(tid) || 0) + size(g));
+  const gap = chairGap({ waiting, allGuests, tables, seating, lockedTables, reserveTables });
+  const short = gap.need - gap.openFree;
+  if (short > 0) {
+    const n = short === 1 ? "חסר מקום אחד" : `חסרים ${short} מקומות`;
+    const extra = gap.spareFree + gap.lockedFree;
+    if (!extra) return `${n} בשולחנות לכל הממתינים — הוסיפו שולחן, או הגדילו את מספר המקומות בשולחנות.`;
+    const where = gap.spareFree && gap.lockedFree ? "בשולחנות הרזרבה ובשולחנות הנעולים"
+      : gap.spareFree ? "בשולחנות הרזרבה" : "בשולחנות הנעולים";
+    const them = extra === 1 ? "מקום פנוי אחד" : `${extra} מקומות פנויים`;
+    return extra >= short
+      ? `${n} בשולחנות הפתוחים. יש עוד ${them} ${where} — שבצו בהם ידנית, או הוסיפו שולחן.`
+      : `${n} בשולחנות הפתוחים, ועוד ${them} ${where} לא יספיקו — הוסיפו שולחן, או הגדילו את מספר המקומות בשולחנות.`;
   }
-  const free = tables.reduce((n, t) => n + Math.max(0, (Number(t.capacity) || 0) - (used.get(t.id) || 0)), 0);
-  const need = waiting.reduce((n, g) => n + size(g), 0);
-  if (need > free) {
-    const short = need - free;
-    return (short === 1 ? "חסר מקום אחד" : `חסרים ${short} מקומות`) + " בשולחנות לכל הממתינים — הוסיפו שולחן, או הגדילו את מספר המקומות בשולחנות.";
-  }
-  const maxCap = tables.reduce((m, t) => Math.max(m, Number(t.capacity) || 0), 0);
-  const big = waiting.filter(g => size(g) > maxCap);
+  const big = waiting.filter(g => size(g) > gap.maxCap);
   if (big.length === 1) return `"${big[0].name}" (${size(big[0])} מקומות) גדולים מכל שולחן — הגדילו שולחן, או פצלו את השורה.`;
   if (big.length > 1) return `${big.length} רשומות גדולות מכל שולחן — הגדילו שולחנות, או פצלו אותן.`;
   return null;

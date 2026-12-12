@@ -71,7 +71,20 @@ describe("the reserve question says how many it can take (SEAT-06)", () => {
     ev.seating = { g0: "t0", g1: "t1" };
     mount(ev);
     const card = document.querySelector('[data-tour="seating.waiting"]');
-    expect(card.textContent).toMatch(/חסרים 20 מקומות בשולחנות לכל הממתינים/);
+    // 30 waiting, the two open tables full: 30 missing where a run seats,
+    // and the reserve's 10 named beside it — not "20" (verifier, 192).
+    expect(card.textContent).toMatch(/חסרים 30 מקומות בשולחנות הפתוחים, ועוד 10 מקומות פנויים בשולחנות הרזרבה לא יספיקו/);
+  });
+
+  it("after 'לחכות' the card names the run toast's number, not another one", async () => {
+    const { said } = mount(base());
+    await act(async () => { button(/הושבה אוטומטית/).click(); });
+    await tick();
+    await act(async () => { button(/^לחכות/).click(); });
+    await tick();
+    const toastN = said().match(/חסרים עוד (\d+) מקומות/)[1];
+    const cardN = document.querySelector('[data-tour="seating.waiting"]').textContent.match(/חסרים (\d+) מקומות/)[1];
+    expect(cardN).toBe(toastN);
   });
 });
 
