@@ -53,6 +53,17 @@ function subnavName(n, { done, count, viol }) {
 const SAVE_ICON = { synced: "cloudCheck", saving: "refresh", pending: "cloud", device: "cloudOff", error: "alert" };
 const SAVE_LOOK = { saving: "autoSaving", pending: "autoSaving", device: "autoSaveDevice", error: "autoSaveErr" };
 
+/** An email for a narrow label: the domain whole, the name before it shortened. */
+function accountName(email, max = 28) {
+  const e = String(email || "");
+  if (e.length <= max) return e;
+  const at = e.lastIndexOf("@");
+  if (at < 1) return e.slice(0, max - 1) + "…";
+  const domain = e.slice(at);
+  const keep = Math.max(3, max - domain.length - 1);
+  return e.slice(0, keep) + "…" + domain;
+}
+
 export default function Shell({ screen, tourKey = screen, activeEvent, go, children, syncStatus, showToast }) {
   const { user, loading: authLoading, sessionLost, dismissSessionLost, cloudPaused } = useAuth();
   const { pathname } = useLocation();
@@ -286,9 +297,14 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
           {!authLoading && (
             user
               ? (
-                <Link to="/account" className={styles.accountBtn} title={user.email}>
+                /* Which account this is (192 ACC-04): the label was the part
+                   before the @, so dana@gmail.com and dana@walla.co.il read
+                   the same, and on a phone it was an icon whose email lived
+                   only in a `title` no touch screen shows. The address now,
+                   its domain kept whole; the link's name carries all of it. */
+                <Link to="/account" className={styles.accountBtn} title={user.email} aria-label={`החשבון שלי — ${user.email}`}>
                   <span className={styles.accountIcon}><Icon name="users" size={15} /></span>
-                  <span className={styles.accountLabel}>{user.email.split("@")[0]}</span>
+                  <span className={styles.accountLabel} dir="ltr">{accountName(user.email)}</span>
                 </Link>
               ) : (<>
                 {/* A way IN, not only a way to join (audit 192 SY-08): someone
@@ -399,6 +415,11 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
 
       <main id="main" tabIndex={-1} ref={mainRef} className={styles.main}>
         {sessionLost && <SessionLostBanner onDismiss={dismissSessionLost} />}
+        {/* On a phone the header has room for the icon only — the event list
+            says whose it is (192 ACC-04). */}
+        {user && screen === "dashboard" && (
+          <p className={styles.accountCaption}>מחוברים כ־<bdi dir="ltr">{user.email}</bdi></p>
+        )}
         <StorageFailBanner signedIn={!!user} />
         {children}
       </main>

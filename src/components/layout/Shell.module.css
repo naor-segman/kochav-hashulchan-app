@@ -484,9 +484,20 @@
   white-space: nowrap;
 }
 
+/* The phone's line under the bar on the event list (192 ACC-04). */
+.accountCaption { display: none; }
+
 @media (max-width: 480px) {
   .accountLabel { display: none; }
   .accountBtn { padding: 4px 8px; }
+  .accountCaption {
+    display: block;
+    margin: 0;
+    padding: 8px 16px 0;
+    font-size: var(--step--1);
+    color: var(--text2);
+    overflow-wrap: anywhere;
+  }
 }
 
 /* ── Subnav ── */
