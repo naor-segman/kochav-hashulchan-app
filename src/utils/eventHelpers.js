@@ -5,6 +5,7 @@ import { normalizeAnnouncements } from "../data/announcementTemplates.js";
 // one-line rule is exactly the drift this codebase has already paid for.
 import { isStoredPhoto } from "./sitePhotos.js";
 import { normalizeCardDesign } from "../data/cardDesign.js";
+import { vendorFileRefs } from "./vendorFileRefs.js";
 
 // ── Event schema helpers ──────────────────────────────────────────────────────
 //
@@ -94,6 +95,14 @@ const intIn = (v, lo, hi, dflt) => {
   const n = Math.floor(Number(v));
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
 };
+/* A vendor's attached files (169) are references only — path, name, size,
+   type, addedAt. A malformed entry is dropped; a row with nothing to drop is
+   returned AS IS, so the fingerprint the merge took of it still matches. */
+function normVendor(v) {
+  if (!("files" in v)) return v;
+  const files = vendorFileRefs(v.files);
+  return Array.isArray(v.files) && files.length === v.files.length ? v : { ...v, files };
+}
 const TEXT_GUEST_FIELDS = ["name", "phone", "group", "notes", "side"];
 function normGuest(g) {
   const out = { ...g };
@@ -263,7 +272,7 @@ export function normalizeEvent(ev) {
     tasks:        rows(ev.tasks),
     // Vendor tracking sits beside the budget, not inside it: the budget says
     // how much, this says who and whether they are actually booked.
-    vendors:      rows(ev.vendors),
+    vendors:      rows(ev.vendors).map(normVendor),
     // Per-stage record of who was already messaged, and any template the
     // host edited. Both survive an automated-sending switch untouched.
     messagesSent:     (ev.messagesSent && typeof ev.messagesSent === "object") ? ev.messagesSent : {},
@@ -577,6 +586,10 @@ export function duplicateEvent(ev) {
       status:  "lead",     // VENDOR_STATUSES[0] — "בבירור"
       paid:    "",
       payment: "none",     // PAYMENT_STATUSES[0] — "לא שולם"
+      // The files are the ORIGINAL event's, in its own folder (169): a copy
+      // that pointed at them would lose them when that event is deleted, and
+      // deleting one "in the copy" would delete it from the original.
+      files:   [],
     })),
     // Deep-copy the remaining nested collections so editing the duplicate never
     // mutates the original (Object.assign only shallow-copies these).
