@@ -338,4 +338,16 @@ describe("a hall with its places and no photo on this device (192 T-06)", () => 
     expect(screen.queryByRole("button", { name: /^המקום של/ })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" }));
   });
+  // 192 r3: the hint's "ביטול" — Shift+Tab from the marker, then Enter — left
+  // focus on <body>; only Escape handed it back.
+  it("'ביטול' in the hint places nothing and gives focus back to its מקמו", () => {
+    const state = mount(mapped());
+    fireEvent.click(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" }));
+    const cancel = screen.getByRole("button", { name: "ביטול" });
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(state().floorPlan.tablePositions.t3).toBeUndefined();
+    expect(screen.queryByRole("button", { name: /^המקום של/ })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" }));
+  });
 });

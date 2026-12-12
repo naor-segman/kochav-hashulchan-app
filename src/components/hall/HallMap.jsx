@@ -159,7 +159,8 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
       {placingTable && (
         <p className={styles.placeHint} role="status" ref={hintRef}>
           <span>{`לחצו במפה איפה לשים את "${placingTable.name}"`}<span className={styles.keysHint}> — או הזיזו את הסימן בחצים ולחצו Enter</span></span>
-          <button type="button" className={styles.placeCancel} onClick={() => setPlacing(null)}>ביטול</button>
+          {/* Focus back to the table's "מקמו", as Escape does — it fell to <body>. */}
+          <button type="button" className={styles.placeCancel} onClick={() => { placedFocus.current = "back:" + placingTable.id; setPlacing(null); }}>ביטול</button>
         </p>
       )}
       <div className={styles.frame} ref={frameRef}>

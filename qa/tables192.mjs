@@ -232,7 +232,8 @@ try {
     const hb = await hitBox(placeBtn);
     check(`[${view}] place: 'מקמו' is a ≥44 target`, hb.h >= 44 && hb.w >= 44, hb);
     // 192 r3: the marker took focus under the iPhone's sticky top bar (its
-    // centre was the breadcrumb) and the hint was off the screen.
+    // centre was the breadcrumb) and the hint was off the screen; "ביטול"
+    // dropped focus to <body>.
     const pb = await placeBtn.boundingBox();
     if (view === "desk") await p.mouse.click(pb.x + pb.width / 2, pb.y + pb.height / 2); else await p.touchscreen.tap(pb.x + pb.width / 2, pb.y + pb.height / 2);
     await p.waitForTimeout(900);
@@ -245,8 +246,11 @@ try {
         cursor: Math.round(r.top), hint: Math.round(hr.top), onScreen: r.bottom <= innerHeight && hr.top >= 0 };
     });
     check(`[${view}] place: the focused marker and the hint are on screen, each its own (not under the top bar)`, seen.focused && seen.cursorOwn && seen.hintOwn && seen.onScreen, seen);
-    await p.getByRole("button", { name: "ביטול", exact: true }).click();
+    await p.getByRole("button", { name: "ביטול", exact: true }).focus();
+    await p.keyboard.press("Enter");
     await p.waitForTimeout(300);
+    const back = await p.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.tagName);
+    check(`[${view}] place: 'ביטול' hands focus back to 'מקמו'`, back === "מקמו את שולחן 31 במפה", { focus: back });
     await placeBtn.click();
     const room = p.getByRole("group", { name: "מפת האולם" }).first();
     await room.scrollIntoViewIfNeeded();
