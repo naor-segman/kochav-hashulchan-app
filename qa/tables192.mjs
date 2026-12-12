@@ -249,6 +249,28 @@ try {
     check(`[${view}] place: the table is written where the room was tapped`, !!pos && Math.abs(pos.x - spot.fx) < 0.02 && Math.abs(pos.y - spot.fy) < 0.02, { pos, spot });
     const drawn = await p.getByRole("button", { name: /^שולחן 31, / }).count();
     check(`[${view}] place: it is drawn on the map, not under it`, drawn === 1 && (await p.getByText("עוד לא על המפה").count()) === 0, { drawn });
+    if (view === "desk") {
+      // The keyboard's way (verifier): a second waiting table, placed with
+      // the arrows and Enter, lands on the map and takes focus.
+      await p.evaluate(() => {
+        const s = JSON.parse(localStorage.getItem("kochav_hashulchan_v1"));
+        s.events[0].tables.push({ id: "e1-new2", name: "שולחן 32", capacity: 10, shape: "round", type: "regular" });
+        localStorage.setItem("kochav_hashulchan_v1", JSON.stringify(s));
+      });
+      await p.reload({ waitUntil: "domcontentloaded" });
+      await p.waitForTimeout(1000);
+      await p.getByRole("button", { name: "מקמו את שולחן 32 במפה" }).focus();
+      await p.keyboard.press("Enter");
+      await p.waitForTimeout(200);
+      const m0 = await p.evaluate(() => ({ label: document.activeElement?.getAttribute("aria-label"), left: document.activeElement?.style.left }));
+      await p.keyboard.press("ArrowLeft"); await p.keyboard.press("ArrowLeft");
+      await p.keyboard.press("Enter");
+      await p.waitForTimeout(600);
+      const pos2 = (await stored(p)).floorPlan.tablePositions["e1-new2"];
+      const focused = await p.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.tagName);
+      check(`[desk] place: the keyboard places a table — arrows, then Enter`, (m0.label || "").startsWith("המקום של שולחן 32") && !!pos2
+        && Math.abs(pos2.x - (parseFloat(m0.left) / 100 - 0.04)) < 0.002 && /^שולחן 32, /.test(focused || ""), { m0, pos2, focused });
+    }
     await tab(p, "סקיצת אולם");
     const sk = await p.evaluate(() => ({ invented: document.body.innerText.includes("פריסה משוערת"),
       room: !!document.querySelector('[role=group][aria-label="מפת האולם"]'),

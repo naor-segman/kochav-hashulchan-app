@@ -313,4 +313,29 @@ describe("a hall with its places and no photo on this device (192 T-06)", () => 
     expect(state().floorPlan.tablePositions.t3).toEqual({ x: 0.5, y: 0.7 });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+  it("the keyboard places it too: מקמו focuses a marker on the emptiest spot, the arrows move it, Enter puts it there", () => {
+    const state = mount(mapped());
+    fireEvent.click(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" }));
+    const marker = screen.getByRole("button", { name: /^המקום של שולחן 3:/ });
+    expect(document.activeElement).toBe(marker);
+    // Away from both tables (0.2,0.2 and 0.6,0.2): the bottom of the room.
+    expect(parseFloat(marker.style.top)).toBeGreaterThanOrEqual(80);
+    const x0 = parseFloat(marker.style.left) / 100, y0 = parseFloat(marker.style.top) / 100;
+    fireEvent.keyDown(marker, { key: "ArrowLeft" });
+    fireEvent.keyDown(marker, { key: "ArrowUp", shiftKey: true });
+    fireEvent.keyDown(screen.getByRole("button", { name: /^המקום של שולחן 3:/ }), { key: "Enter" });
+    const pos = state().floorPlan.tablePositions.t3;
+    expect(pos.x).toBeCloseTo(x0 - 0.02, 3);
+    expect(pos.y).toBeCloseTo(y0 - 0.1, 3);
+    // Focus lands on the table just placed, not on <body>.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^שולחן 3, .*לחצו לעריכה/ }));
+  });
+  it("Escape on the marker places nothing and gives focus back to its מקמו", () => {
+    const state = mount(mapped());
+    fireEvent.click(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: /^המקום של שולחן 3:/ }), { key: "Escape" });
+    expect(state().floorPlan.tablePositions.t3).toBeUndefined();
+    expect(screen.queryByRole("button", { name: /^המקום של/ })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" }));
+  });
 });

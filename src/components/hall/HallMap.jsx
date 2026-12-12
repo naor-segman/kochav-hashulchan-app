@@ -94,23 +94,58 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
   };
 
   const placingTable = placing ? tables.find(t => t.id === placing) : null;
+  const clamp = (v) => Math.min(0.96, Math.max(0.04, Math.round(v * 1000) / 1000));
+  // The keyboard's way to choose the spot (192 T-06, verifier): "מקמו" puts a
+  // marker on the room's emptiest spot and focuses it; the arrows move it
+  // (2% of the room, 10% with Shift), Enter puts the table there, Escape
+  // goes back. A tap anywhere on the room still places it at once.
+  const [cursor, setCursor] = useState(null);
+  const placedFocus = useRef(null);
+  const startPlacing = (id) => {
+    if (placing === id) { setPlacing(null); return; }
+    setPlacing(id);
+    setCursor(emptiestSpot(placed.map(({ pos }) => pos), aspect));
+  };
+  const put = (x, y) => {
+    placedFocus.current = placingTable.id;
+    onPlace(placingTable.id, clamp(x), clamp(y));
+    setPlacing(null);
+  };
   // While a table is being placed, a tap anywhere on the room puts it there —
-  // over a fixture too (captured before the fixture opens).
+  // over a fixture too (captured before the fixture opens). A click with no
+  // pointer (Enter or Space on the marker) puts it where the marker is.
   const placeAt = (e) => {
     if (!placingTable || !roomRef.current) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.detail === 0 && cursor && e.target.closest?.("[data-place-cursor]")) { put(cursor.x, cursor.y); return; }
     const r = roomRef.current.getBoundingClientRect();
-    const clamp = (v) => Math.min(0.96, Math.max(0.04, v));
-    onPlace(placingTable.id, clamp((e.clientX - r.left) / r.width), clamp((e.clientY - r.top) / r.height));
-    setPlacing(null);
+    put((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
   };
+  const cursorKey = (e) => {
+    const step = e.shiftKey ? 0.1 : 0.02;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (d) { e.preventDefault(); setCursor(c => ({ x: clamp(c.x + d[0]), y: clamp(c.y + d[1]) })); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); put(cursor.x, cursor.y); }
+    else if (e.key === "Escape") { e.preventDefault(); placedFocus.current = "back:" + placingTable.id; setPlacing(null); }
+  };
+  // Focus does not fall to <body> when the marker goes: onto the table just
+  // placed, or back to its "מקמו" after Escape.
+  useEffect(() => {
+    const want = placedFocus.current;
+    if (!want || placing) return;
+    placedFocus.current = null;
+    const sel = want.startsWith("back:")
+      ? `[data-place-for="${CSS.escape(want.slice(5))}"]`
+      : `[data-table-id="${CSS.escape(want)}"] > *`;
+    frameRef.current?.parentElement?.querySelector(sel)?.focus();
+  });
 
   return (
     <>
       {placingTable && (
         <p className={styles.placeHint} role="status">
-          <span>{`לחצו במפה איפה לשים את "${placingTable.name}"`}</span>
+          <span>{`לחצו במפה איפה לשים את "${placingTable.name}"`}<span className={styles.keysHint}> — או הזיזו את הסימן בחצים ולחצו Enter</span></span>
           <button type="button" className={styles.placeCancel} onClick={() => setPlacing(null)}>ביטול</button>
         </p>
       )}
@@ -121,8 +156,15 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
           // Only the floor itself — a table or a fixture keeps its own tap.
           onClick={canExpand ? (e => { if (e.target === e.currentTarget) setWhole(true); }) : undefined}>
           {elements.map((el, n) => <Fixture key={el.id} el={el} place={fixturePlaces[n]} onOpen={onOpenFixture} />)}
+          {placingTable && cursor && (
+            <button type="button" className={styles.placeCursor} data-place-cursor autoFocus onKeyDown={cursorKey}
+              style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%` }}
+              aria-label={`המקום של ${placingTable.name}: הזיזו בחצים, Enter מניח אותו כאן, Escape מבטל`}>
+              <Icon name="plus" size={18} />
+            </button>
+          )}
           {placed.map(({ t, i, pos }) => (
-            <div key={t.id} className={styles.spot} style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}>
+            <div key={t.id} data-table-id={t.id} className={styles.spot} style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}>
               {tableButton(t, i, sizeOf(t, pos), pos.angle || 0)}
             </div>
           ))}
@@ -152,8 +194,8 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
               <div key={t.id} className={styles.waitingItem}>
                 {tableButton(t, i, 60, 0)}
                 <button type="button" className={styles.placeBtn} aria-pressed={placing === t.id}
-                  aria-label={`מקמו את ${t.name} במפה`}
-                  onClick={() => setPlacing(p => (p === t.id ? null : t.id))}>מקמו</button>
+                  aria-label={`מקמו את ${t.name} במפה`} data-place-for={t.id}
+                  onClick={() => startPlacing(t.id)}>מקמו</button>
               </div>
             ) : tableButton(t, i, 60, 0))}
           </div>
@@ -161,6 +203,19 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
       )}
     </>
   );
+}
+
+/** Where on the room a new table is furthest from every placed one — the
+ *  keyboard marker starts there (192 T-06). Positions are fractions of the
+ *  room; distances are measured in its real proportions. */
+function emptiestSpot(positions, aspect = 1.5) {
+  let best = { x: 0.5, y: 0.5 }, bestD = -1;
+  for (let y = 0.1; y <= 0.9001; y += 0.05) for (let x = 0.1; x <= 0.9001; x += 0.05) {
+    let d = Infinity;
+    for (const p of positions) d = Math.min(d, Math.hypot((p.x - x) * aspect, p.y - y));
+    if (d > bestD + 1e-9) { bestD = d; best = { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }; }
+  }
+  return best;
 }
 
 /** The whole hall in one window (189). A native <dialog>: Escape closes it,

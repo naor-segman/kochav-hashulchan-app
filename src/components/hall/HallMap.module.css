@@ -240,3 +240,23 @@
   cursor: pointer;
 }
 .placingRoom { cursor: crosshair; outline: 3px solid var(--accent-bg); }
+/* The keyboard's marker for the spot (192 T-06): a dashed square the arrows
+   move, over the tables and fixtures. A border, not text, so --accent. */
+.placeCursor {
+  position: absolute;
+  z-index: 3;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 2px dashed var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  cursor: crosshair;
+}
+.placeCursor:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+/* The arrows are said only where there is a keyboard to press them. */
+@media (hover: none) { .keysHint { display: none; } }
