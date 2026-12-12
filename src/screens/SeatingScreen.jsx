@@ -408,15 +408,16 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
         ev.floorPlan?.tablePositions, ev.lockedTables || []);
       const gained = activeGuests.filter(g => withReserve[g.id] && !newSeating[g.id]);
       if (gained.length > 0) {
-        const seatsOf = (list) => list.reduce((n, g) => n + (g.count || 1), 0);
-        const rows = (n) => (n === 1 ? "רשומה אחת" : `${n} רשומות`);
+        // In agreement with one (192 r3): "מקום אחד", not "1 מקומות"; "יש לה
+        // מקום", not "יש מקום לה"; "רשומה אחת תישאר ממתינה"; "אותה".
+        const seats = (list) => { const n = list.reduce((k, g) => k + (g.count || 1), 0); return n === 1 ? "מקום אחד" : `${n} מקומות`; };
         const still = missed - gained.length;
         setRunning(false);   // the question is the host's turn, not work
         const yes = await confirm(
-          `${missed === 1 ? "רשומה אחת נשארה" : `${missed} רשומות נשארו`} בלי שולחן (${seatsOf(activeGuests.filter(g => !newSeating[g.id]))} מקומות). ` +
-          `בשולחנות הרזרבה יש מקום ל${still === 0 ? (missed === 1 ? "ה" : "כולן") : `-${gained.length} מתוך ${missed}`} (${seatsOf(gained)} מקומות)` +
-          (still > 0 ? `, ועוד ${rows(still)} יישארו ממתינות גם אז.` : ".") + "\n\n" +
-          "להושיב אותן בשולחנות הרזרבה — או לחכות, למשל עד שתדברו עם האולם על שולחנות נוספים?",
+          `${missed === 1 ? "רשומה אחת נשארה" : `${missed} רשומות נשארו`} בלי שולחן (${seats(activeGuests.filter(g => !newSeating[g.id]))}). ` +
+          `בשולחנות הרזרבה ${still === 0 ? (missed === 1 ? "יש לה מקום" : "יש מקום לכולן") : `יש מקום ל-${gained.length} מתוך ${missed}`} (${seats(gained)})` +
+          (still === 0 ? "." : still === 1 ? ", ועוד רשומה אחת תישאר ממתינה גם אז." : `, ועוד ${still} רשומות יישארו ממתינות גם אז.`) + "\n\n" +
+          `${gained.length === 1 ? "להושיב אותה" : "להושיב אותן"} בשולחנות הרזרבה — או לחכות, למשל עד שתדברו עם האולם על שולחנות נוספים?`,
           { confirmLabel: "להושיב בשולחנות הרזרבה", cancelLabel: "לחכות — אדבר עם האולם" });
         if (yes) {
           // Its own step in the undo history (192 SEAT-13): one "בטלו" takes

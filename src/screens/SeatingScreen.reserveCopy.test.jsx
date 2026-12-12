@@ -141,3 +141,33 @@ describe("words (SEAT-15)", () => {
     expect(dialogText()).not.toMatch(/השובצות/);
   });
 });
+
+/* 192 r3: the SEAT-06 question with ONE record in it read "רשומה אחת נשארה
+ * בלי שולחן (1 מקומות). בשולחנות הרזרבה יש מקום לה (1 מקומות). … להושיב
+ * אותן", and with one left over "ועוד רשומה אחת יישארו ממתינות". */
+describe("the reserve question agrees in number and gender with one record (192 r3)", () => {
+  const small = (n) => ({
+    id: "e1", name: "אירוע", type: "חתונה", date: "2027-06-01",
+    guests: Array.from({ length: n }, (_, i) => ({ id: "g" + i, name: "אורח " + i, rsvp: "confirmed", count: 1, side: "bride" })),
+    tables: [{ id: "t0", name: "שולחן 1", capacity: 2 }, { id: "r1", name: "רזרבה 1", capacity: 1, reserve: true }],
+    seating: {}, constraints: [], lockedGuests: [], lockedTables: [],
+  });
+  it("one left over, the reserve takes it", async () => {
+    mount(small(3));
+    await act(async () => { button(/הושבה אוטומטית/).click(); });
+    await tick();
+    const q = dialogText();
+    expect(q).toMatch(/רשומה אחת נשארה בלי שולחן \(מקום אחד\)\. בשולחנות הרזרבה יש לה מקום \(מקום אחד\)\./);
+    expect(q).toMatch(/להושיב אותה בשולחנות הרזרבה/);
+    expect(q).not.toMatch(/1 מקומות|מקום לה|אותן/);
+  });
+  it("two left over, the reserve takes one, one still waits", async () => {
+    mount(small(4));
+    await act(async () => { button(/הושבה אוטומטית/).click(); });
+    await tick();
+    const q = dialogText();
+    expect(q).toMatch(/2 רשומות נשארו בלי שולחן \(2 מקומות\)\. בשולחנות הרזרבה יש מקום ל-1 מתוך 2 \(מקום אחד\), ועוד רשומה אחת תישאר ממתינה גם אז\./);
+    expect(q).toMatch(/להושיב אותה בשולחנות הרזרבה/);
+    expect(q).not.toMatch(/1 מקומות|יישארו|אותן/);
+  });
+});
