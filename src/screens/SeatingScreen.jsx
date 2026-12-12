@@ -51,8 +51,11 @@ function DroppableWrapper({ id, children }) {
 
 const MAX_UNDO = 20;
 
-// Violations listed before "הציגו את כל N" (192 SEAT-01).
+// Violations listed before "הציגו את כל N" (192 SEAT-01) — two on a phone,
+// where each one carries its fix on a second line and the card sits between
+// the run button and the board.
 const VIOL_SHOWN = 3;
+const VIOL_SHOWN_NARROW = 2;
 
 // The assistant's items that restate a violation (192 M-04) — shown in the
 // violations card, with their fix, instead of a second time in the assistant.
@@ -110,6 +113,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   const wide   = useMediaQuery("(min-width: 1100px)");
   const coarse = useMediaQuery("(pointer: coarse)");
   const narrow = useMediaQuery("(max-width: 560px)");
+  const violShown = narrow ? VIOL_SHOWN_NARROW : VIOL_SHOWN;
 
   const sensors = useSensors(
     // MouseSensor, not PointerSensor: a pointer sensor also fires for a
@@ -174,7 +178,10 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
      assistant keeps the rest. */
   const fixFor = useMemo(() => {
     const m = new Map();
-    for (const s of suggestions) if (VIOL_MIRRORS.includes(s.type) && s.canApply) m.set(s.id, s);
+    // Every mirror, not only the one-tap ones: "העבירו אורחים ידנית…" for a
+    // table no single guest can relieve was the assistant's only word on it,
+    // and the filter below takes it out of the assistant.
+    for (const s of suggestions) if (VIOL_MIRRORS.includes(s.type)) m.set(s.id, s);
     return m;
   }, [suggestions]);
   const panelSuggestions = useMemo(() => suggestions.filter(s => !VIOL_MIRRORS.includes(s.type)), [suggestions]);
@@ -1002,7 +1009,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                 {/* The first few, then a button (192 SEAT-01): on a
                     1,000-row event this card alone was 1,095px, between the
                     run button and the board. */}
-                {(violAll ? violations : violations.slice(0, VIOL_SHOWN)).map((v, i) => {
+                {(violAll ? violations : violations.slice(0, violShown)).map((v, i) => {
                   const fix = !contradicted(v) && violationFix(v);
                   return (
                     <div
@@ -1022,7 +1029,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                           : lockBlocked(v) && <> — נעול, &quot;חשבו מחדש&quot; לא יזיז אותם</>}
                         {fix && <span className={styles.violFixText}>{fix.recommendedAction}</span>}
                       </span>
-                      {fix && (
+                      {fix?.canApply && (
                         <button
                           type="button"
                           className={styles.violFixBtn}
@@ -1036,7 +1043,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                   );
                 })}
               </div>
-              {violations.length > VIOL_SHOWN && (
+              {violations.length > violShown && (
                 <button type="button" className={styles.violMore} aria-expanded={violAll} onClick={() => setViolAll(v => !v)}>
                   {violAll ? "הציגו פחות" : `הציגו את כל ${violations.length} ההפרות`}
                 </button>

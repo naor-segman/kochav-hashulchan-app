@@ -46,6 +46,22 @@ describe("violations card carries the fix (M-04)", () => {
     expect(showToast.mock.calls.map(c => c[0])).toContain("מאיה לוי חזר/ה לרשימת הממתינים ✓");
   });
 
+  it("a table no single guest can relieve still says what to do — with no button", () => {
+    // 3 over, every row 1 seat: the assistant has no one-tap fix and says
+    // "move guests by hand". It left the assistant (mirror) and must not
+    // vanish from the card too.
+    mount({
+      id: "e1", name: "x", type: "חתונה",
+      guests: Array.from({ length: 13 }, (_, i) => G("g" + i, "אורח " + i)),
+      tables: [T("t1", "שולחן 1"), T("t2", "שולחן 2")],
+      seating: Object.fromEntries(Array.from({ length: 13 }, (_, i) => ["g" + i, "t1"])),
+      constraints: [], lockedGuests: [], lockedTables: [],
+    });
+    const row = [...card().querySelectorAll('[class*="violRow"]')].find(r => /שולחן 1: 13 מושבים/.test(r.textContent));
+    expect(row.textContent).toMatch(/העבירו אורחים ידנית לשולחן עם מקום פנוי/);
+    expect(button(/^תקנו$/, row)).toBeUndefined();
+  });
+
   it("the assistant does not list the same problem again", async () => {
     mount(ev());
     await act(async () => { button(/עוזר חכם/).click(); });
