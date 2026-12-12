@@ -282,7 +282,9 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
       {/* Dot and name are one box, so a wrapping row cannot leave the dot at
           the end of one line and the name at the start of the next (SEAT-17). */}
       <span className={styles.cstWhoName}>
-        <SideDot side={g.side} />
+        {/* The side in words for a screen reader and on hover (192 AV-11) —
+            unless the line under a shared name already says it. */}
+        <SideDot side={g.side} label={nameCount.get((g.name || "").trim()) > 1 ? undefined : sideLabel(g.side)} />
         <span className={styles.cstName}>{g.name}</span>
       </span>
       {nameCount.get((g.name || "").trim()) > 1 && (

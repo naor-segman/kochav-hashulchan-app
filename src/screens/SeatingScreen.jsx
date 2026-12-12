@@ -1243,7 +1243,9 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                       return url ? (
                         <a key={g.id} href={url} target="_blank" rel="noreferrer" className={styles.waNotifyItem}
                           onClick={e => { if (!guard("ההודעה עם כרטיס הכניסה")) e.preventDefault(); }}>
-                          <SideDot side={g.side} />
+                          {/* Named, not colour only (192 AV-11): the two side
+                              colours merge for a colour-blind host. */}
+                          <SideDot side={g.side} label={sideLabel(g.side)} />
                           <span className={styles.waNotifyName}>{g.name}</span>
                           <span className={styles.waNotifyTable}>{tableLabel(table)}</span>
                           <span className={styles.waNotifyArrow}><Icon name="send" size={16} /></span>
