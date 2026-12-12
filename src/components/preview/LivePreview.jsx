@@ -103,14 +103,22 @@ function Phone({ src, title }) {
             <iframe ref={frameRef} className={styles.frame} src={src} title={title} tabIndex={-1}
                     style={{ width: GUEST_W, height: `${100 / scale}%`, transform: `scale(${scale})` }} />
           </div>
+          {/* What a tapped link did, and the way back: on the phone's own
+              screen, at its top like a notification. Under the phone it was
+              drawn below the fold of the phone sheet (y 788 in a 664px
+              window), so the tap looked like it did nothing (192 SI-03,
+              verifier). The top of the screen is in view in the sheet and
+              beside the form alike. */}
+          <div className={styles.banner}>
+            <p className={[styles.note, said ? styles.noteOn : ""].join(" ")} role="status">
+              {said ? "זו תצוגה בלבד — הקישורים בה לא נפתחים" : ""}
+            </p>
+            {away && (
+              <button type="button" className={styles.backBtn} onClick={back}>חזרה לתצוגה</button>
+            )}
+          </div>
         </div>
       </div>
-      <p className={styles.note} role="status">
-        {said ? "זו תצוגה בלבד — הקישורים בה לא נפתחים" : ""}
-      </p>
-      {away && (
-        <button type="button" className={styles.backBtn} onClick={back}>חזרה לתצוגה</button>
-      )}
     </>
   );
 }

@@ -85,13 +85,30 @@
    dialogs at once (192 SI-08). The guided tour (1000) already covers it. */
 :global(body:has([aria-modal="true"])) .fab { display: none; }
 
-/* Under the phone: what a tapped link did, and the way back. */
-.note { margin: 0; min-height: 1.5em; font-size: var(--step--1); color: var(--text2); text-align: center; }
+/* On the phone's screen, just under the status band: what a tapped link did,
+   and the way back. Under the phone it fell below the fold of the phone sheet
+   (192 SI-03, verifier). Empty, it is nothing but the live region. */
+.banner {
+  position: absolute; z-index: 3;
+  inset-block-start: calc(var(--w) * .13 + 8px);
+  inset-inline: 8px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  pointer-events: none;
+}
+.note { margin: 0; font-size: var(--step--1); text-align: center; }
+.noteOn {
+  padding: 8px 12px;
+  background: var(--text); color: var(--surface);
+  font-weight: 700;
+  box-shadow: var(--shadow-lg);
+}
 .backBtn {
+  pointer-events: auto;
   min-height: 44px; padding: 0 18px;
   background: var(--surface); color: var(--text);
   border: 1.5px solid var(--text); border-radius: 0;
   font: inherit; font-weight: 800; font-size: var(--step--1);
+  box-shadow: var(--shadow-lg);
   cursor: pointer;
 }
 .backBtn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }

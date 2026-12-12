@@ -194,6 +194,14 @@ try {
     await frame.getByRole("link", { name: "אישור הגעה" }).first().click({ force: true }); await sleep(1200);
     const path = await p.evaluate(() => document.querySelector("dialog[open] iframe").contentWindow.location.pathname);
     check("SI-03 a link tapped in the preview does not navigate it (phone)", path === "/events/e1/preview-site", `frame at ${path}`);
+    // The note has to be where the host is looking: the verifier found it at
+    // y 788 in a 664px window, under the phone, so the tap seemed to do nothing.
+    const said = await p.evaluate(() => {
+      const n = document.querySelector("dialog[open] [role=status]");
+      const r = n.getBoundingClientRect();
+      return { text: n.textContent, top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight };
+    });
+    check("SI-03 the 'links don't open' note is on screen in the phone sheet", /תצוגה בלבד/.test(said.text) && said.top >= 0 && said.bottom <= said.vh, JSON.stringify(said));
     await c.close();
   }
 
