@@ -226,7 +226,12 @@ export function applyGuestForm(guest, form, group) {
   // it before it gets here, and a converter must never drop what it is given.
   // A foreign number keeps its "+" (storedPhone): without it, nine digits
   // read back as a local number.
-  base.phone = storedPhone(f.phone) || str(f.phone).trim();
+  // A phone the form did not change is left exactly as stored — an edit of
+  // the answer does not rewrite a number nobody touched.
+  const typedPhone = str(f.phone).trim();
+  if (!(guest && guest.phone != null && typedPhone === str(guest.phone).trim())) {
+    base.phone = storedPhone(typedPhone) || typedPhone;
+  }
   base.side  = f.side === "groom" ? "groom" : "bride";
   base.group = str(group ?? f.group);
   base.count = count;

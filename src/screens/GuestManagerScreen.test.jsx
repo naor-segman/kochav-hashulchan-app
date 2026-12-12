@@ -484,6 +484,30 @@ describe("GuestManagerScreen — a phone that is not a number (192)", () => {
     expect(patchEvent).not.toHaveBeenCalled();
   });
 
+  it("a guest stored with a partial phone can still have their answer changed — the phone untouched (192 regression)", () => {
+    const { applyLast } = renderGuests({ guests: [
+      { id: "a", name: "טל", phone: "050-123", side: "bride", group: "חברים", count: 1, rsvp: "pending" },
+    ] });
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: טל" }));
+    fireEvent.change(within(editor()).getByDisplayValue("ממתין"), { target: { value: "confirmed" } });
+    fireEvent.click(within(editor()).getByText("שמרו שינויים"));
+    expect(screen.queryByText(/המספר קצר מדי/)).toBeNull();
+    const saved = applyLast().guests[0];
+    expect(saved.rsvp).toBe("confirmed");
+    expect(saved.phone).toBe("050-123");
+  });
+
+  it("…but a phone typed into the edit form is still checked", () => {
+    const { patchEvent } = renderGuests({ guests: [
+      { id: "a", name: "טל", phone: "050-123", side: "bride", group: "חברים", count: 1, rsvp: "pending" },
+    ] });
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: טל" }));
+    fireEvent.change(within(editor()).getByDisplayValue("050-123"), { target: { value: "050-12" } });
+    fireEvent.click(within(editor()).getByText("שמרו שינויים"));
+    expect(within(editor()).getByText(/המספר קצר מדי/)).toBeTruthy();
+    expect(patchEvent).not.toHaveBeenCalled();
+  });
+
   it("a stored phone WhatsApp cannot open gets no WhatsApp button", () => {
     renderGuests({ guests: [
       { id: "a", name: "טל", phone: "abc", side: "bride", group: "חברים", count: 1 },

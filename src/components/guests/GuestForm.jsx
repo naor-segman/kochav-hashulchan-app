@@ -106,8 +106,11 @@ export default function GuestForm({
       return;
     }
     // Said at the field, like the name (G-08: "abc" was saved and got a
-    // WhatsApp button to nobody).
-    const badPhone = phoneProblem(form.phone);
+    // WhatsApp button to nobody). Only a phone typed in THIS form: a guest
+    // imported or shared with a partial number ("050-123") could not have
+    // their answer changed until the phone was fixed (192 regression).
+    const phoneTouched = !editing || String(form.phone ?? "").trim() !== String(initial.phone ?? "").trim();
+    const badPhone = phoneTouched ? phoneProblem(form.phone) : null;
     if (badPhone) {
       setErrors({ phone: badPhone });
       focusField(phoneRef.current);
