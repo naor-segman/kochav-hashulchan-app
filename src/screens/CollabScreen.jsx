@@ -18,6 +18,7 @@ import { collabGroupOptions } from "../utils/guestRoutes.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 import ContactsPicker from "../components/guests/ContactsPicker.jsx";
 import { collabDraftKey, clearContactsDraft } from "../utils/contactsDraft.js";
+import { guestWriteError } from "../utils/publicTokens.js";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 
 // DEV mock so the page can be designed without a live token.
@@ -49,6 +50,40 @@ const GROUP_MAX = 60;
 const storableGroups = (groups) =>
   (Array.isArray(groups) ? groups : []).filter(g => typeof g === "string" && [...g.trim()].length <= GROUP_MAX);
 
+/* 192 G-02 — typing whose save failed is kept ON THE DEVICE, per link, until
+ * the table takes it. It lived only in React state: the page said "מה
+ * שהקלדתם נשמר כאן", and a reload showed the old value — the typing gone. It
+ * was never sent again either, even with the connection back.
+ *
+ * Each entry is { row, known }: `known` says the table already had the row
+ * when it was stashed, so a row another relative deleted meanwhile is not
+ * brought back from the dead on the next load. */
+const unsavedKey = (token) => "collab_unsaved:" + token;
+function readUnsaved(token) {
+  try {
+    const o = JSON.parse(localStorage.getItem(unsavedKey(token)) || "{}");
+    return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  } catch { return {}; }
+}
+function writeUnsaved(token, map) {
+  try {
+    if (Object.keys(map).length) localStorage.setItem(unsavedKey(token), JSON.stringify(map));
+    else localStorage.removeItem(unsavedKey(token));
+  } catch { /* storage refused — the row is still held on screen */ }
+}
+
+/* Why a save failed, and whether trying again can help (192 G-14). A closed
+ * link was reported as a connection problem — "נסו לערוך שוב כשהחיבור
+ * יחזור" — about a link no connection would ever reopen. The server's own
+ * reason decides; anything else is the line, and is sent again by itself. */
+const AUTO_RETRY_TEXT = "לא נשמר עדיין — נשלח שוב לבד כשהחיבור יחזור. מה שהקלדתם שמור בטלפון הזה.";
+function saveFailure(err) {
+  const m = String(err?.message || err || "").toLowerCase();
+  if (/rate limited/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: Date.now() + 60_000 };
+  if (/invalid (album )?token|limit reached|name required/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: null };
+  return { msg: AUTO_RETRY_TEXT, retryAt: 0 };
+}
+
 export default function CollabScreen() {
   const { token } = useParams();
   const [ev, setEv] = useState(null);
@@ -56,7 +91,9 @@ export default function CollabScreen() {
   const [rows, setRows] = useState([]);
   useGuestTitle(ev ? `רשימת האורחים · ${ev.name || ""}` : state === "unreachable" ? OFFLINE_TAB : state === "notfound" && DEAD_LINK_TAB);
   // Rows whose last save failed — kept held so the poll can't revert them.
-  const [failed, setFailed] = useState(() => new Set());
+  // id → { msg, retryAt }: what to say, and when it may be sent again by
+  // itself (0 = whenever the table answers, null = not by itself).
+  const [failed, setFailed] = useState(() => new Map());
   const [deleteFailed, setDeleteFailed] = useState(null);   // the row's name, or null
   // Rows folded down to their name line (owner, 7.12 — 155: "ברשימות ארוכות
   // זה ממש ממש ארוך"). Per device, not shared: one relative folding the list
@@ -78,6 +115,15 @@ export default function CollabScreen() {
   const timers    = useRef(new Map());  // id -> debounce timeout
   const serverIds = useRef(new Set());  // ids the server has ever returned
   const edits     = useRef(new Map());  // id -> edit counter, to know which save is the latest
+  // The latest of each, for the poll and the 'online' listener, which outlive
+  // the render that set them up.
+  const rowsRef   = useRef([]);
+  const failedRef = useRef(failed);
+  const evRef     = useRef(null);
+  const meRef     = useRef(me);
+  const retryRef  = useRef(() => {});
+  const [retryNudge, setRetryNudge] = useState(0);
+  useEffect(() => { rowsRef.current = rows; failedRef.current = failed; meRef.current = me; });
 
   // Merge a freshly-polled full list into local state without clobbering rows
   // the user is currently editing or a locally-added row not yet saved.
@@ -144,9 +190,35 @@ export default function CollabScreen() {
       }
       if (cancelled) return;
       if (data) {
+        evRef.current = data;
         setEv(data); setState("ready");
         list.forEach(r => serverIds.current.add(r.id));
-        setRows(list);
+        // Typing this device could not save last time (192 G-02), laid back
+        // over the table's copy and sent again as soon as the page is up.
+        const stash = readUnsaved(token);
+        const byId = new Map(list.map(r => [r.id, r]));
+        const restored = new Map();
+        let merged = list;
+        for (const [id, entry] of Object.entries(stash)) {
+          const row = entry?.row;
+          if (!row || typeof row !== "object" || row.id !== id) { delete stash[id]; continue; }
+          if (byId.has(id)) {
+            merged = merged.map(r => (r.id === id ? { ...r, ...row } : r));
+          } else if (!entry.known) {
+            merged = [row, ...merged];
+          } else {
+            delete stash[id];                       // another relative deleted it meanwhile
+            continue;
+          }
+          editing.current.add(id);
+          restored.set(id, { msg: AUTO_RETRY_TEXT, retryAt: 0 });
+        }
+        writeUnsaved(token, stash);
+        setRows(merged);
+        if (restored.size) {
+          setFailed(restored);
+          setRetryNudge(n => n + 1);               // sent once this render has landed
+        }
         // Poll for others' changes (anon has no direct table read for security,
         // so Realtime isn't available — the token RPC is the safe channel).
         if (data.cloudId) {
@@ -165,6 +237,9 @@ export default function CollabScreen() {
                 if (!still) { clearInterval(poll); setState("notfound"); return; }
               }
               mergePolled(fresh);
+              // The table answered, so the line is back: anything still
+              // waiting goes again (192 G-02).
+              retryRef.current();
             } catch { /* a failed poll changes nothing; the next one retries */ }
           }, 3000);
         }
@@ -175,32 +250,13 @@ export default function CollabScreen() {
       }
     })();
     const pending = timers.current;
-    return () => { cancelled = true; if (poll) clearInterval(poll); pending.forEach(clearTimeout); };
+    const onOnline = () => retryRef.current();
+    window.addEventListener("online", onOnline);
+    return () => {
+      cancelled = true; if (poll) clearInterval(poll); pending.forEach(clearTimeout);
+      window.removeEventListener("online", onOnline);
+    };
   }, [token, mergePolled]);
-
-  // Every state is the page's one <main> (38a).
-  if (state === "loading")  return <main className={styles.state}><span className={styles.star} aria-hidden="true">✦</span><p role="status">טוען…</p></main>;
-  // The RPCs return nothing both when the token is wrong AND when the host has
-  // switched the link off, and from here the two are indistinguishable — so the
-  // copy has to cover both without guessing which one happened.
-  if (state === "notfound") return (
-    <main className={styles.state}>
-      <span className={styles.star}><Icon name="alert" size={26} /></span>
-      <h1 className={styles.stateTitle}>{INVALID_LINK_TEXT.title}</h1>
-      <p className={styles.stateHint}>{INVALID_LINK_TEXT.body}</p>
-      <Link to="/" className={styles.homeLink}>לדף הבית</Link>
-    </main>
-  );
-
-  if (state === "unreachable") return (
-    <main className={styles.state}>
-      <span className={styles.star}><Icon name="alert" size={26} /></span>
-      <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
-      <p className={styles.stateHint}>{UNREACHABLE_TEXT.body}</p>
-    </main>
-  );
-
-  const sides = getSideLabels(ev);
 
   // Persist a row (debounced). Nameless drafts stay local until they get a name,
   // so clicking "add" doesn't spam the shared table with empty rows.
@@ -212,30 +268,110 @@ export default function CollabScreen() {
   // 20260811010000_collab_companions_restore.sql); against a database still
   // running the pre-restore RPC, the names are simply not sent to us and the
   // first edit of any field writes an empty list over them.
+  //
+  // Declared above the early returns and reading the event through a ref, so
+  // the poll and the 'online' listener can send a held row again (192 G-02).
+  const stashRow = (row) => {
+    const stash = readUnsaved(token);
+    stash[row.id] = { row, known: serverIds.current.has(row.id) };
+    writeUnsaved(token, stash);
+  };
+  const forgetRow = (id) => {
+    const stash = readUnsaved(token);
+    if (id in stash) { delete stash[id]; writeUnsaved(token, stash); }
+  };
+  const markFailed = (id, err) => setFailed(prev => new Map(prev).set(id, saveFailure(err)));
+  const clearFailed = (id) => setFailed(prev => {
+    if (!prev.has(id)) return prev;
+    const n = new Map(prev); n.delete(id); return n;
+  });
   const scheduleWrite = (row) => {
     const t = timers.current;
     if (t.has(row.id)) clearTimeout(t.get(row.id));
-    if (!(row.name || "").trim() || !ev.cloudId) return;
+    if (!(row.name || "").trim() || !evRef.current?.cloudId) return;
+    stashRow(row);
     const gen = edits.current.get(row.id) || 0;
     t.set(row.id, setTimeout(async () => {
       t.delete(row.id);
       try {
-        await upsertCollabGuest(token, { ...row, updated_by: me || null });
+        await upsertCollabGuest(token, { ...row, updated_by: meRef.current || null });
         // Released only if this save is the LATEST edit and no newer one is
         // waiting. A slow save finishing after the next keystroke released the
         // row, the poll wrote the older copy into the field, and the letters
         // typed in between were lost for good (fifth review 30.9).
-        if ((edits.current.get(row.id) || 0) === gen && !t.has(row.id)) editing.current.delete(row.id);
-        setFailed(prev => { const n = new Set(prev); n.delete(row.id); return n; });
-      } catch {
+        if ((edits.current.get(row.id) || 0) === gen && !t.has(row.id)) {
+          editing.current.delete(row.id);
+          forgetRow(row.id);
+        }
+        clearFailed(row.id);
+      } catch (err) {
         // Do NOT release the row. Clearing `editing` on failure let the 3s poll
         // overwrite the user's typing with the stale server value — they'd
         // watch a phone number they had just corrected snap back, with no error
-        // shown anywhere. Keep it held and say so.
-        setFailed(prev => new Set(prev).add(row.id));
+        // shown anywhere. Keep it held, kept on the device, and say why.
+        markFailed(row.id, err);
       }
     }, 600));
   };
+  // Every held row the reason allows, sent again: on 'online', after each
+  // poll the table answered, and once on load for typing restored from the
+  // device. A row with a newer edit already on its way is left to it.
+  const retryFailed = () => {
+    const now = Date.now();
+    for (const [id, f] of failedRef.current) {
+      if (f.retryAt === null || now < f.retryAt || timers.current.has(id)) continue;
+      const row = rowsRef.current.find(r => r.id === id);
+      if (row) scheduleWrite(row);
+    }
+  };
+  useEffect(() => { retryRef.current = retryFailed; });
+  // After the refs above are current — effects run in the order declared.
+  useEffect(() => { if (retryNudge) retryRef.current(); }, [retryNudge]);
+
+  // Every state is the page's one <main> (38a).
+  if (state === "loading")  return <main className={styles.state}><span className={styles.star} aria-hidden="true">✦</span><p role="status">טוען…</p></main>;
+  // The RPCs return nothing both when the token is wrong AND when the host has
+  // switched the link off, and from here the two are indistinguishable — so the
+  // copy has to cover both without guessing which one happened.
+  if (state === "notfound") {
+    // Typing that never reached the table before the link closed (192 G-14).
+    // The page used to swap to this screen and the typing was simply gone;
+    // now it is listed, so it can be sent to the host another way.
+    const lost = (failed.size
+      ? rows.filter(r => failed.has(r.id))
+      : Object.values(readUnsaved(token)).map(e => e?.row).filter(Boolean)
+    ).filter(r => (r.name || "").trim());
+    return (
+      <main className={styles.state}>
+        <span className={styles.star} aria-hidden="true"><Icon name="alert" size={26} /></span>
+        <h1 className={styles.stateTitle}>{INVALID_LINK_TEXT.title}</h1>
+        <p className={styles.stateHint}>{INVALID_LINK_TEXT.body}</p>
+        {lost.length > 0 && (
+          <div className={styles.lost}>
+            <h2 className={styles.lostTitle}>מה שהקלדתם ולא הספיק להישמר — שלחו לבעלי האירוע:</h2>
+            <ul className={styles.lostList}>
+              {lost.map(r => (
+                <li key={r.id}>
+                  {r.name.trim()}{(r.phone || "").trim() && <> · <bdi dir="ltr">{r.phone.trim()}</bdi></>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <Link to="/" className={styles.homeLink}>לדף הבית</Link>
+      </main>
+    );
+  }
+
+  if (state === "unreachable") return (
+    <main className={styles.state}>
+      <span className={styles.star} aria-hidden="true"><Icon name="alert" size={26} /></span>
+      <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
+      <p className={styles.stateHint}>{UNREACHABLE_TEXT.body}</p>
+    </main>
+  );
+
+  const sides = getSideLabels(ev);
 
   const editRow = (id, patch) => {
     editing.current.add(id);
@@ -292,10 +428,12 @@ export default function CollabScreen() {
     dropped.current.add(id);
     const gone = rows.find(r => r.id === id);
     setRows(prev => prev.filter(r => r.id !== id));
-    if (!ev.cloudId) return;
+    if (!ev.cloudId) { forgetRow(id); return; }
     try {
       await deleteCollabGuest(token, id);
       setDeleteFailed(null);
+      forgetRow(id);
+      clearFailed(id);
     } catch {
       // A failed delete used to be silent: the row vanished and came back on
       // the next 3-second poll, with no word why (second review, סב36). Put it
@@ -332,11 +470,12 @@ export default function CollabScreen() {
     if (!ev.cloudId) return;
     for (const row of fresh) {
       if ((edits.current.get(row.id) || 0) > 0 || dropped.current.has(row.id)) continue;
+      stashRow(row);
       try {
         await upsertCollabGuest(token, { ...row, updated_by: me || null });
-        if (!edits.current.get(row.id) && !timers.current.has(row.id)) editing.current.delete(row.id);
-      } catch {
-        setFailed(prev => new Set(prev).add(row.id));
+        if (!edits.current.get(row.id) && !timers.current.has(row.id)) { editing.current.delete(row.id); forgetRow(row.id); }
+      } catch (err) {
+        markFailed(row.id, err);
       }
     }
   };
@@ -474,9 +613,7 @@ export default function CollabScreen() {
                     onChange={e => editRow(r.id, { name: e.target.value })} />
                 </div>
                 {failed.has(r.id) && (
-                  <p className={styles.saveWarn} role="status">
-                    לא נשמר — נסו לערוך שוב כשהחיבור יחזור. מה שהקלדתם נשמר כאן.
-                  </p>
+                  <p className={styles.saveWarn} role="status">{failed.get(r.id).msg}</p>
                 )}
 
                 {/* Folded, the row is its name, one line of what it holds,

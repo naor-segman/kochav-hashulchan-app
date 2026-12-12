@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { render, screen, fireEvent, act, cleanup } from "../test/dom.js";
+
+/* 192 G-02 / G-14 (audit, measured in a browser):
+ *  - an edit whose save failed lived only in React state. The page said "מה
+ *    שהקלדתם נשמר כאן"; with the connection back it was never sent again, and
+ *    a reload showed the old value — the typing gone;
+ *  - a save refused because the host closed the link was blamed on the
+ *    connection, then the page flipped to "הקישור אינו פעיל" and dropped what
+ *    was typed. */
+const server = new Map();
+let linkOpen = true;
+let upsertMode = "ok";          // ok | offline | closed
+let listFails = false;
+const upsert = vi.fn(async (_t, row) => {
+  if (upsertMode === "offline") throw new TypeError("Failed to fetch");
+  if (upsertMode === "closed") throw new Error("invalid token");
+  server.set(row.id, { ...row });
+});
+vi.mock("../utils/publicTokens.js", async (orig) => ({
+  ...(await orig()),
+  fetchCollabEvent: async () => (linkOpen ? { cloudId: "c1", name: "החתונה", type: "חתונה", brideName: "דנה", groomName: "יוסי" } : null),
+  fetchCollabGuests: async () => {
+    if (listFails) throw new Error("offline");
+    return linkOpen ? [...server.values()].map(r => ({ ...r })) : [];
+  },
+  deleteCollabGuest: async () => {},
+  upsertCollabGuest: (...a) => upsert(...a),
+}));
+const { default: CollabScreen } = await import("./CollabScreen.jsx");
+const tick = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const KEY = "collab_unsaved:tok12345";
+
+const open = async () => {
+  render(<MemoryRouter initialEntries={["/collab/tok12345"]}><Routes>
+    <Route path="/collab/:token" element={<CollabScreen />} />
+  </Routes></MemoryRouter>);
+  await tick(0); await tick(0);
+};
+const phoneOf = () => screen.getAllByLabelText("טלפון")[0];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  localStorage.clear();
+  upsert.mockClear();
+  linkOpen = true; upsertMode = "ok"; listFails = false;
+  server.clear();
+  server.set("r1", { id: "r1", name: "משפחת כהן", phone: "0501234500", side: "bride", guest_group: "משפחה", guests_count: 1, companions: [] });
+});
+afterEach(() => vi.useRealTimers());
+
+describe("a save that failed (192 G-02)", () => {
+  it("is kept on the device, said honestly, and sent again by itself once the table answers", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));   // (complete rows start folded)
+    upsertMode = "offline";
+    listFails = true;
+    fireEvent.change(phoneOf(), { target: { value: "0521111111" } });
+    await tick(700);
+    expect(screen.getByText(/לא נשמר עדיין — נשלח שוב לבד כשהחיבור יחזור/)).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(KEY)).r1.row.phone).toBe("0521111111");
+
+    upsertMode = "ok"; listFails = false;               // the line is back — no new typing
+    await tick(3100 + 700);
+    expect(server.get("r1").phone).toBe("0521111111");
+    expect(screen.queryByText(/לא נשמר עדיין/)).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("the browser's 'online' sends it again even while the poll is still failing", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "offline"; listFails = true;
+    fireEvent.change(phoneOf(), { target: { value: "0522222222" } });
+    await tick(700);
+    upsertMode = "ok";
+    const before = upsert.mock.calls.length;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await tick(700);
+    expect(upsert.mock.calls.length).toBe(before + 1);
+    expect(server.get("r1").phone).toBe("0522222222");
+  });
+
+  it("survives a reload: the field shows the typing and it is sent", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "offline"; listFails = true;
+    fireEvent.change(phoneOf(), { target: { value: "0523333333" } });
+    await tick(700);
+    cleanup();                                          // the tab is closed / reloaded
+
+    upsertMode = "ok"; listFails = false;
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    expect(phoneOf().value).toBe("0523333333");
+    await tick(700);
+    expect(server.get("r1").phone).toBe("0523333333");
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("a row another relative deleted meanwhile is not brought back by a reload", async () => {
+    localStorage.setItem(KEY, JSON.stringify({ gone: { row: { id: "gone", name: "רון", phone: "", side: "bride", guest_group: "משפחה", guests_count: 1, companions: [] }, known: true } }));
+    await open();
+    expect(screen.queryByDisplayValue("רון")).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+describe("a save refused because the link was closed (192 G-14)", () => {
+  it("says the link is closed, and the closed-link page lists what was not saved", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "closed";
+    fireEvent.change(phoneOf(), { target: { value: "0529999999" } });
+    await tick(700);
+    expect(screen.getByText(/הקישור כבר לא פעיל/)).toBeTruthy();
+    expect(screen.queryByText(/כשהחיבור יחזור/)).toBeNull();
+    const sends = upsert.mock.calls.length;
+    linkOpen = false;
+    await tick(3100);
+    expect(screen.getByText("הקישור אינו פעיל")).toBeTruthy();
+    expect(document.body.textContent).toMatch(/משפחת כהן · 0529999999/);
+    expect(upsert.mock.calls.length).toBe(sends);       // a refusal is not hammered every poll
+  });
+});

@@ -228,5 +228,14 @@
    back to the container. */
 .stateTitle { font: inherit; letter-spacing: inherit; }
 
+/* 192 G-14 — what was typed and never reached the table before the link
+   closed, listed so it can still be passed to the host. */
+.lost {
+  max-width: 34ch; width: 100%; text-align: start; font-size: var(--step-0);
+  background: var(--surface); border: 2px solid var(--border2); padding: 12px 14px;
+}
+.lostTitle { font: inherit; font-weight: 700; margin: 0 0 6px; color: var(--text); }
+.lostList { margin: 0; padding-inline-start: 18px; color: var(--text2); line-height: 1.7; }
+
 /* A way out of a dead link (WORKPLAN 108) — the one shared rule (ב9). */
 .homeLink { composes: homeLink from "../styles/homeLink.module.css"; }
