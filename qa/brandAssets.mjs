@@ -1,54 +1,34 @@
 // Regenerates every static picture of the logo from ONE source,
-// src/components/brand/logoGeometry.js (owner's pick, 6.10 — direction B2):
-//   public/favicon.svg            the table, on a white tile (browser tab)
+// src/components/brand/logoGeometry.js. Since 12.12 they are the two words
+// "unica" and "plan", stacked as in the logo, with no table (owner: "האייקון
+// צריך לכלול את שתי המילים תסדר את זה"). What goes in each file is built in
+// qa/lib/brandIcons.mjs (pure, so brandIcons.test.mjs reads the same strings):
+//   public/favicon.svg            the words set heavier, on a white tile (browser tab)
 //   public/apple-touch-icon.png   180 — iPhone home screen
 //   public/pwa-192x192.png        192 — Android / installed app
 //   public/pwa-512x512.png        512
-//   public/pwa-maskable-512.png   512, the table inside the 80% safe zone
+//   public/pwa-maskable-512.png   512, the words inside the 80% safe zone
 // Colours are read from tokens.css, so a palette change is one re-run away.
+// Deterministic: the same tree writes the same bytes.
 //   node qa/brandAssets.mjs
 import { createRequire } from 'module';
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { markLogo, toSvgString } from '../src/components/brand/logoGeometry.js';
+import { brandColours, iconSpecs } from './lib/brandIcons.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
-const tokens = readFileSync(join(ROOT, 'src/styles/tokens.css'), 'utf8');
-const tok = name => {
-  const m = tokens.match(new RegExp(`--${name}:\\s*(#[0-9A-Fa-f]{6})`));
-  if (!m) throw new Error(`token --${name} not found in tokens.css`);
-  return m[1];
-};
-const COLOURS = {
-  ink: tok('text'), detail: tok('text'), paper: tok('surface'), white: tok('surface'),
-  accent: tok('accent'), chair1: tok('accent'), chair2: tok('logo-teal'), chair3: tok('logo-yellow'), chair4: tok('logo-orange'),
-};
+const specs = iconSpecs(brandColours(readFileSync(join(ROOT, 'src/styles/tokens.css'), 'utf8')));
 
-// A tile: the mark scaled into `inner` (fraction of the side) on a white square.
-function tile(inner, { rounded }) {
-  const mark = toSvgString(markLogo(), COLOURS);
-  const body = mark.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
-  const s = 160 / inner; // the mark's viewBox is 160 wide
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-s / 2} ${-s / 2} ${s} ${s}">`
-    + `<rect x="${-s / 2}" y="${-s / 2}" width="${s}" height="${s}" ${rounded ? `rx="${s * 0.1875}"` : ''} fill="${COLOURS.paper}"/>`
-    + body + '</svg>';
-}
-
-writeFileSync(join(ROOT, 'public/favicon.svg'), tile(0.92, { rounded: true }) + '\n');
-console.log('public/favicon.svg written');
+writeFileSync(join(ROOT, 'public', specs.svg.file), specs.svg.svg + '\n');
+console.log(`public/${specs.svg.file} written`);
 
 const { chromium } = createRequire(ROOT + '/')('playwright');
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
   const p = await b.newPage();
-  for (const [file, size, inner] of [
-    ['apple-touch-icon.png', 180, 0.84],      // iOS rounds the corners itself
-    ['pwa-192x192.png', 192, 0.86],
-    ['pwa-512x512.png', 512, 0.86],
-    ['pwa-maskable-512.png', 512, 0.64],      // the mask may crop to a circle of 80%
-  ]) {
+  for (const { file, size, svg } of specs.png) {
     await p.setViewportSize({ width: size, height: size });
-    await p.setContent(`<html><body style="margin:0">${tile(inner, { rounded: false }).replace('<svg ', `<svg width="${size}" height="${size}" `)}</body></html>`);
+    await p.setContent(`<html><body style="margin:0">${svg}</body></html>`);
     await p.screenshot({ path: join(ROOT, 'public', file), clip: { x: 0, y: 0, width: size, height: size } });
     console.log(`public/${file} written`);
   }

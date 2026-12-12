@@ -3,8 +3,8 @@ import { COMPANY } from "../../data/company.js";
 
 /* The Unica Plan logo — the words "unica" and "plan" only. The round table
    above them was taken out of every place in the app by the owner (12.12,
-   WORKPLAN 133); the favicon, home-screen icons and og-image still carry it
-   (see logoGeometry.js). `tone` picks the ink: "light" grounds get dark
+   WORKPLAN 133), and then from the favicon, home-screen icons and og-image,
+   which are the same words (qa/brandAssets.mjs). `tone` picks the ink: "light" grounds get dark
    letters, "dark" grounds light ones. The ROLES in logoGeometry.js map to
    tokens here, so a palette change lands in the logo too. The SVG carries the
    name for screen readers; pass `decorative` where a visible name already sits

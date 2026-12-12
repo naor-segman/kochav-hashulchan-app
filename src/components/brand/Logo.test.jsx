@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { render } from "@testing-library/react";
 import Logo from "./Logo.jsx";
 import { COMPANY } from "../../data/company.js";
-import { markLogo, stackedLogo, wordLogo, toSvgString } from "./logoGeometry.js";
+import { wordLogo, toSvgString } from "./logoGeometry.js";
 
 describe("Logo (owner's pick 6.10, direction B2; words only since 12.12)", () => {
   it("names itself for screen readers, or hides when told it is decorative", () => {
@@ -49,20 +49,19 @@ describe("Logo (owner's pick 6.10, direction B2; words only since 12.12)", () =>
     expect(x).toBeLessThan(0);
   });
 
-  it("the static pictures keep the table until the owner decides (favicon, icons, og-image)", () => {
-    const s = stackedLogo();
-    expect(s.groups).toHaveLength(3);
-    expect(s.groups[1].shapes.filter(x => x.stroke === "ink" && x.strokeWidth > 10)).toHaveLength(5);
-    expect(s.groups[2].shapes.filter(x => x.stroke === "accent" && x.strokeWidth > 10)).toHaveLength(4);
-    // The words are the same words, placed the same way, as in the app.
-    expect(s.groups.slice(1)).toEqual(wordLogo().groups);
-    expect(markLogo().groups).toHaveLength(1);
+  // The favicon, home-screen icons and og-image are the same words since
+  // 12.12 (owner: "האייקון צריך לכלול את שתי המילים") — qa/lib/brandIcons.test.mjs.
+  it("the icon options leave the logo itself alone", () => {
+    const heavy = wordLogo({ stroke: 36, planScale: 0.85, planStroke: 42.35 });
+    expect(heavy.groups[0].shapes.filter(x => x.strokeWidth === 36)).toHaveLength(5);
+    expect(heavy.groups[1].shapes.filter(x => x.strokeWidth === 42.35)).toHaveLength(4);
+    expect(wordLogo().viewBox).toBe("-4 -4 456.0 220.8");
+    expect(wordLogo().groups[0].shapes.filter(x => x.strokeWidth === 17.6)).toHaveLength(5);
   });
 
   it("serialises to a standalone SVG with every role resolved", () => {
-    const svg = toSvgString(markLogo(), { ink: "#111111", detail: "#111111", paper: "#ffffff", white: "#ffffff",
-      accent: "#E8437B", chair1: "#E8437B", chair2: "#2BB3C0", chair3: "#F6B523", chair4: "#F07D2E" });
+    const svg = toSvgString(wordLogo(), { ink: "#111111", white: "#ffffff", accent: "#E8437B" });
     expect(svg.startsWith("<svg")).toBe(true);
-    expect(svg).not.toMatch(/="(ink|detail|paper|accent|chair\d|undefined)"/);
+    expect(svg).not.toMatch(/="(ink|white|accent|undefined)"/);
   });
 });
