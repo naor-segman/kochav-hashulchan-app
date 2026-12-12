@@ -31,6 +31,7 @@ import StatPill from "../components/ui/StatPill.jsx";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./GuestManagerScreen.module.css";
+import { revealBelowBars } from "../components/guests/revealBelowBars.js";
 import { requestSheetMapping } from "../utils/guestSheetAI.js";
 import { loadXlsx, xlsxLoadMessage } from "../utils/loadXlsx.js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
@@ -322,18 +323,25 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
      (an id is host data once it comes from the shared table). */
   const rowEl = (id) => [...document.querySelectorAll("[data-gid]")].find(el => el.dataset.gid === String(id)) || null;
 
-  /* Back to the row (AV-01, M-02). The edit form folds away UNDER the row, so
-     the row itself has not moved; the keyboard focus goes back to its "עריכה"
-     button, which is where the host was before they opened it. */
+  /* Back to the row (AV-01, M-02). The edit form folds away UNDER the row;
+     the keyboard focus goes back to its "עריכה" button, which is where the
+     host was before they opened it — and the row is brought out from under
+     the bars. On a phone and an iPad the search bar sticks again the moment
+     the form closes, right over the row the editor had brought to the top:
+     the focused button was at 60–117px under it, a tap there hit "סינון
+     ומיון", and scrollIntoView({block:"nearest"}) counted it as in view
+     (192 r3). The bars are measured (revealBelowBars), after the frame in
+     which the bar sticks again. */
   const closeEditor = (id) => {
     setEditId(null);
     if (id == null) return;
-    requestAnimationFrame(() => {
-      const btn = rowEl(id)?.querySelector("[data-act='edit']");
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const row = rowEl(id);
+      const btn = row?.querySelector("[data-act='edit']");
       if (!btn) return;
       btn.focus({ preventScroll: true });
-      btn.scrollIntoView?.({ block: "nearest" });
-    });
+      revealBelowBars(row);
+    }));
   };
 
   /* To a guest's row: the filters cleared if they hide it, the row brought
@@ -1121,7 +1129,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         /* While a guest's form is open under their row the bar lets go of the
            top: stuck there, it covered the form's heading and its side
            buttons on a phone (192 regression of G-01). */
-        <div className={[base.filterBar, styles.filterBar, editId ? styles.filterBarEditing : ""].filter(Boolean).join(" ")} data-tour="guests.filter">
+        <div className={[base.filterBar, styles.filterBar, editId ? styles.filterBarEditing : ""].filter(Boolean).join(" ")} data-tour="guests.filter" data-sticky-bar>
           <span className={styles.filterLabel}>סינון:</span>
           <input
             className={[base.input, styles.searchInput].join(" ")}

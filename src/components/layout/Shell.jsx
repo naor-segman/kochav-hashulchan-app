@@ -204,7 +204,9 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
   return (
     <div className={styles.root}>
       <a href="#main" className={styles.skipLink} onClick={skipToMain}>דלגו לתוכן</a>
-      <header className={styles.topbar}>
+      {/* data-sticky-bar: a screen that scrolls a part of itself into view
+          measures what is stuck at the top (guests/revealBelowBars.js). */}
+      <header className={styles.topbar} data-sticky-bar>
         {/* Inside an event on a phone the logo gives its place to the event's
             name: it went to the same list as the back arrow beside it, and
             the two together left the name 56px (audit 192 SS-08, AV-15). */}
@@ -332,7 +334,7 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
 
       {/* ── Tier 1: the three areas, on the chrome ── */}
       {inEvent && (
-        <nav className={styles.areaBar} aria-label="אזורי האירוע" data-tour="shell.areas">
+        <nav className={styles.areaBar} aria-label="אזורי האירוע" data-tour="shell.areas" data-sticky-bar>
           <div className={styles.areaInner}>
             <button
               className={[styles.areaTab, isHub && styles.areaTabActive].filter(Boolean).join(" ")}

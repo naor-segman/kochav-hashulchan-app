@@ -1,0 +1,127 @@
+// The guests screen against the bars stuck at the top of the screen, and the
+// rows it keeps drawn (WORKPLAN 192, third round). Each check is the element
+// under a finger (elementFromPoint), or a count read out of the DOM.
+//
+//   npx vite build --outDir /tmp/x && node qa/guestsBars.mjs /tmp/x [check,...]
+//   checks: editor, added, rows   (no list: all of them)
+import { createRequire } from 'module';
+import { startPreview } from './lib/preview.mjs';
+
+const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+const R = createRequire(ROOT + '/');
+const { chromium, devices } = R('playwright');
+const OUT_DIR = process.argv[2] || 'dist';
+const ONLY = (process.argv[3] || 'editor,added,rows').split(',');
+const PORT = Number(process.env.PORT || 5517);
+
+let fails = 0;
+const ok = (c, what, detail = '') => {
+  if (!c) fails++;
+  console.log(`  ${c ? 'ok  ' : 'FAIL'} ${what}${detail ? '  — ' + detail : ''}`);
+};
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+const FIRST = ['דוד', 'שרה', 'משה', 'רחל', 'יוסי', 'מיכל', 'אבי', 'נועה', 'רון', 'תמר', 'אורי', 'מאיה'];
+const LAST = ['כהן', 'לוי', 'מזרחי', 'פרץ', 'ביטון', 'אזולאי', 'פרידמן', 'אברהם', 'דהן', 'חדד', 'עמר', 'גולן',
+  'שלום', 'ברק', 'אוחיון', 'רוזן', 'קפלן', 'שטרן', 'נחום'];
+function state(n) {
+  const guests = [];
+  const tables = Array.from({ length: 22 }, (_, i) => ({ id: 't' + i, name: 'שולחן ' + (i + 1), capacity: 12 }));
+  const seating = {};
+  for (let i = 0; i < n; i++) {
+    const count = [1, 2, 4, 1, 3, 2][i % 6];
+    const g = {
+      id: 'g' + i, name: `${FIRST[i % 12]} ${LAST[Math.floor(i / 12) % 19]}${i >= 228 ? ' ' + FIRST[Math.floor(i / 228) % 12] : ''}`,
+      side: i % 2 ? 'groom' : 'bride', group: ['משפחה קרובה', 'חברים', 'עבודה', 'שכנים'][i % 4], count,
+      companions: Array.from({ length: count - 1 }, (_, k) => FIRST[(i + k + 3) % 12]),
+      phone: i % 5 === 4 ? '' : '05' + String(20000000 + i * 7919).padStart(8, '0'),
+      notes: '', rsvp: ['pending', 'confirmed', 'declined', 'maybe'][i % 4], meal: 'regular',
+    };
+    guests.push(g);
+    if (i % 2 === 0 && i < 220) seating[g.id] = 't' + (i % 22);
+  }
+  const ev = {
+    id: 'e1', name: 'החתונה של דנה ויוסי', type: 'חתונה', date: '2027-06-01', brideName: 'דנה', groomName: 'יוסי',
+    guests, tables, seating, constraints: [], tokens: {}, createdAt: 1, updatedAt: 1,
+  };
+  return JSON.stringify({ events: [ev], activeEventId: 'e1' });
+}
+const SCREENS = 'setup tables guests constraints seating site share rsvps collab costs tasks announce vendors quotes messages nametags album hub entrance app'.split(' ');
+
+const KINDS = {
+  phone: () => ({ ...devices['iPhone 13'], locale: 'he-IL' }),
+  small: () => ({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, locale: 'he-IL' }),
+  ipadmini: () => ({ viewport: { width: 744, height: 1133 }, hasTouch: true, isMobile: true, locale: 'he-IL' }),
+  desk1024: () => ({ viewport: { width: 1024, height: 768 }, locale: 'he-IL' }),
+  desk: () => ({ viewport: { width: 1440, height: 900 }, locale: 'he-IL' }),
+};
+const touch = (kind) => !kind.startsWith('desk');
+
+async function open(browser, kind, base, n = 220) {
+  const ctx = await browser.newContext({ ...KINDS[kind](), serviceWorkers: 'block' });
+  const p = await ctx.newPage();
+  p._errs = [];
+  p.on('pageerror', e => p._errs.push(e.message));
+  await p.goto(base + '/app', { waitUntil: 'domcontentloaded' });
+  await p.evaluate(({ s, SCREENS }) => {
+    localStorage.setItem('kochav_hashulchan_v1', s);
+    localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, at: new Date().toISOString() }));
+    localStorage.setItem('kochav_tour_v1', JSON.stringify(Object.fromEntries(SCREENS.map(x => [x, 1]))));
+  }, { s: state(n), SCREENS });
+  await p.goto(base + '/events/e1/guests', { waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('[data-tour="guests.list"] button[aria-label^="עריכה: "]');
+  await sleep(500);
+  return p;
+}
+const tapOrClick = (p, kind, loc) => (touch(kind) ? loc.tap() : loc.click());
+// The element under the centre of `sel`: the element itself, or what covers it.
+const probe = (p, sel) => p.evaluate((sel) => {
+  const el = typeof sel === 'string' ? document.querySelector(sel) : null;
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return {
+    top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight,
+    hit: !!h && (h === el || el.contains(h)),
+    by: h && !(h === el || el.contains(h)) ? String(h.className || h.tagName).slice(0, 50) : '',
+    focused: document.activeElement === el,
+  };
+}, sel);
+
+// ── editor: after save, cancel or Escape the row's "עריכה" is under a finger ─
+async function editorBars(browser, base) {
+  for (const kind of Object.keys(KINDS)) {
+    for (const how of ['save', 'cancel', 'escape']) {
+      const p = await open(browser, kind, base);
+      const row = '[data-gid="g150"]';
+      const edit = `${row} [data-act="edit"]`;
+      await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center', behavior: 'instant' }), row);
+      await sleep(300);
+      await tapOrClick(p, kind, p.locator(edit));
+      await sleep(900);
+      const name = await probe(p, `${row} [class*="nameLine"]`);
+      const ED = '[role=group][aria-label^="עריכת אורח"]';
+      if (how === 'save') await tapOrClick(p, kind, p.locator(`${ED} button`, { hasText: 'שמרו שינויים' }));
+      else if (how === 'cancel') await tapOrClick(p, kind, p.locator(`${ED} button`, { hasText: 'ביטול' }));
+      else await p.keyboard.press('Escape');
+      await sleep(900);
+      const after = await probe(p, edit);
+      ok(name?.hit, `[${kind}] ${how}: the row being edited is not under the bars`, JSON.stringify(name));
+      ok(after?.hit && after.focused && after.bottom <= after.vh,
+        `[${kind}] ${how}: the focused "עריכה" is on screen and under a finger`, JSON.stringify(after));
+      ok(p._errs.length === 0, `[${kind}] ${how}: no page errors`, p._errs.join(' | '));
+      await p.context().close();
+    }
+  }
+}
+
+const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
+try {
+  if (ONLY.includes('editor')) await editorBars(browser, base);
+} finally {
+  await browser.close();
+  await stop();
+}
+console.log(fails ? `\n${fails} FAILED` : '\nall passed');
+process.exit(fails ? 1 : 0);
