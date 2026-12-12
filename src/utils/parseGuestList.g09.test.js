@@ -19,6 +19,18 @@ describe("parseGuestList — G-09", () => {
     expect(review("דוד לוי, שרה כהן, יוסי מזרחי").map(r => [r.name, r.count])).toEqual([["דוד לוי", 1], ["שרה כהן", 1], ["יוסי מזרחי", 1]]);
   });
 
+  it("…but a description or a place after the comma is a note on that guest, not a guest (192 regression)", () => {
+    // Two to four words is also the shape of a description: split, these
+    // made a second, fake guest that nothing flagged.
+    expect(one("רונית לוי, אמא של הכלה")).toMatchObject({ name: "רונית לוי", notes: "אמא של הכלה" });
+    expect(one("דוד לוי, תל אביב")).toMatchObject({ name: "דוד לוי", notes: "תל אביב" });
+    expect(one("דוד לוי, שכן מהבניין")).toMatchObject({ name: "דוד לוי", notes: "שכן מהבניין" });
+    // Names and a description mixed: not guessed — one row, flagged.
+    expect(one("דוד לוי, שרה כהן, שכנים מהבניין").warnings).toContain("unsure");
+    // Two plain names are still two guests.
+    expect(review("דוד לוי, שרה כהן").map(r => r.name)).toEqual(["דוד לוי", "שרה כהן"]);
+  });
+
   it("…but a name and its phone, or a surname written first, stay one guest", () => {
     expect(one("שרה כהן, 054-7654321")).toMatchObject({ name: "שרה כהן", phone: "0547654321" });
     expect(one("כהן, דוד").name).toBe("כהן דוד");

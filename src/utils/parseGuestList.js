@@ -585,7 +585,42 @@ const stripChatHeader = (line) => line.replace(CHAT_HEADER, "");
  * that many guests (192, G-09). It became ONE guest with one seat. Only when
  * EVERY item is a name of two to four words and the line holds no digit, no
  * bracket and no "+": "שרה כהן, 054…" is a name and a phone, and "כהן, דוד"
- * (surname first) is one person. */
+ * (surname first) is one person.
+ *
+ * …and only when no item DESCRIBES someone. Two to four words is also the
+ * shape of "אמא של הכלה", "שכן מהבניין" and "תל אביב": split, "רונית לוי, אמא
+ * של הכלה" became two guests — the second one fake, and not flagged (192,
+ * regression of the rule above). A name followed by such a description is one
+ * guest with the description as the row's note, which the review shows.
+ *
+ * Returns { names, note } or null (not a comma list: read the line as before). */
+// Words that describe a person rather than name one. Whole words only, so a
+// name that merely starts the same way ("חברון", "אמאל") is not caught.
+const DESCRIBES = new Set([
+  "של", "עם", "גם", "בלי", "ועוד",
+  "שכן", "שכנה", "שכנים", "שכנות", "השכן", "השכנה", "השכנים",
+  "חבר", "חברה", "חברים", "חברות", "החבר", "החברה", "חברו", "חברתו", "חברתה",
+  "אמא", "אבא", "סבא", "סבתא", "דודה", "הדוד", "הדודה", "בעל", "אשת", "אישה",
+  "הכלה", "החתן", "הורי", "הורים", "ההורים", "אחות", "אחי", "אחיו", "אחותו",
+  "מנהל", "מנהלת", "המנהל", "המנהלת", "מורה", "המורה", "רופא", "רופאה", "עובד", "עובדת",
+  "בוס", "קולגה", "צוות", "הצוות", "מהעבודה", "מהצבא", "מהבניין", "מהשכונה",
+  "מהלימודים", "מהתיכון", "מהגן", "מהכיתה", "מהמשרד", "מהקהילה", "מבית", "מהבית",
+]);
+// Places of two words or more — one word is never taken for a full name anyway.
+const PLACES = new Set([
+  "תל אביב", "תל אביב יפו", "באר שבע", "ראשון לציון", "פתח תקווה", "פתח תקוה",
+  "בני ברק", "רמת גן", "בת ים", "כפר סבא", "ראש העין", "הוד השרון", "קריית אונו",
+  "קרית אונו", "אור יהודה", "נס ציונה", "זכרון יעקב", "זיכרון יעקב", "קריית שמונה",
+  "קרית שמונה", "קריית גת", "קרית גת", "מעלה אדומים", "ביתר עילית", "בית שמש",
+  "גבעת שמואל", "רמת השרון", "קריית ביאליק", "קרית ביאליק", "קריית מוצקין",
+  "קרית מוצקין", "קריית ים", "קרית ים", "קריית אתא", "קרית אתא", "טירת כרמל",
+  "מגדל העמק", "בית שאן", "אור עקיבא", "מבשרת ציון", "כפר יונה", "אבן יהודה",
+  "באר יעקב", "רמת ישי", "קריית מלאכי", "קרית מלאכי", "קריית ארבע", "קרית ארבע",
+  "גני תקווה", "כוכב יאיר", "צור יגאל", "רמת השרון", "נוף הגליל", "מודיעין עילית",
+  "גבעת זאב", "אלפי מנשה", "קרני שומרון", "שערי תקווה", "בית אל", "עמק חפר",
+]);
+const describes = (p) => PLACES.has(p) || p.split(/\s+/).some(w => DESCRIBES.has(w));
+
 function commaNames(line) {
   if (/[\d()+]/.test(line) || !line.includes(",")) return null;
   const parts = line.split(/\s*,\s*/).map(p => p.trim()).filter(Boolean);
@@ -594,7 +629,12 @@ function commaNames(line) {
     const w = p.split(/\s+/);
     return w.length >= 2 && w.length <= 4 && w.every(x => /^\p{L}[\p{L}'"״׳-]*$/u.test(x));
   };
-  return parts.every(isName) ? parts : null;
+  if (!isName(parts[0]) || describes(parts[0])) return null;
+  const rest = parts.slice(1);
+  if (rest.every(p => isName(p) && !describes(p))) return { names: parts, note: "" };
+  // "רונית לוי, אמא של הכלה" / "דוד לוי, תל אביב": one guest, the rest a note.
+  if (rest.every(p => describes(p))) return { names: [parts[0]], note: rest.join(", ") };
+  return null;
 }
 
 /**
@@ -669,8 +709,12 @@ export function parseGuestList(text) {
     const line = raw.replace(/\t/g, " , ");
 
     const made = [];
-    for (const segment of commaNames(line) || splitPeople(line)) {
-      const row = parseOnePerson(segment);
+    const commas = commaNames(line);
+    for (const segment of commas ? commas.names : splitPeople(line)) {
+      const parsed = parseOnePerson(segment);
+      const row = parsed && commas?.note
+        ? { ...parsed, notes: [parsed.notes, commas.note].filter(Boolean).join(" · ") }
+        : parsed;
       if (row) { made.push({ i: add(row), phone: row.phone }); continue; }
       // "דנה כהן 050-1234567 052-7654321": the split made a second "person" of
       // nothing but the second number, who was nobody — and the number was
