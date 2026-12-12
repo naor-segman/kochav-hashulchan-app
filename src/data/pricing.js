@@ -189,7 +189,8 @@ export const PLANS = [
           // devices editing seating at once hit whole-event last-write-wins and
           // the loser forfeits the venue, the map and the locks. Sequential
           // access from any device is true; simultaneous editing is the hazard.
-          "סנכרון ענן, גישה מכל מכשיר ואפליקציה להתקנה",
+          // "עם חשבון": without one the event stays in that browser (192 MP-05).
+          "סנכרון ענן עם חשבון — גישה מכל מכשיר, ואפליקציה להתקנה",
           `הושבה אוטומטית עד ${FREE_SEATS} מוזמנים`,
         ],
       },

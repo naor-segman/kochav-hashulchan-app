@@ -98,7 +98,8 @@ const STATIC_PAGES = [
   },
   {
     path: "/help",
-    title: "שאלות נפוצות",
+    // The page's own h1 (192 MP-14): the tab said one thing, the page another.
+    title: "מרכז עזרה",
     description: "התשובות לשאלות שנשאלות הכי הרבה — הושבה, אישורי הגעה, אתר האירוע, מתנות ופרטיות.",
     priority: "0.5",
   },

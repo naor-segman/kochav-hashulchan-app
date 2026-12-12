@@ -10,7 +10,10 @@ import { COMPANY, supportEmail, supportMailto } from "../data/company.js";
 const FAQ = [
   {
     q: "איך יוצרים אירוע חדש?",
-    a: "ברשימת האירועים לחצו \"אירוע חדש\", בחרו את סוג האירוע (חתונה, בר/בת מצווה וכו') והזינו שם. אפשר להשלים את שאר הפרטים בכל שלב.",
+    // 192 MP-14: the start form asks for the names, not for a type and a
+    // name — it builds the event's name itself, and the type is a secondary
+    // choice that defaults to חתונה.
+    a: "ברשימת האירועים לחצו \"אירוע חדש\" וכתבו את השמות (ואת התאריך, אם כבר יש) — שם האירוע נבנה לבד. את סוג האירוע אפשר לשנות בטופס או אחר כך, וגם את שאר הפרטים משלימים בכל שלב.",
   },
   {
     q: "איך מוסיפים שולחנות ואורחים?",
