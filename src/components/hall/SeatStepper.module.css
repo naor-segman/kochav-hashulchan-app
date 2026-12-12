@@ -50,3 +50,15 @@
   .sm button { width: 44px; height: 44px; }
   .sm .num { height: 44px; }
 }
+
+/* A cell too narrow for − / the number / + in one row — a finger's 44 each
+   and a number that "100" fits in (48) — puts the number on a row of its own
+   above the two buttons (192 r3). In one row at 320px the tray's cell left
+   the number 36px, "100" clipped, and the buttons drawn past the cell's
+   border. The tray's cell is the container (HallBuilder .otherKind); the
+   table's sheet declares none, so it is never affected. */
+@container seatcell (max-width: 143px) {
+  .sm { flex-wrap: wrap; gap: 6px; }
+  .sm .num { order: -1; flex: 1 0 100%; width: 100%; }
+  .sm button { flex: 1 1 0; width: auto; }
+}

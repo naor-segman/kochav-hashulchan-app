@@ -174,7 +174,7 @@
    Spanning two pushed it onto a row of its own on a phone and left a hole
    beside the last kind (192 T-12, verifier). Its parts stack to the cell's
    width; its "הוסיפו" is a finger's 44 on a touch screen (it was 34). */
-.otherKind { gap: 8px; }
+.otherKind { gap: 8px; container: seatcell / inline-size; }
 .otherKind select { width: 100%; }
 .otherAdd { width: 100%; }
 @media (pointer: coarse) {

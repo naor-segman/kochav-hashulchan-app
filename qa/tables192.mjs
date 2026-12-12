@@ -440,7 +440,9 @@ try {
   // ── T-12 (verifier): the tray's 'שולחן אחר' form on a phone ─────────────
   //    It spanned two columns: on a phone it took a row of its own and left a
   //    hole beside the last kind, and its 'הוסיפו' was 34px tall.
-  if (want("tray")) for (const [view, w] of [["iphone", null], ["iphone", 360], ["desk", null]]) await section(`[${view}${w ? " " + w : ""}] tray`, async () => {
+  //    r3: at 320 the one-cell form's − and + were drawn past the cell and
+  //    its number field (36px) clipped "100".
+  if (want("tray")) for (const [view, w] of [["iphone", null], ["iphone", 360], ["iphone", 320], ["desk", null]]) await section(`[${view}${w ? " " + w : ""}] tray`, async () => {
     const { ctx, p } = await open(b, base, view);
     if (w) await p.setViewportSize({ width: w, height: 780 });
     await p.getByRole("button", { name: /שולחן אחר/ }).click();
@@ -457,6 +459,14 @@ try {
       return { cells: cells.length, cols, rows, holes: cols * rows - cells.length, inside };
     });
     check(`[${view}${w ? " " + w : ""}] tray: the 'שולחן אחר' form takes its own cell — no hole, nothing sticks out`, g.holes === 0 && g.inside, g);
+    const num = p.locator("input[aria-label='מקומות בשולחן החדש']");
+    await num.fill("100");
+    const fit = await num.evaluate(e => ({ sw: e.scrollWidth, cw: e.clientWidth, w: Math.round(e.getBoundingClientRect().width) }));
+    check(`[${view}${w ? " " + w : ""}] tray: "100" fits its seats field`, fit.sw <= fit.cw, fit);
+    for (const name of ["פחות מקומות", "יותר מקומות"]) {
+      const h = await hitBox(p.getByRole("button", { name }).last());
+      check(`[${view}${w ? " " + w : ""}] tray: '${name}' is its own at its centre${view === "iphone" ? ", ≥44" : ""}`, h.centre && (view !== "iphone" || (h.w >= 44 && h.h >= 44)), h);
+    }
     if (view === "iphone") {
       const add = await hitBox(p.getByRole("button", { name: "הוסיפו", exact: true }));
       check(`[${view}${w ? " " + w : ""}] tray: its 'הוסיפו' is drawn ≥44 tall`, add.centre && add.h >= 44 && add.box[1] >= 44, add);
