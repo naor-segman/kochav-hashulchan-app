@@ -187,7 +187,7 @@ function usePageKeeping(touchedRef) {
     };
     window.addEventListener("vite:preloadError", onChunkFail);
     return () => window.removeEventListener("vite:preloadError", onChunkFail);
-  }, []);
+  }, [touchedRef]);   // a ref object: stable, never re-runs
 
   // A guest page is "in use" once anything is typed OR tapped on it. Typing
   // alone missed the pages used by tapping: an update reloaded the RSVP page
@@ -206,7 +206,7 @@ function usePageKeeping(touchedRef) {
       document.removeEventListener("input", onUse, true);
       document.removeEventListener("click", onUse, true);
     };
-  }, []);
+  }, [touchedRef]);
 }
 
 export function useAppUpdate() {

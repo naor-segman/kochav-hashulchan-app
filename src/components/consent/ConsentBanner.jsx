@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { isGuestRoute } from "../../utils/guestRoutes.js";
-import { isAuthFormRoute } from "../../utils/authRoutes.js";
+import { isAuthFormRoute, isHostAppRoute } from "../../utils/authRoutes.js";
 import { readConsent, saveConsent, CONSENT_KEY, CONSENT_OPEN } from "../../utils/consent.js";
 import { analyticsConfigured, applyConsent } from "../../lib/analytics.js";
 import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
@@ -31,10 +31,6 @@ import styles from "./ConsentBanner.module.css";
  *   • No id, no banner: with VITE_GA_ID unset there is nothing optional
  *     on the site at all.
  */
-/** The host's own screens: the event list, the start form, the account, an event. */
-export const isHostAppRoute = (pathname) =>
-  /^\/(app|start|account)\/?$|^\/events\/[^/]+/i.test(String(pathname || ""));
-
 export default function ConsentBanner() {
   const { pathname } = useLocation();
   const [answer, setAnswer] = useState(() => readConsent());

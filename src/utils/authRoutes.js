@@ -7,3 +7,9 @@ export const AUTH_FORM_PATHS = ["/login", "/signup", "/reset-password", "/auth/c
 
 export const isAuthFormRoute = (pathname) =>
   AUTH_FORM_PATHS.includes(String(pathname || "").toLowerCase().replace(/\/+$/, ""));
+
+/* The host's own screens — the event list, the start form, the account, an
+   event. The cookie question is a strip there too (192 G4-02): the full
+   sheet covered the start form, the setup save bar and the tables tabs. */
+export const isHostAppRoute = (pathname) =>
+  /^\/(app|start|account)\/?$|^\/events\/[^/]+/i.test(String(pathname || ""));
