@@ -271,11 +271,13 @@ function Fixture({ el, place, onOpen }) {
   const meta = venueElement(el.kind);
   const label = el.label || meta?.label || "אחר";
   const icon = meta?.icon;
-  const { area, box, compact, labelAt } = place;
+  const { area, box, compact, labelAt, reach } = place;
   const style = area && el.angle
     ? { left: box.left + box.w / 2, top: box.top + box.h / 2, width: box.w, height: box.h,
         transform: `translate(-50%, -50%) rotate(${el.angle}deg)` }
-    : { left: box.left, top: box.top, width: box.w, height: box.h };
+    : { left: box.left, top: box.top, width: box.w, height: box.h,
+        // A small mark's finger reach stops short of the tables (fixtureLayout).
+        ...(compact && reach != null ? { "--reach": reach + "px" } : null) };
   const cls = [styles.fixture, area ? styles.area : styles.marker,
     compact ? styles.compact : "",
     labelAt === "top" ? styles.labelTop : labelAt === "bottom" ? styles.labelBottom : "",

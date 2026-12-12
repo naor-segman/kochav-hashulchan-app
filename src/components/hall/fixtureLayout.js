@@ -31,10 +31,12 @@ export function labelBox(text, hasIcon) {
  * @param {Array<{left:number,top:number,w:number,h:number}>} tableBoxes  px
  * @param {number} roomW
  * @param {number} roomH
- * @returns {Array<{ area: boolean, box: {left,top,w,h}, compact: boolean, labelAt: "center"|"top"|"bottom" }>}
+ * @returns {Array<{ area: boolean, box: {left,top,w,h}, compact: boolean, labelAt: "center"|"top"|"bottom", reach?: number }>}
  *   area: drawn as its own outline; box: where (px, before any rotation);
  *   compact: too crowded for its name — a small marker, the name in its title;
- *   labelAt: where inside an area the name goes.
+ *   labelAt: where inside an area the name goes;
+ *   reach (compact only): px a finger's target may reach past the mark's edge
+ *   with no table under it — 11 makes it 44, 0 is the mark alone.
  */
 export function placeFixtures(fixtures, tableBoxes, roomW, roomH) {
   return (fixtures || []).map(f => {
@@ -110,6 +112,13 @@ export function placeFixtures(fixtures, tableBoxes, roomW, roomH) {
     // if the hall is too dense for any, it stays where the map put it.
     let box = at(cx, cy);
     if (!clear(box)) box = nearest(at, NUDGE_MAX) || box;
-    return { area, compact: true, labelAt: "center", box };
+    // How far its finger's reach goes past its edge (192 r3): up to the 11px
+    // that make the 22px mark 44, but never over a table. Clear only of the
+    // mark itself, or not even that in a dense hall, a full reach took 36 of
+    // 121 points of table 64's drawing and a tap there opened "בר".
+    const grow = (d) => ({ left: box.left - d, top: box.top - d, w: box.w + 2 * d, h: box.h + 2 * d });
+    let markReach = (HIT - s) / 2;
+    while (markReach > 0 && !clear(grow(markReach))) markReach--;
+    return { area, compact: true, labelAt: "center", box, reach: markReach };
   });
 }

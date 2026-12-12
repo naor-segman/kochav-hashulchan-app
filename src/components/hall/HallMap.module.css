@@ -120,9 +120,12 @@
    every table's tap. */
 .marker.editable { z-index: 2; }
 .compact { overflow: visible; }
-/* A finger's 44px around a mark drawn 22px. */
+/* A finger's 44px around a mark drawn 22px — as much of it as no table is
+   under (--reach, set from fixtureLayout; 11px past the border is 44). In a
+   dense hall a full reach took table 64's taps (192 r3). The extra 1px is
+   its border: the inset counts from inside it. */
 @media (pointer: coarse) {
-  .compact.editable::after { content: ""; position: absolute; inset: -12px; }   /* -12 from inside its 1px border */
+  .compact.editable::after { content: ""; position: absolute; inset: calc(-1px - var(--reach, 11px)); }
 }
 /* A fixture drawn with its name and opened by a tap ("בר" beside a table,
    192 AV-22): 22px tall, so the same 44px reach above and below it. Its text

@@ -79,3 +79,37 @@ describe("placeFixtures", () => {
     expect(p.box.left + p.box.w / 2).toBeCloseTo(400, 0);
   });
 });
+
+/* 192 r3: in a dense hall the compact "בר" stayed beside table 64 with a
+ * full 44px reach, which took 36 of 121 points of the table's drawing on a
+ * phone — a tap on the table opened the bar. */
+describe("a compact mark's finger reach never covers a table (192 r3)", () => {
+  const grow = (b, d) => ({ left: b.left - d, top: b.top - d, w: b.w + 2 * d, h: b.h + 2 * d });
+  it("in the open it is the full 11px each side (44 in all)", () => {
+    const hemmed = [{ left: 340, top: 250, w: 120, h: 100 }, { left: 340, top: 190, w: 120, h: 58 }, { left: 340, top: 352, w: 120, h: 58 }];
+    const [p] = placeFixtures([{ x: 0.5, y: 0.5, label: "ספסלי ישיבה" }], hemmed, W, H);
+    expect(p.compact).toBe(true);
+    expect(hemmed.some(t => hits(grow(p.box, p.reach), t))).toBe(false);
+    const [q] = placeFixtures([{ x: 0.5, y: 0.5, label: "בר", icon: "glass" }], [{ left: 380, top: 270, w: 60, h: 80 }], W, H);
+    expect(q.compact).toBe(true);
+    expect(q.box.w + 2 * q.reach).toBeLessThanOrEqual(44);
+  });
+  it("beside a table it stops at the table's edge", () => {
+    const table = { left: 380, top: 270, w: 60, h: 80 };
+    const [p] = placeFixtures([{ x: 0.5, y: 0.5, label: "בר", icon: "glass" }], [table], W, H);
+    expect(hits(p.box, table)).toBe(false);
+    expect(hits(grow(p.box, p.reach), table)).toBe(false);
+    expect(p.reach).toBeLessThan(11);
+  });
+  it("in a hall with nowhere free it is the mark alone — no reach over the table", () => {
+    const wall = { left: 0, top: 0, w: W, h: H };
+    const [p] = placeFixtures([{ x: 0.5, y: 0.5, label: "בר" }], [wall], W, H);
+    expect(p.reach).toBe(0);
+  });
+  it("(control) in a 60px aisle — too narrow for its name, wide enough for a finger — the full reach", () => {
+    const aisle = [{ left: 0, top: 0, w: 370, h: H }, { left: 430, top: 0, w: 370, h: H }];
+    const [p] = placeFixtures([{ x: 0.5, y: 0.5, label: "ספסלי ישיבה" }], aisle, W, H);
+    expect(p.compact).toBe(true);
+    expect(p.reach).toBe(11);
+  });
+});
