@@ -888,7 +888,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
 
           <div className={styles.runCard} data-tour="seating.run">
             <div className={styles.runCardInfo}>
-              <div className={styles.runCardTitle}>✦ חשבו הושבה אוטומטית</div>
+              <div className={styles.runCardTitle} role="heading" aria-level={2}>✦ חשבו הושבה אוטומטית</div>
               <div className={[styles.runCardSub, !noTables && !noGuests ? styles.runCardSubIdle : ""].filter(Boolean).join(" ")}>
                 {noTables ? `לפני ההרצה — הגדירו שולחנות בשלב ${buildStep("tables").num}.`
                   : noGuests ? `לפני ההרצה — הוסיפו אורחים בשלב ${buildStep("guests").num}.`
@@ -1005,7 +1005,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
           {violations.length > 0 && (
             <div className={styles.violCard} inert={running}>
               <div className={styles.violHeader}>
-                <span className={styles.violTitle}>
+                <span className={styles.violTitle} role="heading" aria-level={2}>
                   <Icon name="alert" /> {violations.length} {violations.length === 1 ? "הפרה" : "הפרות"} בסידור הנוכחי
                 </span>
                 {rerunHelps && <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={runAuto} disabled={running}>חשבו מחדש</button>}
@@ -1097,7 +1097,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                     ].filter(Boolean).join(" ")}
                   >
                     <div className={styles.unassignedHeader}>
-                      <span className={styles.unassignedTitle}><Icon name="chair" size={15} /> ממתינים לשיבוץ</span>
+                      <span className={styles.unassignedTitle} role="heading" aria-level={2}><Icon name="chair" size={15} /> ממתינים לשיבוץ</span>
                       {unassigned.length > 0 && (
                         <span className={styles.unassignedCount}>{unassigned.length} רשומות</span>
                       )}
@@ -1140,7 +1140,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
             <div className={styles.boardTables}>
               {ev.tables.length > 0 && (
                 <div className={styles.tablesToolbar}>
-                  <span className={styles.tablesToolbarTitle}>השולחנות שלי ({ev.tables.length})</span>
+                  <span className={styles.tablesToolbarTitle} role="heading" aria-level={2}>השולחנות שלי ({ev.tables.length})</span>
                   <div className={styles.tablesToolbarActions}>
                     {nExpanded > 0 && (
                       <span className={styles.tablesToolbarCount}>{nExpanded} פתוחים</span>

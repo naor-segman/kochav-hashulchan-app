@@ -4,7 +4,7 @@
 // chip's name against its visible words.
 //
 //   npx vite build --outDir /tmp/x && node qa/shellBars.mjs /tmp/x [check,...]
-//   checks: name, sub, chip   (no list: all of them)
+//   checks: name, sub, chip, outline   (no list: all of them)
 import { createRequire } from 'module';
 import { startPreview } from './lib/preview.mjs';
 
@@ -12,7 +12,7 @@ const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const R = createRequire(ROOT + '/');
 const { chromium, devices } = R('playwright');
 const OUT_DIR = process.argv[2] || 'dist';
-const ONLY = (process.argv[3] || 'name,sub,chip').split(',');
+const ONLY = (process.argv[3] || 'name,sub,chip,outline').split(',');
 const PORT = Number(process.env.PORT || 5518);
 
 let fails = 0;
@@ -29,7 +29,11 @@ const EV = {
   id: 'e1', name: 'החתונה של דנה ויוסי', type: 'חתונה', date: '2027-06-01', brideName: 'דנה', groomName: 'יוסי',
   guests, tables: [], seating: {}, constraints: [], tokens: {}, createdAt: 1, updatedAt: 1,
 };
-const STATE = JSON.stringify({ events: [EV], activeEventId: 'e1' });
+const STATE = JSON.stringify({ events: [EV, {
+  ...EV, id: 'e2', name: 'האירוע עם השולחנות',
+  tables: Array.from({ length: 6 }, (_, i) => ({ id: 't' + i, name: 'שולחן ' + (i + 1), capacity: 10 })),
+  seating: Object.fromEntries(guests.slice(0, 20).map((g, i) => [g.id, 't' + (i % 6)])),
+}], activeEventId: 'e1' });
 const SCREENS = 'start dashboard hub guests seating setup tables constraints rsvps collab costs tasks quotes vendors announce site share messages entrance nametags album floorplan'.split(' ');
 
 async function context(browser, opts) {
@@ -115,12 +119,36 @@ async function chip(browser, base) {
   }
 }
 
+// ── outline: seating and tables have section headings; the tables view says which is on (AV-07, AV-09)
+async function outline(browser, base) {
+  for (const [label, opts] of [['1440', at(1440, 900, false)], ['iPhone 13', devices['iPhone 13']]]) {
+    const c = await context(browser, opts);
+    const p = await c.newPage();
+    const heads = () => p.evaluate(() => [...document.querySelectorAll('main h2, main [role="heading"][aria-level="2"]')]
+      .filter(h => !h.closest('button,label,a,p')).map(h => h.textContent.trim()));
+    await p.goto(base + '/events/e2/seating'); await sleep(1200);
+    const sh = await heads();
+    ok(sh.some(t => /ממתינים לשיבוץ/.test(t)) && sh.some(t => /השולחנות שלי/.test(t)), `[${label}] /seating: its sections are headings`, sh.join(' | '));
+    await p.goto(base + '/events/e2/tables'); await sleep(1200);
+    for (const tab of ['האולם', 'רשימת שולחנות', 'סקיצת אולם']) {
+      await p.locator('[data-tour="tables.tabs"] button', { hasText: tab }).click(); await sleep(600);
+      const th = await heads();
+      const pressed = await p.evaluate(() => [...document.querySelectorAll('[data-tour="tables.tabs"] button')].map(b => `${b.textContent.trim()}=${b.getAttribute('aria-pressed')}`));
+      ok(th.length > 0, `[${label}] /tables "${tab}": at least one section heading`, th.join(' | '));
+      ok(pressed.filter(x => x.endsWith('=true')).length === 1 && pressed.find(x => x.startsWith(tab))?.endsWith('=true'),
+        `[${label}] /tables "${tab}": the view on is the one pressed`, pressed.join(' '));
+    }
+    await c.close();
+  }
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
   if (ONLY.includes('name')) await eventName(browser, base);
   if (ONLY.includes('sub')) await subLine(browser, base);
   if (ONLY.includes('chip')) await chip(browser, base);
+  if (ONLY.includes('outline')) await outline(browser, base);
 } finally {
   await browser.close();
   await stop();

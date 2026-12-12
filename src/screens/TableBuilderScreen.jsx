@@ -258,6 +258,9 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
       </div>
 
       {/* ── Tab: The hall (159) ── */}
+      {/* The hall view's own heading, for a screen reader's outline (192 r3
+          AV-07): the list and sketch views have theirs; this one had none. */}
+      {tab === "hall" && <h2 className="sr-only">האולם</h2>}
       {tab === "hall" && (
         <HallBuilder ev={ev} patchEvent={patchEvent} showToast={showToast} confirm={confirm}
           removeTable={removeTable} guestSeats={totalGuestSeats} />
