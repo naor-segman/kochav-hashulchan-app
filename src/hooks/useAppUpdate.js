@@ -51,10 +51,72 @@ const CHECK_EVERY_MS = 60_000;
    it, it is never reloaded for an update: the guest finishes on this build, and
    the next visit opens the new one. */
 
+/* ── Typed and not sent: every host form, not only the setup screen (192 CD-05,
+   PWA-03) ─────────────────────────────────────────────────────────────────
+   71d protected the one screen that registers its unsaved work (event setup).
+   Every other form keeps what was typed in component state until its button:
+   a guest's name half-typed, a new task, a table's new name in its sheet. A
+   hidden tab, or a tap outside the field, counted as safe — measured, each of
+   those reloaded into the new build within 9 s with the text gone, the
+   table sheet closed and its rename unsaved.
+
+   So the reload now also waits for any text field that was TYPED INTO and
+   still holds text, wherever it is. A field stops counting when its form is
+   submitted, when it is emptied (an add form resets after "הוסיפו"), or when
+   it leaves the page (a sheet or an edit row closes). A search box is not
+   work — a filter left in it must not hold an update back for the session.
+   A screen that saves on every keystroke keeps its fields counted until the
+   host leaves it: the update then waits for the next screen, which costs
+   nothing. */
+const typed = new Set();
+const TEXT_TYPES = new Set(["", "text", "email", "tel", "number", "url", "password",
+  "date", "time", "datetime-local", "month", "week"]);
+
+function isTextField(el) {
+  if (!el || el.disabled || el.readOnly) return false;
+  if (el.isContentEditable) return true;
+  if (el.tagName === "TEXTAREA") return true;
+  return el.tagName === "INPUT" && TEXT_TYPES.has((el.getAttribute("type") || "").toLowerCase());
+}
+
+function isSearchField(el) {
+  if (el.getAttribute?.("type") === "search" || el.getAttribute?.("role") === "searchbox") return true;
+  if (el.closest?.("[data-update-safe]")) return true;
+  const name = `${el.getAttribute?.("aria-label") || ""} ${el.getAttribute?.("placeholder") || ""}`.trim();
+  return /^(חיפוש|חפשו|סינון)/.test(name);
+}
+
+/** An `input` event: remember a text field the person typed into. */
+export function noteTyping(e) {
+  const el = e?.target;
+  if (isTextField(el) && !isSearchField(el)) typed.add(el);
+}
+
+/** A form was sent (or reset): what was typed in it is no longer pending. */
+export function noteFormDone(e) {
+  const form = e?.target;
+  if (!form?.contains) return;
+  for (const el of typed) if (form.contains(el)) typed.delete(el);
+}
+
+/** Is a field holding typed text that nothing has taken yet? */
+export function hasTypedWork() {
+  for (const el of [...typed]) {
+    const value = el.isContentEditable ? el.textContent : el.value;
+    if (!el.isConnected || String(value ?? "").trim() === "") { typed.delete(el); continue; }
+    return true;
+  }
+  return false;
+}
+
+/** Tests only. */
+export function forgetTyping() { typed.clear(); }
+
 /** Is a reload safe right now — i.e. would it interrupt anybody? */
 export function isSafeToReload(doc = document, guestFormTouched = false) {
   if (guestFormTouched) return false;                  // a guest's unsent form
   if (hasUnsavedWork()) return false;                  // a host's unsaved form (71d), even hidden
+  if (hasTypedWork()) return false;                    // typed into any form and not sent (192), even hidden
   if (doc.visibilityState === "hidden") return true;   // nobody is looking
   const el = doc.activeElement;
   if (!el) return true;
@@ -166,6 +228,18 @@ export function useAppUpdate() {
     return () => {
       document.removeEventListener("input", onUse, true);
       document.removeEventListener("click", onUse, true);
+    };
+  }, []);
+
+  // What a host has typed and not sent, on any screen (see hasTypedWork).
+  useEffect(() => {
+    document.addEventListener("input", noteTyping, true);
+    document.addEventListener("submit", noteFormDone, true);
+    document.addEventListener("reset", noteFormDone, true);
+    return () => {
+      document.removeEventListener("input", noteTyping, true);
+      document.removeEventListener("submit", noteFormDone, true);
+      document.removeEventListener("reset", noteFormDone, true);
     };
   }, []);
 
