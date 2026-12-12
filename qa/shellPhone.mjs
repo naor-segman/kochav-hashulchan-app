@@ -175,6 +175,16 @@ try {
     ok(!!note && /לא נמצא/.test(note.text), 'and says the event was not found here', note ? note.text.slice(0, 60) : 'no status');
     ok(!!note && note.bottom <= await vh(p), 'on the first screen', note ? `${note.top}–${note.bottom}` : '');
     ok(!!note?.login, 'signed out: with a way to sign in');
+    // A finger 20px above or below the link's middle still lands on it: a
+    // 44px target, not the 18px text line (192 SS-11 follow-up).
+    const reach = await p.evaluate(() => {
+      const a = document.querySelector('main [role="status"] a[href="/login"]');
+      if (!a) return null;
+      const r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const on = (dy) => { const h = document.elementFromPoint(x, y + dy); return !!h && (h === a || a.contains(h)); };
+      return { h: Math.round(r.height), up: on(-20), down: on(20) };
+    });
+    ok(!!reach && reach.up && reach.down, 'its sign-in link is a 44px target', JSON.stringify(reach));
     await p.context().close();
   }
   // ── The phone header (SS-08, M-12, AV-15, M-19, SY-08, SY-05/M-01) ────────

@@ -1364,6 +1364,9 @@
 }
 @media (pointer: coarse) {
   .missingClose { width: 44px; height: 44px; margin: -6px; }
+  /* 18px of text line was a 77x18 target (192 SS-11 follow-up); the same
+     12px reach the signed-out note's links have, without moving the line. */
+  .missingLink { display: inline-block; padding-block: 13px; margin-block: -13px; }
 }
 
 /* A signed-in event with no cloud copy (audit 192 SY-05). --warn is the
