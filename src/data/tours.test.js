@@ -169,3 +169,23 @@ describe("tours name what the screen shows (192 SI-13)", () => {
     expect(step.text).toContain("פתחו בלשונית");
   });
 });
+
+// 151 (owner 7.12 / 12.12): the ready-made invitation is explained where the
+// tour and the help page explain the screen — and says what the guest sees.
+describe("151 — the ready-made invitation is in the explanations", () => {
+  it("the announce tour has the choice, with both file kinds and 'only it'", () => {
+    const s = TOURS.announce.find(x => x.target === "announce.source");
+    expect(s).toBeTruthy();
+    for (const w of ["קאנבה", "PDF", "JPG", "רק אותו", "הסירו"]) expect(s.text).toContain(w);
+  });
+  it("the help page answers it, naming the button on the screen", () => {
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    const editor = readFileSync("src/screens/AnnouncementsEditorScreen.jsx", "utf8");
+    for (const label of ["להעלות הזמנה מוכנה", "הסירו וחזרו לדף המעוצב"]) {
+      expect(editor).toContain(label);
+      expect(help).toContain(label);
+    }
+    expect(help).toContain("פתחו את ההזמנה");
+    expect(readFileSync("src/screens/AnnouncementScreen.jsx", "utf8")).toContain("פתחו את ההזמנה");
+  });
+});
