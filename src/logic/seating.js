@@ -1,4 +1,5 @@
 // V1 seating algorithm and violation engine — copied verbatim from legacy/v1-seating-app.jsx
+import { normalizeGroupPrefs, wishOf } from "../utils/groupPrefs.js";
 
 function buildClusters(guests, constraints) {
   const parent = {};
@@ -41,12 +42,27 @@ function apartConflict(apartMap, guestId, tableGuestIds) {
    from the same side only. Read off running counts kept by `sit` (192 P-04):
    it used to walk every seated guest of every candidate table for every
    family — 1 s of a 4.5 s run at 1,000 rows on a phone. */
-function affinityScore(guest, t) {
+function affinityScore(guest, t, gp = null) {
   const side = t.sides.get(guest.side);
-  if (!side) return 0;
-  const same = side.groups.get(guest.group) || 0;
-  return 3 * same + (side.n - same);
+  const same = side ? side.groups.get(guest.group) || 0 : 0;
+  let score = side ? 3 * same + (side.n - same) : 0;
+  // 160 — in group mode, a group the host allowed to fill with this one
+  // draws it too (+2 a guest, either side), so a guest who has to go
+  // somewhere else goes to the people the host named.
+  const partners = gp?.pairs.get(groupNameOf(guest));
+  if (partners) for (const s of t.sides.values()) for (const p of partners) score += 2 * (s.groups.get(p) || 0);
+  return score;
 }
+
+/* 160 — a guest's GROUP is their group on their side: the bride's army
+   friends and the groom's are different people. Guests with no group are
+   nobody's group and sit wherever there is room, as before. */
+export function unitOf(g) {
+  const gr = typeof g?.group === "string" ? g.group.trim() : "";
+  return gr ? `${g.side || ""}\u0001${gr}` : null;
+}
+const groupNameOf = (g) => (typeof g?.group === "string" ? g.group.trim() : "");
+const unitGroup = (key) => key.slice(key.indexOf("\u0001") + 1);
 
 function guestSeats(g) { return g.count || 1; }
 
@@ -101,7 +117,10 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
   // this, סב9) split exactly those pairs and sent the assistant in a circle:
   // "הפעילו חשבו מחדש", which split them again (third review 30.9, סב48).
   const closed = new Set(closedTableIds);
-  const tState    = tables.map(t => ({ id:t.id, capacity:t.capacity, seated:[], used:0, sides:new Map() }));
+  const tState    = tables.map(t => ({ id:t.id, capacity:t.capacity, seated:[], used:0, sides:new Map(), units:new Map() }));
+  // 160 — each guest's group key, once; `units` counts seats per group at a
+  // table, kept by sit/unsit like `sides`, so the group pass never rescans.
+  const unitById = new Map(guests.map(g => [g.id, unitOf(g)]));
   // The ONLY way anyone joins a table, so `used` and the affinity counts
   // cannot drift from `seated`.
   const sit = (t, id) => {
@@ -113,6 +132,24 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
     const side = t.sides.get(g.side);
     side.n++;
     side.groups.set(g.group, (side.groups.get(g.group) || 0) + 1);
+    const u = unitById.get(id);
+    if (u) t.units.set(u, (t.units.get(u) || 0) + guestSeats(g));
+  };
+  // Its exact reverse — only the group pass (160) ever takes anyone back.
+  const unsit = (t, id) => {
+    const i = t.seated.indexOf(id);
+    if (i < 0) return;
+    t.seated.splice(i, 1);
+    const g = guestMap[id];
+    t.used -= guestSeats(g || {});
+    delete seating[id];
+    if (!g) return;
+    const side = t.sides.get(g.side);
+    if (!side) return;
+    side.n--;
+    side.groups.set(g.group, (side.groups.get(g.group) || 0) - 1);
+    const u = unitById.get(id);
+    if (u) { const n = (t.units.get(u) || 0) - guestSeats(g); if (n > 0) t.units.set(u, n); else t.units.delete(u); }
   };
   guests.forEach(g => {
     if (lockedIds.has(g.id)) {
@@ -219,7 +256,7 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
       : tState.filter(t => !closed.has(t.id))
           .map(t => ({
             t,
-            aff: opts.fitOnly ? 0 : affinityScore(guestMap[pending[0]], t),
+            aff: opts.fitOnly ? 0 : affinityScore(guestMap[pending[0]], t, opts.groups),
             free: opts.legacyOrder ? 0 : t.capacity - seatedCount(t, guestMap),
           }))
           .sort((a, b) => (b.aff - a.aff) || (a.free - b.free))
@@ -328,6 +365,27 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
     }
   }
 
+  // 160 — groups as groups (see seatByGroups). Whoever it cannot place
+  // without mixing continues below, where mixing is what it takes.
+  const groupCtx = opts.groups
+    ? { tState, seating, sit, unsit, guestMap, unitById, apartMap, closed, clusters, clusterSeats, dist, gp: opts.groups,
+        lockedIds, prefOf: new Map(tables.map(t => [t.id, preferenceOf(t)])), ignorePrefs: !!opts.ignorePrefs,
+        // Everyone in a "together" pair — including with a LOCKED guest, who
+        // is left out of `clusters` and so made their partner look single.
+        tied: new Set(constraints.filter(c => c && c.type === "together").flatMap(c => [c.guestA, c.guestB])) }
+    : null;
+  if (groupCtx) {
+    // A family with someone already in place (a lock, a together-partner of
+    // one) joins them BEFORE the groups fill the tables — otherwise the
+    // group pass filled that very table with the rest of the locked guest's
+    // group and the family no longer fitted: measured, 50 of 500 fuzzed
+    // events lost the whole group plan to a family split this way.
+    for (const c of clusters) {
+      if (c.some(id => seating[id]) && c.some(id => !seating[id])) seatCluster(c);
+    }
+    seatByGroups(groupCtx);
+  }
+
   // Largest first. `oversizedLast` moves families that cannot fit any single
   // table to the end, so the ones that CAN sit whole get first pick and the
   // big family fills what is left (סב34a) — again only as a second opinion.
@@ -337,6 +395,7 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
     if (cluster.every(id => seating[id])) return;
     if (!seatCluster(cluster)) seatClusterBestEffort(cluster);
   });
+  if (groupCtx) repairAlone(groupCtx);
 
   // There used to be a final "seat whoever is left over individually" pass here.
   // It was dead code: a guest only reaches it after seatCluster failed AND
@@ -352,6 +411,333 @@ function assignOnce(guests, tables, constraints, lockedSeating = {}, positions =
   // guest who still fitted somewhere, which is the block's own precondition,
   // was 0. It also carried a regression test that never entered it.
   return seating;
+}
+
+/* ── 160: groups sit as groups ───────────────────────────────────────────────
+ * Owner, 7.12: "לא לעשות בלאגן!!! כל החברים מהצבא חייבים לשבת ביחד… רק אם יש
+ * 14 חברים מהצבא ו-10 חברים מהלימודים, אז 2 חברים מהצבא אפשר להעביר לחברים
+ * מהלימודים… רק השלמות וחוסרים הכרחיים!"
+ *
+ * Before this pass the engine knew groups only as affinity (+3 a table), and
+ * guests went one family at a time to the FULLEST table with room — so two
+ * groups listed interleaved ended up mixed at both tables, and the 13th army
+ * friend sat alone with strangers while a table stood empty (measured on the
+ * pre-160 engine: seatingGroups.test.js, 10 of 20 failed).
+ *
+ * Now, one group at a time — those with a near/far wish first, then the
+ * largest:
+ *   1. tables where the group already sits (a lock, a table's preference);
+ *   2. empty tables, each the largest that the group still fills, each the
+ *      nearest to the group's tables on the map — the fewest tables, side by
+ *      side (or, for the first one, the one the wish points to);
+ *   3. what is left (less than any empty table) — the "tail" — goes whole to
+ *      a table of its own group with room, else to a table where only groups
+ *      the host allowed sit ("אפשר להשלים עם…"), else to an empty table next
+ *      to the group. A tail of exactly one is never made: one more stays
+ *      with them.
+ * Whoever still has no seat — there was no table without mixing — goes on
+ * to the general pass, where mixing is the only way to seat them: the
+ * "necessary" in the owner's sentence. `repairAlone` then makes sure that
+ * pass did not leave anyone alone among strangers.
+ */
+function prepareGroupPrefs(raw, positions, tables) {
+  const n = normalizeGroupPrefs(raw);
+  const pairs = new Map();
+  const add = (a, b) => { if (!pairs.has(a)) pairs.set(a, new Set()); pairs.get(a).add(b); };
+  n.fill.forEach(([a, b]) => { add(a, b); add(b, a); });
+  const aspect = Number.isFinite(raw?.aspect) && raw.aspect > 0 ? raw.aspect : 1;
+  const fixtures = (Array.isArray(raw?.fixtures) ? raw.fixtures : [])
+    .filter(f => f && typeof f.kind === "string" && Number.isFinite(f.x) && Number.isFinite(f.y));
+  const posOf = (id) => {
+    const p = positions?.[id];
+    return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null;
+  };
+  const cache = new Map();
+  // From a table to the nearest fixture of that kind, in map units (x scaled
+  // by the hall's width ÷ height), or null when either has no place.
+  const fixtureDist = (tableId, kind) => {
+    const k = tableId + "\u0001" + kind;
+    if (cache.has(k)) return cache.get(k);
+    const p = posOf(tableId);
+    let best = null;
+    if (p) for (const f of fixtures) {
+      if (f.kind !== kind) continue;
+      const d = Math.hypot((p.x - f.x) * aspect, p.y - f.y);
+      if (best === null || d < best) best = d;
+    }
+    cache.set(k, best);
+    return best;
+  };
+  // A wish the hall cannot measure — no such fixture, or not two tables on
+  // the map — is no wish at all: it must not even change the order.
+  const placed = (tables || []).filter(t => posOf(t.id)).length;
+  const place = {};
+  if (placed >= 2) {
+    for (const [g, w] of Object.entries(n.place)) if (fixtures.some(f => f.kind === w.kind)) place[g] = w;
+  }
+  return { pairs, place, fixtureDist };
+}
+
+const cmpNum = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// null (no place on the map) sorts last.
+const cmpNull = (a, b) => (a === null ? (b === null ? 0 : 1) : b === null ? -1 : cmpNum(a, b));
+
+function seatByGroups(ctx) {
+  const { tState, seating, sit, unsit, guestMap, unitById, apartMap, closed, clusters, clusterSeats, dist, gp } = ctx;
+  const unitOfId = (id) => unitById.get(id) ?? null;
+  const seatsOf = (id) => guestSeats(guestMap[id] || {});
+  const isOpen = (t) => !closed.has(t.id);
+  const free = (t) => t.capacity - t.used;
+  const order = new Map(tState.map((t, i) => [t, i]));
+
+  // Each family ("together" cluster) belongs to the group of its largest
+  // row. A family with someone already seated is left to the general pass,
+  // which takes the rest of it to them.
+  const units = new Map();
+  for (const c of clusters) {
+    if (c.some(id => seating[id])) continue;
+    let key = null, most = -1;
+    for (const id of c) {
+      const u = unitOfId(id);
+      if (u && seatsOf(id) > most) { key = u; most = seatsOf(id); }
+    }
+    if (!key) continue;
+    if (!units.has(key)) {
+      const sample = guestMap[c.find(id => unitOfId(id) === key)];
+      units.set(key, { key, group: unitGroup(key), side: sample?.side, pending: [], wish: wishOf(gp, unitGroup(key)) });
+    }
+    units.get(key).pending.push(c);
+  }
+  if (!units.size) return;
+
+  const pendingSeats = (U) => U.pending.reduce((s, c) => s + clusterSeats(c), 0);
+  const hasUnit = (t, key) => t.units.has(key);
+  const tablesOf = (U) => tState.filter(t => isOpen(t) && hasUnit(t, U.key));
+  const mine0 = (U) => tState.some(t => isOpen(t) && hasUnit(t, U.key));
+  const nearUnit = (mine, t) => {
+    let best = null;
+    for (const o of mine) {
+      const d = dist(o.id, t.id);
+      if (d !== null && (best === null || d < best)) best = d;
+    }
+    return best;
+  };
+  const wishRank = (U, t) => {
+    if (!U.wish) return 0;
+    const d = gp.fixtureDist(t.id, U.wish.kind);
+    if (d === null) return Infinity;
+    return U.wish.want === "near" ? d : -d;
+  };
+  const fitsAll = (t, list) => {
+    if (t.used + list.reduce((s, c) => s + clusterSeats(c), 0) > t.capacity) return false;
+    const combined = [...t.seated];
+    for (const c of list) for (const id of c) {
+      if (apartConflict(apartMap, id, combined)) return false;
+      combined.push(id);
+    }
+    return true;
+  };
+  const put = (t, c) => c.forEach(id => { sit(t, id); seating[id] = t.id; });
+  // First fit decreasing into one table: the largest family first, while it fits.
+  const pack = (t, U) => {
+    U.pending.sort((a, b) => clusterSeats(b) - clusterSeats(a));
+    const left = [], placed = [];
+    for (const c of U.pending) {
+      if (fitsAll(t, [c])) { put(t, c); placed.push(c); } else left.push(c);
+    }
+    U.pending = left;
+    return placed;
+  };
+  // Only the groups the host allowed sit there (and at least one does).
+  const partnerTable = (U, t) => {
+    const partners = gp.pairs.get(U.group);
+    if (!partners || !isOpen(t) || t.used === 0) return false;
+    let any = false;
+    for (const u of t.units.keys()) {
+      if (u === U.key) continue;
+      if (!partners.has(unitGroup(u))) return false;
+      any = true;
+    }
+    return any;
+  };
+
+  const list = [...units.values()].sort((a, b) => (!!b.wish - !!a.wish) || (pendingSeats(b) - pendingSeats(a)));
+  for (const U of list) {
+    // 1. Where the group already sits.
+    for (const t of tablesOf(U).sort((a, b) => free(a) - free(b))) {
+      if (!U.pending.length) break;
+      pack(t, U);
+    }
+
+    // 2. Whole tables, the largest the group still fills, next to each other.
+    const tried = new Set();
+    for (;;) {
+      const R = pendingSeats(U);
+      if (!R) break;
+      const mine = tablesOf(U);
+      // A group with a wish and no table yet may also start at any empty
+      // table that seats all of it — one table either way, and the wish
+      // chooses which (a group of 12 that wants the dance floor took a far
+      // 12 while a 20 stood beside the floor, fuzz seed 90).
+      const whole = !mine0(U) && U.wish;
+      const cands = tState.filter(t => isOpen(t) && t.used === 0 && !tried.has(t.id) && (t.capacity <= R || whole))
+        .map(t => ({ t, near: mine.length ? nearUnit(mine, t) : null, wish: wishRank(U, t) }))
+        .sort((a, b) => (whole ? cmpNum(a.wish, b.wish) || (Math.abs(a.t.capacity - R) - Math.abs(b.t.capacity - R)) : 0)
+          || (b.t.capacity - a.t.capacity) || cmpNull(a.near, b.near) || cmpNum(a.wish, b.wish)
+          || (order.get(a.t) - order.get(b.t)));
+      if (!cands.length) break;
+      const t = cands[0].t;
+      tried.add(t.id);
+      const placed = pack(t, U);
+      if (!placed.length) continue;
+      // A tail of one would sit alone among strangers (rule 4): one more of
+      // the group goes with them — unless the one fits with the group.
+      if (pendingSeats(U) === 1 && !tablesOf(U).some(o => free(o) > 0)) {
+        const here = t.units.get(U.key) || 0;
+        const back = here >= 3 && [...placed].reverse().find(c => c.length === 1 && seatsOf(c[0]) === 1);
+        if (back) { unsit(t, back[0]); U.pending.push(back); }
+      }
+    }
+
+    // 3. The tail, whole: its own group's table, a table of groups the host
+    // allowed, or an empty table beside the group.
+    if (!U.pending.length) continue;
+    const tail = U.pending;
+    const mine = tablesOf(U);
+    const own = mine.filter(t => fitsAll(t, tail)).sort((a, b) => free(a) - free(b) || order.get(a) - order.get(b));
+    const sameSide = (t) => t.seated.some(id => guestMap[id]?.side === U.side && unitOfId(id) !== U.key) ? 0 : 1;
+    const partner = own.length ? [] : tState.filter(t => partnerTable(U, t) && fitsAll(t, tail))
+      .sort((a, b) => (sameSide(a) - sameSide(b)) || (free(a) - free(b)) || (order.get(a) - order.get(b)));
+    const empty = own.length || partner.length ? [] : tState.filter(t => isOpen(t) && t.used === 0 && fitsAll(t, tail))
+      .map(t => ({ t, near: mine.length ? nearUnit(mine, t) : null, wish: wishRank(U, t) }))
+      .sort((a, b) => cmpNull(a.near, b.near) || cmpNum(a.wish, b.wish) || (a.t.capacity - b.t.capacity)
+        || (order.get(a.t) - order.get(b.t)))
+      .map(k => k.t);
+    const target = own[0] || partner[0] || empty[0];
+    if (target) { tail.forEach(c => put(target, c)); U.pending = []; }
+  }
+}
+
+/* Rule 4, after everyone has a seat: nobody is the only one of their group at
+ * a table of others. For each such guest, in order: move them to a table of
+ * their group with room; bring one of their group to them from a table where
+ * the group has three or more; or swap that one with someone at this table
+ * whose own group stays at least two on both sides. Only single guests move —
+ * never a locked one, a "together" family, or someone at the table that asked
+ * for them. Every move takes the count of lone guests down by one and makes
+ * no new one. */
+function repairAlone(ctx) {
+  const { tState, seating, sit, unsit, guestMap, unitById, apartMap, closed, clusters, lockedIds, prefOf, ignorePrefs, tied } = ctx;
+  const unitOfId = (id) => unitById.get(id) ?? null;
+  const single = new Set(clusters.filter(c => c.length === 1 && !tied.has(c[0])).map(c => c[0]));
+  const unitTotal = new Map();
+  for (const g of Object.values(guestMap)) {
+    const u = unitOf(g);
+    if (u) unitTotal.set(u, (unitTotal.get(u) || 0) + guestSeats(g));
+  }
+  const seatsOf = (id) => guestSeats(guestMap[id] || {});
+  const countAt = (t, key) => t.units.get(key) || 0;
+  // Who may be moved: a guest alone in their "together" family, not locked,
+  // and not at the table that asked for them. `one` — a single seat.
+  const movableAny = (id, t) => {
+    if (!single.has(id) || lockedIds.has(id) || closed.has(t.id)) return false;
+    const p = ignorePrefs ? null : prefOf.get(t.id);
+    return !(p && matchesPreference(guestMap[id], p));
+  };
+  const movable = (id, t) => seatsOf(id) === 1 && movableAny(id, t);
+  const free = (t) => t.capacity - t.used;
+  const noApart = (id, t, without = null) => !apartConflict(apartMap, id, t.seated.filter(x => x !== without));
+  const move = (id, from, to) => { unsit(from, id); sit(to, id); seating[id] = to.id; };
+  const lone = (t) => {
+    if (t.seated.length < 2) return [];
+    return t.seated.filter(id => {
+      const u = unitOfId(id);
+      return u && seatsOf(id) === 1 && countAt(t, u) === 1 && (unitTotal.get(u) || 0) > 1;
+    });
+  };
+  const partnersOf = (U) => ctx.gp.pairs.get(unitGroup(U));
+
+  const fix = (t, x) => {
+    const U = unitOfId(x);
+    const others = tState.filter(o => o !== t && !closed.has(o.id));
+    // a) to their group
+    if (movable(x, t)) {
+      const to = others.filter(o => free(o) >= 1 && countAt(o, U) >= 1 && noApart(x, o))
+        .sort((a, b) => countAt(b, U) - countAt(a, U))[0];
+      if (to) { move(x, t, to); return true; }
+    }
+    if (closed.has(t.id)) return false;
+    // b) one of the group to them, from a table where the group stays two or more
+    const donors = others.filter(o => countAt(o, U) >= 3);
+    for (const o of donors) {
+      const y = o.seated.find(id => unitOfId(id) === U && movableAny(id, o) && free(t) >= seatsOf(id)
+        && countAt(o, U) - seatsOf(id) >= 2 && noApart(id, t));
+      if (y) { move(y, o, t); return true; }
+    }
+    // c) the rest of the group from a table where they are few: all of them
+    // to here — or, with no room here, them and this guest to a table that
+    // has room for all (a table of a group the host allowed first, then an
+    // empty one, then the roomiest).
+    const partners = partnersOf(U);
+    const allowed = (o) => (partners && o.seated.some(id => { const u = unitOfId(id); return u && partners.has(unitGroup(u)); })) ? 1 : 0;
+    const roomFor = (n, ids, not) => others.filter(d => !not.includes(d) && free(d) >= n && ids.every(id => noApart(id, d))
+        && !ids.some((id, i) => apartConflict(apartMap, id, ids.slice(0, i))))
+      .sort((a, b) => (allowed(b) - allowed(a)) || ((a.used === 0 ? 0 : 1) - (b.used === 0 ? 0 : 1)) || (free(b) - free(a)))[0];
+    const few = others.map(o => ({ o, n: countAt(o, U) })).filter(k => k.n > 0).sort((a, b) => a.n - b.n);
+    for (const { o, n } of few) {
+      const ids = o.seated.filter(id => unitOfId(id) === U);
+      if (!ids.every(id => movableAny(id, o))) continue;
+      if (free(t) >= n) {
+        const combined = [...t.seated];
+        if (ids.some(id => { const bad = apartConflict(apartMap, id, combined); combined.push(id); return bad; })) continue;
+        ids.forEach(id => move(id, o, t));
+        return true;
+      }
+      if (!movable(x, t)) continue;
+      const d = roomFor(n + 1, [x, ...ids], [o]);
+      if (d) { move(x, t, d); ids.forEach(id => move(id, o, d)); return true; }
+    }
+    // d) swap one of the group with someone here whose own group stays two or more on both tables
+    for (const o of donors) {
+      for (const y of o.seated) {
+        if (unitOfId(y) !== U || !movable(y, o)) continue;
+        const z = t.seated.find(id => {
+          if (id === x || !movable(id, t)) return false;
+          const v = unitOfId(id);
+          if (v && (countAt(t, v) < 3 || countAt(o, v) < 1)) return false;
+          return noApart(y, t, id) && noApart(id, o, y);
+        });
+        if (z) { move(y, o, t); move(z, t, o); return true; }
+      }
+    }
+    if (!movable(x, t)) return false;
+    // e) both of them to a table with two seats free: a table of a group the
+    // host allowed first, then an empty one, then the roomiest. The other one
+    // comes from a table where the group stays two or more — or is alone
+    // there too, and the move mends two.
+    const lonelyToo = others.filter(o => countAt(o, U) === 1 && o.seated.length > 1);
+    for (const o of [...donors, ...lonelyToo]) {
+      const y = o.seated.find(id => unitOfId(id) === U && movable(id, o));
+      if (!y) continue;
+      const to = others.filter(o2 => o2 !== o && free(o2) >= 2 && noApart(x, o2) && noApart(y, o2) && !apartConflict(apartMap, x, [y]))
+        .sort((a, b) => (allowed(b) - allowed(a)) || ((a.used === 0 ? 0 : 1) - (b.used === 0 ? 0 : 1)) || (free(b) - free(a)))[0];
+      if (to) { move(x, t, to); move(y, o, to); return true; }
+    }
+    return false;
+  };
+
+  // Each fix removes a lone guest and adds none, so this ends; three rounds
+  // let a fix that opened a seat help the next one.
+  for (let round = 0; round < 3; round++) {
+    let changed = false;
+    for (const t of tState) {
+      for (const x of lone(t)) {
+        if (!t.seated.includes(x) || countAt(t, unitOfId(x)) !== 1) continue;
+        if (fix(t, x)) changed = true;
+      }
+    }
+    if (!changed) break;
+  }
 }
 
 /** A table's preference, or null when it has none worth acting on. */
@@ -436,7 +822,34 @@ const SECOND_OPINIONS = [
   { fitOnly: true, oversizedLast: true },
 ];
 
-export function autoAssign(guests, tables, constraints, lockedSeating = {}, positions = null, closedTableIds = []) {
+/**
+ * @param {object} [groupPrefs] 160 — `seatingPrefsOf(ev)` (utils/groupPrefs.js):
+ *   `{ fill, place, fixtures, aspect }`. Optional; groups sit as groups either
+ *   way, this only adds the host's pairs and near/far wishes.
+ */
+export function autoAssign(guests, tables, constraints, lockedSeating = {}, positions = null, closedTableIds = [], groupPrefs = null) {
+  // 160 — an event whose guests have groups seats them as groups. Like a
+  // table's preference this is a wish, never a cost: the plans below are
+  // tried in order — groups and table preferences, groups alone, table
+  // preferences alone, neither — and the one kept seats the most people,
+  // then splits the fewest "together" families; between equals, the first.
+  // A plan that seats everyone and splits nobody cannot be beaten, so the
+  // first such plan ends the search (the usual case, and the cheap one).
+  if (guests.some(g => unitOf(g))) {
+    const gp = prepareGroupPrefs(groupPrefs, positions, tables);
+    const tablePrefs = tables.some(preferenceOf);
+    const runs = tablePrefs
+      ? [{ groups: gp }, { groups: gp, ignorePrefs: true }, {}, { ignorePrefs: true }]
+      : [{ groups: gp }, { ignorePrefs: true }];
+    const everyone = guests.reduce((s, g) => s + guestSeats(g), 0);
+    let best = null;
+    for (const extra of runs) {
+      const p = bestPlan(guests, tables, constraints, lockedSeating, positions, closedTableIds, extra);
+      if (!best || p.seats > best.seats || (p.seats === best.seats && p.splits < best.splits)) best = p;
+      if (best.seats === everyone && best.splits === 0) break;
+    }
+    return best.seating;
+  }
   const best = bestPlan(guests, tables, constraints, lockedSeating, positions, closedTableIds, {});
   // A preference is a wish, never a cost (159). The host's rules outrank it:
   // when honouring the preferences seats fewer people, or splits a family the
@@ -467,6 +880,12 @@ function bestPlan(guests, tables, constraints, lockedSeating, positions, closedT
     }
   }
   return { seating: best, seats: bestSeats, splits: bestSplits };
+}
+
+/** The plan the engine made before 160 — no groups, no table preferences.
+ *  Every plan autoAssign keeps is measured against it (tests use it too). */
+export function planWithoutGroups(guests, tables, constraints, lockedSeating = {}, positions = null, closedTableIds = []) {
+  return bestPlan(guests, tables, constraints, lockedSeating, positions, closedTableIds, { ignorePrefs: true }).seating;
 }
 
 export function computeViolations(guests, tables, constraints, seating) {

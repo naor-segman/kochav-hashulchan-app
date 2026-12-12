@@ -10,7 +10,8 @@
  * uploaded once and the event keeps the URL.
  *
  * The places a host photo lives: the site's cover and gallery, each
- * announcement's background, the name cards' logo.
+ * announcement's background and its ready-made invitation image (151), the
+ * name cards' logo.
  */
 
 const isData = (v) => typeof v === "string" && v.startsWith("data:image/");
@@ -21,7 +22,12 @@ export function embeddedPhotos(ev) {
   const site = ev?.eventSite;
   if (isData(site?.coverPhoto)) out.add(site.coverPhoto);
   for (const g of Array.isArray(site?.gallery) ? site.gallery : []) if (isData(g)) out.add(g);
-  for (const a of Object.values(ev?.announcements || {})) if (isData(a?.photo)) out.add(a.photo);
+  for (const a of Object.values(ev?.announcements || {})) {
+    if (isData(a?.photo)) out.add(a.photo);
+    // 151 — a ready-made invitation image picked before the event had a cloud
+    // row. A PDF is never embedded (it needs the cloud), so only images.
+    if (isData(a?.ready?.src)) out.add(a.ready.src);
+  }
   if (isData(ev?.cardDesign?.logo)) out.add(ev.cardDesign.logo);
   return [...out];
 }
@@ -36,8 +42,13 @@ export function replacePhoto(ev, dataUrl, url) {
     next = { ...next, eventSite: { ...site, coverPhoto: swap(site.coverPhoto), gallery: (site.gallery || []).map(swap) } };
   }
   const anns = ev?.announcements;
-  if (anns && Object.values(anns).some(a => a?.photo === dataUrl)) {
-    next = { ...next, announcements: Object.fromEntries(Object.entries(anns).map(([k, a]) => [k, a?.photo === dataUrl ? { ...a, photo: url } : a])) };
+  if (anns && Object.values(anns).some(a => a?.photo === dataUrl || a?.ready?.src === dataUrl)) {
+    next = { ...next, announcements: Object.fromEntries(Object.entries(anns).map(([k, a]) => {
+      if (!a) return [k, a];
+      let b = a.photo === dataUrl ? { ...a, photo: url } : a;
+      if (b.ready?.src === dataUrl) b = { ...b, ready: { ...b.ready, src: url } };
+      return [k, b];
+    })) };
   }
   if (ev?.cardDesign?.logo === dataUrl) next = { ...next, cardDesign: { ...ev.cardDesign, logo: url } };
   return next;

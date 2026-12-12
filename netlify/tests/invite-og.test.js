@@ -283,3 +283,82 @@ describe("netlify.toml routes every path in ROUTES to this function", () => {
     }
   });
 });
+
+/* 151 — a ready-made invitation the host uploaded. The shell below carries the
+ * image tags the real index.html carries (checked against it in the last test
+ * of this block). */
+describe("151 — the preview of a ready-made invitation", () => {
+  const SHELL_IMG = SHELL.replace("</head>", `<meta property="og:image" content="/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:image" content="/og-image.png" />
+</head>`);
+  const BUCKET = "https://x.supabase.co/storage/v1/object/public/event-site/c1/";
+  const withAnn = (announcements) => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ...EVENT, announcements }), { status: 200 }));
+  };
+  const og = (html, re) => (html.match(re) || [])[1];
+  const OGI = /<meta property="og:image" content="([^"]*)"/;
+  const TWI = /<meta name="twitter:image" content="([^"]*)"/;
+  const OGW = /<meta property="og:image:width" content="([^"]*)"/;
+  const OGH = /<meta property="og:image:height" content="([^"]*)"/;
+  const go = async (path) => (await run(`https://plan.unica-events.co.il${path}`, htmlResponse(SHELL_IMG))).text();
+
+  it("an uploaded image IS the invitation's picture, with its own size", async () => {
+    withAnn({ invitation: { mode: "ready", ready: { kind: "image", src: BUCKET + "a.webp", width: 1080, height: 1920 } } });
+    const html = await go("/invitation/tok12345");
+    expect(og(html, OGI)).toBe(BUCKET + "a.webp");
+    expect(og(html, TWI)).toBe(BUCKET + "a.webp");
+    expect(og(html, OGW)).toBe("1080");
+    expect(og(html, OGH)).toBe("1920");
+    expect(html).toContain("<title>הזמנה · דנה &amp; יוסי</title>");
+  });
+
+  it("without a known size the product card's 1200x630 is dropped, not left lying", async () => {
+    withAnn({ saveTheDate: { mode: "ready", ready: { kind: "image", src: BUCKET + "s.webp" } } });
+    const html = await go("/save-the-date/tok12345");
+    expect(og(html, OGI)).toBe(BUCKET + "s.webp");
+    expect(html).not.toMatch(OGW);
+    expect(html).not.toMatch(OGH);
+  });
+
+  it("each page takes its own kind's file — the save-the-date image is not the invitation's", async () => {
+    withAnn({ saveTheDate: { mode: "ready", ready: { kind: "image", src: BUCKET + "s.webp" } } });
+    expect(og(await go("/invitation/tok12345"), OGI)).toBe("/og-image.png");
+  });
+
+  it("a PDF keeps the site's own picture (a PDF cannot be an og:image), and the names still land", async () => {
+    withAnn({ invitation: { mode: "ready", ready: { kind: "pdf", src: BUCKET + "a.pdf" } } });
+    const html = await go("/invitation/tok12345");
+    expect(og(html, OGI)).toBe("/og-image.png");
+    expect(og(html, OGW)).toBe("1200");
+    expect(html).toContain("<title>הזמנה · דנה &amp; יוסי</title>");
+  });
+
+  it("'design here' chosen: the file kept for later is not the preview", async () => {
+    withAnn({ invitation: { mode: "design", ready: { kind: "image", src: BUCKET + "a.webp" } } });
+    expect(og(await go("/invitation/tok12345"), OGI)).toBe("/og-image.png");
+  });
+
+  it("an address outside this project's bucket is never handed to a crawler", async () => {
+    for (const src of ["https://evil.example/x.png", "https://x.supabase.co/storage/v1/object/public/event-album/c1/a.webp",
+      `${BUCKET}a.webp" onload="x`, "javascript:alert(1)", "data:image/webp;base64,AA"]) {
+      withAnn({ invitation: { mode: "ready", ready: { kind: "image", src } } });
+      expect(og(await go("/invitation/tok12345"), OGI), src).toBe("/og-image.png");
+    }
+  });
+
+  it("the site's own link (/invite) is untouched by an invitation upload", async () => {
+    withAnn({ invitation: { mode: "ready", ready: { kind: "image", src: BUCKET + "a.webp" } } });
+    expect(og(await go("/invite/tok12345"), OGI)).toBe("/og-image.png");
+  });
+
+  it("the image tags above are the real shell's", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+    for (const tag of ['<meta property="og:image" content="', '<meta property="og:image:width" content="',
+                       '<meta property="og:image:height" content="', '<meta name="twitter:image" content="']) {
+      expect(src, tag).toContain(tag);
+    }
+  });
+});

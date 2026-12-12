@@ -655,5 +655,5 @@
   outline-offset: 2px;
 }
 
-/* The logo (owner, 6.10). */
-.brandLogo { display: block; height: 64px; width: auto; }
+/* The logo (owner, 6.10) — the words only since 12.12 (133). */
+.brandLogo { display: block; height: 52px; width: auto; }

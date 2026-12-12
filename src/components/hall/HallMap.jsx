@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import MapTable from "../floorplan/MapTable.jsx";
 import Icon from "../ui/Icon.jsx";
 import { glyphLabel } from "../../utils/glyphLabel.js";
@@ -10,6 +10,7 @@ import { bounds } from "../floorplan/mapTableGeometry.js";
 import styles from "./HallMap.module.css";
 import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
 import { isReserve } from "../../utils/tableOrder.js";
+import { clampView, fitView, wheelFactor, zoomAt, TAP_SLOP, ZOOM_MIN, ZOOM_STEP } from "./zoomPan.js";
 
 /**
  * 158 — the hall as the venue's own map draws it, in our symbols (owner 9.12:
@@ -234,23 +235,190 @@ function emptiestSpot(positions, aspect = 1.5) {
 
 /** The whole hall in one window (189). A native <dialog>: Escape closes it,
  *  focus goes in, the page behind is inert and — on a phone — locked
- *  (global.css). The room is fitted to the window's height and width. */
+ *  (global.css). The room opens fitted to the window's height and width.
+ *
+ *  192 T-12 (owner 12.12: "אפשר זום וגלילה"): in a dense hall a fitted table
+ *  is smaller than a finger (44×26 on an iPhone), so the room zooms and pans
+ *  inside the window — two fingers, a drag, the mouse wheel, or "+" / "−" /
+ *  "התאמה למסך". A drag is never a tap: a table under it does not open. The
+ *  view is a CSS transform written straight to the element, not React state —
+ *  a pinch re-rendering 150 tables on every frame would stutter. */
+// The content's padding, top and bottom (HallMap.module.css .zoomContent).
+const WHOLE_PAD_Y = 16;
+// The most zoom: at least 4×, and enough for the smallest table's drawing to
+// reach ZOOM_TARGET_PX (a finger's 44 with room to spare), at most 10×.
+const ZOOM_MAX_FLOOR = 4, ZOOM_MAX_CEIL = 10, ZOOM_TARGET_PX = 64;
 function HallWhole({ onClose, children }) {
   const ref = useRef(null);
   // Unmounted, not close()d — focus back to what opened it (192 AV-05).
   useRestoreFocus();
   const bodyRef = useRef(null);
+  const contentRef = useRef(null);
   // Without ResizeObserver (old browsers, tests) a fixed height, not nothing.
   const [h, setH] = useState(() => (typeof ResizeObserver === "function" ? 0 : 600));
+  const view = useRef({ s: 1, x: 0, y: 0 });
+  // Only for the buttons' state; the view itself lives in `view`.
+  const [scale, setScale] = useState(1);
+  const maxRef = useRef(ZOOM_MAX_FLOOR);
+  const [maxZoom, setMaxZoom] = useState(ZOOM_MAX_FLOOR);
+  const dims = () => {
+    const b = bodyRef.current, c = contentRef.current;
+    // A table drawn past the room's edge (a position over 1, seen in a seed)
+    // still counts (`extent`), or it could never be panned into view.
+    return { vw: b?.clientWidth || 0, vh: b?.clientHeight || 0,
+      cw: Math.max(c?.offsetWidth || 0, extent.current.w), ch: Math.max(c?.offsetHeight || 0, extent.current.h) };
+  };
+  const apply = (v, commit = true) => {
+    view.current = v;
+    const c = contentRef.current;
+    if (c) {
+      c.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.s})`;
+      c.dataset.scale = String(Math.round(v.s * 100) / 100);
+      // A table's least tap area (36 / a finger's 44) is in screen px: drawn
+      // at 1/s, so the zoom does not blow it up over its neighbours — at ×5
+      // a 44px box became 220 and a tap on one table opened the next (seen).
+      c.style.setProperty("--zoom", String(v.s));
+    }
+    if (commit) setScale(v.s);
+  };
+  // How far the tables reach, at scale 1 — with the content's own padding
+  // (8px) past the furthest one, as on the other sides.
+  const extent = useRef({ w: 0, h: 0 });
+  const measureExtent = () => {
+    const c = contentRef.current;
+    if (!c) return;
+    const o = c.getBoundingClientRect(), k = view.current.s;
+    let w = 0, h = 0;
+    c.querySelectorAll("[data-table-id] > button").forEach(btn => {
+      const r = btn.getBoundingClientRect();
+      w = Math.max(w, (r.right - o.left) / k); h = Math.max(h, (r.bottom - o.top) / k);
+    });
+    extent.current = { w: Math.ceil(w), h: Math.ceil(h) + 8 };
+  };
+  // Enough zoom for the smallest table drawn to be a finger's size and more.
+  const measureMax = () => {
+    const c = contentRef.current;
+    let min = Infinity;
+    c?.querySelectorAll("svg").forEach(s => { const r = s.getBoundingClientRect(); if (r.width > 0) min = Math.min(min, r.width / view.current.s, r.height / view.current.s); });
+    maxRef.current = Number.isFinite(min) ? Math.min(ZOOM_MAX_CEIL, Math.max(ZOOM_MAX_FLOOR, ZOOM_TARGET_PX / min)) : ZOOM_MAX_FLOOR;
+    setMaxZoom(maxRef.current);
+  };
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
     const el = bodyRef.current;
     if (!el || typeof ResizeObserver !== "function") return undefined;
+    // The window resized (the phone turned): back to the whole room.
     const ro = new ResizeObserver(([entry]) => setH(Math.floor(entry.contentRect.height)));
     ro.observe(el);
-    return () => ro.disconnect();
+    // The room drawn (or redrawn at a new size): fitted again.
+    const rc = new ResizeObserver(() => { measureMax(); measureExtent(); apply(fitView(dims(), maxRef.current)); });
+    if (contentRef.current) rc.observe(contentRef.current);
+    return () => { ro.disconnect(); rc.disconnect(); };
   }, []);
+
+  // ── Fingers and the mouse ──
+  const pointers = useRef(new Map());
+  const gesture = useRef(null);
+  const dragged = useRef(false);
+  const local = (e) => { const r = bodyRef.current.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const startGesture = () => {
+    const pts = [...pointers.current.values()];
+    const v = view.current;
+    if (pts.length >= 2) {
+      const [a, b] = pts;
+      gesture.current = { pinch: true, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, v };
+    } else if (pts.length === 1) {
+      gesture.current = { pinch: false, x: pts[0].x, y: pts[0].y, v };
+    } else gesture.current = null;
+  };
+  const onPointerDown = (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (pointers.current.size === 0) dragged.current = false;
+    pointers.current.set(e.pointerId, local(e));
+    // Two fingers are a pinch, never a tap.
+    if (pointers.current.size >= 2) { dragged.current = true; bodyRef.current.setPointerCapture?.(e.pointerId); }
+    startGesture();
+  };
+  const onPointerMove = (e) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, local(e));
+    const g = gesture.current;
+    if (!g) return;
+    const pts = [...pointers.current.values()];
+    if (g.pinch && pts.length >= 2) {
+      const [a, b] = pts;
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      // The spot under the fingers' midpoint at the start follows the midpoint.
+      const z = zoomAt(g.v, g.mx, g.my, g.v.s * (d / g.d), dims(), maxRef.current);
+      apply(clampView({ s: z.s, x: z.x + (mx - g.mx), y: z.y + (my - g.my) }, dims(), maxRef.current), false);
+    } else if (!g.pinch) {
+      const dx = pts[0].x - g.x, dy = pts[0].y - g.y;
+      if (!dragged.current && Math.hypot(dx, dy) > TAP_SLOP) {
+        dragged.current = true;
+        bodyRef.current.setPointerCapture?.(e.pointerId);
+      }
+      if (dragged.current) apply(clampView({ s: g.v.s, x: g.v.x + dx, y: g.v.y + dy }, dims(), maxRef.current), false);
+    }
+  };
+  const onPointerEnd = (e) => {
+    if (!pointers.current.delete(e.pointerId)) return;
+    // One finger left of a pinch goes on panning from where it is.
+    startGesture();
+    if (pointers.current.size === 0) setScale(view.current.s);
+  };
+  // A drag or a pinch that ends over a table is not a tap on it. A click with
+  // no pointer (Enter, Space) is always the table's.
+  const onClickCapture = (e) => {
+    if (dragged.current && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); dragged.current = false; return; }
+    dragged.current = false;
+    // A tap opens the table the finger is ON. Fitted, a dense hall's tap
+    // boxes (a finger's 44 around a 25px drawing) overlap, and the later
+    // table's box covered the centre of its neighbour's drawing — on seed-big
+    // a tap on almost any table opened the one next to it (measured, 192
+    // T-12). So: the table whose drawing is under the point, else the nearest.
+    const btn = e.detail !== 0 && e.target.closest?.("[data-table-id] > button");
+    if (!btn) return;
+    const want = tableAt(contentRef.current, e.clientX, e.clientY);
+    if (want && want !== btn) { e.preventDefault(); e.stopPropagation(); want.click(); }
+  };
+  // The wheel and a trackpad's pinch zoom about the mouse. Not React's onWheel:
+  // that one is passive and cannot keep the page from scrolling. Safari's own
+  // pinch (gesturestart) would zoom the whole page instead of the room.
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return undefined;
+    const wheel = (e) => {
+      e.preventDefault();
+      const p = local(e);
+      apply(zoomAt(view.current, p.x, p.y, view.current.s * wheelFactor(e), dims(), maxRef.current));
+    };
+    const stop = (e) => e.preventDefault();
+    el.addEventListener("wheel", wheel, { passive: false });
+    el.addEventListener("gesturestart", stop);
+    return () => { el.removeEventListener("wheel", wheel); el.removeEventListener("gesturestart", stop); };
+  }, []);
+  // Tab onto a table outside the window: the room moves to show it. Only a
+  // keyboard's focus (:focus-visible) — a tap focuses a button too, and moving
+  // the room under the finger then would send the click elsewhere. The window
+  // clips (overflow: clip), but a browser that scrolls it anyway is undone.
+  const onFocus = (e) => {
+    const b = bodyRef.current;
+    if (!b || !e.target.matches?.(":focus-visible")) return;
+    b.scrollTop = 0; b.scrollLeft = 0;
+    const r = e.target.getBoundingClientRect(), br = b.getBoundingClientRect();
+    if (r.left >= br.left && r.right <= br.right && r.top >= br.top && r.bottom <= br.bottom) return;
+    const v = view.current;
+    apply(clampView({ s: v.s, x: v.x + (br.left + br.width / 2) - (r.left + r.width / 2), y: v.y + (br.top + br.height / 2) - (r.top + r.height / 2) }, dims(), maxRef.current));
+  };
+  const byStep = (k) => {
+    const d = dims();
+    apply(zoomAt(view.current, d.vw / 2, d.vh / 2, view.current.s * k, d, maxRef.current));
+  };
+  const atMax = scale >= maxZoom - 0.001, atFit = scale <= ZOOM_MIN + 0.001;
+  // Not re-drawn when only the zoom buttons' state changes.
+  const room = useMemo(() => (h > 0 ? children(h - 4 - WHOLE_PAD_Y) : null), [h, children]);
+
   return (
     <dialog ref={ref} className={styles.whole} aria-label="האולם כולו" onClose={onClose} onCancel={onClose}>
       <div className={styles.wholeHead}>
@@ -259,15 +427,50 @@ function HallWhole({ onClose, children }) {
           <Icon name="close" size={18} />
         </button>
       </div>
-      <div className={styles.wholeBody} ref={bodyRef}>
-        {h > 0 && children(h - 4)}
+      <div className={[styles.wholeBody, atFit ? "" : styles.zoomed].filter(Boolean).join(" ")} ref={bodyRef}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}
+        onClickCapture={onClickCapture} onFocus={onFocus}>
+        <div className={styles.zoomContent} ref={contentRef} data-scale="1">{room}</div>
       </div>
-      <p className={styles.wholeHint}>
-        נגיעה בשולחן — חוזרים לעריכה שלו.
-        <span className={styles.turnHint}> לתמונה גדולה יותר — סובבו את הטלפון לרוחב.</span>
-      </p>
+      <div className={styles.wholeFoot}>
+        {/* aria-disabled, not disabled: a disabled button drops the keyboard's
+            focus to nowhere on the press that reaches the limit. */}
+        <div className={styles.zoomBar} role="group" aria-label="גודל המפה">
+          <button type="button" className={styles.zoomBtn} aria-label="הגדלה" aria-disabled={atMax || undefined}
+            onClick={() => { if (!atMax) byStep(ZOOM_STEP); }}><Icon name="plus" size={20} /></button>
+          <button type="button" className={styles.zoomBtn} aria-label="הקטנה" aria-disabled={atFit || undefined}
+            onClick={() => { if (!atFit) byStep(1 / ZOOM_STEP); }}><Icon name="minus" size={20} /></button>
+          <button type="button" className={[styles.zoomBtn, styles.zoomFit].join(" ")} aria-disabled={atFit || undefined}
+            onClick={() => apply(fitView(dims(), maxRef.current))}>התאמה למסך</button>
+        </div>
+        <p className={styles.wholeHint}>
+          נגיעה בשולחן — חוזרים לעריכה שלו.
+          <span className={styles.touchHint}> מגדילים בשתי אצבעות או בכפתור ההגדלה, ומזיזים בגרירה.</span>
+          <span className={styles.mouseHint}> מגדילים בגלגלת העכבר או בכפתור ההגדלה, ומזיזים בגרירה.</span>
+          <span className={styles.turnHint}> לתמונה גדולה יותר — סובבו את הטלפון לרוחב.</span>
+        </p>
+      </div>
     </dialog>
   );
+}
+
+/** The table button at a point of the whole-hall window: the one whose drawing
+ *  holds it, else the one whose centre (its .spot, a 0×0 box on the table's
+ *  point) is nearest. */
+function tableAt(root, x, y) {
+  let best = null, bestD = Infinity;
+  for (const spot of root?.querySelectorAll("[data-table-id]") || []) {
+    const btn = spot.querySelector(":scope > button");
+    if (!btn) continue;
+    const d = btn.querySelector("svg")?.getBoundingClientRect();
+    // Not laid out (no layout engine): no basis to choose — leave the tap be.
+    if (!d || d.width === 0) continue;
+    if (x >= d.left && x <= d.right && y >= d.top && y <= d.bottom) return btn;
+    const c = spot.getBoundingClientRect();
+    const dist = Math.hypot(c.left - x, c.top - y);
+    if (dist < bestD) { bestD = dist; best = btn; }
+  }
+  return best;
 }
 
 /** A fixture: an area when the map gave its size (a dance floor, a stage), a

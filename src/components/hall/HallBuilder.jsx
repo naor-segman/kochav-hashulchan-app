@@ -10,6 +10,7 @@ import TableSheet from "./TableSheet.jsx";
 import SeatStepper from "./SeatStepper.jsx";
 import FixtureSheet from "./FixtureSheet.jsx";
 import PreferencePicker from "./PreferencePicker.jsx";
+import GroupPrefs from "./GroupPrefs.jsx";
 import { preferenceText } from "../../utils/tablePreference.js";
 import { aspectOf } from "../../utils/eventHelpers.js";
 import HallMap from "./HallMap.jsx";
@@ -215,6 +216,9 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
         </div>
         )}
       </div>
+
+      {/* 160 — groups: who may fill whose seats, near or far from the stage. */}
+      <GroupPrefs ev={ev} patchEvent={patchEvent} />
 
       <div className={styles.tray} data-tour="tables.tray">
         <p className={styles.trayTitle}>מוסיפים ומורידים — האולם מתעדכן מיד</p>

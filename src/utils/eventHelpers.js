@@ -5,6 +5,8 @@ import { normalizeAnnouncements } from "../data/announcementTemplates.js";
 // one-line rule is exactly the drift this codebase has already paid for.
 import { isStoredPhoto } from "./sitePhotos.js";
 import { normalizeCardDesign } from "../data/cardDesign.js";
+import { vendorFileRefs } from "./vendorFileRefs.js";
+import { normalizeGroupPrefs } from "./groupPrefs.js";
 
 // ── Event schema helpers ──────────────────────────────────────────────────────
 //
@@ -94,6 +96,14 @@ const intIn = (v, lo, hi, dflt) => {
   const n = Math.floor(Number(v));
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
 };
+/* A vendor's attached files (169) are references only — path, name, size,
+   type, addedAt. A malformed entry is dropped; a row with nothing to drop is
+   returned AS IS, so the fingerprint the merge took of it still matches. */
+function normVendor(v) {
+  if (!("files" in v)) return v;
+  const files = vendorFileRefs(v.files);
+  return Array.isArray(v.files) && files.length === v.files.length ? v : { ...v, files };
+}
 const TEXT_GUEST_FIELDS = ["name", "phone", "group", "notes", "side"];
 function normGuest(g) {
   const out = { ...g };
@@ -214,6 +224,9 @@ export function normalizeEvent(ev) {
     // Custom table types created by the user (strings, e.g. "שולחן ילדים").
     // Standard types live in constants.js TABLE_TYPES; this holds only extras.
     customTableTypes: Array.isArray(ev.customTableTypes) ? ev.customTableTypes : [],
+    // 160 — which groups may fill each other's empty seats, and a group's
+    // near/far wish about a fixture in the hall (utils/groupPrefs.js).
+    groupPrefs: normalizeGroupPrefs(ev.groupPrefs),
     // Collections — default to empty arrays/objects
     tables,
     guests,
@@ -263,7 +276,7 @@ export function normalizeEvent(ev) {
     tasks:        rows(ev.tasks),
     // Vendor tracking sits beside the budget, not inside it: the budget says
     // how much, this says who and whether they are actually booked.
-    vendors:      rows(ev.vendors),
+    vendors:      rows(ev.vendors).map(normVendor),
     // Per-stage record of who was already messaged, and any template the
     // host edited. Both survive an automated-sending switch untouched.
     messagesSent:     (ev.messagesSent && typeof ev.messagesSent === "object") ? ev.messagesSent : {},
@@ -453,6 +466,9 @@ function stripSharedPhotos(node, kind) {
   } else {
     for (const k of Object.keys(node)) {
       if (node[k] && isStoredPhoto(node[k].photo)) node[k].photo = null;
+      // 151 — the uploaded ready-made invitation is the original's object too.
+      // The copy goes back to the designed page; its design came along.
+      if (node[k] && isStoredPhoto(node[k].ready?.src)) { node[k].ready = null; node[k].mode = "design"; }
     }
   }
   return node;
@@ -574,6 +590,10 @@ export function duplicateEvent(ev) {
       status:  "lead",     // VENDOR_STATUSES[0] — "בבירור"
       paid:    "",
       payment: "none",     // PAYMENT_STATUSES[0] — "לא שולם"
+      // The files are the ORIGINAL event's, in its own folder (169): a copy
+      // that pointed at them would lose them when that event is deleted, and
+      // deleting one "in the copy" would delete it from the original.
+      files:   [],
     })),
     // Deep-copy the remaining nested collections so editing the duplicate never
     // mutates the original (Object.assign only shallow-copies these).
@@ -581,6 +601,7 @@ export function duplicateEvent(ev) {
     messageTemplates: ev.messageTemplates ? JSON.parse(JSON.stringify(ev.messageTemplates)) : (ev.messageTemplates ?? null),
     customGroups:     Array.isArray(ev.customGroups) ? [...ev.customGroups] : [],
     customTableTypes: Array.isArray(ev.customTableTypes) ? [...ev.customTableTypes] : [],
+    groupPrefs:       normalizeGroupPrefs(ev.groupPrefs),
     sideLabels:       ev.sideLabels ? { ...ev.sideLabels } : (ev.sideLabels ?? null),
     cardDesign:       copyCardDesign(ev.cardDesign),
     eventSite:        stripSharedPhotos(ev.eventSite ? JSON.parse(JSON.stringify(ev.eventSite)) : (ev.eventSite ?? null), "eventSite"),

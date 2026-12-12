@@ -12,6 +12,9 @@ import PageHeader from "../components/ui/PageHeader.jsx";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
 import StatPill from "../components/ui/StatPill.jsx";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
+import VendorFiles from "../components/vendors/VendorFiles.jsx";
+import { isSupabaseConfigured } from "../lib/supabase.js";
+import { vendorFileRefs, deleteVendorFiles } from "../utils/vendorFiles.js";
 import base from "../styles/screenBase.module.css";
 import styles from "./VendorsScreen.module.css";
 
@@ -57,6 +60,8 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast, 
   const [editBaseStatus, setEditBaseStatus] = useState(null);
   const [adding, setAdding] = useState(false);
   const [showDeclined, setShowDeclined] = useState(false);
+  // 169: the vendor whose files are open under its row (one at a time).
+  const [filesFor, setFilesFor] = useState(null);
 
   const vendors  = useMemo(() => Array.isArray(ev.vendors) ? ev.vendors : [], [ev.vendors]);
   const booked   = useMemo(() => vendors.filter(v => v.status === "booked")
@@ -129,8 +134,14 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast, 
 
   const remove = async id => {
     const v = vendors.find(x => x.id === id);
-    if (!await confirm(`למחוק את "${v?.name ?? "הספק"}"?`, { danger: true, confirmLabel: "מחקו" })) return;
+    const files = vendorFileRefs(v?.files);
+    const also = files.length === 0 ? "" : files.length === 1 ? " גם הקובץ שצירפתם יימחק." : ` גם ${files.length} הקבצים שצירפתם יימחקו.`;
+    if (!await confirm(`למחוק את "${v?.name ?? "הספק"}"?${also}`, { danger: true, confirmLabel: "מחקו" })) return;
     write(l => l.filter(x => x.id !== id));
+    // Its files go with it (169). Best effort: the row is gone either way, and
+    // deleting the event sweeps the whole folder.
+    if (files.length) deleteVendorFiles(files);
+    if (filesFor === id) setFilesFor(null);
     // Deleting the row that is open for editing left the form up; pressing
     // "שמרו" then matched nothing yet still toasted success.
     if (editId === id) { setEditId(null); setAdding(false); resetForm(); }
@@ -175,6 +186,27 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast, 
       </div>
     );
   };
+
+  /* 169 — files. The toggle sits with the row's actions; the panel opens on a
+     line of its own under the row. Without Supabase there are no accounts and
+     nothing to store into, so neither is shown. */
+  const writeFiles = (vendorId) => fn => write(l => l.map(v => v.id === vendorId ? { ...v, files: fn(vendorFileRefs(v.files)) } : v));
+  const firstRowId = quotesView ? groups[0]?.list[0]?.id : booked[0]?.id;
+  const filesToggle = v => {
+    if (!isSupabaseConfigured) return null;
+    const n = vendorFileRefs(v.files).length;
+    return (
+      <button type="button" className={styles.textBtn} aria-expanded={filesFor === v.id}
+        aria-controls={`vendor-files-${v.id}`}
+        data-tour={v.id === firstRowId ? "vendors.files" : undefined}
+        onClick={() => setFilesFor(f => (f === v.id ? null : v.id))}>
+        <Icon name="paperclip" size={13} /> {n ? `קבצים (${n})` : "קבצים"}
+      </button>
+    );
+  };
+  const filesPanel = v => (isSupabaseConfigured && filesFor === v.id
+    ? <VendorFiles id={`vendor-files-${v.id}`} ev={ev} vendor={v} onFiles={writeFiles(v.id)} showToast={showToast} confirm={confirm} />
+    : null);
 
   const openForm = () => { setAdding(true); setEditId(null); resetForm(); };
   const otherTab = quotesView ? { id: "vendors", label: "לספקים הסגורים", n: booked.length } : { id: "quotes", label: "להצעות המחיר", n: open.length };
@@ -354,9 +386,11 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast, 
                             <div className={styles.rowActions}>
                               <button className={styles.actBtn} onClick={() => closeDeal(v)}><Icon name="check" size={13} /> סגרנו</button>
                               <button className={styles.textBtn} onClick={() => setStatus(v.id, "declined")}>לא ממשיכים</button>
+                              {filesToggle(v)}
                               <button className={styles.iconBtn} onClick={() => startEdit(v)} aria-label={`עריכת ${v.name}`}><Icon name="edit" size={15} /></button>
                               <button className={styles.iconBtn} onClick={() => remove(v.id)} aria-label={`מחיקת ${v.name}`}><Icon name="close" size={15} /></button>
                             </div>
+                            {filesPanel(v)}
                           </div>
                         );
                       })}
@@ -432,9 +466,11 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast, 
                       </div>
                       <div className={styles.rowActions}>
                         <button className={styles.textBtn} onClick={() => setStatus(v.id, "quoted")}>החזירו להצעות</button>
+                        {filesToggle(v)}
                         <button className={styles.iconBtn} onClick={() => startEdit(v)} aria-label={`עריכת ${v.name}`}><Icon name="edit" size={15} /></button>
                         <button className={styles.iconBtn} onClick={() => remove(v.id)} aria-label={`מחיקת ${v.name}`}><Icon name="close" size={15} /></button>
                       </div>
+                      {filesPanel(v)}
                     </div>
                   );
                 })}

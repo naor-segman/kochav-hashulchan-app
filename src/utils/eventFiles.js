@@ -10,10 +10,12 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
  * both buckets' delete policies check that the folder is an event the caller
  * owns, so once the row is gone nobody but the service role can remove them.
  *
- * Layout, both keyed by events.id:
- *   event-site   <eventId>/<file>
- *   event-album  <eventId>/<albumToken>/<file>   (one folder per album link —
+ * Layout, all keyed by events.id:
+ *   event-site    <eventId>/<file>
+ *   event-album   <eventId>/<albumToken>/<file>  (one folder per album link —
  *                                                 a replaced link starts a new one)
+ *   vendor-files  <eventId>/<vendorId>/<file>    (169: quotes and contracts —
+ *                                                 PRIVATE; same owner-only rule)
  */
 const PAGE = 100;
 
@@ -21,6 +23,10 @@ async function listAll(bucket, prefix) {
   const out = [];
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase.storage.from(bucket).list(prefix, { limit: PAGE, offset });
+    // A bucket that does not exist holds no files. Said outright for the
+    // vendor-files bucket (169): a build that reaches a project before its
+    // migration does must not turn every event delete into a failure.
+    if (error && /bucket not found/i.test(error.message || "")) return out;
     if (error) throw error;
     if (!data?.length) break;
     out.push(...data);
@@ -58,9 +64,13 @@ async function removeAll(bucket, paths) {
  */
 export async function purgeEventFiles(cloudId) {
   if (!isSupabaseConfigured || !supabase || !cloudId) return 0;
-  const site  = await filesUnder("event-site", cloudId, 0);
-  const album = await filesUnder("event-album", cloudId, 1);
+  // Everything is LISTED before anything is removed, so a failure to list any
+  // bucket leaves all three intact and the delete owed as a whole.
+  const site   = await filesUnder("event-site", cloudId, 0);
+  const album  = await filesUnder("event-album", cloudId, 1);
+  const vendor = await filesUnder("vendor-files", cloudId, 1);
   await removeAll("event-site", site);
   await removeAll("event-album", album);
-  return site.length + album.length;
+  await removeAll("vendor-files", vendor);
+  return site.length + album.length + vendor.length;
 }

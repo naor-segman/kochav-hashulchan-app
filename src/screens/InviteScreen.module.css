@@ -525,5 +525,5 @@
   .cardPersonal .tag { margin-bottom: 16px; }
 }
 
-/* The logo (owner, 6.10). */
-.logoArt { display: block; height: 40px; width: auto; }
+/* The logo (owner, 6.10) — the words only since 12.12 (133). */
+.logoArt { display: block; height: 36px; width: auto; }

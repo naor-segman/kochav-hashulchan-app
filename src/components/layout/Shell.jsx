@@ -211,10 +211,9 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
             name: it went to the same list as the back arrow beside it, and
             the two together left the name 56px (audit 192 SS-08, AV-15). */}
         <button className={[styles.logo, inEvent && styles.logoInEvent].filter(Boolean).join(" ")} onClick={() => go("dashboard")}>
-          {/* The full logo on a wide bar; the table alone on a phone, where
-              the bar is full of tabs (it showed only ✦ there before too). */}
+          {/* The words only (owner, 12.12, WORKPLAN 133) — one logo, smaller
+              on a phone, where the bar is full of tabs. */}
           <Logo tone="dark" className={styles.logoArt} title={COMPANY.name} />
-          <Logo tone="dark" variant="mark" className={styles.logoMarkArt} title={COMPANY.name} />
         </button>
 
         {inEvent && (

@@ -15,6 +15,7 @@ import { pointerThenOverlap } from "../components/seating/collision.js";
 import { autoRunMessage, waitingReason, waitingShortfall } from "../logic/autoRunMessage.js";
 import { autoAssign, computeViolations } from "../logic/seating.js";
 import { autoAssignAsync } from "../logic/autoAssignAsync.js";
+import { seatingPrefsOf } from "../utils/groupPrefs.js";
 import { contradictedPairs } from "../logic/constraintConflicts.js";
 import { canSeatMore } from "../utils/featureGates.js";
 import { usePlan } from "../hooks/usePlan.js";
@@ -371,9 +372,12 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     // In a worker (192 P-04): the page stays live while it runs. The board
     // is inert meanwhile (below), so nothing the host does can be overwritten
     // by the result.
+    // 160 — the host's group pairs ("אפשר להשלים עם…") and near/far wishes,
+    // with the hall's fixtures to measure "near" by.
+    const groupPrefs = seatingPrefsOf(ev);
     const newSeating = await autoAssignAsync(
       [...activeGuests, ...seatedDeclined], ev.tables, ev.constraints, lockedSeating,
-      ev.floorPlan?.tablePositions, [...(ev.lockedTables || []), ...reserveIds]
+      ev.floorPlan?.tablePositions, [...(ev.lockedTables || []), ...reserveIds], groupPrefs
     );
     patchEvent(e => Object.assign({}, e, { seating: newSeating }));
     // Count only active rows: the declined passengers above are in newSeating
@@ -405,7 +409,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
       // seat THEM there?", which promised all 45; it took 9 records, said
       // "✓", and the 35 still standing were mentioned nowhere.
       const withReserve = await autoAssignAsync([...activeGuests, ...seatedDeclined], ev.tables, ev.constraints, newSeating,
-        ev.floorPlan?.tablePositions, ev.lockedTables || []);
+        ev.floorPlan?.tablePositions, ev.lockedTables || [], groupPrefs);
       const gained = activeGuests.filter(g => withReserve[g.id] && !newSeating[g.id]);
       if (gained.length > 0) {
         // In agreement with one (192 r3): "מקום אחד", not "1 מקומות"; "יש לה
@@ -446,10 +450,14 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     // לתוצאה"): the button sits above the fold and the result below it. The
     // waiting list when someone did not fit — that is what needs them — else
     // the tables. After the render, so the panel exists.
-    setTimeout(() => {
+    // The timer is cleared if the screen goes first: it fired after the
+    // screen (and, in a test, the whole page) was gone (CI, 12.12).
+    clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
       const target = missed > 0 ? waitingRef.current : tablesRef.current;
+      if (!target) return;
       const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      target?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
+      target.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
     }, 80);
   };
 
@@ -632,7 +640,8 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
       // Reserve tables stay closed here too (188): only the host's own "yes"
       // after a full run seats anyone there.
       const newSeating = autoAssign(guestsForFill, ev.tables, ev.constraints, ev.seating,
-                                    ev.floorPlan?.tablePositions, [...(ev.lockedTables || []), ...ev.tables.filter(isReserve).map(t => t.id)]);
+                                    ev.floorPlan?.tablePositions, [...(ev.lockedTables || []), ...ev.tables.filter(isReserve).map(t => t.id)],
+                                    seatingPrefsOf(ev));
       patchEvent(e => Object.assign({}, e, { seating: newSeating }));
       // Report the remainder too (192 SEAT-06): "37 רשומות שובצו ✓" while 23
       // of the 60 were still waiting.
@@ -752,6 +761,8 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
      compensate at the top of the page — there the panel simply appears, and the
      host can see it happen. */
   const waitingRef    = useRef(null);
+  const scrollTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(scrollTimerRef.current), []);
   // Where focus goes when seating the last waiting guest unmounts the list.
   const tablesRef     = useRef(null);
   const waitingGeom = useRef({ h: 0, stacked: true, above: false });

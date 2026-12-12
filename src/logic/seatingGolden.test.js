@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { autoAssign } from "./seating.js";
+import { autoAssign, planWithoutGroups } from "./seating.js";
 
 // סב58 — the affinity/best-fit keys are computed once per table before the
 // sort instead of inside the comparator. A pure performance change: the output
@@ -57,14 +57,27 @@ function digest(str) {
   return h.toString(16);
 }
 
+const digestOf = (assign) => {
+  const outs = [];
+  for (let s = 1; s <= 300; s++) {
+    const { guests, tables, constraints, locked, positions, closed } = makeEvent(s * 48271);
+    const out = assign(guests, tables, constraints, locked, positions, closed);
+    outs.push(guests.map(g => out[g.id] || "-").join(","));
+  }
+  return digest(outs.join("|"));
+};
+
 describe("autoAssign output is pinned across seeded events (סב58 refactor)", () => {
-  it("matches the digest recorded before the precompute", () => {
-    const outs = [];
-    for (let s = 1; s <= 300; s++) {
-      const { guests, tables, constraints, locked, positions, closed } = makeEvent(s * 48271);
-      const out = autoAssign(guests, tables, constraints, locked, positions, closed);
-      outs.push(guests.map(g => out[g.id] || "-").join(","));
-    }
-    expect(digest(outs.join("|"))).toBe("2100c2b9");
+  // 160 (12.12) changed WHICH table people land on, deliberately: guests with
+  // a group now sit as groups (seatingGroups.test.js). The plan the engine
+  // made before is still computed — it is the baseline every group plan has
+  // to match on seats and families — and it must be byte-identical to the
+  // digest recorded before the precompute.
+  it("the plan without groups matches the digest recorded before the precompute", () => {
+    expect(digestOf(planWithoutGroups)).toBe("2100c2b9");
+  });
+  // Re-recorded 12.12 for 160 — every one of these events has groups.
+  it("autoAssign matches the digest recorded for 160", () => {
+    expect(digestOf(autoAssign)).toBe("fc451bef");
   });
 });

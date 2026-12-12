@@ -223,3 +223,82 @@
 /* "אתר האירוע" inside the show-site hint (192 SI-14): text, so --accent-text. */
 .inlineLink { color: var(--accent-text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .inlineLink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* ── 151: design here, or upload a finished invitation ──────────────────── */
+/* Two equal halves that own the card's width: it is one choice between two
+   ways of making the page, and both have to read as equally available. The
+   chosen one takes the same pale-ground / accent-ink form as the kind tabs. */
+.sourceTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.sourceTab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 0;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text2);
+  font-family: inherit;
+  font-size: var(--step-0);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition), color var(--transition);
+}
+.sourceTab:hover { border-color: var(--border2); color: var(--text); }
+.sourceTab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sourceActive,
+.sourceActive:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+
+/* The uploaded file, as the host will recognise it. Height-capped so a tall
+   portrait invitation does not push the buttons off a phone's screen; the
+   whole page is in the live preview beside (or under "תצוגה"). */
+.readyPreview {
+  margin-block: 4px 12px;
+}
+.readyImg {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  width: auto;
+  height: auto;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.readyPdf {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  text-decoration: none;
+}
+.readyPdf:hover { border-color: var(--border2); }
+.readyPdf:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.readyName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+.readyOpen {
+  color: var(--accent-text);
+  font-size: var(--step--1);
+  font-weight: 700;
+  white-space: nowrap;
+}

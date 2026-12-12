@@ -67,6 +67,18 @@ ok(pick(r.html, T) === "אתר הברית של איתי", "a brit: named by owne
 r = await run("/rsvp/tok12345", { ...EV, type: "אחר" });
 ok(!pick(r.html, /<meta property="og:description" content="([^"]*)"/).includes("אחר"), '"אחר" is not shown');
 
+// 151 — the host's own invitation image is the preview picture, on the REAL
+// built shell (its og:image / size / twitter tags are what get replaced).
+{
+  const IMG = "https://x.supabase.co/storage/v1/object/public/event-site/c1/a.webp";
+  r = await run("/invitation/tok12345", { ...EV, announcements: { invitation: { mode: "ready", ready: { kind: "image", src: IMG, width: 1080, height: 1920 } } } });
+  ok(pick(r.html, OGI) === IMG, "ready invitation image: og:image", pick(r.html, OGI));
+  ok(pick(r.html, /<meta name="twitter:image" content="([^"]*)"/) === IMG, "ready invitation image: twitter:image");
+  ok(pick(r.html, /<meta property="og:image:height" content="([^"]*)"/) === "1920", "ready invitation image: its own height");
+  r = await run("/invitation/tok12345", { ...EV, announcements: { invitation: { mode: "ready", ready: { kind: "pdf", src: IMG.replace(".webp", ".pdf") } } } });
+  ok(!/\.pdf/.test(pick(r.html, OGI) || ""), "ready PDF: the site's own og:image", pick(r.html, OGI));
+}
+
 r = await run("/rsvp/tok12345", EV, "application/javascript");
 ok(r.html === SHELL, "a non-HTML response is untouched");
 

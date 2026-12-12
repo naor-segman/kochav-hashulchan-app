@@ -68,11 +68,16 @@ const MAXIMAL = {
   dismissedDuplicates: ["g1|g2"],
   customGroups: ["שכנים", "צבא"],
   customTableTypes: ["ילדים"],
+  // 160 — a pair and a near/far wish.
+  groupPrefs: { fill: [["לימודים", "צבא"]], place: { "משפחה": { want: "far", kind: "stage" } } },
   tasks: [{ id: "k1", title: "לסגור אולם", status: "doing", priority: "high",
             due: "2027-05-01", note: "לבקש הנחה" }],
   vendors: [{ id: "v1", name: "להקת הכוכבים", category: "music", status: "booked",
               payment: "partial", price: 6000, paid: 2000, phone: "0501112233",
-              contact: "אבי", note: "כולל הגברה" }],
+              contact: "אבי", note: "כולל הגברה",
+              // 169: attached files ride on the row as references.
+              files: [{ id: "f1", path: "c-1/v1/1700000000000-abc.pdf", name: "חוזה.pdf", size: 120000,
+                        type: "application/pdf", addedAt: "2026-12-12T10:00:00.000Z" }] }],
   costs: { catering: { planned: 90000, actual: 88000 } },
   messagesSent: { g1: { invite: 1700000000000 } },
   // Tombstones. Stamped relative to NOW because normalizeEvent ages them out
@@ -129,11 +134,17 @@ const MAXIMAL = {
                   headline: "בואו לחגוג איתנו", subheadline: "בשעה טובה",
                   message: "נשמח לראותכם",
                   photo: "data:image/png;base64,PH",
+                  // 151: the host's own finished invitation, shown instead.
+                  mode: "ready",
+                  ready: { kind: "pdf", src: "https://x.supabase.co/storage/v1/object/public/event-site/c/inv.pdf",
+                           name: "הזמנה.pdf", width: null, height: null },
                   showCountdown: true, showRsvp: false, showSite: false, showLocation: false },
     saveTheDate: { enabled: true, themeKey: "sand", fontKey: "display", layout: "card",
                    headline: "תשמרו לנו את הערב", subheadline: "יוני 2027",
                    message: "הזמנה בהמשך",
                    photo: "data:image/png;base64,STD",
+                   mode: "ready",
+                   ready: { kind: "image", src: "data:image/webp;base64,UklG", name: "std.png", width: 1080, height: 1920 },
                    showCountdown: false, showRsvp: true, showSite: false, showLocation: true },
   },
   floorPlan: {
@@ -302,6 +313,7 @@ describe("full cloud round-trip", () => {
     expect(n2.announcements.invitation.photo).toBe("data:image/png;base64,PH");
     expect(n2.constraints).toEqual(MAXIMAL.constraints);
     expect(n2.vendors).toEqual(MAXIMAL.vendors);
+    expect(n2.vendors[0].files).toEqual(MAXIMAL.vendors[0].files);   // 169
     expect(n2.tasks).toEqual(MAXIMAL.tasks);
     expect(n2.messagesSent).toEqual(MAXIMAL.messagesSent);
     // Dropped from the UP mapper, the other device never hears about the

@@ -110,6 +110,20 @@ describe("tours — the texts keep up with the screens", () => {
     for (const word of ["רזרבה", "רחבה", "במקום ריק"]) expect(hall).toContain(word);
   });
 
+  // 192 T-12: the whole-hall window zooms and pans — the tour says how.
+  it("tables says the whole hall zooms and pans, and how to get it all back", () => {
+    const hall = step("tables", "tables.hall").text;
+    for (const word of ["מגדילים", "בשתי אצבעות", "בגרירה", "התאמה למסך"]) expect(hall).toContain(word);
+  });
+
+  it("tables explains the groups: together, fill-ins only from a group the host marked, near or far (160)", () => {
+    const s = step("tables", "tables.groups").text;
+    for (const word of ["יושבת יחד", "להשלים", "רק כשחסרים שולחנות", "קרוב", "רחוק", "לבד"]) expect(s).toContain(word);
+    expect(step("seating", "seating.run").text).toContain("כל קבוצה יחד");
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    for (const word of ["הקבוצות שלכם", "רק כשחסרים שולחנות", "קרוב או רחוק", "כל קבוצה יושבת יחד"]) expect(help).toContain(word);
+  });
+
   it("the duplicates card has its step", () => {
     expect(step("guests", "guests.dups")).toBeTruthy();
   });
@@ -161,5 +175,25 @@ describe("tours name what the screen shows (192 SI-13)", () => {
   it("the site link step names the button on that card", () => {
     const step = TOURS.site.find(s => s.target === "site.link");
     expect(step.text).toContain("פתחו בלשונית");
+  });
+});
+
+// 151 (owner 7.12 / 12.12): the ready-made invitation is explained where the
+// tour and the help page explain the screen — and says what the guest sees.
+describe("151 — the ready-made invitation is in the explanations", () => {
+  it("the announce tour has the choice, with both file kinds and 'only it'", () => {
+    const s = TOURS.announce.find(x => x.target === "announce.source");
+    expect(s).toBeTruthy();
+    for (const w of ["קאנבה", "PDF", "JPG", "רק אותו", "הסירו"]) expect(s.text).toContain(w);
+  });
+  it("the help page answers it, naming the button on the screen", () => {
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    const editor = readFileSync("src/screens/AnnouncementsEditorScreen.jsx", "utf8");
+    for (const label of ["להעלות הזמנה מוכנה", "הסירו וחזרו לדף המעוצב"]) {
+      expect(editor).toContain(label);
+      expect(help).toContain(label);
+    }
+    expect(help).toContain("פתחו את ההזמנה");
+    expect(readFileSync("src/screens/AnnouncementScreen.jsx", "utf8")).toContain("פתחו את ההזמנה");
   });
 });

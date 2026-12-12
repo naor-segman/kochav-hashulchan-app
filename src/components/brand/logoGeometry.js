@@ -1,21 +1,22 @@
 /* The Unica Plan logo, as geometry (owner, 6.10: direction B2).
  *
- * Built like Unica's own logo — an object above the name, the name, and in
- * place of Unica's tripod the word "plan". The object is a round table seen
- * from above, laid for an event: six chairs with backs, six plates, a centre
- * piece. The letters of "unica" are Unica's own, re-measured from the original
+ * Built like Unica's own logo — the name, and in place of Unica's tripod the
+ * word "plan" under it. (Until 12.12 a round table with chairs sat above the
+ * name.) The letters of "unica" are Unica's own, re-measured from the original
  * logo (cap height 100, stroke 17.6, round ends; the I is shorter than the rest,
  * the A has no crossbar and carries the drop). "plan" is set in the same
  * letters: p = stem + the n's bowl, l = a stem with an ascender (without it the
  * word read "pIan"), the same A with its drop (without it the A read Λ), n.
  *
+ * Since 12.12 (WORKPLAN 133) the logo is the words only — wordLogo(). The
+ * table went first from the app, then (owner, 12.12: "האייקון צריך לכלול את
+ * שתי המילים") from the favicon, the home-screen icons and the og-image.
+ *
  * Shapes are described with colour ROLES, not colours, so the React component
  * can paint them with CSS tokens and the asset script with hex values:
- *   ink    — the letters of "unica" and the outlines (dark on light, light on dark)
- *   accent — "plan", the drop, the centre piece
- *   paper  — the table top (always light, whatever the ground)
- *   detail — lines drawn ON the table (always dark, since the table is light)
- *   chair1..chair4 — the chairs, in Unica's camera colours
+ *   ink    — the letters of "unica" and the drop's outline in "unica"
+ *   accent — "plan" and the drop in "unica"
+ *   white  — the highlight on that drop
  * Pure: no DOM, no React — node imports it to write public/favicon.svg.
  */
 
@@ -47,64 +48,68 @@ const HIGHLIGHT = "M47 61 C 51 58, 55 60, 59 64 C 55 63, 51 63, 47 61 Z";
 
 /* A word as shapes, starting at x0. In "unica" the drop is the accent with an
    ink outline and a white highlight, as in Unica's logo; in "plan" (already
-   the accent) the drop takes the ink colour so the A still reads as an A. */
-function word(text, role, x0, dropRole) {
+   the accent) the drop takes the ink colour so the A still reads as an A.
+   `stroke` heavier than the logo's own is for the favicon (see wordLogo): each
+   letter moves right by half the extra weight and the advance grows by all of
+   it, so the white between the letters stays what it is at 17.6. */
+function word(text, role, x0, dropRole, stroke = STROKE) {
+  const extra = stroke - STROKE;
   const shapes = [];
   let x = x0;
   for (const ch of text) {
     const g = GLYPHS[ch];
-    shapes.push({ tag: "path", d: g.d, x, stroke: role, strokeWidth: STROKE });
+    const at = x + extra / 2;
+    shapes.push({ tag: "path", d: g.d, x: at, stroke: role, strokeWidth: stroke });
     if (g.drop) {
       if (dropRole === "accent") {
-        shapes.push({ tag: "path", d: DROP, x, fill: "accent", stroke: role, strokeWidth: 2.2 });
-        shapes.push({ tag: "path", d: HIGHLIGHT, x, fill: "white" });
+        shapes.push({ tag: "path", d: DROP, x: at, fill: "accent", stroke: role, strokeWidth: 2.2 });
+        shapes.push({ tag: "path", d: HIGHLIGHT, x: at, fill: "white" });
       } else {
-        shapes.push({ tag: "path", d: DROP, x, fill: dropRole });
+        shapes.push({ tag: "path", d: DROP, x: at, fill: dropRole });
       }
     }
-    x += g.w + g.gap;
+    x += g.w + g.gap + extra;
   }
   const lastGap = GLYPHS[text[text.length - 1]].gap;
   return { shapes, width: x - x0 - lastGap };
 }
 
-/* The table, centred on 0,0, about 150 units across. */
-function table() {
-  const shapes = [];
-  const chairs = ["chair1", "chair2", "chair3", "chair4", "chair2", "chair3"];
-  for (let k = 0; k < 6; k++) {
-    const rot = k * 60;
-    shapes.push({ tag: "rect", x: -15, y: -66, width: 30, height: 24, rx: 6, fill: chairs[k], stroke: "ink", strokeWidth: 5, rotate: rot });
-    shapes.push({ tag: "rect", x: -17, y: -72, width: 34, height: 9, rx: 4.5, fill: chairs[k], stroke: "ink", strokeWidth: 5, rotate: rot });
-  }
-  shapes.push({ tag: "circle", cx: 0, cy: 0, r: 40, fill: "paper", stroke: "ink", strokeWidth: 5 });
-  for (let k = 0; k < 6; k++) {
-    const a = (k * 60 - 90) * Math.PI / 180;
-    shapes.push({ tag: "circle", cx: +(27 * Math.cos(a)).toFixed(2), cy: +(27 * Math.sin(a)).toFixed(2), r: 7, fill: "none", stroke: "detail", strokeWidth: 3.5 });
-  }
-  shapes.push({ tag: "circle", cx: 0, cy: 0, r: 9, fill: "accent", stroke: "detail", strokeWidth: 5 });
-  return shapes;
-}
+/* "unica" with "plan" centred under it. In the logo "plan" is 0.62 of "unica"
+   and its baseline sits at 128; the white between the two lines (the bottom of
+   "unica" to the top of the l) is kept whatever the weights and scale. */
+const PLAN_SCALE = 0.62;
+const PLAN_Y = 128;
+const LINE_GAP = PLAN_Y - (BASE + STROKE / 2) - PLAN_SCALE * (16 + STROKE / 2);
+const PAD = 4;
+const num = v => +v.toFixed(2);
 
-/* The full logo: table above, "unica", "plan" under it. */
-export function stackedLogo() {
-  const unica = word("unica", "ink", 0, "accent");
-  const planScale = 0.62;
-  const plan = word("plan", "accent", 0, "ink");
-  const centre = unica.width / 2;
+/* The logo — the words only (owner, 12.12, WORKPLAN 133: "להוריד את הסימן
+   הזה של השולחן מכל המקומות ולהשאיר רק את המילים"). The app, the icons and
+   the link-preview image all draw it from here; there is no table any more.
+   The box is the ink's own bounds plus PAD: the round stroke ends reach 0 and
+   the width of "unica" across, the top of the u reaches TOP − stroke/2, and
+   the p's descender reaches the bottom of "plan".
+   Options (defaults = the logo): `stroke` the weight of "unica", `planStroke`
+   the weight of "plan" in its own units (it is then scaled by `planScale`),
+   `planScale` the size of "plan" against "unica". `box` is the same bounds as
+   numbers, for composing the logo onto a tile. */
+export function wordLogo({ stroke = STROKE, planStroke = STROKE, planScale = PLAN_SCALE } = {}) {
+  const unica = word("unica", "ink", 0, "accent", stroke);
+  const plan = word("plan", "accent", 0, "ink", planStroke);
+  const top = TOP - stroke / 2;
+  const unicaBottom = BASE + stroke / 2;
+  const planY = unicaBottom + LINE_GAP + planScale * (16 + planStroke / 2);
+  const bottom = planY + planScale * (128 + planStroke / 2);
+  const width = Math.max(unica.width, plan.width * planScale);
+  const box = { x: -PAD, y: num(top - PAD), w: num(width + 2 * PAD), h: num(bottom - top + 2 * PAD) };
   return {
-    viewBox: `-10 -150 ${(unica.width + 20).toFixed(1)} 372`,
+    viewBox: `${box.x} ${box.y} ${(width + 2 * PAD).toFixed(1)} ${(bottom - top + 2 * PAD).toFixed(1)}`,
+    box,
     groups: [
-      { transform: `translate(${centre.toFixed(2)} -82) scale(0.85)`, shapes: table() },
       { transform: "", shapes: unica.shapes },
-      { transform: `translate(${((unica.width - plan.width * planScale) / 2).toFixed(2)} 128) scale(${planScale})`, shapes: plan.shapes },
+      { transform: `translate(${((unica.width - plan.width * planScale) / 2).toFixed(2)} ${num(planY)}) scale(${planScale})`, shapes: plan.shapes },
     ],
   };
-}
-
-/* The table alone — the app bar on a phone, the browser tab, the home screen. */
-export function markLogo() {
-  return { viewBox: "-80 -80 160 160", groups: [{ transform: "", shapes: table() }] };
 }
 
 /* Serialise to an SVG string with concrete colours (for the static assets). */
@@ -115,13 +120,10 @@ export function toSvgString(logo, colours, { width, height, background } = {}) {
     const a = [];
     if (s.fill) a.push(`fill="${paint(s.fill)}"`); else a.push('fill="none"');
     if (s.stroke) a.push(`stroke="${paint(s.stroke)}" stroke-width="${s.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"`);
-    const t = [s.x != null && s.tag === "path" ? `translate(${s.x.toFixed(2)} 0)` : "", s.rotate ? `rotate(${s.rotate})` : ""].filter(Boolean).join(" ");
-    if (t) a.push(`transform="${t}"`);
+    if (s.x != null) a.push(`transform="translate(${s.x.toFixed(2)} 0)"`);
     return a.join(" ");
   };
-  const shape = s => s.tag === "path" ? `<path d="${s.d}" ${attrs(s)}/>`
-    : s.tag === "circle" ? `<circle cx="${s.cx}" cy="${s.cy}" r="${s.r}" ${attrs(s)}/>`
-    : `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" rx="${s.rx}" ${attrs({ ...s, x: null })}/>`;
+  const shape = s => `<path d="${s.d}" ${attrs(s)}/>`;
   const body = logo.groups.map(g => `<g${g.transform ? ` transform="${g.transform}"` : ""}>${g.shapes.map(shape).join("")}</g>`).join("");
   const bg = background ? `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${background}"/>` : "";
   const size = (width ? ` width="${width}"` : "") + (height ? ` height="${height}"` : "");

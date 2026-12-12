@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { SITE_THEME_LIST, SITE_FONTS, DEFAULT_SITE_FONT } from "../data/eventSiteTemplates.js";
 import {
   ANNOUNCEMENT_KINDS, ANNOUNCEMENT_LAYOUTS,
-  announcementRoute, defaultAnnouncement,
+  announcementRoute, defaultAnnouncement, normalizeReadyFile, readyKindOf,
+  READY_IMAGE_MAX_BYTES, READY_PDF_MAX_BYTES, READY_IMAGE_MAX_PX, READY_PDF_TYPE,
 } from "../data/announcementTemplates.js";
 import Field from "../components/ui/Field.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
@@ -19,6 +20,7 @@ import styles from "./AnnouncementsEditorScreen.module.css";
 import { useShareGate } from "../components/share/useShareGate.jsx";
 import { uploadSitePhoto, deleteSitePhoto } from "../utils/sitePhotos.js";
 import { compressImage, blobToDataUrl } from "../utils/imageCompress.js";
+import { COMPANY } from "../data/company.js";
 
 // The local `compress`/`blobToDataUrl` pair moved to utils/imageCompress.js,
 // shared with the event-site cover and gallery. Two things changed in the move,
@@ -104,6 +106,86 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
     }
   };
 
+  /* ── 151: the host's own finished invitation ─────────────────────────────
+     Owner 7.12: "אפשרות להעלות משלהם אחת מוכנה (נגיד שהם מכינים בקאנבה)";
+     12.12: an image AND a PDF, and the guest sees only it. Same bucket, same
+     folder and the same replace-deletes-the-old rule as the photo above. */
+  const readyRef = useRef(null);
+  const [readyErr, setReadyErr] = useState(null);
+  const [readyBusy, setReadyBusy] = useState(false);
+  const isReady = ann.mode === "ready";
+  const ready = normalizeReadyFile(ann.ready);
+
+  const pickReady = async (file) => {
+    if (!file) return;
+    setReadyErr(null);
+    const fileKind = readyKindOf(file);
+    const mb = (n) => (n / 1024 / 1024).toFixed(1);
+    if (!fileKind) {
+      setReadyErr("אפשר להעלות תמונה (JPG, PNG או WEBP) או קובץ PDF.");
+      return;
+    }
+    if (fileKind === "pdf" && file.size > READY_PDF_MAX_BYTES) {
+      setReadyErr(`הקובץ גדול מדי (${mb(file.size)}MB). אפשר PDF עד ${mb(READY_PDF_MAX_BYTES)}MB — בקאנבה בחרו "PDF רגיל" ולא "PDF להדפסה", או הורידו את ההזמנה כתמונה.`);
+      return;
+    }
+    if (fileKind === "image" && file.size > READY_IMAGE_MAX_BYTES) {
+      setReadyErr(`התמונה גדולה מדי (${mb(file.size)}MB). אפשר עד ${mb(READY_IMAGE_MAX_BYTES)}MB.`);
+      return;
+    }
+    // A PDF is stored as it is — it has no small embedded form to keep in
+    // the event, so without a cloud row there is nowhere to put it.
+    if (fileKind === "pdf" && !ev.cloudId) {
+      setReadyErr(isGuest
+        ? "קובץ PDF נשמר בענן, ולכן צריך חשבון. פתחו חשבון חינם, או העלו בינתיים את ההזמנה כתמונה."
+        : "האירוע עוד לא נשמר בענן. נסו שוב בעוד רגע, או העלו את ההזמנה כתמונה.");
+      return;
+    }
+    setReadyBusy(true);
+    const prev = ready;
+    try {
+      let next, failed = false, reason = "";
+      if (fileKind === "pdf") {
+        // Typed explicitly: a phone that handed the file over with no type
+        // would otherwise be stored as image/jpeg (uploadSitePhoto's default).
+        const blob = new Blob([file], { type: READY_PDF_TYPE });
+        try {
+          next = { kind: "pdf", src: await uploadSitePhoto(ev.cloudId, blob, "pdf") };
+        } catch (e) {
+          setReadyErr(`ההעלאה נכשלה: ${e?.message || e}. ההזמנה לא נשמרה — נסו שוב.`);
+          return;
+        }
+      } else {
+        // Re-encoded at a larger size than the background photo: this IS the
+        // page, and its small print has to stay sharp on a phone.
+        let out;
+        try { out = await compressImage(file, READY_IMAGE_MAX_PX, 0.9); }
+        catch { setReadyErr("לא הצלחנו לקרוא את התמונה"); return; }
+        let src;
+        if (ev.cloudId) {
+          try { src = await uploadSitePhoto(ev.cloudId, out.blob, out.ext); }
+          catch (e) { src = await blobToDataUrl(out.blob); failed = true; reason = e?.message || String(e); }
+        } else {
+          src = await blobToDataUrl(out.blob);
+        }
+        next = { kind: "image", src, width: out.width, height: out.height };
+      }
+      set({ mode: "ready", ready: { ...next, name: String(file.name || "").slice(0, 120) } });
+      if (prev && prev.src !== next.src) deleteSitePhoto(prev.src);
+      if (failed) setReadyErr(`ההעלאה לענן נכשלה: ${reason}. התמונה שמורה בינתיים בתוך האירוע, ותועלה שוב אוטומטית.`);
+      else showToast(prev ? "ההזמנה הוחלפה ✓" : "ההזמנה הועלתה ✓");
+    } finally {
+      setReadyBusy(false);
+    }
+  };
+
+  const removeReady = () => {
+    if (ready) deleteSitePhoto(ready.src);
+    setReadyErr(null);
+    set({ mode: "design", ready: null });
+    showToast("ההזמנה המוכנה הוסרה — האורחים רואים שוב את הדף המעוצב");
+  };
+
   return (
     <div className={[base.page, lp.page].join(" ")}>
       <PageHeader
@@ -173,12 +255,82 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
 
       </div>
 
+      {/* 151: design it here, or upload a finished one. Keyed on the kind so
+          an error or a busy upload on one page does not show on the other. */}
+      <div key={`src-${kind}`} data-tour="announce.source" className={base.card}>
+        <SectionLabel>איך תיראה ה{kind === "saveTheDate" ? "הודעה" : "הזמנה"}</SectionLabel>
+        <div className={styles.sourceTabs} role="group" aria-label="לעצב כאן או להעלות הזמנה מוכנה">
+          <button type="button" aria-pressed={!isReady}
+            className={[styles.sourceTab, !isReady ? styles.sourceActive : ""].filter(Boolean).join(" ")}
+            onClick={() => { setReadyErr(null); set({ mode: "design" }); }}>
+            <Icon name="edit" size={16} /> לעצב כאן
+          </button>
+          <button type="button" aria-pressed={isReady}
+            className={[styles.sourceTab, isReady ? styles.sourceActive : ""].filter(Boolean).join(" ")}
+            onClick={() => set({ mode: "ready" })}>
+            <Icon name="cloud" size={16} /> להעלות הזמנה מוכנה
+          </button>
+        </div>
+
+        {!isReady ? (
+          <p className={base.fieldHint}>
+            {ready
+              ? "ההזמנה שהעליתם שמורה, אבל האורחים רואים את הדף שמעוצב כאן."
+              : "יש לכם הזמנה מוכנה — למשל מקאנבה? בחרו \"להעלות הזמנה מוכנה\"."}
+          </p>
+        ) : (
+          <>
+            <p className={base.fieldHint}>
+              תמונה (JPG, PNG, WEBP) או PDF. האורחים יראו רק אותה — בלי כותרות, תאריך או כפתורים מתחתיה, רק שורה קטנה "נבנה עם {COMPANY.name}".
+              מה שעיצבתם כאן נשמר, ואפשר לחזור אליו בכל רגע.
+            </p>
+            <input ref={readyRef} type="file" data-ready-input
+              accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.jpg,.jpeg,.png,.webp"
+              style={{ display: "none" }}
+              onChange={e => { pickReady(e.target.files[0]); e.target.value = ""; }} />
+
+            {ready && (
+              <div className={styles.readyPreview} data-ready-preview={ready.kind}>
+                {ready.kind === "image" ? (
+                  <img className={styles.readyImg} src={ready.src} alt="ההזמנה שהעליתם" />
+                ) : (
+                  <a className={styles.readyPdf} href={ready.src} target="_blank" rel="noopener noreferrer">
+                    <Icon name="mail" size={22} />
+                    <span className={styles.readyName}>{ready.name || "הזמנה.pdf"}</span>
+                    <span className={styles.readyOpen}>פתחו לבדיקה ←</span>
+                  </a>
+                )}
+              </div>
+            )}
+
+            <div className={styles.photoRow}>
+              <button type="button" className={ready ? base.btnSecondary : base.btnPrimary}
+                disabled={readyBusy} onClick={() => readyRef.current?.click()}>
+                {readyBusy ? "מעלה…" : ready ? "החליפו קובץ" : "בחרו קובץ להעלאה"}
+              </button>
+              {ready && !readyBusy && (
+                <button type="button" className={base.btnSecondary} onClick={removeReady}>
+                  הסירו וחזרו לדף המעוצב
+                </button>
+              )}
+            </div>
+            {readyErr && <p role="alert" className={base.fieldError}>{readyErr}</p>}
+            {!ready && !readyErr && (
+              <p className={base.fieldHint}>עד שתעלו קובץ, האורחים רואים את הדף שמעוצב כאן.</p>
+            )}
+          </>
+        )}
+      </div>
+
       {/* Content. Keyed on the kind (192 r3): a DraftText keeps what is typed
           until a pause or a blur, and a tab pressed while the field still has
           focus (assistive tech, a keyboard) switched the kind first — the
           pending words were then committed to the OTHER page, and the field
           went on showing them under it. A new kind is a new set of fields;
           the old ones flush to their own kind as they unmount. */}
+      {/* With a ready file the guest sees nothing of these — they stay out of
+          the way (their values are kept for a return to "design"). */}
+      {!(isReady && ready) && <>
       <div key={kind} data-tour="announce.content" className={base.card}>
         <SectionLabel>תוכן</SectionLabel>
         <div className={base.grid2}>
@@ -307,6 +459,7 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
           </p>
         )}
       </div>
+      </>}
       </div>
       <LivePreview key={kind} src={`/events/${ev.id}/preview-announce/${kind}`} title={`תצוגה חיה — ${meta.label}`} />
       </div>

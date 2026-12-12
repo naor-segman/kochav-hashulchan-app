@@ -7227,3 +7227,286 @@ drop trigger if exists trg_ai_usage_forget_event on public.events;
 create trigger trg_ai_usage_forget_event
   after delete on public.events
   for each row execute function public.ai_usage_forget_event();
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261212000000_event_site_pdf.sql
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- 151 — the event-site bucket takes a PDF, up to 10MB.
+--
+-- The host can upload a ready-made invitation / save-the-date (Canva and the
+-- like) as an image or a PDF (owner 12.12: "גם וגם"). It goes to the same
+-- `event-site` bucket and `<eventId>/` folder as the site's photos, so the
+-- folder policies (20260816010000, 20260930000000) already cover writing,
+-- deleting and the 300-file ceiling, and deleting the event already takes it
+-- (src/utils/eventFiles.js lists the whole folder).
+--
+-- The bucket accepted images only, 5MB each (20260816000000), so a PDF was
+-- refused by type. Canva's standard PDF of one page is well under 5MB; its
+-- print PDF of the same page runs larger, so the per-object limit goes to
+-- 10MB. The client still re-encodes every IMAGE before upload (~0.3MB), so
+-- nothing changes for photos; what does change is the worst case an abusive
+-- account can store in one event folder: 300 x 10MB instead of 300 x 5MB.
+--
+-- Until this runs, a PDF upload is refused and the host is told so under the
+-- button; an image upload works. Idempotent.
+
+update storage.buckets
+   set allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+       file_size_limit    = 10485760
+ where id = 'event-site';
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261212000100_ready_invitation_retention.sql
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- 151 — a ready-made invitation is deleted with the event's photos.
+--
+-- The host's own invitation / save-the-date file (image or PDF) lives at
+-- payload announcements.<kind>.ready = { kind, src, ... }, in the `event-site`
+-- bucket under the event's folder (the bucket takes PDFs since
+-- 20261212000000_event_site_pdf.sql). The nightly retention listed the cover,
+-- the gallery, each announcement's photo and the cards' logo, so a ready file
+-- would have outlived its event forever and never been counted in the host's
+-- "photos are deleted in N days" notice.
+--
+-- Both functions are their latest bodies (20261208000000_card_logo_retention
+-- .sql) with the ready file added; finalize also puts each page back to
+-- "design", whose text and design were kept all along. The client-side list
+-- (src/utils/photoRetention.js eventPhotoUrls) gained the same line. Until
+-- this runs, a ready file is simply kept past the retention date.
+
+create or replace function public.photo_purge_due(batch_limit integer default 200)
+returns table (event_id uuid, urls text[])
+language sql
+security definer
+set search_path = public, pg_temp
+as $$
+  select
+    e.id,
+    array_agg(u.url)
+  from public.events e
+  -- Every place an event can hold a photo, flattened. The invitation photo
+  -- under `announcements` is the LARGEST object an event has (1400px, q0.82) —
+  -- collecting the gallery but not this one would clear the payload, report
+  -- the event purged, and strand the heaviest file with its only reference
+  -- deleted.
+  cross join lateral (
+    select e.payload->'eventSite'->>'coverPhoto' as url
+    union all
+    select jsonb_array_elements_text(
+      case when jsonb_typeof(e.payload->'eventSite'->'gallery') = 'array'
+           then e.payload->'eventSite'->'gallery' else '[]'::jsonb end)
+    union all
+    select a.value->>'photo'
+    from jsonb_each(
+      case when jsonb_typeof(e.payload->'announcements') = 'object'
+           then e.payload->'announcements' else '{}'::jsonb end) as a
+    union all
+    -- 151: the host's own ready-made invitation / save-the-date (image or
+    -- PDF). Same bucket, same folder. `->` on a non-object answers NULL, which
+    -- the filter below drops.
+    select a.value->'ready'->>'src'
+    from jsonb_each(
+      case when jsonb_typeof(e.payload->'announcements') = 'object'
+           then e.payload->'announcements' else '{}'::jsonb end) as a
+    where jsonb_typeof(a.value) = 'object'
+    union all
+    -- 171: the printed cards' logo / background image. Same bucket, same
+    -- `<eventId>/` folder; without this line it outlives the event forever.
+    select e.payload->'cardDesign'->>'logo'
+  ) u
+  where
+    -- Through safe_iso_date, which answers NULL for anything that is not a real
+    -- calendar day (30.9 review, סב43). A NULL here means "never due".
+    public.safe_iso_date(e.date) <= (public.photo_retention_today() - public.photo_retention_days())
+    -- `<=`, NOT `<`: on day 30 the host's banner reads "התמונות נמחקות היום"
+    -- (see 20260817000000). A postponement the host asked for outranks it.
+    and coalesce(public.safe_iso_date(e.payload->'eventSite'->>'photosKeepUntil'), '-infinity'::date)
+        <= public.photo_retention_today()
+    -- Only real objects. A legacy base64 photo has nothing behind it to remove.
+    and u.url is not null
+    and u.url <> ''
+    and u.url not like 'data:%'
+  group by e.id
+  limit batch_limit
+$$;
+
+create or replace function public.photo_purge_finalize(ev_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  site jsonb;
+  ann  jsonb;
+begin
+  select
+    case when jsonb_typeof(e.payload->'eventSite') = 'object'
+         then e.payload->'eventSite' else '{}'::jsonb end,
+    case when jsonb_typeof(e.payload->'announcements') = 'object'
+         then e.payload->'announcements' else null end
+  into site, ann
+  from public.events e where e.id = ev_id;
+
+  if not found then return; end if;
+
+  site := site
+       || jsonb_build_object('coverPhoto', null)
+       || jsonb_build_object('gallery', '[]'::jsonb)
+       || jsonb_build_object('photosKeepUntil', null)
+       || jsonb_build_object('photosPurgedAt',
+            to_jsonb(to_char(now() at time zone 'Asia/Jerusalem', 'YYYY-MM-DD')));
+
+  if ann is not null then
+    -- 151: the ready file goes with the photo, and the page goes back to the
+    -- one designed in the app — its text and design were kept all along. A
+    -- non-object entry is left as it was (`||` on a scalar would build an
+    -- array out of it).
+    select jsonb_object_agg(k, case when jsonb_typeof(v) = 'object'
+                                    then v || jsonb_build_object('photo', null, 'ready', null, 'mode', 'design')
+                                    else v end)
+      into ann
+      from jsonb_each(ann) as t(k, v);
+  end if;
+
+  update public.events e
+  set payload = jsonb_set(
+        case when ann is null then e.payload
+             else jsonb_set(e.payload, '{announcements}', ann) end,
+        '{eventSite}', site)
+      -- 171: the cards' logo goes with the rest. Only when the design is an
+      -- object — jsonb_set on a missing path would create a stub.
+      #- case when jsonb_typeof(e.payload->'cardDesign') = 'object'
+              then '{cardDesign,logo}'::text[] else '{__none__}'::text[] end
+        -- THE PAYLOAD'S OWN updatedAt, not just the column — see
+        -- 20260817000000: the client merges `announcements` and `eventSite`
+        -- whole by the payload's updatedAt, so an older local copy would
+        -- otherwise push the deleted URLs straight back.
+        || jsonb_build_object('updatedAt', (extract(epoch from now()) * 1000)::bigint),
+      version    = coalesce(e.version, 1) + 1,
+      updated_at = now()
+  where e.id = ev_id;
+end;
+$$;
+
+revoke all on function public.photo_purge_due(integer)   from public, anon, authenticated;
+revoke all on function public.photo_purge_finalize(uuid) from public, anon, authenticated;
+grant execute on function public.photo_purge_due(integer)   to service_role;
+grant execute on function public.photo_purge_finalize(uuid) to service_role;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261212000169_vendor_files.sql
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 169 — a vendor's files (owner 12.12: "זה רק להעלות קובץ").
+--
+-- WHAT
+--
+-- The host attaches a quote, a contract or a menu — a PDF or a photo — to a
+-- vendor. The bytes go here; the event's payload carries only a reference on
+-- the vendor row (path, name, size, type, addedAt). See src/utils/vendorFiles.js.
+--
+-- WHY A NEW BUCKET, AND WHY PRIVATE
+--
+-- `event-site` and `event-album` are public-read: guests open those files by
+-- URL without signing in. A contract with a price on it is the host's alone.
+-- So this bucket is NOT public, there is no public URL, and every read goes
+-- through a signed URL — which Storage issues only to a caller the SELECT
+-- policy below lets see the object.
+--
+-- SHAPE
+--
+--   vendor-files  <events.id>/<vendorId>/<time>-<random>.<ext>
+--
+-- Same owner rule as event-site (20260816000000, 20260930000000): the FIRST
+-- folder must be an event the caller owns. `storage.objects.name` is
+-- QUALIFIED in every policy — unqualified, `name` binds to public.events.name
+-- inside the subquery and the check is always false (20260816010000).
+--
+-- No UPDATE policy: the client never overwrites (upsert: false, a fresh name per
+-- upload), so there is nothing to grant.
+--
+-- Deleting the event removes the folder from the client before the row goes
+-- (src/utils/eventFiles.js) — after that the policies no longer let the owner
+-- reach it. The nightly photo purge does not touch this bucket: a contract is
+-- still needed after the party.
+--
+-- Idempotent — safe to run more than once.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- 1. Bucket: private, 10MB per object (the client says so before uploading),
+--    PDFs and images only.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'vendor-files', 'vendor-files', false, 10485760,
+  array['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
+)
+on conflict (id) do update
+  set public             = excluded.public,
+      file_size_limit    = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+-- 2. A ceiling per event, like the event-site bucket's (20260930000000): one
+--    signed-up account must not be able to fill storage. 200 files is ten per
+--    vendor for twenty vendors; the app caps a vendor at 20.
+create or replace function public.vendor_folder_has_room(folder text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select (
+    select count(*) from storage.objects o
+     where o.bucket_id = 'vendor-files'
+       and (storage.foldername(o.name))[1] = folder
+  ) < 200;
+$$;
+revoke all on function public.vendor_folder_has_room(text) from public;
+-- anon too: Supabase's default privileges grant anon EXECUTE on every new
+-- function, which `from public` does not reach (20260930000000).
+revoke all on function public.vendor_folder_has_room(text) from anon;
+grant execute on function public.vendor_folder_has_room(text) to authenticated;
+
+-- 3. Write: the owner, into <their event>/<vendor>/<file> — exactly two folders
+--    deep, so nothing lands loose in the event's folder or deeper than the app
+--    writes.
+drop policy if exists vendor_files_insert on storage.objects;
+create policy vendor_files_insert
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'vendor-files'
+    and array_length(storage.foldername(storage.objects.name), 1) = 2
+    and exists (
+      select 1 from public.events e
+      where e.user_id = auth.uid()
+        and (storage.foldername(storage.objects.name))[1] = e.id::text
+    )
+    and public.vendor_folder_has_room((storage.foldername(storage.objects.name))[1])
+  );
+
+-- 4. Read (and therefore a signed URL, and listing for the event's delete):
+--    the owner only. Nothing for anon — there is no guest-facing use.
+drop policy if exists vendor_files_select on storage.objects;
+create policy vendor_files_select
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'vendor-files'
+    and exists (
+      select 1 from public.events e
+      where e.user_id = auth.uid()
+        and (storage.foldername(storage.objects.name))[1] = e.id::text
+    )
+  );
+
+-- 5. Delete: the owner — a file removed from a vendor, a deleted vendor, and
+--    the whole folder when the event is deleted.
+drop policy if exists vendor_files_delete on storage.objects;
+create policy vendor_files_delete
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'vendor-files'
+    and exists (
+      select 1 from public.events e
+      where e.user_id = auth.uid()
+        and (storage.foldername(storage.objects.name))[1] = e.id::text
+    )
+  );

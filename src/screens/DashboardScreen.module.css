@@ -1268,8 +1268,8 @@
   flex-wrap: wrap;
 }
 
-/* The logo (owner, 6.10). */
-.logoArt { display: block; height: 56px; width: auto; }
+/* The logo (owner, 6.10) — the words only since 12.12 (133). */
+.logoArt { display: block; height: 44px; width: auto; }
 
 /* The account's events could not be read (audit SY-07) — said in place of the
    start form, so an empty list is not mistaken for "no events yet". */
@@ -1307,7 +1307,7 @@
     margin-bottom: 14px;
   }
   .heroBarSub { display: none; }
-  .logoArt { height: 36px; }
+  .logoArt { height: 32px; }
   .heroCta {
     width: auto;
     padding: 10px 16px;

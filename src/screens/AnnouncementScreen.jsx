@@ -3,7 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { fetchEventByToken, UNREACHABLE_TEXT, INVALID_LINK_TEXT } from "../utils/publicTokens.js";
 import { isSupabaseConfigured } from "../lib/supabase.js";
 import { getSiteTheme, getSiteFont } from "../data/eventSiteTemplates.js";
-import { normalizeAnnouncement } from "../data/announcementTemplates.js";
+import { normalizeAnnouncement, readyInvitation } from "../data/announcementTemplates.js";
 import { buildEventIcs, icsFileName, downloadIcs, knownStartTime } from "../utils/calendarFile.js";
 import { fmtDate, daysUntilIsrael } from "../utils/dateFormat.js";
 import styles from "./AnnouncementScreen.module.css";
@@ -179,6 +179,16 @@ export default function AnnouncementScreen({ kind, localEvent }) {
     );
   }
 
+  /* 151 — the host uploaded a finished invitation (Canva and the like). The
+     guest sees ONLY it (owner 12.12: "לא מופיע כלום רק זה"): no names, date,
+     RSVP or calendar under it — only the small "נבנה עם" credit, which the
+     owner asked back (12.12: "כן"). */
+  const ready = readyInvitation(ann);
+  if (ready) {
+    return <ReadyInvitation file={ready} vars={vars}
+      label={`${kind === "saveTheDate" ? "שמרו את התאריך" : "ההזמנה"} — ${guestHosts(event) || event.name || ""}`} />;
+  }
+
   const names = [event.brideName, event.groomName].filter(Boolean).join(" ♥ ")
              || event.celebrantName || event.organizationName
              // ברית, בריתה, יום הולדת, אירוע משפחתי and אחר keep their one
@@ -280,6 +290,65 @@ export default function AnnouncementScreen({ kind, localEvent }) {
           <span aria-hidden="true">✦</span> נבנה עם {COMPANY.name}
         </Link>
       </footer>
+    </div>
+  );
+}
+
+/* Can this browser show a PDF inside the page?
+ *
+ * `navigator.pdfViewerEnabled` is the standard answer, but it is not enough
+ * on a phone: Chrome on Android reports false and downloads instead; iPhone
+ * Safari reports true yet paints only the first page into a frame that does
+ * not scroll; WhatsApp's in-app browser follows its platform's webview. So the
+ * PDF is drawn inline only where the pointer is a mouse — a desktop — and
+ * EVERY browser gets the "פתחו את ההזמנה" button, which opens the file in the
+ * phone's own viewer (full screen on iPhone, the PDF app on Android).
+ * And only on a wide screen: the host's live preview is a phone-sized frame
+ * on a desktop, and it has to show what a phone shows. */
+const INLINE_PDF_QUERY = "(pointer: fine) and (min-width: 700px)";
+function canEmbedPdf() {
+  if (typeof navigator === "undefined" || navigator.pdfViewerEnabled !== true) return false;
+  try { return window.matchMedia(INLINE_PDF_QUERY).matches; } catch { return false; }
+}
+
+/** The host's own invitation, and nothing else but the credit (151). */
+function ReadyInvitation({ file, label, vars }) {
+  const [embed] = useState(canEmbedPdf);
+  /* The same small line as under the designed page, on the same ground and
+     in the same class — so its contrast is the one AnnouncementScreen.brand
+     .test.js computes. The owner took it away with everything else and asked
+     for it back (12.12). */
+  const credit = (
+    <footer className={styles.footer}>
+      <Link to="/" className={styles.brand}>
+        <span aria-hidden="true">✦</span> נבנה עם {COMPANY.name}
+      </Link>
+    </footer>
+  );
+  if (file.kind === "image") {
+    return (
+      <div className={styles.readyPage} style={vars}>
+        <main className={styles.readyRoot} data-ready-kind="image">
+          <h1 className={styles.srOnly}>{label}</h1>
+          <img className={styles.readyImg} src={file.src} alt={label}
+            width={file.width || undefined} height={file.height || undefined} />
+        </main>
+        {credit}
+      </div>
+    );
+  }
+  return (
+    <div className={styles.readyPage} style={vars}>
+      <main className={[styles.readyRoot, styles.readyPdfRoot].join(" ")} data-ready-kind="pdf" data-pdf-inline={embed ? "yes" : "no"}>
+        <h1 className={styles.srOnly}>{label}</h1>
+        <a className={styles.readyOpen} href={file.src} target="_blank" rel="noopener noreferrer">
+          <Icon name="mail" /> פתחו את ההזמנה
+        </a>
+        {embed && (
+          <iframe className={styles.readyFrame} src={file.src} title={label} />
+        )}
+      </main>
+      {credit}
     </div>
   );
 }
