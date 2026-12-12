@@ -1068,7 +1068,9 @@ export default function EntranceScreen({
               onClick={() => setViewMode(v.id)}
               role="tab"
               aria-selected={viewMode === v.id}
-              aria-controls={`door-panel-${v.id}`}
+              /* Only the selected panel is rendered, so only its tab names
+                 it — an id that is not in the page is a broken reference. */
+              aria-controls={viewMode === v.id ? `door-panel-${v.id}` : undefined}
               tabIndex={viewMode === v.id ? 0 : -1}
             ><Icon name={v.icon} size={15} /> {v.label}</button>
           ))}
@@ -1077,7 +1079,9 @@ export default function EntranceScreen({
 
       {/* ═══ BY NAME ═══ */}
       {viewMode === "name" && (
-        <div role="tabpanel" id="door-panel-name" aria-labelledby={searching ? undefined : "door-tab-name"} aria-label={searching ? "לפי שם" : undefined}>
+        /* While a name is typed the tabs are gone, so this is not a tab's
+           panel any more — just the search and its results. */
+        <div role={searching ? undefined : "tabpanel"} id="door-panel-name" aria-labelledby={searching ? undefined : "door-tab-name"}>
           <div className={styles.searchDock}>
           <div data-tour="entrance.search" className={styles.searchWrap}>
             <span className={styles.searchIcon} aria-hidden="true"><Icon name="search" size={18} /></span>

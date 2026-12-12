@@ -119,6 +119,19 @@ describe("192 AV-16 — the view switch is a real tablist", () => {
     expect(document.activeElement).toBe(tableTab);
     expect(screen.getByRole("tabpanel")).toHaveAttribute("id", "door-panel-table");
   });
+
+  // The verifier: the tab not selected pointed at a panel that is not in the
+  // page, and while a name was typed a tabpanel stayed with no tablist.
+  it("every aria-controls resolves; no tabpanel without its tabs", () => {
+    open();
+    for (const t of screen.getAllByRole("tab")) {
+      const id = t.getAttribute("aria-controls");
+      if (id) expect(document.getElementById(id)).not.toBeNull();
+    }
+    fireEvent.change(screen.getByLabelText("חיפוש אורח"), { target: { value: "יעל" } });
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("tabpanel")).toBeNull();
+  });
 });
 
 describe("192 PWA-08 — the host's door says when it has no connection", () => {
