@@ -394,6 +394,18 @@
   border-radius: 0;
   overflow: hidden;
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, opacity 0.15s;
+  /* 192 M-09: 150 cards were laid out and painted on every seat change, on
+     screen or not — ~60–90ms of a 1,000-row event's seat at a mid-phone's
+     speed. Off-screen cards now skip layout and paint until scrolled near
+     (as the guest list's rows do, סב58); they stay in the accessibility tree
+     and in find-in-page, and keep a real box for the drop targets. The size
+     is a collapsed card's, remembered per card once rendered (auto). */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 104px;
+}
+
+@media print {
+  .tCard { content-visibility: visible; }
 }
 
 /* Hairline, not a lift. The old hover also ran transform: translateY(-1px),
