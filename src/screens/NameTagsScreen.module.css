@@ -228,6 +228,11 @@
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-md);
+  /* A page off screen is not styled, laid out or painted (192 r3, P-06): a
+     1,000-guest event is ~50 pages of place cards, and laying them all out
+     was most of the cost of switching card kinds. The box keeps its size
+     (aspect-ratio above), so the scroll length does not change. */
+  content-visibility: auto;
 }
 
 /* ── A card (place card, tag, sticker) and a tent face ───────────────────── */
@@ -422,6 +427,7 @@
     box-shadow: none;
     background: #fff;
     break-after: page;
+    content-visibility: visible;
   }
   .page:last-child { break-after: auto; }
 

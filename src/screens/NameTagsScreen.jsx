@@ -4,7 +4,7 @@ import { guestSeatNames } from "../utils/eventHelpers.js";
 import { bigLabel, bigLabelTier } from "../utils/tableCardLabel.js";
 import { seatsOf } from "../utils/arrival.js";
 import { isReserve } from "../utils/tableOrder.js";
-import { fitAll, cardTableLabel } from "../utils/nameTagCards.js";
+import { pageFitter, cardTableLabel } from "../utils/nameTagCards.js";
 import { fitTentNames } from "../utils/tentNames.js";
 import { compressImage, blobToDataUrl } from "../utils/imageCompress.js";
 import { uploadSitePhoto, deleteSitePhoto } from "../utils/sitePhotos.js";
@@ -74,23 +74,51 @@ const chunk = (list, n) => {
  * Shrinks a card's own text until it fits its box — a long name on a small
  * sticker, a big table name on a narrow tent. Measured on the preview, which
  * is the print layout at scale, and kept as --fit so the paper matches.
+ *
+ * Page by page (192 r3, P-06): the pages on or near the screen before the
+ * first paint, the rest as they scroll into view, and every one before the
+ * print dialog opens (beforeprint — the print button and Ctrl+P alike).
+ * Fitting all of them up front laid out a 1,000-guest event's ~50 pages on
+ * every switch of card kind; off screen they are skipped (content-visibility).
  */
 function useFitText(rootRef, deps) {
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return undefined;
-    const run = () => fitAll([...root.querySelectorAll("[data-fit]")]);
-    run();
+    const pages = [...root.querySelectorAll("[data-page]")];
+    const fitter = pageFitter(pages);
+    const vh = window.innerHeight || 0;
+    fitter.fitPages(pages.filter(p => {
+      const r = p.getBoundingClientRect();
+      return r.bottom >= -vh && r.top <= 2 * vh;
+    }));
+    let io = null;
+    if (typeof IntersectionObserver === "function") {
+      io = new IntersectionObserver(
+        entries => fitter.fitPages(entries.filter(e => e.isIntersecting).map(e => e.target)),
+        { rootMargin: "100% 0px" },
+      );
+      pages.forEach(p => io.observe(p));
+    } else {
+      fitter.fitEvery();
+    }
+    const beforePrint = () => fitter.fitEvery();
+    window.addEventListener("beforeprint", beforePrint);
     // A face that arrives late changes every width; measure again when it does.
     let live = true;
-    document.fonts?.ready?.then(() => { if (live) run(); });
+    document.fonts?.ready?.then(() => { if (live) fitter.refit(); });
     // …and so does a logo: measured before it decoded, the text was fitted to
     // a card with no logo on it and the logo then pushed it out of the box —
     // and print uses the same --fit (review, 8.12).
     const imgs = [...root.querySelectorAll("img")].filter(i => !i.complete);
-    const again = () => { if (live) run(); };
+    const again = () => { if (live) fitter.refit(); };
     imgs.forEach(i => i.addEventListener("load", again, { once: true }));
-    return () => { live = false; imgs.forEach(i => i.removeEventListener("load", again)); };
+    return () => {
+      live = false;
+      io?.disconnect();
+      window.removeEventListener("beforeprint", beforePrint);
+      imgs.forEach(i => i.removeEventListener("load", again));
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 }

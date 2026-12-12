@@ -37,3 +37,33 @@ export function fitAll(els) {
   return fit;
 }
 
+
+/**
+ * Fits the cards a page at a time, and only the pages asked for (192 r3, P-06).
+ *
+ * fitAll is cheap once the cards are laid out (37ms for 1,038 place cards at
+ * 4x CPU, measured), but it READS every card, and that forces the browser to
+ * style and lay out the whole sheet at once: switching a 1,000-guest event to
+ * place cards spent 350ms of a 430–560ms long task inside the first
+ * scrollHeight, laying out ~50 pages nobody was looking at. The pages now skip
+ * that work while off screen (content-visibility in the CSS), and the screen
+ * fits the pages on or near the screen, the others as they scroll in, and all
+ * of them before printing.
+ */
+export function pageFitter(pages, fit = fitAll) {
+  const done = new Set();
+  const fitPages = (list) => {
+    const todo = list.filter(p => !done.has(p));
+    if (!todo.length) return;
+    todo.forEach(p => done.add(p));
+    fit(todo.flatMap(p => [...p.querySelectorAll("[data-fit]")]));
+  };
+  return {
+    fitPages,
+    /** Every page — before printing. */
+    fitEvery: () => fitPages(pages),
+    /** Again, the pages already fitted — a font or a logo changed every width. */
+    refit: () => { const again = pages.filter(p => done.has(p)); again.forEach(p => done.delete(p)); fitPages(again); },
+    isFitted: (p) => done.has(p),
+  };
+}
