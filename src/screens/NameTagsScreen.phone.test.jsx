@@ -56,6 +56,23 @@ describe("M-22 — print comes after the design", () => {
     const design = screen.getByText("עיצוב");
     expect(design.compareDocumentPosition(printBtn()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+  // Layout is measured by qa/site192.mjs (on screen at the top, middle and
+  // bottom of the page, iPhone and 1440). This pins the structure it needs:
+  // a bottom-sticky box stays in view only at the END of a box as tall as the
+  // pages. The first pass put it after the design card and spanned the pages
+  // over two grid rows: 10–20 screens down at 1440, scrolled off on a phone.
+  it("the bar shares the controls' column, which stretches to the pages' height", () => {
+    const { container } = show();
+    const bar = container.querySelector('[data-tour="nametags.print"]');
+    const controls = container.querySelector('[data-tour="nametags.design"]');
+    expect(bar.parentElement.contains(controls)).toBe(true);
+    expect(bar.parentElement.lastElementChild).toBe(bar);
+    const css = readFileSync("src/screens/NameTagsScreen.module.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).not.toMatch(/grid-row:\s*1\s*\/\s*span/);
+    expect(css).toMatch(/\.side\s*\{[^}]*align-self:\s*stretch/);
+    expect(css).toMatch(/\.printBar\s*\{[^}]*position:\s*sticky[^}]*inset-block-end:\s*0/);
+    expect(css).toMatch(/\.printBar\s*\{[^}]*order:\s*1/);
+  });
 });
 
 describe("AV-08 — a focused colour swatch shows it", () => {

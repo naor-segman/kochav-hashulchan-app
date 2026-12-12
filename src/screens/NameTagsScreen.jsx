@@ -308,6 +308,12 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
       </div>
 
       <div className={styles.layout}>
+        {/* The controls and the print bar share one column on a wide screen,
+            stretched to the height of the pages, so the bar can stay at the
+            bottom of the window the whole way down (192 M-22, verifier). On a
+            phone the wrapper is display:contents and the bar is the layout's
+            last item, for the same reason. */}
+        <div className={styles.side}>
         <div className={[styles.screenOnly, styles.controls].join(" ")}>
           <div className={base.card}>
             <SectionLabel>מה מדפיסים</SectionLabel>
@@ -513,9 +519,9 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
 
         {/* Print comes after the design, not before it (192 M-22): on a phone
             the button sat above "עיצוב" and the order read choose → print →
-            design. A bar of its own: under the controls on a wide screen, and
-            pinned to the bottom of a phone's screen, so it is in reach while
-            the host scrolls the design and the fifteen screens of pages. */}
+            design. A bar of its own, held at the bottom of the window from the
+            top of the screen to the last page, on a phone and on a wide
+            screen alike — the pages run to fifteen screens and more. */}
         <div data-tour="nametags.print" className={[styles.screenOnly, styles.printBar].join(" ")}>
           <button className={base.btnPrimary} onClick={() => window.print()} disabled={cards.length === 0}>
             <Icon name="print" /> הדפיסו {cards.length} {isTableMode ? "כרטיסי שולחן" : "כרטיסים"}
@@ -524,6 +530,7 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
             {/* Exact for every size — the place-card line said "בערך". */}
             {`${fit.perPage} בעמוד · ${pages.length === 1 ? "דף אחד" : pages.length + " דפים"}`}
           </span>
+        </div>
         </div>
 
         {/* The print surface: the pages, to scale. On screen a preview; in

@@ -306,20 +306,39 @@ try {
     await c.close();
   }
 
-  // ── F. Name tags on a phone ───────────────────────────────────────────────
-  {
-    const c = await ctx("iphone");
+  // ── F. Name tags: print after the design, in reach the whole way down ────
+  // The verifier caught the first pass measuring the top of a phone only: on a
+  // phone the bar scrolled off over the pages, and at 1440 it landed 10–20
+  // screens down (y 11,164 / 20,024). So: both views, both modes, and the
+  // button's rect at the top, the middle and the bottom of the page.
+  for (const view of ["iphone", "desk"]) {
+    const c = await ctx(view);
     const p = await c.newPage();
     await p.goto(local.base + "/events/e1/nametags"); await sleep(2000);
-    const pos = await p.evaluate(() => {
-      const btn = [...document.querySelectorAll("button")].find(x => /הדפיסו/.test(x.textContent));
-      const design = [...document.querySelectorAll("*")].find(x => x.children.length === 0 && x.textContent.trim() === "עיצוב");
-      const r = btn.getBoundingClientRect();
-      return { after: !!(design.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING), inView: r.top >= 0 && r.bottom <= innerHeight };
-    });
-    check("M-22 print comes after the design, and is in reach at the top of the page", pos.after && pos.inView, JSON.stringify(pos));
-    const sx = await noSideways(p);
-    check("F no sideways scroll on /nametags at 390", sx === 0, `scrollX ${sx}`);
+    for (const mode of ["table", "place"]) {
+      if (mode === "place") { await p.getByRole("button", { name: "כרטיס מקום" }).first().click(); await sleep(1200); }
+      const at = [];
+      for (const f of [0, 0.5, 1]) {
+        at.push(await p.evaluate((f) => {
+          window.scrollTo({ top: f * (document.documentElement.scrollHeight - innerHeight), behavior: "instant" });
+          const btn = [...document.querySelectorAll("button")].find(x => /הדפיסו/.test(x.textContent));
+          const r = btn.getBoundingClientRect();
+          return { y: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight, in: r.top >= 0 && r.bottom <= innerHeight };
+        }, f));
+      }
+      const after = await p.evaluate(() => {
+        const btn = [...document.querySelectorAll("button")].find(x => /הדפיסו/.test(x.textContent));
+        const design = [...document.querySelectorAll("*")].find(x => x.children.length === 0 && x.textContent.trim() === "עיצוב");
+        return !!(design.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      check(`M-22 ${view} ${mode}: print after the design, on screen at the top, middle and bottom of the page`,
+        after && at.every(a => a.in), JSON.stringify({ after, at }));
+    }
+    await p.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    if (view === "iphone") {
+      const sx = await noSideways(p);
+      check("F no sideways scroll on /nametags at 390", sx === 0, `scrollX ${sx}`);
+    }
     await c.close();
   }
   {

@@ -72,22 +72,26 @@
   line-height: 1.5;
 }
 
-/* Print, after the design (192 M-22). On a phone: pinned to the bottom of the
-   screen for as long as the controls and the pages are on it. */
+/* Print, after the design (192 M-22), held at the bottom of the window from
+   the top of the screen to the last page. position:sticky with a bottom inset
+   only stops a box from going BELOW the window, never pulls it down from
+   above, so the bar has to sit at the END of a box as tall as the pages: the
+   layout itself on a phone (order: last), the stretched left column on a wide
+   screen (margin-block-start: auto). Placed right after the design card it
+   scrolled away over the pages on a phone and, with the pages spanning two
+   grid rows, landed 10–20 screens down on a desktop. */
+.side { display: contents; }
 .printBar {
+  order: 1;
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 5;
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 12px 16px;
+  padding-block-end: calc(12px + env(safe-area-inset-bottom, 0px));
   background: var(--surface);
   border: 1px solid var(--border);
-}
-@media (max-width: 1099px) {
-  .printBar {
-    position: sticky;
-    inset-block-end: 0;
-    z-index: 5;
-    padding-block-end: calc(12px + env(safe-area-inset-bottom, 0px));
-    box-shadow: var(--shadow-lg);
-  }
+  box-shadow: var(--shadow-lg);
 }
 .count { font-size: var(--step--2); color: var(--muted); }
 
@@ -102,8 +106,14 @@
   /* The pages need the width more than a reading column does. */
   div.root { max-width: min(1400px, 100%); }
   .layout { display: grid; grid-template-columns: minmax(360px, 420px) 1fr; align-items: start; }
-  .controls, .printBar { grid-column: 1; }
-  .previewCol { position: sticky; top: 16px; grid-column: 2; grid-row: 1 / span 2; }
+  .side {
+    grid-column: 1;
+    align-self: stretch;
+    display: flex; flex-direction: column; gap: 16px;
+    min-width: 0;
+  }
+  .printBar { margin-block-start: auto; }
+  .previewCol { position: sticky; top: 16px; grid-column: 2; }
 }
 
 .groupGap { margin-top: 14px; }
@@ -400,6 +410,7 @@
   div.root { padding: 0; margin: 0; max-width: none; }
 
   .layout { display: block; }
+  .side { display: contents; }
   .pagesScroll { overflow: visible; }
   .pagesBox { min-width: 0; container-type: normal; }
 
