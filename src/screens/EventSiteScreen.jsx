@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useId } from "react";
+import { useState, useEffect, useMemo, useRef, useId, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { fetchEventByToken, fetchGiftWall, UNREACHABLE_TEXT, INVALID_LINK_TEXT } from "../utils/publicTokens.js";
 import { guestEventType, guestHosts } from "../utils/guestRoutes.js";
@@ -13,6 +13,7 @@ import { siteLocation } from "../utils/siteLocation.js";
 import { scheduleShown, shuttlesShown, externalUrl } from "../utils/siteContent.js";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
 import { ALBUM_ENABLED } from "../data/features.js";
+import PhotoLightbox from "../components/guest/PhotoLightbox.jsx";
 
 // Map a local (host-owned) event into the public-site shape, so the host can
 // preview drafts securely from inside the authenticated app.
@@ -100,6 +101,8 @@ export default function EventSiteScreen({ localEvent }) {
   const [state, setState] = useState("loading"); // loading | ready | notfound | unreachable
   const [wishes, setWishes] = useState([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [photo, setPhoto] = useState(null);         // the gallery photo open full size (192 G-22)
+  const closePhoto = useCallback(() => setPhoto(null), []);
   // Not in the host's in-app preview: that tab is the host's app.
   useGuestTitle(!isPreview && (ev ? guestHosts(ev) : state === "unreachable" ? OFFLINE_TAB : state === "notfound" && DEAD_LINK_TAB));
   const scheduleRef = useRef(null);
@@ -108,6 +111,7 @@ export default function EventSiteScreen({ localEvent }) {
   const blessingsRef = useRef(null);
   const faqRef = useRef(null);
   const burgerRef = useRef(null);
+  const navRef = useRef(null);
 
   // The section menu: Escape closes it and gives focus back to the button
   // that opened it (37f). It had no keyboard way out, and no aria-expanded,
@@ -117,8 +121,15 @@ export default function EventSiteScreen({ localEvent }) {
     const onKey = (e) => {
       if (e.key === "Escape") { setMenuOpen(false); burgerRef.current?.focus(); }
     };
+    // A tap anywhere outside the bar closes it too (192 G-08): it stayed open
+    // over the page until the ✕ was found again.
+    const onDown = (e) => { if (!navRef.current?.contains(e.target)) setMenuOpen(false); };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
   }, [menuOpen]);
 
   useEffect(() => {
@@ -228,13 +239,17 @@ export default function EventSiteScreen({ localEvent }) {
     faqAnswered.length > 0 && sec.faq && { label: "שאלות", key: "faq" },
   ].filter(Boolean);
   // RSVP is always reachable — even before the site is published — so a guest
-  // who arrives early can still confirm attendance.
-  const showRsvp = !!rsvpUrl;
+  // who arrives early can still confirm attendance. Not once the event has
+  // taken place (Israel's date): the RSVP page itself says "האירוע התקיים",
+  // and the site kept inviting guests to a page that would turn them away
+  // (192 G-09).
+  const rsvpClosed = daysUntilIsrael(ev.date) !== null && daysUntilIsrael(ev.date) < 0;
+  const showRsvp = !!rsvpUrl && !rsvpClosed;
 
   return (
     <div className={styles.site} style={themeVars}>
       {/* ── Sticky mini-nav ── */}
-      <nav className={styles.nav}>
+      <nav className={styles.nav} ref={navRef}>
         <span className={styles.navBrand}>✦ {hosts}</span>
         <div className={styles.navRight}>
           {showRsvp && <Link to={rsvpUrl} className={styles.navRsvp}>אישור הגעה</Link>}
@@ -290,7 +305,7 @@ export default function EventSiteScreen({ localEvent }) {
           <span className={styles.comingSoonStar} aria-hidden="true">✦</span>
           {/* The page's h1 while the hero (which carries it) is hidden (29.9 review). */}
           <h1 className={styles.comingSoonTitle}>האתר בהכנה 💛<br />בעלי השמחה יפרסמו אותו בקרוב.</h1>
-          {rsvpUrl && <Link to={rsvpUrl} className={styles.heroCta}>אישור הגעה ←</Link>}
+          {showRsvp && <Link to={rsvpUrl} className={styles.heroCta}>אישור הגעה ←</Link>}
         </div>
       )}
 
@@ -310,11 +325,17 @@ export default function EventSiteScreen({ localEvent }) {
       {visible && sec.gallery !== false && site?.gallery?.length > 0 && (
         <section className={styles.section}>
           <h2 className={styles.secTitle}>הרגעים שלנו</h2>
+          {/* Each photo opens full size (192 G-22) — they were background
+              images on bare divs: no tap, no name, no way to see them larger,
+              while the album page beside them opens every photo. */}
           <div className={styles.gallery}>
             {site.gallery.map((src, i) => (
-              <div key={i} className={styles.galleryItem} style={{ backgroundImage: `url(${src})` }} />
+              <button key={i} type="button" className={styles.galleryItem} style={{ backgroundImage: `url(${src})` }}
+                aria-label={`הגדלת תמונה ${i + 1} מתוך ${site.gallery.length}`}
+                onClick={() => setPhoto(src)} />
             ))}
           </div>
+          {photo && <PhotoLightbox src={photo} label="תמונה מהאירוע" onClose={closePhoto} />}
         </section>
       )}
 
@@ -429,7 +450,10 @@ export default function EventSiteScreen({ localEvent }) {
           <h2 className={styles.secTitle}>קיר ברכות</h2>
           {wishes.length === 0 ? (
             <div className={styles.wishEmpty}>
-              <Icon name="mail" /> היו הראשונים לברך {giftUrl && <>— <Link to={giftUrl} className={styles.wishLink}>השאירו ברכה</Link></>}
+              {/* Says where it leads (192 G-06): "השאירו ברכה" opened the gift
+                  form, which will not send without an amount of ₪50 or more —
+                  a guest who came to write a blessing was stuck. */}
+              <Icon name="mail" /> היו הראשונים לברך {giftUrl && <>— <Link to={giftUrl} className={styles.wishLink}>שלחו ברכה עם מתנה</Link></>}
             </div>
           ) : (
             <div className={styles.wishGrid}>

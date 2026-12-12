@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { fetchEventByToken, fetchAlbumPhotos, uploadAlbumPhoto, guestWriteError, UNREACHABLE_TEXT, INVALID_LINK_TEXT } from "../utils/publicTokens.js";
 import { isSupabaseConfigured } from "../lib/supabase.js";
@@ -9,7 +9,7 @@ import Icon from "../components/ui/Icon.jsx";
 import { guestHosts } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
 import { prepareAlbumPhoto, ALBUM_ACCEPT, ALBUM_REFUSAL_TEXT } from "../utils/albumPhoto.js";
-import { useRestoreFocus } from "../hooks/useRestoreFocus.js";
+import PhotoLightbox from "../components/guest/PhotoLightbox.jsx";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 
 /**
@@ -251,7 +251,10 @@ export default function AlbumScreen() {
         </>
       )}
 
-      {lightbox && <Lightbox photo={lightbox} onClose={closeLightbox} />}
+      {lightbox && (
+        <PhotoLightbox src={lightbox.url} label="תמונה מהאלבום" onClose={closeLightbox}
+          credit={lightbox.uploader ? `צולם ע"י ${lightbox.uploader}` : ""} />
+      )}
     </main>
   );
 }
@@ -271,29 +274,4 @@ function photoKey(f) {
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return `p-${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}`;
-}
-
-/* The photo, full size. Said aria-modal and was not: no Escape, focus stayed
- * on the thumbnail behind it, and closing left focus nowhere (fourth review
- * 30.9, AX7). Escape closes, the close button takes focus, Tab stays on it,
- * and focus goes back to the thumbnail. */
-function Lightbox({ photo, onClose }) {
-  const closeRef = useRef(null);
-  useRestoreFocus();
-  useEffect(() => { closeRef.current?.focus(); }, []);
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); onClose(); }
-      else if (e.key === "Tab") { e.preventDefault(); closeRef.current?.focus(); }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className={styles.lightbox} onClick={onClose} role="dialog" aria-modal="true" aria-label="תמונה מהאלבום">
-      <button ref={closeRef} className={styles.close} aria-label="סגרו">✕</button>
-      <img className={styles.full} src={photo.url} alt="" onClick={e => e.stopPropagation()} />
-      {photo.uploader && <p className={styles.credit}>צולם ע"י {photo.uploader}</p>}
-    </div>
-  );
 }

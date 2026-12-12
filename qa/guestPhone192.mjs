@@ -265,6 +265,46 @@ try {
       await ctx.close();
     }
   }
+
+  /* ── event site: G-08 menu jumps and outside tap, G-09 past, G-22 gallery ── */
+  if (want('site')) {
+    console.log('site (G-08, G-09, G-22)');
+    for (const dev of ['phone', 'desk']) {
+      const { ctx, p } = await open('/invite/tok12345', { dev });
+      const items = ['לוז', 'מיקום', 'הסעות', 'ברכות', 'שאלות'];
+      for (const it of items) {
+        await p.getByRole('button', { name: 'תפריט' }).click();
+        const btn = p.locator('#site-nav-menu button', { hasText: it });
+        if (!(await btn.count())) { await p.getByRole('button', { name: 'תפריט' }).click(); continue; }
+        await btn.click();
+        await p.waitForTimeout(1500);                      // the smooth scroll, to its end
+        const m = await p.evaluate((label) => {
+          const nav = document.querySelector('nav').getBoundingClientRect();
+          const want = { 'לוז': 'לוז האירוע', 'מיקום': 'מיקום והגעה', 'הסעות': 'הסעות', 'ברכות': 'קיר ברכות', 'שאלות': 'שאלות נפוצות' }[label];
+          const h = [...document.querySelectorAll('h2')].find(x => x.textContent.trim() === want).getBoundingClientRect();
+          return { navBottom: Math.round(nav.bottom), h2Top: Math.round(h.top) };
+        }, it);
+        ok(m.h2Top >= m.navBottom, `${dev}: "${it}" lands with its heading clear of the sticky bar`, JSON.stringify(m));
+      }
+      await p.getByRole('button', { name: 'תפריט' }).click();
+      await p.locator('main h2').first().click();          // plain text, not a link
+      ok(await p.locator('#site-nav-menu').count() === 0, `${dev}: a tap outside closes the menu`);
+      const g = p.getByRole('button', { name: /הגדלת תמונה 1/ });
+      ok(await g.count() === 1, `${dev}: gallery photos are buttons`);
+      if (await g.count()) {
+        await g.scrollIntoViewIfNeeded();
+        await g.click();
+        ok(await p.locator('[role=dialog]').count() === 1, `${dev}: a gallery photo opens full size`);
+        await p.keyboard.press('Escape');
+      }
+      ok(await noSideways(p), `${dev}: no sideways scroll`);
+      await ctx.close();
+    }
+    const { ctx, p } = await open('/invite/pastpast');
+    const rsvp = await p.getByRole('link', { name: /אישור הגעה/ }).count();
+    ok(rsvp === 0, 'after the event: no "אישור הגעה" on the site', `${rsvp} links`);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   await server.stop();
