@@ -109,6 +109,11 @@ describe("EventHubScreen — rows are not seats", () => {
     expect(screen.getByText("86% מהאורחים שובצו")).toBeInTheDocument();
   });
 
+  it("one person is 'אורח אחד', not '1 אורחים' (192 SS-09 follow-up)", () => {
+    renderHub({ guests: [guest("g1", 1), { ...guest("g2", 2), rsvp: "declined" }], seating: {} });
+    expect(screen.getByText("רשומה אחת · אורח אחד · רשומה אחת לא מגיעה")).toBeInTheDocument();
+  });
+
   it("an all-declined list is not called empty", () => {
     renderHub({ guests: [{ ...guest("g1", 2), rsvp: "declined" }], seating: {} });
     expect(screen.getByText("רשומה אחת לא מגיעה")).toBeInTheDocument();

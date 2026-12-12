@@ -63,7 +63,23 @@ describe("dashboard — 'מקומות' is chairs, people are 'אורחים' (aud
     expect(screen.getByText("12 מקומות")).toBeInTheDocument();          // the chairs
     expect(screen.getByText("4 מתוך 7 אורחים שובצו")).toBeInTheDocument();
     const tile = [...container.querySelectorAll("[data-tour='dashboard.stats'] span")].find(s => s.textContent === "7");
-    expect(tile.nextElementSibling.textContent).toBe("אורחים");
+    // The people who need a seat (7, not the 9 invited): the event map's
+    // "אורחים הוזמנו" counts the declined too, so the tile says which it is.
+    expect(tile.nextElementSibling.textContent).toBe("אורחים לשבץ");
     expect(screen.getByText("3 אורחים בלי מקום")).toBeInTheDocument();
+  });
+
+  it("one person is one, not '1 אורחים' (192 SS-09 follow-up)", () => {
+    const solo = {
+      id: "s", name: "ארוחה", type: "אירוע משפחתי", date: "", constraints: [],
+      tables: [{ id: "t1", name: "1", capacity: 4, shape: "round" }],
+      guests: [{ id: "a", name: "א", count: 1 }], seating: {},
+    };
+    const { container } = render(<MemoryRouter><DashboardScreen events={[solo]} isPaid={() => false}
+      onStartEvent={() => {}} onNewEvent={() => {}} onOpenEvent={() => {}} onDeleteEvent={() => {}} onDuplicateEvent={() => {}} /></MemoryRouter>);
+    const labels = [...container.querySelectorAll("[data-tour='dashboard.stats'] > div > span:last-child")].map(s => s.textContent);
+    expect(labels).toContain("אורח לשבץ");
+    expect(screen.getByText("האורח היחיד עוד לא שובץ")).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/(^|\D)1 אורחים/);
   });
 });

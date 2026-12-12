@@ -172,8 +172,11 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
             <span className={styles.statValue}>{stats.totalGuests}</span>
             {/* People. "מקומות" is the chairs at the tables — the card chip
                 below — and the two were one word for two numbers on one
-                card (audit 192 SS-09). */}
-            <span className={styles.statLabel}>אורחים</span>
+                card (audit 192 SS-09). The people who need a seat, without
+                those who declined: the event map's "אורחים הוזמנו" counts them
+                too, and the same word for 345 here and 476 there read as a
+                contradiction. "לשבץ" says which, beside "שובצו". */}
+            <span className={styles.statLabel}>{stats.totalGuests === 1 ? "אורח לשבץ" : "אורחים לשבץ"}</span>
           </div>
           {/* The seating figure is the number a host opens this screen for —
               it carries the blush ground so the eye has somewhere to land. */}
@@ -373,7 +376,9 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                   {h.totalSeats > 0 && (
                     <div className={styles.progressSection}>
                       <div className={styles.progressLabel}>
-                        <span>{h.seatedSeats} מתוך {h.totalSeats} אורחים שובצו</span>
+                        <span>{h.totalSeats === 1
+                          ? (h.seatedSeats ? "האורח היחיד שובץ" : "האורח היחיד עוד לא שובץ")
+                          : `${h.seatedSeats} מתוך ${h.totalSeats} אורחים שובצו`}</span>
                         <span className={styles.progressPct}>{Math.round(h.pct * 100)}%</span>
                       </div>
                       <div className={styles.eventProgress}>

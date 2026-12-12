@@ -118,11 +118,12 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
     ? `רשומה אחת${verb ? " " + verb.one : ""}`
     : `${n} רשומות${verb ? " " + verb.many : ""}`);
   const NOT_COMING = { one: "לא מגיעה", many: "לא מגיעות" };
+  const people = (n) => (n === 1 ? "אורח אחד" : `${n} אורחים`);
   const state = (id) => {
     switch (id) {
       case "setup":       return ev.date ? fmtDate(ev.date) : "עוד אין תאריך";
       case "guests":      return stats.active
-        ? `${rows(stats.active)} · ${stats.seats} אורחים${stats.declined ? ` · ${rows(stats.declined, NOT_COMING)}` : ""}`
+        ? `${rows(stats.active)} · ${people(stats.seats)}${stats.declined ? ` · ${rows(stats.declined, NOT_COMING)}` : ""}`
         : stats.declined ? rows(stats.declined, NOT_COMING) : "הרשימה ריקה";
       case "tables":      return stats.tables ? `${stats.tables} שולחנות · ${stats.cap} מקומות` : "עוד לא הוגדרו";
       case "constraints": return stats.constraints ? `${stats.constraints} אילוצים` : "אין אילוצים";
