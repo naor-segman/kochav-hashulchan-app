@@ -172,6 +172,10 @@ const SORTS = [
 const oneOrMany = (n, one, many) => (n === 1 ? one : many);
 const nGuests = (n) => oneOrMany(n, "אורח אחד", `${n} אורחים`);
 
+// A header count's label with its unit, in two short lines (192 r3, AV-03):
+// "אורחים / אישרו", and "אורח / אישר" for one.
+const unitLabel = (n, one, many) => (n === 1 ? <>אורח <br />{one}</> : <>אורחים <br />{many}</>);
+
 const byName = (a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""), "he");
 
 /* How many rows are drawn at once (192, P-05). With 1,000 guests every row
@@ -898,12 +902,16 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           /* Four numbers, one of them leading. The sides and the meal
              breakdown moved to the quiet strip below the header: eleven equal
              boxes in five ink colours gave the eye nowhere to land. */
+          /* Each label names its unit (192 r3, AV-03) — the hub's words:
+             "אורחים" are people, "רשומות" rows of the list. "238 אישרו"
+             beside "220 רשומות" read as 238 of the 220. Two short lines, so
+             the five still fit one row on a phone. */
           <div className={base.pills} data-tour="guests.counts" data-tour-fit>
-            <StatPill n={nInvited} label="מוזמנים" primary />
-            {nInvited !== ev.guests.length && <StatPill n={ev.guests.length} label="רשומות" />}
-            {nConfirmed > 0 && <StatPill n={nConfirmed} label="אישרו" color="var(--green)" />}
-            {nDeclined > 0 && <StatPill n={nDeclined} label="סירבו" color="var(--red)" />}
-            {nSeated > 0 && <StatPill n={nSeated} label="משובצים" color="var(--green)" />}
+            <StatPill n={nInvited} label={unitLabel(nInvited, "הוזמן", "הוזמנו")} primary />
+            {nInvited !== ev.guests.length && <StatPill n={ev.guests.length} label={ev.guests.length === 1 ? <>רשומה <br />ברשימה</> : <>רשומות <br />ברשימה</>} />}
+            {nConfirmed > 0 && <StatPill n={nConfirmed} label={unitLabel(nConfirmed, "אישר", "אישרו")} color="var(--green)" />}
+            {nDeclined > 0 && <StatPill n={nDeclined} label={unitLabel(nDeclined, "סירב", "סירבו")} color="var(--red)" />}
+            {nSeated > 0 && <StatPill n={nSeated} label={unitLabel(nSeated, "שובץ", "שובצו")} color="var(--green)" />}
           </div>
         }
       />

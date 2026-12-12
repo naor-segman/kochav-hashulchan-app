@@ -611,7 +611,8 @@ describe("GuestManagerScreen — the header counts people (192)", () => {
     ];
     renderGuests({ guests, seating: { a: "t1" }, tables: [{ id: "t1", name: "שולחן 1", capacity: 10 }] });
     const pills = [...document.querySelector("[data-tour='guests.counts']").children].map(p => p.textContent.replace(/\s+/g, " ").trim());
-    expect(pills).toEqual(["8מוזמנים", "3רשומות", "5אישרו", "1סירבו", "5משובצים"]);
+    // Each with its unit (192 r3, AV-03): people are "אורחים", rows "רשומות".
+    expect(pills).toEqual(["8אורחים הוזמנו", "3רשומות ברשימה", "5אורחים אישרו", "1אורח סירב", "5אורחים שובצו"]);
     const strip = [...document.querySelectorAll("[class*=statChip]")]
       .filter(el => el.className.split(/\s+/).some(c => /statChip$/.test(c)))
       .map(el => el.textContent.replace(/\s+/g, " ").trim());

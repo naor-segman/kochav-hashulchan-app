@@ -53,6 +53,13 @@
    always (aria-label), and the short one is a part of it — label-in-name. */
 .wayShort { display: none; }
 @media (max-width: 480px) {
+  /* The 44px "מה ההבדל?" keeps its whole tap area but no longer sets the
+     line's height: the 10px it reaches past the line above and below are
+     the gaps around it, with nothing else to tap there. */
+  .ways { margin-bottom: 10px; }
+  .waysHelp summary { margin-block: -10px; }
+  .waysHelp[open] summary { margin-block: 0; }
+  .ways .waysGrid { margin-top: 14px; }
   .waysGrid .wayTitle { display: none; }
   .waysGrid .wayShort { display: inline; font-size: var(--step--1); font-weight: 700; }
   .waysGrid .way { min-height: 44px; padding-block: 8px; }
