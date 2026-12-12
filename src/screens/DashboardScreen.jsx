@@ -78,7 +78,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
   }
 
   return (
-    <div className={base.pageWide}>
+    <div className={[base.pageWide, styles.dash].join(" ")}>
       {dialog}
       {/* The page's h1, for the heading outline (29.9 review: the dashboard had
           none). Not drawn: the
@@ -118,7 +118,13 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
         </p>
       )}
 
-      {/* ── Global stats bar ── */}
+      {/* ── Account-wide overview ──
+          On a phone it goes BELOW the event list (CSS order, .overview): four
+          account-wide tiles and two pills filled the whole first screen, and
+          the first event's name was at y=711 of a 664px iPhone (audit 192
+          SS-04). Nothing in it is focusable, so moving it does not change the
+          keyboard order. */}
+      <div className={styles.overview}>
       <div data-tour="dashboard.stats" className={styles.statsBar}>
           <div className={styles.statTile}>
             <span className={styles.statValue}>{stats.totalEvents}</span>
@@ -160,9 +166,10 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           ))}
         </div>
       )}
+      </div>
 
       {/* ── Event list ── */}
-      <section>
+      <section className={styles.eventList}>
           <h2 className={styles.sectionHead}>האירועים שלי ({events.length})</h2>
           <div className={styles.eventGrid}>
             {orderedEvents.map(ev => {
@@ -231,6 +238,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                       <button data-tour="dashboard.delete"
                         className={styles.deleteBtn}
                         title="מחקו אירוע"
+                        aria-label={`מחקו אירוע: ${ev.name || "ללא שם"}`}
                         onClick={async () => {
                           const details = [];
                           if (ev.tables.length > 0) details.push(ev.tables.length + " שולחנות");
@@ -255,9 +263,16 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                     </div>
                   </div>
 
-                  <div className={styles.eventName}>
-                    {ev.name || <span className={styles.eventNameEmpty}>ללא שם</span>}
-                  </div>
+                  {/* The name opens the event, and its ::after covers the whole
+                      card, so a tap anywhere on it does (audit 192 SS-04: a tap
+                      on the name did nothing — only "פתחו לניהול", at the foot
+                      of a tall card, opened it). Delete, duplicate and open sit
+                      above that layer and keep their own actions. */}
+                  <h3 className={styles.eventName}>
+                    <button type="button" className={styles.eventNameBtn} onClick={() => onOpenEvent(ev.id)}>
+                      {ev.name || <span className={styles.eventNameEmpty}>ללא שם</span>}
+                    </button>
+                  </h3>
 
                   {(ev.date || ev.venue) && (
                     <div className={styles.eventMeta}>
@@ -344,10 +359,17 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                   </div>
 
                   <div data-tour="dashboard.actions" className={styles.eventActions}>
-                    <button className={styles.eventOpenBtn} onClick={() => onOpenEvent(ev.id)}>
+                    {/* Each carries the event's name, as the guest rows do
+                        ("מחקו: מאיה עמר"): three "שכפלו אירוע" in a row told a
+                        screen reader nothing about which one (audit 192 G4-04).
+                        The visible words come first, so voice control still
+                        finds the button by what it says. */}
+                    <button className={styles.eventOpenBtn} onClick={() => onOpenEvent(ev.id)}
+                            aria-label={`פתחו לניהול: ${ev.name || "ללא שם"}`}>
                       פתחו לניהול <Icon name="arrowLeft" size={14} />
                     </button>
-                    <button className={styles.duplicateBtn} onClick={() => onDuplicateEvent(ev.id)}>
+                    <button className={styles.duplicateBtn} onClick={() => onDuplicateEvent(ev.id)}
+                            aria-label={`שכפלו אירוע: ${ev.name || "ללא שם"}`}>
                       שכפלו אירוע
                     </button>
                   </div>
