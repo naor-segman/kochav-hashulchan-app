@@ -3,6 +3,7 @@ import Icon from "../components/ui/Icon.jsx";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { track, EVENTS } from "../lib/analytics.js";
 import { useAuth } from "../hooks/useAuth.js";
+import { useMediaQuery } from "../hooks/useMediaQuery.js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 import { COMPANY, LEGAL_DOCS } from "../data/company.js";
 import styles from "./LoginScreen.module.css"; // shares layout styles
@@ -28,6 +29,9 @@ export const CONFIRM_POLL_FOR_MS = 15 * 60_000;
  * screen; it stops for good only when signed in, when the address turns out
  * to be registered, or when Supabase says "too many". */
 export const CONFIRM_POLL_SLOW_MS = 2 * 60_000;
+
+/** A phone: a touch screen the width of one. */
+export const PHONE_QUERY = "(pointer: coarse) and (max-width: 767px)";
 
 const isUnconfirmed = (err) =>
   err?.code === "email_not_confirmed" || /email not confirmed/i.test(String(err?.message || ""));
@@ -70,6 +74,12 @@ export default function SignupScreen() {
   // below. Never stored.
   const credsRef = useRef(null);
   const checkingRef = useRef(false);
+  // Signing up ON a phone: "you can also confirm from the phone" would be
+  // telling them to do it where they already are (192 r3).
+  const onPhone = useMediaQuery(PHONE_QUERY);
+  // Read by checkConfirmed through a ref, so a rotation does not restart the wait.
+  const onPhoneRef = useRef(onPhone);
+  useEffect(() => { onPhoneRef.current = onPhone; });
 
   useEffect(() => {
     if (!loading && user) navigate(from, { replace: true });
@@ -158,7 +168,9 @@ export default function SignupScreen() {
       return "in";                       // `user` arrives; the effect above navigates
     } catch (err) {
       if (isUnconfirmed(err)) {
-        if (manual) setCheckNote("עוד לא אושר. לחצו על הקישור שבאימייל — אפשר גם מהטלפון — והמסך הזה ייכנס לבד.");
+        if (manual) setCheckNote(onPhoneRef.current
+          ? "עוד לא אושר. לחצו על הקישור שבאימייל, והמסך הזה ייכנס לבד."
+          : "עוד לא אושר. לחצו על הקישור שבאימייל — אפשר גם מהטלפון — והמסך הזה ייכנס לבד.");
         return "waiting";
       }
       if (isAuthInputError(err)) { credsRef.current = null; setExists(true); return "exists"; }
@@ -257,7 +269,7 @@ export default function SignupScreen() {
               לחצו על הקישור לאישור החשבון.
             </p>
             <p className={styles.waitNote} role="status">
-              אפשר לאשר גם מהטלפון: המסך הזה ייכנס לחשבון לבד ברגע שהאישור יגיע
+              {onPhone ? "" : "אפשר לאשר גם מהטלפון: "}המסך הזה ייכנס לחשבון לבד ברגע שהאישור יגיע
               {peekDraftCarry() ? ", והאירוע שבניתם כאן יעבור אליו." : "."}
             </p>
             {checkNote && <p className={styles.waitNote} role="alert">{checkNote}</p>}

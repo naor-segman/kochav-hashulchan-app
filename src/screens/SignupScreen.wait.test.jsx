@@ -118,3 +118,32 @@ describe("confirmed on another device (ACC-03)", () => {
     expect(JSON.parse(localStorage.getItem("kochav_signup_draft_here"))?.email).toMatch(/@/);
   });
 });
+
+describe("signing up on a phone (192 r3)", () => {
+  const realMM = window.matchMedia;
+  const asPhone = (yes) => {
+    window.matchMedia = (q) => ({ matches: yes && /pointer: coarse/.test(q), media: q, addEventListener() {}, removeEventListener() {} });
+  };
+  it("does not tell them they can confirm from the phone they are holding", async () => {
+    asPhone(true);
+    try {
+      signIn.mockRejectedValue(notConfirmed);
+      await signUpAs();
+      await waitFor(() => expect(signIn).toHaveBeenCalled());
+      expect(document.body.textContent).toMatch(/המסך הזה ייכנס לחשבון לבד/);
+      expect(document.body.textContent).not.toMatch(/מהטלפון/);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "כבר אישרתי — כניסה" })); });
+      await waitFor(() => expect(document.body.textContent).toMatch(/עוד לא אושר/));
+      expect(document.body.textContent).not.toMatch(/מהטלפון/);
+    } finally { window.matchMedia = realMM; }
+  });
+  it("on a computer it still offers the phone", async () => {
+    asPhone(false);
+    try {
+      signIn.mockRejectedValue(notConfirmed);
+      await signUpAs();
+      await waitFor(() => expect(signIn).toHaveBeenCalled());
+      expect(document.body.textContent).toMatch(/אפשר לאשר גם מהטלפון: המסך הזה ייכנס לחשבון לבד/);
+    } finally { window.matchMedia = realMM; }
+  });
+});
