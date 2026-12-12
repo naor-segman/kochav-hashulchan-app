@@ -39,7 +39,9 @@ import styles from "./GuestForm.module.css";
  * @param {boolean} [disabled]    the add button, at a plan cap
  * @param {string} [disabledTitle]
  * @param {{current: HTMLInputElement|null}} [nameRef] the screen focuses the add form's name field
- * @param {boolean} [focusOnMount] put the cursor in the name field and bring it into view
+ * @param {boolean} [focusOnMount] put the cursor in the name field (where the form
+ *        sits on screen is the caller's: the screen scrolls the whole editor,
+ *        heading included, into view)
  */
 export default function GuestForm({
   mode, initial, groupOptions, defaultGroup, sideLabel, onSubmit, onCancel,
@@ -84,10 +86,12 @@ export default function GuestForm({
   };
 
   // The edit form opens under the row the host tapped: the cursor goes into
-  // the name, and the field comes into view (AV-01: focus had stayed on the
-  // list button, 1,800px below the form).
+  // the name (AV-01: focus had stayed on the list button, 1,800px below the
+  // form). Not scrolled from here: centring the NAME left the form's heading
+  // and side buttons under the phone's sticky bars (192 regression) — the
+  // screen brings the editor's top into view instead.
   useEffect(() => {
-    if (focusOnMount) focusField(innerNameRef.current);
+    if (focusOnMount) innerNameRef.current?.focus({ preventScroll: true });
     // Mount only: re-running on a re-render would yank the cursor back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

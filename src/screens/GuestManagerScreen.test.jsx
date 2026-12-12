@@ -425,6 +425,22 @@ describe("GuestManagerScreen — editing keeps your place in the list (192)", ()
     expect(document.activeElement).not.toBe(screen.getByPlaceholderText("שם ושם משפחה"));
   });
 
+  it("while a guest's form is open, the phone's sticky search bar lets go of the top (192 regression)", async () => {
+    // Stuck at top 62px it covered the editor's heading and side buttons on
+    // an iPhone 13 (the name field was centred, the 64px bar sat on the rest).
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/screens/GuestManagerScreen.module.css", "utf8");
+    const phone = css.slice(css.indexOf("@media (max-width: 767px) {"));
+    expect(phone).toMatch(/\.filterBarEditing\s*\{\s*position:\s*static;/);
+    renderGuests({ guests: ROWS });
+    const bar = document.querySelector("[data-tour='guests.filter']");
+    expect(bar.className).not.toMatch(/filterBarEditing/);
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: אורח 2" }));
+    expect(bar.className).toMatch(/filterBarEditing/);
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    expect(bar.className).not.toMatch(/filterBarEditing/);
+  });
+
   it("a half-typed new guest in the add form survives editing another row", () => {
     renderGuests({ guests: ROWS });
     const addName = screen.getByPlaceholderText("שם ושם משפחה");

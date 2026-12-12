@@ -354,6 +354,14 @@
    It is part of the list, so it does not take the rows' lazy painting. */
 .inlineEditor {
   margin: 0;
+  /* Opened, its top lands under the app's sticky header (62px) and the area
+     tabs (45px) — at a desk both stay stuck. */
+  scroll-margin-top: 116px;
+}
+@media (max-width: 767px) {
+  /* A phone keeps only the 62px top bar (the search bar lets go while the
+     editor is open, the area tabs scroll away). */
+  .inlineEditor { scroll-margin-top: 70px; }
 }
 
 /* The row being edited was deleted elsewhere while its form was open. */
@@ -473,6 +481,9 @@
     padding: 8px 10px;
     gap: 6px 8px;
   }
+  /* …except while a guest's form is open under their row: the 64px bar
+     covered its heading and side buttons. */
+  .filterBarEditing { position: static; }
   .filterLabel { display: none; }
   .searchInput { flex: 1 1 0; }
   .filterToggle { display: inline-flex; flex-shrink: 0; }

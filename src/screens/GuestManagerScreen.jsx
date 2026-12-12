@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect, useRef, useMemo, useCallback, useDeferredValue, memo, Fragment } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useDeferredValue, memo, Fragment } from "react";
 import { messageSignature } from "../data/company.js";
 import { renderTemplate, whatsappLink, linkForStage } from "../data/messageSequence.js";
 import { useShareGate } from "../components/share/useShareGate.jsx";
@@ -173,6 +173,13 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const EF = emptyGuestForm(defaultGroup);
   // The guest being edited — its form opens UNDER its own row (192).
   const [editId, setEditId]       = useState(null);
+  /* The open editor, its top brought under the sticky bars (scroll-margin in
+     the CSS) — heading, side buttons and name field all in view. Centring the
+     name field alone put the heading behind the bars on a phone (192). */
+  const editorRef = useRef(null);
+  useEffect(() => {
+    if (editId) editorRef.current?.scrollIntoView?.({ block: "start", behavior: "instant" });
+  }, [editId]);
   // Which of the three ways to add guests is open. The chooser sits at the TOP
   // of the screen: a host who types forty names by hand and only then discovers
   // the paste box and the shared link has been failed by the page.
@@ -1059,7 +1066,10 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
            up past every guest. There the selects and the sort fold behind
            "סינון ומיון"; at a desk they sit on the one line (G-12: each
            select took a whole 810px line, the bar was 261px tall). */
-        <div className={[base.filterBar, styles.filterBar].join(" ")} data-tour="guests.filter">
+        /* While a guest's form is open under their row the bar lets go of the
+           top: stuck there, it covered the form's heading and its side
+           buttons on a phone (192 regression of G-01). */
+        <div className={[base.filterBar, styles.filterBar, editId ? styles.filterBarEditing : ""].filter(Boolean).join(" ")} data-tour="guests.filter">
           <span className={styles.filterLabel}>סינון:</span>
           <input
             className={[base.input, styles.searchInput].join(" ")}
@@ -1193,7 +1203,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               onDelete={onRowDelete}
             />
             {g.id === editId && (
-              <div className={[base.card, base.cardEdit, styles.inlineEditor].join(" ")}
+              <div ref={editorRef} className={[base.card, base.cardEdit, styles.inlineEditor].join(" ")}
                 role="group" aria-label={"עריכת אורח — " + g.name}>
                 <SectionLabel>{"עריכת אורח — " + g.name}</SectionLabel>
                 <GuestForm

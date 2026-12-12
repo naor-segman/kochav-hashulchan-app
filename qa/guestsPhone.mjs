@@ -112,6 +112,20 @@ async function editKeepsPlace(p, kind) {
   ok(Math.abs(open1.scrollY - before) < open1.vh, 'the page stays near the row (no jump to the top)', `scrollY ${before} → ${open1.scrollY}`);
   ok(open1.nameTop >= 0 && open1.nameBottom <= open1.vh, 'the name field is on screen', `top ${open1.nameTop}, bottom ${open1.nameBottom}, vh ${open1.vh}`);
   ok(open1.focused, 'the cursor is in the name field');
+  // The form's own heading and side buttons are not under the sticky search
+  // bar (192 regression: the bar, stuck at the top, covered them on a phone).
+  const head = await p.evaluate(() => {
+    const ed = document.querySelector('[role="group"][aria-label^="עריכת אורח"]');
+    if (!ed) return null;
+    const probe = (el) => { const r = el.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { top: Math.round(r.top), hit: !!h && el.contains(h) }; };
+    const title = [...ed.querySelectorAll('*')].find(x => x.children.length === 0 && /^עריכת אורח/.test(x.textContent.trim()));
+    const side = [...ed.querySelectorAll('button')].find(b => /^צד /.test(b.textContent.trim()));
+    return { title: title && probe(title), side: side && probe(side) };
+  });
+  if (head) {
+    ok(head.title?.hit, "the editor's heading is not covered", `top ${head.title?.top}`);
+    ok(!head.side || head.side.hit, "the editor's side buttons are not covered", `top ${head.side?.top}`);
+  }
   await p.locator(`input[placeholder="שם ושם משפחה"][value="${open1.value}"]`).fill(open1.value + ' ב');
   await p.locator('button', { hasText: 'שמרו שינויים' }).click();
   await sleep(1200);
@@ -423,14 +437,12 @@ try {
     if (await p.locator('button[aria-controls="guest-filter-more"][aria-expanded="true"]').count()) await p.locator('button[aria-controls="guest-filter-more"]').click();
     await theList(p, kind);
     if (kind === 'phone') await deleteConfirm(p, kind);
+    ok(p._errs.length === 0, `[${kind}] no page errors`, p._errs.join(' | '));
     await p.context().close();
     const p2 = await open(browser, kind, base);
     await importReview(p2, kind);
     ok(p2._errs.length === 0, `[${kind}] no page errors (import)`, p2._errs.join(' | '));
     await p2.context().close();
-    continue;
-    ok(p._errs.length === 0, `[${kind}] no page errors`, p._errs.join(' | '));
-    await p.context().close();
   }
   await longNames(browser, base);
   for (const kind of ['phone', 'desk']) await waysAndContacts(browser, base, kind);
