@@ -249,6 +249,7 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
           <button
             key={t.id}
             className={[styles.tabBtn, tab === t.id ? styles.tabActive : ""].filter(Boolean).join(" ")}
+            aria-pressed={tab === t.id}
             onClick={() => setTab(t.id)}
           >
             <span className={styles.tabIcon}><Icon name={t.icon} size={16} /></span>
