@@ -50,8 +50,13 @@
 .input:focus { outline: none; border-color: var(--cta); box-shadow: 0 0 0 3px rgba(var(--cta-rgb),0.18); }
 
 /* "Your name" row */
-.meRow { display: flex; flex-direction: column; gap: 6px; font-size: var(--step-0); font-weight: 700; color: var(--text); margin-bottom: 16px; }
-.meLabel { font-size: var(--step-0); }
+/* Label beside the field where both fit, the field on its own line where they
+   do not. Forced onto one line, a 320px phone left the field 100px wide and its
+   placeholder cut to "כדי שידעו מ" (192 G-04, round 2): the field never goes
+   below the width its placeholder needs. */
+.meRow { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 6px; font-size: var(--step-0); font-weight: 700; color: var(--text); margin-bottom: 16px; }
+.meLabel { font-size: var(--step-0); flex-shrink: 0; }
+.meRow .input { flex: 1 1 172px; }
 
 /* Toolbar */
 .toolbar { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -242,14 +247,12 @@
   .btn, .btnGhost { width: 100%; }
 
   /* 192 G-04 — the intro card is the price of reaching the rows: on an
-     iPhone 13 the first row started below the screen. Tighter, and "your
-     name" is one line, label beside the field. */
+     iPhone 13 the first row started below the screen. Tighter. */
   .wrapWide { padding-top: 12px; }
   .card { padding: 16px 14px; margin-bottom: 12px; }
   .title { font-size: var(--step-2); margin-bottom: 6px; }
   .sub { margin-bottom: 12px; line-height: 1.55; }
-  .meRow { flex-direction: row; align-items: center; gap: 10px; margin-bottom: 12px; }
-  .meLabel { flex-shrink: 0; }
+  .meRow { margin-bottom: 12px; }
 
   /* On a phone the delete is its icon in a 44px square (named by its
      aria-label): with the word beside it, the "חסר: …" chip next to it was

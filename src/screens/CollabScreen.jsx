@@ -587,7 +587,7 @@ export default function CollabScreen() {
           </p>
 
           <label className={styles.meRow}>
-            <span className={styles.meLabel}>השם שלכם (אופציונלי)</span>
+            <span className={styles.meLabel}>השם שלכם (לא חובה)</span>
             <input className={styles.input} value={me} placeholder="כדי שידעו מי הוסיף"
               onChange={e => saveMe(e.target.value)} />
           </label>

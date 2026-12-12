@@ -209,6 +209,12 @@ try {
       await p.waitForTimeout(200);
       const foldedCards = await lineOf();
       ok(foldedCards.length >= 4 && foldedCards.every(c => c.beside), `${dev}: … and folded`, JSON.stringify(foldedCards.slice(0, 3)));
+      const me = await p.evaluate(() => {
+        const i = document.querySelector('[class*=meRow] input'); const cs = getComputedStyle(i);
+        const c = document.createElement('canvas').getContext('2d'); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        return { content: Math.round(i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), placeholder: Math.ceil(c.measureText(i.placeholder).width) };
+      });
+      ok(me.content >= me.placeholder, `${dev}: "your name" is wide enough for its placeholder`, JSON.stringify(me));
       const box = await tapBox(p, 'button[aria-label^="מחיקת השורה של"]');
       ok(box && box.h >= 44 && box.w >= 44, `${dev}: the delete is still a 44px target`, JSON.stringify(box));
       await ctx.close();
