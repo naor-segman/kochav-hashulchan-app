@@ -281,22 +281,32 @@ const FRAMES = [
   // so the frame stays correct when the screen above it changes height.
   { name: "guests",      path: "/events/e1/guests",      anchor: "סינון:",            expect: ["58 רשומות"] },
   { name: "constraints", path: "/events/e1/constraints", anchor: "חייבים לשבת יחד" },
-  { name: "tables",      path: "/events/e1/tables",      anchor: "השולחנות שלי" },
+  /* The tables screen opens on the hall view since 12.12 — the tables drawn
+     with their seats filled, which is the picture worth showing — and the
+     "השולחנות שלי" list it used to anchor on is a tab behind it. */
+  { name: "tables",      path: "/events/e1/tables",      expect: ["140 מקומות ל-96 אורחים", "יש מקום לכולם"] },
   /* `type` drives the real search box before the shot, so the frame shows a
      result with a table number instead of the "הקלידו שם" empty state. The name
      is picked from the seed at run time, not typed here, so it cannot drift
      from the data. `expect` now names what has to be ON the screen. */
   // The door screen is full-bleed with no app bar (measured 3.10), so it has no
   // brand to show — `noBrandBar` skips only the positive brand check below.
+  // While a name is typed the screen shows only the matches — the arrivals
+  // counter steps aside (12.12) — so the frame proves the result instead.
   { name: "checkin",     path: "/events/e1/checkin",  typeGuest: true, noBrandBar: true,
-    expect: ["דנה ויוסי", "מתוך 96 אורחים", "שולחן"] },
+    expect: ["דנה ויוסי", "שולחן", "הגיע/ה"] },
   // ── Service page 5: the day ──────────────────────────────────────────────
   { name: "nametags",    path: "/events/e1/nametags", expect: ["כרטיסי שם"] },
   // ── Service page 2: the event site and the invitation ────────────────────
-  { name: "site-editor", path: "/events/e1/site", expect: ["האתר מפורסם"] },
+  /* The editor itself — themes, font, the page's head — which is what both
+     service pages caption this picture with. Not the top: without an account
+     (no .env here) the publish card reads "מוכן לפרסום — עוד לא נפתח לאורחים"
+     with a sign-up button, a marketing image of something not done. */
+  { name: "site-editor", path: "/events/e1/site", anchor: "עיצוב האתר", expect: ["עיצוב האתר", "גופן הכותרות"] },
   // ── Service page 3: planning ─────────────────────────────────────────────
   // `expect` is what proves the frame is not an empty form — see the guard below.
-  { name: "tasks",       path: "/events/e1/tasks",   expect: ["לוח משימות", "לסגור אולם ותאריך", "הושלמו"] },
+  // The board opens on its timeline (done tasks folded under "הושלמו").
+  { name: "tasks",       path: "/events/e1/tasks",   expect: ["לוח משימות", "לשלוח הזמנות", "באיחור", "הושלמו"] },
   { name: "costs",       path: "/events/e1/costs",   expect: ["תכנון תקציב", "45,000", "עלות לאורח"] },
   { name: "vendors",     path: "/events/e1/vendors", expect: ["ספקים", "אולמי הגן", "נותר לשלם"] },
   // ── Service page 4: RSVP ─────────────────────────────────────────────────
@@ -370,6 +380,11 @@ try {
 
   await page.evaluate(e => localStorage.setItem("kochav_hashulchan_v1",
     JSON.stringify({ events: [e], activeEventId: "e1" })), EVENT);
+  /* "לא עכשיו" on the save nudge (SaveNudge.jsx, 178), pressed for the whole
+     visit the way the product stores it. Without it every host frame opened
+     on a full-width "שמרו אותו — חשבון חינם" bar — a sign-up nag in a picture
+     of the product. The LOCKED-STATE list below fails a frame that shows it. */
+  await page.evaluate(() => sessionStorage.setItem("save_nudge_dismissed", "1"));
 
   /* Run the real auto-assign once, and read the result back out of the page. */
   await page.goto(ORIGIN + "/events/e1/seating", { waitUntil: "domcontentloaded" });
@@ -421,7 +436,11 @@ try {
            text and then take the DEEPEST hit, which is the tightest element
            that still contains the whole string. */
         const hits = [...document.querySelectorAll("*")]
-          .filter(n => n.textContent.trim().startsWith(text));
+          .filter(n => n.textContent.trim().startsWith(text))
+          // Only what is on screen. A display:none match has no box and came
+          // back as y=0, so the frame was quietly the top of the screen — the
+          // phone guests frames were the empty add-guest form (12.12).
+          .filter(n => n.getClientRects().length);
         if (!hits.length) return -1;
         const depth = n => { let d = 0; while ((n = n.parentElement)) d++; return d; };
         const el = hits.reduce((a, b) => (depth(b) > depth(a) ? b : a));
@@ -487,7 +506,8 @@ try {
                        // banner. Any screen whose content comes from Supabase
                        // degrades to it in a build with no .env, and the result
                        // is a marketing image of an empty page.
-                       "סנכרון ענן אינו מוגדר", "האירוע עדיין לא סונכרן"]) {
+                       "סנכרון ענן אינו מוגדר", "האירוע עדיין לא סונכרן",
+                       "שמרו אותו — חשבון חינם"]) {
         if (bodyText.includes(s)) return s;
       }
       return null;
