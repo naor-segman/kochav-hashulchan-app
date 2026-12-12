@@ -59,6 +59,11 @@ const P = {
   download:   <><path d="M12 3.5v11m0 0 4-4m-4 4-4-4" /><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17" /></>,
   alert:      <><path d="M12 3.6 21.2 20H2.8z" /><path d="M12 10v4.4" /><circle cx="12" cy="17.4" r=".4" /></>,
   cloud:      <><path d="M7 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.4 11a3.8 3.8 0 0 1-.4 7.5z" /></>,
+  // The save state in the header (audit 192 SY-05): the same cloud, with a
+  // tick (in the cloud) or struck through (only on this device).
+  cloudCheck: <><path d="M7 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.4 11a3.8 3.8 0 0 1-.4 7.5z" /><path d="m9.2 13.6 2 2 3.6-3.8" /></>,
+  cloudOff:   <><path d="M7 18.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 2.2-3.6M11.6 5.6A5.5 5.5 0 0 1 17.4 11a3.8 3.8 0 0 1 2 6.6M3.5 3.5l17 17" /></>,
+  home:       <><path d="M3.5 11 12 4l8.5 7" /><path d="M6 9.5V20h12V9.5M10 20v-5h4v5" /></>,
   compass:    <><circle cx="12" cy="12" r="8.8" /><path d="m15.4 8.6-2 4.8-4.8 2 2-4.8z" /></>,
   star:       <><path d="m12 3.6 2.6 5.6 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 10l6-.8z" /></>,
   diamond:    <><path d="m12 2.8 9.2 9.2-9.2 9.2L2.8 12z" /></>,

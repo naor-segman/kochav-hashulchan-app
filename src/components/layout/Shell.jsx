@@ -4,7 +4,7 @@ import { computeViolations } from "../../logic/seating.js";
 import SessionLostBanner from "./SessionLostBanner.jsx";
 import StorageFailBanner from "./StorageFailBanner.jsx";
 import { useAuth } from "../../hooks/useAuth.js";
-import { SYNC_STATUS } from "../../utils/cloudSync.js";
+import { eventSaveState } from "../../utils/saveState.js";
 import { AREAS, areaOfScreen, areaLanding } from "../../data/eventAreas.js";
 import NavBadge from "../navigation/NavBadge.jsx";
 import SectionMark from "../ui/SectionMark.jsx";
@@ -34,6 +34,9 @@ import { useScreenTour } from "../../hooks/useScreenTour.js";
 // A screen id the model does not know about simply shows no active tab rather
 // than throwing — other people are renaming routes in parallel.
 
+const SAVE_ICON = { synced: "cloudCheck", saving: "refresh", pending: "cloud", device: "cloudOff", error: "alert" };
+const SAVE_LOOK = { saving: "autoSaving", pending: "autoSaving", device: "autoSaveDevice", error: "autoSaveErr" };
+
 export default function Shell({ screen, tourKey = screen, activeEvent, go, children, syncStatus, showToast }) {
   const { user, loading: authLoading, sessionLost, dismissSessionLost, cloudPaused } = useAuth();
   const isHub   = screen === "hub";
@@ -59,7 +62,12 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
     return false;
   };
 
-  const showAutoSave = inEvent && !isHub && screen !== "setup";
+  // On every event screen — the map and the details form too, which were
+  // left out, and which are where a host checks that the event is there. The
+  // state is THIS event's (saveState.js), not the account's (audit 192 SY-05).
+  const save = inEvent && !authLoading
+    ? eventSaveState({ signedIn: !!user, cloudPaused, syncStatus, event: activeEvent })
+    : null;
 
   // ── The guided tour (124) ── see useScreenTour for when it opens.
   // `tourKey` is the screen's own unless the route says otherwise: /app with
@@ -179,18 +187,20 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
           </div>
         )}
 
-        {showAutoSave && (
-          <span className={[
-            styles.autoSave,
-            syncStatus === SYNC_STATUS.SYNCING ? styles.autoSaving  : null,
-            syncStatus === SYNC_STATUS.ERROR || cloudPaused ? styles.autoSaveErr : null,
-          ].filter(Boolean).join(" ")}>
-            {cloudPaused ? "לא מחובר — נשמר רק כאן" :
-             syncStatus === SYNC_STATUS.SYNCING ? "שומר..." :
-             syncStatus === SYNC_STATUS.ERROR   ? "שגיאה בשמירה" :
-             syncStatus === SYNC_STATUS.SYNCED  ? <><Icon name="check" size={12} /> נשמר בענן</> :
-             <><Icon name="check" size={12} /> נשמר</>}
-          </span>
+        {/* A button, so a phone — where only the icon fits — can still be
+            told the words: a tap says the whole sentence (audit 192 M-01). */}
+        {save && (
+          <button
+            type="button"
+            className={[styles.autoSave, SAVE_LOOK[save.key] && styles[SAVE_LOOK[save.key]]].filter(Boolean).join(" ")}
+            data-save={save.key}
+            aria-label={save.label}
+            title={save.label}
+            onClick={() => showToast?.(save.label, save.key === "error" ? "err" : undefined)}
+          >
+            <Icon name={SAVE_ICON[save.key]} size={15} />
+            <span className={styles.autoSaveText}>{save.text}</span>
+          </button>
         )}
 
         <div className={styles.topRight}>

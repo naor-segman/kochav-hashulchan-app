@@ -160,6 +160,12 @@
    a heavier green wash drags --green-light down to 4.40:1 at 11px/700; at .14
    it reads 5.05:1. */
 .autoSave {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  line-height: 1.4;
   font-size: var(--step--3);
   color: var(--green-light);
   font-weight: var(--font-weight-bold);
@@ -185,6 +191,20 @@
   color: var(--red-border);
   background: rgba(var(--red-rgb),.22);
   border-color: rgba(var(--red-rgb),.40);
+}
+
+/* Signed out (audit 192 SY-08): not an error and not a success — the event is
+   only in this browser. Neutral, in the bar's own text colour (--nav-text,
+   16.62:1 on the bar). */
+.autoSaveDevice {
+  color: var(--nav-text);
+  background: rgba(var(--nav-text-rgb),.08);
+  border-color: rgba(var(--nav-text-rgb),.28);
+}
+
+.autoSave:focus-visible {
+  outline: 2px solid var(--nav-text);
+  outline-offset: 2px;
 }
 
 /* ── Account button ── */
@@ -609,10 +629,15 @@
 @media (max-width: 480px) {
   .logoArt { display: none; }
   .logoMarkArt { display: block; }
-  .autoSave { display: none; }
-  /* …except when something is wrong: a failed save, or an account whose
-     session was lost (resync check, 11.12 — the phone showed nothing). */
-  .autoSave.autoSaveErr { display: inline-block; padding: 2px 6px; }
+  /* The save state stays on a phone (audit 192 M-01: it was display:none
+     here, so a failed save left no trace once its toast was gone — and the
+     owner's phone and computer showed different data with nothing saying
+     why). The icon alone where there is no room for words; a tap says the
+     sentence. Words too when something is wrong: a failed save, or a lost
+     session (resync check, 11.12). */
+  .autoSave { padding: 4px 6px; }
+  .autoSaveText { display: none; }
+  .autoSaveErr .autoSaveText { display: inline; }
   .subnavBtn { padding: 10px 8px; font-size: var(--step--2); }
   .topbar { padding: 0 14px; }
   /* Three area tabs plus "מפת האירוע" have to fit a 390px bar without the
@@ -723,5 +748,17 @@
    (stage D map). Same 44px rule as every other control on the bar. */
 @media (pointer: coarse) {
   .accountBtn { min-width: 44px; min-height: 44px; justify-content: center; }
+  /* The save chip keeps its small box; the finger gets 44px. */
+  .autoSave { position: relative; }
+  .autoSave::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 100%;
+    min-width: 44px;
+    height: 44px;
+  }
 }
 

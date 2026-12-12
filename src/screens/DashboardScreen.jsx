@@ -243,7 +243,17 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                 <div className={styles.eventCardBody}>
 
                   <div className={styles.eventCardTop}>
-                    <span className={styles.eventType}>{ev.type}</span>
+                    <span className={styles.eventType}>
+                      {ev.type}
+                      {/* Signed in, and this event never reached the account's
+                          cloud (its create failed, or it is still on its way):
+                          another device will not show it. Said on the card,
+                          because the list is where a host looks for an event
+                          they cannot find elsewhere (audit 192 SY-05). */}
+                      {signedIn && !ev.cloudId && (
+                        <span className={styles.notInCloud}><Icon name="cloudOff" size={12} /> עוד לא בענן</span>
+                      )}
+                    </span>
                     <div className={styles.eventCardTopRight}>
                       {h.needsAttention && (
                         <span className={styles.attentionDot} title="דורש טיפול" />
