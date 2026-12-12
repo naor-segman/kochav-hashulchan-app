@@ -445,6 +445,9 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                               <button
                                 className={styles.waBtn}
                                 type="button"
+                                /* Which guest (192 G4-04): the list held 126 buttons all
+                                   named "שלחו בוואטסאפ". The visible words come first. */
+                                aria-label={`${already ? "שלחו שוב" : "שלחו בוואטסאפ"} ל${g.name}`}
                                 onClick={() => (carriesLink(stage)
                                   ? guard("ההודעה לאורחים", () => { sendTo(stage, g, url); })
                                   : sendTo(stage, g, url))}

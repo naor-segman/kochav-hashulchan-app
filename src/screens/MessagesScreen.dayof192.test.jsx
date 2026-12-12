@@ -40,7 +40,7 @@ describe("192 DP-12 — guest mode: a message with no link is not blocked by the
     auth.user = null;
     mount({ ...EV, tokens: {} });
     openStage("שמרו את התאריך");
-    fireEvent.click(screen.getAllByRole("button", { name: "שלחו בוואטסאפ" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^שלחו בוואטסאפ ל/ })[0]);
     fireEvent.click(await screen.findByRole("button", { name: "שלחו בלי קישור" }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     expect(screen.queryByText(/כדי לשתף צריך חשבון/)).toBeNull();
@@ -49,7 +49,7 @@ describe("192 DP-12 — guest mode: a message with no link is not blocked by the
   it("a message that DOES carry a link still asks for an account", async () => {
     auth.user = null;
     mount();                                   // invitation stage, RSVP link
-    fireEvent.click(screen.getAllByRole("button", { name: "שלחו בוואטסאפ" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^שלחו בוואטסאפ ל/ })[0]);
     expect(await screen.findByText(/כדי לשתף צריך חשבון/)).toBeInTheDocument();
     expect(open).not.toHaveBeenCalled();
   });

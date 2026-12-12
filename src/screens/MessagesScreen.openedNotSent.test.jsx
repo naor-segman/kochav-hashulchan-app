@@ -33,7 +33,7 @@ const mount = () => {
 describe("opened in WhatsApp is not sent", () => {
   it("opening marks nothing; the row asks; 'כן' records it in messagesSent", async () => {
     const patchEvent = mount();
-    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ" }));
+    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ לטל שוורץ" }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     expect(patchEvent).not.toHaveBeenCalled();
     expect(screen.getByText("נפתח בוואטסאפ — נשלח?")).toBeInTheDocument();
@@ -48,16 +48,16 @@ describe("opened in WhatsApp is not sent", () => {
 
   it("'לא' writes nothing and the send button is back", async () => {
     const patchEvent = mount();
-    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ" }));
+    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ לטל שוורץ" }));
     await screen.findByText("נפתח בוואטסאפ — נשלח?");
     fireEvent.click(screen.getByRole("button", { name: "לא נשלחה לטל שוורץ" }));
     expect(patchEvent).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "שלחו בוואטסאפ" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "שלחו בוואטסאפ לטל שוורץ" })).toBeInTheDocument();
   });
 
   it("coming back to the tab puts focus on the question", async () => {
     mount();
-    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ" }));
+    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ לטל שוורץ" }));
     await screen.findByText("נפתח בוואטסאפ — נשלח?");
     document.body.focus();
     window.dispatchEvent(new Event("focus"));
@@ -66,7 +66,7 @@ describe("opened in WhatsApp is not sent", () => {
 
   it("the question survives a reload of the tab", async () => {
     mount();
-    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ" }));
+    fireEvent.click(screen.getByRole("button", { name: "שלחו בוואטסאפ לטל שוורץ" }));
     await screen.findByText("נפתח בוואטסאפ — נשלח?");
     cleanup();
     mount();
