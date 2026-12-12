@@ -215,6 +215,47 @@ describe("the hall drawn as the venue's map (158)", () => {
     expect(screen.getByRole("dialog", { name: "רזרבה 2" })).toBeTruthy();
   });
 
+  // 192 T-12 (owner 12.12: "אפשר זום וגלילה") — the window zooms: "+",
+  // "−", "התאמה למסך", each a finger's size; the room's scale is on it.
+  it("the whole hall zooms with + / − and goes back with התאמה למסך", () => {
+    mount({ tables, floorPlan });
+    fireEvent.click(screen.getByRole("button", { name: "לראות את כל האולם" }));
+    const whole = screen.getByRole("dialog", { name: "האולם כולו" });
+    const scale = () => Number(whole.querySelector("[data-scale]").dataset.scale);
+    const plus = within(whole).getByRole("button", { name: "הגדלה" });
+    const minus = within(whole).getByRole("button", { name: "הקטנה" });
+    const fit = within(whole).getByRole("button", { name: "התאמה למסך" });
+    expect(scale()).toBe(1);
+    expect(minus.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(plus);
+    fireEvent.click(plus);
+    expect(scale()).toBeGreaterThan(2);
+    expect(minus.getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(minus);
+    expect(scale()).toBeCloseTo(1.5, 5);
+    fireEvent.click(fit);
+    expect(scale()).toBe(1);
+    expect(fit.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("a drag in the whole hall that ends on a table does not open it; a tap still does", () => {
+    mount({ tables, floorPlan });
+    fireEvent.click(screen.getByRole("button", { name: "לראות את כל האולם" }));
+    const whole = screen.getByRole("dialog", { name: "האולם כולו" });
+    const t7 = within(whole).getByRole("button", { name: /^שולחן 7,/ });
+    fireEvent.pointerDown(t7, { pointerId: 1, pointerType: "touch", clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(t7, { pointerId: 1, pointerType: "touch", clientX: 160, clientY: 130 });
+    fireEvent.pointerUp(t7, { pointerId: 1, pointerType: "touch", clientX: 160, clientY: 130 });
+    fireEvent.click(t7, { detail: 1 });
+    expect(screen.getByRole("dialog", { name: "האולם כולו" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "שולחן 7" })).toBeNull();
+    fireEvent.pointerDown(t7, { pointerId: 2, pointerType: "touch", clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(t7, { pointerId: 2, pointerType: "touch", clientX: 101, clientY: 100 });
+    fireEvent.click(t7, { detail: 1 });
+    expect(screen.queryByRole("dialog", { name: "האולם כולו" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "שולחן 7" })).toBeTruthy();
+  });
+
   it("a table on the map opens its sheet like any other", () => {
     mount({ tables, floorPlan });
     fireEvent.click(within(screen.getByRole("group", { name: "מפת האולם" })).getAllByRole("button", { name: /מתוך/ })[1]);

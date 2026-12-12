@@ -110,6 +110,12 @@ describe("tours — the texts keep up with the screens", () => {
     for (const word of ["רזרבה", "רחבה", "במקום ריק"]) expect(hall).toContain(word);
   });
 
+  // 192 T-12: the whole-hall window zooms and pans — the tour says how.
+  it("tables says the whole hall zooms and pans, and how to get it all back", () => {
+    const hall = step("tables", "tables.hall").text;
+    for (const word of ["מגדילים", "בשתי אצבעות", "בגרירה", "התאמה למסך"]) expect(hall).toContain(word);
+  });
+
   it("the duplicates card has its step", () => {
     expect(step("guests", "guests.dups")).toBeTruthy();
   });

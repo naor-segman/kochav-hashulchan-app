@@ -201,10 +201,70 @@
   cursor: pointer;
 }
 .wholeClose:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
-.wholeBody { padding: 8px 16px; overflow: auto; }
-.wholeHint { margin: 0; padding: 6px 16px 12px; font-size: var(--step--2); color: var(--muted); font-weight: 600; }
+/* 192 T-12: the window is the room's viewport — it zooms and pans inside
+   itself (HallWhole), so it never scrolls: `clip` keeps even a focused table
+   from scrolling it (`hidden` alone lets the browser do that). Every touch
+   here is ours — no page zoom, no page scroll. */
+.wholeBody {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  overflow: clip;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The room's own frame scrolls sideways on the hall; here it must not be a
+   scroll container at all: touch-action is read only up to the nearest one,
+   so the frame's `auto` let the browser take every one-finger drag
+   (pointercancel on the first move — measured) and the room never panned. */
+.wholeBody .frame { overflow: visible; }
+.wholeBody * { touch-action: none; }
+.zoomed { cursor: grab; }
+.zoomed:active { cursor: grabbing; }
+/* WHOLE_PAD_Y in HallMap.jsx is this padding, top plus bottom. */
+.zoomContent { --zoom: 1; padding: 8px 16px; transform-origin: 0 0; }
+/* The least tap area around a table is the same on the screen at any zoom
+   (--zoom is set with the transform): scaled with the room, a 44px box grew
+   over the next table's drawing and took its taps. */
+.zoomContent .spot > .table { min-width: calc(36px / var(--zoom)); min-height: calc(36px / var(--zoom)); }
+@media (pointer: coarse) {
+  .zoomContent .spot > .table { min-width: calc(44px / var(--zoom)); min-height: calc(44px / var(--zoom)); }
+}
+.wholeFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--border);
+}
+.zoomBar { display: flex; gap: 6px; }
+.zoomBtn {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 800;
+  cursor: pointer;
+}
+.zoomBtn:hover { border-color: var(--text2); }
+.zoomBtn[aria-disabled="true"] { color: var(--muted); border-color: var(--border); cursor: default; }
+.zoomBtn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.zoomFit { padding-inline: 12px; }
+.wholeHint { flex: 1 1 200px; margin: 0; font-size: var(--step--2); color: var(--muted); font-weight: 600; }
 .turnHint { display: none; }
 @media (orientation: portrait) and (max-width: 699px) { .turnHint { display: inline; } }
+/* How to zoom, said for the hand in use. */
+.mouseHint { display: none; }
+@media (hover: hover) and (pointer: fine) { .touchHint { display: none; } .mouseHint { display: inline; } }
 .waiting { margin-top: 12px; }
 .waitingTitle { margin: 0 0 6px; font-size: var(--step--2); color: var(--muted); font-weight: 700; }
 .waitingRow { display: flex; flex-wrap: wrap; gap: 10px 8px; }
