@@ -371,6 +371,23 @@ try {
     await c.close();
   }
 
+  // ── F2. Text typed just before a reload is kept (CD-06, verifier) ─────────
+  // DraftText hands text over after a 400ms pause. The first pass committed on
+  // pagehide with a plain setState, whose storage write never ran before the
+  // page went: 'שלום רב' typed 50ms before a reload came back as "".
+  for (const how of ["reload", "goto"]) {
+    const c = await ctx("iphone");
+    const p = await c.newPage();
+    await p.goto(local.base + "/events/e1/site"); await sleep(1500);
+    await p.locator("textarea[placeholder^='ספרו לאורחים']").click();
+    await p.keyboard.type("שלום רב", { delay: 20 }); await sleep(50);
+    if (how === "reload") await p.reload(); else await p.goto(local.base + "/app");
+    await sleep(800);
+    const story = await p.evaluate(() => JSON.parse(localStorage.getItem("kochav_hashulchan_v1")).events.find(e => e.id === "e1").eventSite.story);
+    check(`CD-06 text typed 50ms before a ${how} is kept`, story === "שלום רב", `story ${JSON.stringify(story)}`);
+    await c.close();
+  }
+
   // ── G. Typing cost on a phone-class CPU (CD-06, SI-17/P-06) ───────────────
   {
     const big = readFileSync(BIG, "utf8");
