@@ -88,6 +88,25 @@ async function ctxFor(browser, view, { unseen = [] } = {}) {
   return c;
 }
 
+/** Go to a page and wait for its title. A run once timed out waiting for the
+ *  first h1 of /rsvps (the kernel was killing processes for memory at the
+ *  time; a rerun passed): one slow first paint is retried once, with a
+ *  longer wait, before it counts as a failure (192 r3). */
+async function gotoTitled(p, url, text) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await p.goto(url, { waitUntil: "load", timeout: 30_000 });
+      await p.waitForSelector("h1", { timeout: attempt === 1 ? 15_000 : 45_000 });
+      if (text) await p.waitForFunction((t) => document.body.innerText.includes(t), text, { timeout: attempt === 1 ? 15_000 : 45_000 });
+      await sleep(500);
+      return;
+    } catch (e) {
+      if (attempt >= 2) throw e;
+      console.log(`(retrying ${url}: ${e.name})`);
+    }
+  }
+}
+
 /** Sideways scroll of the page, measured the way CLAUDE.md prescribes. */
 const sideways = (p) => p.evaluate(() => {
   window.scrollTo({ left: -1e5, behavior: "instant" });
@@ -442,9 +461,7 @@ try {
         await c.route("http://127.0.0.1:6399/**", r => r.abort());   // no session: nothing to fetch
         const p = await c.newPage();
         for (const [path, title, tour] of [["/events/e1/collab", "הטבלה השיתופית עובדת עם חשבון", "collab.offline"], ["/events/e1/rsvps", "כדי לקבל אישורי הגעה צריך חשבון", "rsvps.offline"]]) {
-          await p.goto(stub.base + path);
-          await p.waitForSelector("h1");
-          await sleep(800);
+          await gotoTitled(p, stub.base + path, title);
           const m = await p.evaluate(({ title, tour }) => {
             const card = document.querySelector(`[data-tour="${tour}"]`);
             const h = card && [...card.querySelectorAll("h2")].find(x => x.textContent === title);
