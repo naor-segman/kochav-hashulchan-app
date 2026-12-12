@@ -149,6 +149,15 @@ describe("ContactsPicker", () => {
     expect(screen.getByText("סך הכל 3 אנשים")).toBeTruthy();
     expect(screen.queryByText("כמות מוזמנים")).toBeNull();
   });
+
+  // 192 G-24: a foreign contact's number keeps its "+" now — and a guest
+  // already on the list with the same number typed without it is still found.
+  it("a foreign number already on the list is still marked, + or not", async () => {
+    const foreign = ["BEGIN:VCARD", "VERSION:3.0", "FN:Avi Smith", "TEL:+1 212 555 1234", "END:VCARD"].join("\r\n");
+    const { container } = render(<ContactsPicker onPicked={() => {}} onCancel={() => {}} existingGuests={[{ name: "דוד", phone: "12125551234" }]} />);
+    await upload(container, foreign);
+    expect(screen.getAllByText("כבר ברשימה")).toHaveLength(1);
+  });
 });
 
 /* 192 — G-11 / G-08. The phone's contacts app shows "+972 52-…"; searching

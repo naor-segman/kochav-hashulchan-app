@@ -84,7 +84,8 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
     // a guest typed as "+972 54-765-4321" is the contact 0547654321 (G-08).
     const phones = new Set(existingGuests.map(g => normalizePhone(g?.phone)).filter(Boolean));
     const names = new Set(existingGuests.map(g => String(g?.name || "").trim()).filter(Boolean));
-    return (c) => names.has(c.name) || c.phones.some(p => phones.has(p));
+    // Digits on both sides: a foreign contact's number keeps its "+" (192 G-24).
+    return (c) => names.has(c.name) || c.phones.some(p => phones.has(String(p).replace(/\D/g, "")));
   }, [existingGuests]);
 
   const load = (list) => {
