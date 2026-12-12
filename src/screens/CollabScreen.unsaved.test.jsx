@@ -249,3 +249,52 @@ describe("rows deleted elsewhere: the sentence agrees with the count (192 r3)", 
       .toBe("שורה נמחקה מהטבלה על ידי מישהו אחר בזמן שהשינוי שלכם בה חיכה לחיבור, ולכן הוא לא נשלח:");
   });
 });
+
+/* 192 r3: on load every restored row was set to "נשלח שוב לבד כשהחיבור
+ * יחזור" with no try count — a row the TABLE refused was blamed on the
+ * connection again, sent at once, and its three tries started over. */
+describe("a refused row after a reload (192 r3)", () => {
+  it("keeps the table's words, its minute's wait and its try count", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "refused";
+    fireEvent.change(phoneOf(), { target: { value: "0528888888" } });
+    await tick(700);
+    const first = upsert.mock.calls.length;
+    cleanup();                                          // reload
+
+    await open();
+    expect(screen.getByText(/הטבלה לא קיבלה את השורה — ננסה שוב בעוד דקה/)).toBeTruthy();
+    expect(screen.queryByText(/כשהחיבור יחזור/)).toBeNull();
+    await tick(3100 * 3);
+    expect(upsert.mock.calls.length).toBe(first);       // not sent at once
+    await tick(60_000);
+    expect(upsert.mock.calls.length).toBe(first + 1);   // the second try
+    await tick(63_000);
+    expect(upsert.mock.calls.length).toBe(first + 2);   // the third — the last
+    expect(screen.getByText(/הטבלה לא מקבלת את השורה הזו/)).toBeTruthy();
+    cleanup();
+
+    await open();                                       // and a reload does not start over
+    expect(screen.getByText(/הטבלה לא מקבלת את השורה הזו/)).toBeTruthy();
+    await tick(180_000);
+    expect(upsert.mock.calls.length).toBe(first + 2);
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    expect(phoneOf().value).toBe("0528888888");         // the typing is still there
+  });
+
+  it("a row that failed on the connection still says so after a reload, and goes at once", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "offline"; listFails = true;
+    fireEvent.change(phoneOf(), { target: { value: "0528888889" } });
+    await tick(700);
+    cleanup();
+    upsertMode = "ok"; listFails = false;
+    await open();
+    expect(screen.getByText(/לא נשמר עדיין — נשלח שוב לבד כשהחיבור יחזור/)).toBeTruthy();
+    await tick(700);
+    expect(server.get("r1").phone).toBe("0528888889");
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});

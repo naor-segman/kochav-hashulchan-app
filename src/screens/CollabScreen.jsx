@@ -57,9 +57,12 @@ const storableGroups = (groups) =>
  * שהקלדתם נשמר כאן", and a reload showed the old value — the typing gone. It
  * was never sent again either, even with the connection back.
  *
- * Each entry is { row, known }: `known` says the table already had the row
- * when it was stashed, so a row another relative deleted meanwhile is not
- * brought back from the dead on the next load. */
+ * Each entry is { row, known, fail? }: `known` says the table already had the
+ * row when it was stashed, so a row another relative deleted meanwhile is not
+ * brought back from the dead on the next load. `fail` is why its last save
+ * failed ({ msg, retryAt, tries }, see saveFailure), kept so a reload does not
+ * blame a row the table REFUSED on the connection and start its try count
+ * over (192 r3). */
 const unsavedKey = (token) => "collab_unsaved:" + token;
 function readUnsaved(token) {
   try {
@@ -127,6 +130,18 @@ const isConnectionError = (err) => {
   return err instanceof TypeError || err?.name === "AbortError" || err?.name === "TimeoutError"
     || /failed to fetch|network|load failed|fetch failed|timed? ?out|offline/.test(m);
 };
+/* A failure read back from the device on load (192 r3). A row with no record
+ * of why — stashed before this was kept, or by a save still in flight when the
+ * page closed — is treated as the connection, as before. Anything else comes
+ * back as it was: the table's refusal keeps its words, its try count and its
+ * minute's wait; one the person was told to change is still not sent by
+ * itself. */
+function restoredFailure(fail) {
+  if (!fail || typeof fail !== "object" || typeof fail.msg !== "string" || !fail.msg) return { msg: AUTO_RETRY_TEXT, retryAt: 0 };
+  const retryAt = fail.retryAt === null ? null : Number.isFinite(fail.retryAt) ? fail.retryAt : 0;
+  const tries = Number.isInteger(fail.tries) && fail.tries > 0 ? fail.tries : undefined;
+  return { msg: fail.msg, retryAt, ...(tries ? { tries } : {}) };
+}
 function saveFailure(err, prev) {
   const m = String(err?.message || err || "").toLowerCase();
   if (/rate limited/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: Date.now() + 60_000 };
@@ -279,7 +294,7 @@ export default function CollabScreen() {
             continue;
           }
           editing.current.add(id);
-          restored.set(id, { msg: AUTO_RETRY_TEXT, retryAt: 0 });
+          restored.set(id, restoredFailure(entry.fail));
         }
         writeUnsaved(token, stash);
         setRows(merged);
@@ -355,7 +370,15 @@ export default function CollabScreen() {
   // the poll and the 'online' listener can send a held row again (192 G-02).
   const stashRow = (row) => {
     const stash = readUnsaved(token);
-    stash[row.id] = { row, known: serverIds.current.has(row.id) };
+    const fail = stash[row.id]?.fail;
+    stash[row.id] = { row, known: serverIds.current.has(row.id), ...(fail ? { fail } : {}) };
+    writeUnsaved(token, stash);
+  };
+  // Why the row's save failed, kept with the typing (192 r3).
+  const stashFailure = (id, f) => {
+    const stash = readUnsaved(token);
+    if (!stash[id]) return;
+    stash[id] = { ...stash[id], fail: { msg: f.msg, retryAt: f.retryAt, ...(f.tries ? { tries: f.tries } : {}) } };
     writeUnsaved(token, stash);
   };
   const forgetRow = (id) => {
@@ -371,9 +394,15 @@ export default function CollabScreen() {
     failedRef.current = next;
     setFailed(next);
   };
-  const markFailed = (id, err) => updateFailed(prev => new Map(prev).set(id, saveFailure(err, prev.get(id))));
+  const markFailed = (id, err) => updateFailed(prev => {
+    const f = saveFailure(err, prev.get(id));
+    stashFailure(id, f);
+    return new Map(prev).set(id, f);
+  });
   const clearFailed = (id) => updateFailed(prev => {
     if (!prev.has(id)) return prev;
+    const stash = readUnsaved(token);
+    if (stash[id]?.fail) { stash[id] = { ...stash[id] }; delete stash[id].fail; writeUnsaved(token, stash); }
     const n = new Map(prev); n.delete(id); return n;
   });
   const scheduleWrite = (row) => {
