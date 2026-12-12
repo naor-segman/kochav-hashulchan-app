@@ -28,6 +28,6 @@ describe("siteContent (192)", () => {
     expect(externalUrl("waze.com:443/ul")).toBe("https://waze.com:443/ul");
     expect(externalUrl("")).toBe("");
     expect(externalUrl("javascript:alert(1)")).toBe("");
-    expect(externalUrl("mailto:a@b.c")).toBe("");
+    expect(externalUrl("tel:0521234567")).toBe("");
   });
 });
