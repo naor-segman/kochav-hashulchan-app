@@ -149,6 +149,32 @@ describe("SI-19 — the Waze link is stored as a link a browser opens", () => {
     fireEvent.blur(w);
     expect(st.ev.eventSite.wazeUrl).toBe("https://waze.com/ul?q=abc");
   });
+  it("…when the field is left, not while it is typed (192 r3)", () => {
+    vi.useFakeTimers();
+    try {
+      const st = mount();
+      const w = screen.getByLabelText(/^קישור Waze/);
+      act(() => { w.focus(); });
+      fireEvent.change(w, { target: { value: "waze" } });
+      act(() => { vi.advanceTimersByTime(600); });
+      // A pause in typing saves what is there and leaves the text alone.
+      expect(w.value).toBe("waze");
+      expect(st.ev.eventSite.wazeUrl).toBe("waze");
+      fireEvent.change(w, { target: { value: "waze.com/ul?q=abc" } });
+      act(() => { vi.advanceTimersByTime(600); });
+      expect(w.value).toBe("waze.com/ul?q=abc");
+      fireEvent.blur(w);
+      expect(st.ev.eventSite.wazeUrl).toBe("https://waze.com/ul?q=abc");
+      expect(w.value).toBe("https://waze.com/ul?q=abc");
+    } finally { vi.useRealTimers(); }
+  });
+  it("an empty or already-complete link is not written again on leaving", () => {
+    const st = mount();
+    const w = screen.getByLabelText(/^קישור Waze/);
+    const before = st.patches;
+    fireEvent.blur(w);
+    expect(st.patches).toBe(before);
+  });
 });
 
 describe("SI-26 — the site's link is shown whole", () => {

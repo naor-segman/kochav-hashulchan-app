@@ -562,9 +562,17 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
         <div className={base.grid2}>
           <Field label="קישור Waze (אופציונלי)" hint="אם ריק — ניצור אוטומטית מהכתובת">
             {/* Stored as the link a browser opens: "waze.com/ul?…" without
-                https:// was a relative link to the app's 404 (192 SI-19). */}
+                https:// was a relative link to the app's 404 (192 SI-19).
+                Completed when the field is left, not in a pause: committing
+                externalUrl() every 400ms turned "waze" into "https://waze"
+                under the host's fingers (192 r3). The guest page applies
+                externalUrl() too, so a raw value saved mid-typing still opens. */}
             <DraftText className={base.input} value={site.wazeUrl} dir="ltr" placeholder="https://waze.com/ul?q=..."
-              inputMode="url" onCommit={v => set({ wazeUrl: externalUrl(v) || v.trim() })} />
+              inputMode="url" onCommit={v => set({ wazeUrl: v.trim() })}
+              onBlur={e => {
+                const v = e.target.value.trim(), url = externalUrl(v);
+                if (url && url !== v) set({ wazeUrl: url });
+              }} />
           </Field>
           <Field label="הערת חניה (אופציונלי)">
             <DraftText className={base.input} value={site.parkingNote} placeholder="חניה חינם בחניון..."
