@@ -287,7 +287,7 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
       }
       setDesign({ logo: src });
       deleteSitePhoto(prev);
-      if (failed) setLogoErr(`התמונה נשמרה על המכשיר הזה בלבד — ההעלאה לענן נכשלה: ${failed}`);
+      if (failed) setLogoErr(`ההעלאה לענן התמונות נכשלה: ${failed}. היא שמורה בינתיים בתוך האירוע, ותועלה שוב אוטומטית.`);
       else showToast?.("התמונה נוספה לכרטיסים ✓");
     } catch {
       setLogoErr("שגיאה בעיבוד התמונה");

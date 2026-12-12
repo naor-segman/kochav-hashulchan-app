@@ -164,7 +164,7 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
       // effort: a host who swaps a cover is not made to care that the old file
       // could not be reached.
       deleteSitePhoto(prev);
-      if (r.failed) setCoverErr(`תמונת הרקע נשמרה על המכשיר הזה בלבד — ההעלאה לענן נכשלה: ${r.reason}`);
+      if (r.failed) setCoverErr(`העלאת תמונת הרקע לענן התמונות נכשלה: ${r.reason}. היא שמורה בינתיים בתוך האירוע, ותועלה שוב אוטומטית.`);
       else showToast("תמונת הרקע הועלתה ✓");
     }
     catch { setCoverErr("שגיאה בעיבוד התמונה"); }
@@ -229,8 +229,9 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
       const n = stored.length;
       if (failed.length) {
         setGalleryErr(
-          `${failed.length === n ? "התמונה נשמרה" : `${failed.length} מתוך ${n} נשמרו`} ` +
-          `על המכשיר הזה בלבד — ההעלאה לענן נכשלה: ${failed[0].reason}`
+          `${n === 1 ? "העלאת התמונה" : failed.length === n ? `העלאת ${n} התמונות` : `העלאת ${failed.length} מתוך ${n} התמונות`} ` +
+          `לענן התמונות נכשלה: ${failed[0].reason}. ` +
+          (failed.length === 1 ? "היא שמורה בינתיים בתוך האירוע, ותועלה שוב אוטומטית." : "הן שמורות בינתיים בתוך האירוע, ויועלו שוב אוטומטית.")
         );
       } else {
         showToast(

@@ -96,7 +96,7 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
       // old file could not be removed.
       deleteSitePhoto(prev);
 
-      if (failed) setPhotoErr(`התמונה נשמרה על המכשיר הזה בלבד — ההעלאה לענן נכשלה: ${reason}`);
+      if (failed) setPhotoErr(`ההעלאה לענן התמונות נכשלה: ${reason}. היא שמורה בינתיים בתוך האירוע, ותועלה שוב אוטומטית.`);
       // "הוחלפה" only when there was one to replace (192 SI-23).
       else showToast(prev ? "התמונה הוחלפה ✓" : "התמונה נוספה ✓");
     } catch {

@@ -45,6 +45,7 @@ const AccountScreen      = lazy(() => import("./screens/AccountScreen.jsx"));
 const AuthCallbackScreen = lazy(() => import("./screens/AuthCallbackScreen.jsx"));
 import { useStorageWarnings } from "./hooks/useStorageWarnings.js";
 import { ALBUM_ENABLED } from "./data/features.js";
+import EmbeddedPhotoSweep from "./components/feedback/EmbeddedPhotoSweep.jsx";
 // Lazy-load the entire admin subtree — Supabase and admin screens never
 // appear in the customer-facing initial bundle.
 // Heavy authenticated screens. SeatingScreen alone drags in @dnd-kit, and a
@@ -171,6 +172,9 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
   return (
     <Suspense fallback={<Loading label="טוענים את האירוע…" />}>
     <Shell screen={screen} activeEvent={activeEvent} go={go} syncStatus={syncStatus} showToast={showToast}>
+      {/* Photos still inside the event as base64 go to Storage once it has a
+          cloud row (192 SI-07) — after signing up, or after a failed upload. */}
+      <EmbeddedPhotoSweep ev={activeEvent} patchEvent={patchEvent} />
       {/* Screen-level boundary. The root one in main.jsx swallows the WHOLE app
           — nav, event, everything — when a single lazy chunk fails to load,
           which is exactly what happens to an open tab after a deploy. Keyed on
