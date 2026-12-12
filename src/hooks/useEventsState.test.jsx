@@ -435,7 +435,7 @@ describe("useEvents — switching user", () => {
   });
 
   it("signing up from INSIDE the draft carries it in and uploads it", async () => {
-    // The share dialog promises "הכל שבניתם עד עכשיו עובר איתכם" and marks the
+    // The share dialog promises "כל מה שבניתם עד עכשיו עובר איתכם" and marks the
     // carry (draftCarry.js) — that is the yes, given one screen earlier.
     seed(STORAGE_KEY, [ev("draft")]);
     sessionStorage.setItem("kochav_carry_drafts", String(Date.now()));

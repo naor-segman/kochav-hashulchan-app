@@ -27,7 +27,7 @@ export default function AccountNeeded({ title, text, tour }) {
       <div className={styles.mark} aria-hidden="true"><Icon name="cloud" size={20} /></div>
       <h2 className={styles.title}>{title}</h2>
       <p className={styles.text}>{text}</p>
-      <p className={styles.text}>הכל שבניתם עד עכשיו עובר איתכם לחשבון.</p>
+      <p className={styles.text}>כל מה שבניתם עד עכשיו עובר איתכם לחשבון.</p>
       <div className={styles.actions}>
         <Link to="/signup" state={{ from }} onClick={() => markDraftCarry()} className={styles.primary}>
           פתחו חשבון חינם <Icon name="arrowLeft" size={15} />

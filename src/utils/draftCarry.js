@@ -7,7 +7,7 @@
 // account only when the person says so: by the banner after signing in, or by
 // starting the signup or login from INSIDE the draft (the "הצטרפו" button in
 // the app header, the "כדי לשתף צריך חשבון" dialog). The second is the same
-// consent, given one screen earlier, and the dialog promises "הכל שבניתם עד
+// consent, given one screen earlier, and the dialog promises "כל מה שבניתם עד
 // עכשיו עובר איתכם" — so it has to come along without a further question.
 //
 // The mark lives in sessionStorage (this tab only) and expires: a signup

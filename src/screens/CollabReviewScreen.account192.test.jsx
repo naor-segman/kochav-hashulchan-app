@@ -27,6 +27,7 @@ describe("192 DP-07 — the shared table in guest mode", () => {
     mount();
     expect(screen.getByText("הטבלה השיתופית עובדת עם חשבון")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /פתחו חשבון חינם/ })).toBeInTheDocument();
+    expect(screen.getByText("כל מה שבניתם עד עכשיו עובר איתכם לחשבון.")).toBeInTheDocument();
     expect(screen.queryByText("הקישור פעיל")).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByDisplayValue(/collab12345/)).toBeNull();
