@@ -84,3 +84,35 @@ describe("a landmark removed from the keyboard hands focus on (192 AV-17, verifi
     expect(document.activeElement.closest('[data-tour="tables.fixtures"]')).toBeTruthy();
   });
 });
+
+/* 192 T-04 / T-05 were guarded only by the browser harness (verifier). */
+describe("on a touch screen a swipe over a table does not drag it (192 T-04)", () => {
+  const chip = (name) => screen.getByLabelText(new RegExp("^" + name + ", .*גררו כדי להזיז"));
+  const dragging = (name) => /chipDragging/.test(chip(name).closest("[data-table-chip]").className);
+  const ev0 = { floorPlan: { image: IMG, tablePositions: { t1: { x: 0.3, y: 0.3 }, t2: { x: 0.7, y: 0.3 } } } };
+
+  it("(control) a mouse that presses and moves 10px picks the table up", () => {
+    mount(ev0);
+    fireEvent.mouseDown(chip("שולחן 1"), { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(document, { clientX: 110, clientY: 100 });
+    expect(dragging("שולחן 1")).toBe(true);
+    fireEvent.mouseUp(document, { clientX: 110, clientY: 100 });
+  });
+  it("a finger's pointer events — a quick swipe — do not: touch is the TouchSensor's alone", () => {
+    mount(ev0);
+    fireEvent.pointerDown(chip("שולחן 1"), { pointerType: "touch", isPrimary: true, button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(document, { pointerType: "touch", isPrimary: true, clientX: 100, clientY: 60 });
+    expect(dragging("שולחן 1")).toBe(false);
+    fireEvent.pointerUp(document, { pointerType: "touch", isPrimary: true, clientX: 100, clientY: 60 });
+  });
+});
+
+describe("tables the venue map measured are drawn at the map's sizes (192 T-05)", () => {
+  const svgW = (name) => Number(screen.getByLabelText(new RegExp("^" + name + ", .*גררו כדי להזיז")).querySelector("svg").getAttribute("width"));
+  it("a table the map measured twice as long is drawn about twice as wide, not one size for all", () => {
+    mount({ floorPlan: { image: IMG, tablePositions: { t1: { x: 0.3, y: 0.3, len: 0.05 }, t2: { x: 0.7, y: 0.3, len: 0.1 } } } });
+    const a = svgW("שולחן 1"), b = svgW("שולחן 2");
+    expect(b / a).toBeGreaterThan(1.8);
+    expect(b / a).toBeLessThan(2.2);
+  });
+});
