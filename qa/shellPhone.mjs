@@ -291,7 +291,7 @@ try {
     const lvh = await vh(l);
     ok(first.found && first.bottom <= lvh && first.mine, 'landscape: the first field is whole on the first screen', `${first.top}–${first.bottom} of ${lvh}`);
     const sub = await l.evaluate(() => {
-      const t = document.querySelector('main h1').getBoundingClientRect(), s = document.querySelector('main h1 + p')?.getBoundingClientRect();
+      const t = document.querySelector('main h1').getBoundingClientRect(), s = document.querySelector('main h1 + p, main h1 + * > p')?.getBoundingClientRect();  // since 192 r3 the sub sits in a wrapper with its "עוד"
       return s ? { same: Math.abs(s.top - t.top) < t.height, w: Math.round(s.width) } : null;
     });
     ok(!!sub && sub.same && sub.w > 100, 'landscape: the explanation shares the title\'s line', JSON.stringify(sub));
