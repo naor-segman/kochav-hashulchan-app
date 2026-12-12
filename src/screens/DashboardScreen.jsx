@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { fmtDate, daysUntil } from "../utils/dateFormat.js";
 import { canCreateEvent } from "../utils/featureGates.js";
@@ -25,11 +25,22 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
   const { confirm, dialog } = useConfirm();
   const location = useLocation();
   const navigate = useNavigate();
-  // An event link this device does not know redirects here (App.jsx).
-  const missingFrom = location.state?.missingEvent || null;
+  // An event link this device does not know redirects here (App.jsx). The
+  // note is taken once and the history entry's state is cleared at once:
+  // history state survives a reload, so a refresh of /app said "not found"
+  // again about a link the host had already left (192 SS-11 follow-up).
+  const [missingFrom, setMissingFrom] = useState(() => location.state?.missingEvent || null);
+  const [seenKey, setSeenKey] = useState(location.key);
+  if (seenKey !== location.key) {
+    setSeenKey(location.key);
+    if (location.state?.missingEvent) setMissingFrom(location.state.missingEvent);
+  }
+  const carriesMissing = !!location.state?.missingEvent;
+  useEffect(() => {
+    if (carriesMissing) navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [carriesMissing, navigate, location.pathname, location.search]);
   const missingNote = missingFrom && (
-    <MissingEventNote signedIn={signedIn} from={missingFrom}
-      onClose={() => navigate(location.pathname + location.search, { replace: true, state: null })} />
+    <MissingEventNote signedIn={signedIn} from={missingFrom} onClose={() => setMissingFrom(null)} />
   );
 
   const hasEvents     = events.length > 0;

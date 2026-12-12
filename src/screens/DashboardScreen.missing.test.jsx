@@ -12,11 +12,13 @@ const { default: DashboardScreen } = await import("./DashboardScreen.jsx");
 const EV = { id: "e1", name: "החתונה", type: "חתונה", date: "", guests: [], tables: [], seating: {}, constraints: [] };
 let loginState = null;
 function LoginProbe() { loginState = useLocation().state; return <p>מסך הכניסה</p>; }
+let appState;
+function AppProbe(props) { appState = useLocation().state; return <DashboardScreen {...props} />; }
 
 const mount = ({ events = [EV], signedIn = false, state = { missingEvent: "/events/zzz/guests" } } = {}) => render(
   <MemoryRouter initialEntries={[{ pathname: "/app", state }]}>
     <Routes>
-      <Route path="/app" element={<DashboardScreen events={events} signedIn={signedIn} isPaid={() => false}
+      <Route path="/app" element={<AppProbe events={events} signedIn={signedIn} isPaid={() => false}
         onStartEvent={() => {}} onNewEvent={() => {}} onOpenEvent={() => {}} onDeleteEvent={() => {}} onDuplicateEvent={() => {}} />} />
       <Route path="/login" element={<LoginProbe />} />
     </Routes>
@@ -46,6 +48,13 @@ describe("dashboard — a link to an event this device does not hold", () => {
     mount();
     fireEvent.click(screen.getByRole("button", { name: "סגרו את ההודעה" }));
     expect(screen.queryByText(/האירוע שבקישור לא נמצא/)).toBeNull();
+  });
+
+  it("is said once: the address no longer carries it, so a reload does not say it again", () => {
+    mount();
+    expect(screen.getByRole("status").textContent).toMatch(/לא נמצא/);
+    // History state survives a reload; it is what brought the note back.
+    expect(appState?.missingEvent).toBeUndefined();
   });
 
   it("an ordinary visit has no note", () => {

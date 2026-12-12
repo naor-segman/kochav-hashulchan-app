@@ -185,6 +185,10 @@ try {
       return { h: Math.round(r.height), up: on(-20), down: on(20) };
     });
     ok(!!reach && reach.up && reach.down, 'its sign-in link is a 44px target', JSON.stringify(reach));
+    // History state survives a reload: the note must not.
+    await p.reload({ waitUntil: 'domcontentloaded' }); await p.waitForTimeout(900);
+    const again = await p.evaluate(() => /האירוע שבקישור לא נמצא/.test(document.querySelector('main')?.textContent || ''));
+    ok(!again, 'a reload of the list does not say it again');
     await p.context().close();
   }
   // ── The phone header (SS-08, M-12, AV-15, M-19, SY-08, SY-05/M-01) ────────
