@@ -360,6 +360,21 @@ try {
     ok(step === 'solid', 'the current rail item is outlined', step);
     await p.context().close();
   }
+  // ── dir="ltr" fields are left-to-right (M-08) ────────────────────────────
+  // (The sign-in pages need a configured Supabase; this build may have none,
+  // so the check reads the host screens' own dir="ltr" fields.)
+  if (want('fields')) {
+    console.log('── fields: a dir="ltr" field is left-to-right');
+    const p = await page('iphone');
+    for (const path of ['/events/e1/guests', '/events/e1/site']) {
+      await go(p, path);
+      const d = await p.evaluate(() => [...document.querySelectorAll('main input[dir="ltr"], main textarea[dir="ltr"]')]
+        .filter(e => e.getBoundingClientRect().height > 0).map(e => getComputedStyle(e).direction));
+      ok(d.length > 0 && d.every(x => x === 'ltr'), `${path.split('/').pop()}: every visible dir="ltr" field computes ltr`, `${d.filter(x => x !== 'ltr').length} of ${d.length} RTL`);
+    }
+    await p.context().close();
+  }
+
 } finally {
   await b.close();
   stop();
