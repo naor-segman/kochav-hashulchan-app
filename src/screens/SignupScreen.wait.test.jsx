@@ -90,5 +90,7 @@ describe("confirmed on another device (ACC-03)", () => {
     await signUpAs();
     const [, , meta] = signUp.mock.calls[0];
     expect(meta.draft_on_signup_device).toBe(true);
+    // ...and this browser, so a second tab here is not called "another device".
+    expect(JSON.parse(localStorage.getItem("kochav_signup_draft_here"))?.email).toMatch(/@/);
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
 import { authLinkParams, linkFailed } from "../lib/authRedirect.js";
-import { peekDraftCarry } from "../utils/draftCarry.js";
+import { peekDraftCarry, signupDraftHere, clearSignupDraftHere } from "../utils/draftCarry.js";
 import { COMPANY } from "../data/company.js";
 import styles from "./LoginScreen.module.css";
 import Logo from "../components/brand/Logo.jsx";
@@ -104,8 +104,18 @@ export default function AuthCallbackScreen() {
       // ANOTHER device (192 ACC-03): this one has no such event, and an empty
       // account here invited the host to build it again — two events, two
       // names. Say where it is, and do not rush past it.
-      const meta = data?.user?.user_metadata || data?.session?.user?.user_metadata;
-      if (meta?.draft_on_signup_device && !peekDraftCarry()) { setState("elsewhere"); return; }
+      //
+      // A new tab of the SAME browser has no carry mark either (it is per
+      // tab), and read "on the device you signed up from" about the computer
+      // it was on (verifier). The per-browser mark tells the two apart.
+      const user = data?.user || data?.session?.user;
+      const meta = user?.user_metadata;
+      if (meta?.draft_on_signup_device && !peekDraftCarry()) {
+        const here = signupDraftHere(user?.email);
+        clearSignupDraftHere();
+        setState(here ? "otherTab" : "elsewhere");
+        return;
+      }
       setState("ok");
       setTimeout(() => navigate("/app", { replace: true }), 1200);
     } catch {
@@ -148,6 +158,18 @@ export default function AuthCallbackScreen() {
               {/* A full load, not a route change: by the time this is pressed
                   the other device has usually uploaded the event, and a fresh
                   start reads the account from the cloud. */}
+              <a href="/app" className={styles.submitBtn} style={{ textAlign: "center", textDecoration: "none" }}>
+                לאירועים שלי ←
+              </a>
+            </>
+          )}
+          {state === "otherTab" && (
+            <>
+              <p className={styles.forgotSuccess} role="status">האימייל אושר ✓ החשבון מוכן.</p>
+              <p className={styles.confirmBody}>
+                האירוע שהתחלתם לבנות בדפדפן הזה עובר לחשבון: הלשונית שבה נרשמתם תיכנס לחשבון לבד
+                כשתחזרו אליה — או לחצו כאן.
+              </p>
               <a href="/app" className={styles.submitBtn} style={{ textAlign: "center", textDecoration: "none" }}>
                 לאירועים שלי ←
               </a>

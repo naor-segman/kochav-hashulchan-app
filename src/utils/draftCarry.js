@@ -44,6 +44,35 @@ export function takeDraftCarry(now = Date.now()) {
   }
 }
 
+/* Which BROWSER the signup with a draft was made in (verifier, 192 ACC-03).
+ * The carry mark above is per tab, so the confirmation link opened in a new
+ * tab of the same browser read "on the device you signed up from" — about
+ * the very computer it was on. This one is per browser and names the
+ * address, so the confirmation page can tell "this browser, another tab" from
+ * "another device". It authorises nothing: it only picks the wording. It
+ * lasts as long as a confirmation link does (a day). */
+const SIGNUP_HERE_KEY = "kochav_signup_draft_here";
+export const SIGNUP_HERE_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function markSignupDraftHere(email, now = Date.now()) {
+  try { localStorage.setItem(SIGNUP_HERE_KEY, JSON.stringify({ email: String(email).trim().toLowerCase(), at: now })); } catch { /* blocked */ }
+}
+
+/** Was the signup for this address, with a draft, made in this browser? */
+export function signupDraftHere(email, now = Date.now()) {
+  try {
+    const m = JSON.parse(localStorage.getItem(SIGNUP_HERE_KEY) || "null");
+    if (!m || !email || m.email !== String(email).trim().toLowerCase()) return false;
+    return m.at > 0 && now >= m.at && now - m.at < SIGNUP_HERE_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSignupDraftHere() {
+  try { localStorage.removeItem(SIGNUP_HERE_KEY); } catch { /* blocked */ }
+}
+
 const declinedKey = (userId) => `kochav_drafts_declined_${userId}`;
 
 /** Draft ids this account said "not mine" to — never offered to it again. */

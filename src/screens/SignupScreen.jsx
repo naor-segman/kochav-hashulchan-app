@@ -10,7 +10,7 @@ import Logo from "../components/brand/Logo.jsx";
 import SupportLine from "../components/support/SupportLine.jsx";
 import AuthAside from "../components/auth/AuthAside.jsx";
 import { authErrorMessage, isAuthInputError } from "../utils/authErrors.js";
-import { peekDraftCarry } from "../utils/draftCarry.js";
+import { peekDraftCarry, markSignupDraftHere } from "../utils/draftCarry.js";
 
 /* How often the "check your email" screen looks for the confirmation, and for
  * how long (192 ACC-03). A sign-in attempt each time: Supabase answers
@@ -116,6 +116,7 @@ export default function SignupScreen() {
       // funnel with people who never got in.
       track(EVENTS.SIGNED_UP, { needs_confirmation: needsConfirmation });
       if (needsConfirmation) {
+        if (draftHere) markSignupDraftHere(email);
         credsRef.current = { email: email.trim(), password };
         setDone(true);
       } else {

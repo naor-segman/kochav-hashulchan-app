@@ -261,6 +261,27 @@ describe("confirmed on a phone, signed up on the computer (192 ACC-03)", () => {
     expect(screen.getByRole("link", { name: "לאירועים שלי ←" })).toHaveAttribute("href", "/app");
   });
 
+  it("a new tab of the SAME browser is not called 'the device you signed up from' (verifier)", async () => {
+    // The carry mark is per tab; the signup page also marks the browser.
+    localStorage.setItem("kochav_signup_draft_here", JSON.stringify({ email: "noa@example.com", at: Date.now() }));
+    auth.verifyOtp.mockResolvedValue({ data: { user: { email: "Noa@example.com", user_metadata: { draft_on_signup_device: true } } }, error: null });
+    at("/auth/callback?token_hash=sig&type=email", <AuthCallbackScreen />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "אישור והמשך" })); });
+    expect(document.body.textContent).toMatch(/בדפדפן הזה/);
+    expect(document.body.textContent).not.toMatch(/במכשיר שבו נרשמתם/);
+    expect(screen.getByRole("link", { name: "לאירועים שלי ←" })).toHaveAttribute("href", "/app");
+    expect(localStorage.getItem("kochav_signup_draft_here"), "spent once read").toBeNull();
+  });
+
+  it("a mark for ANOTHER address in this browser still reads as another device", async () => {
+    localStorage.setItem("kochav_signup_draft_here", JSON.stringify({ email: "someone@else.com", at: Date.now() }));
+    auth.verifyOtp.mockResolvedValue({ data: { user: { email: "noa@example.com", user_metadata: { draft_on_signup_device: true } } }, error: null });
+    at("/auth/callback?token_hash=sig&type=email", <AuthCallbackScreen />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "אישור והמשך" })); });
+    expect(document.body.textContent).toMatch(/במכשיר שבו נרשמתם/);
+    localStorage.clear();
+  });
+
   it("on the same device the draft comes along by itself — straight in", async () => {
     sessionStorage.setItem("kochav_carry_drafts", String(Date.now()));
     auth.verifyOtp.mockResolvedValue({ data: { user: { user_metadata: { draft_on_signup_device: true } } }, error: null });
