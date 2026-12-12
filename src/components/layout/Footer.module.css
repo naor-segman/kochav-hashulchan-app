@@ -28,7 +28,8 @@
   margin-bottom: 14px;
 }
 
-.logoArt { display: block; height: 72px; width: auto; }
+/* The words only (133). */
+.logoArt { display: block; height: 52px; width: auto; }
 
 .tagline {
   font-size: var(--step--1);

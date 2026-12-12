@@ -271,5 +271,5 @@
   .identityList { row-gap: 24px; }
 }
 
-/* The logo (owner, 6.10) on the dark header. */
-.logoArt { display: block; height: 48px; width: auto; }
+/* The logo (owner, 6.10) on the dark header — the words only (133). */
+.logoArt { display: block; height: 40px; width: auto; }

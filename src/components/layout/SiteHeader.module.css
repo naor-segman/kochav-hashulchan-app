@@ -57,11 +57,11 @@
   flex-shrink: 0;
 }
 
-/* The logo (owner, 6.10): table, "unica", "plan" — stacked, as Unica's own
-   logo is. 62px in a 69px bar; it is narrower than the name it replaced. */
+/* The logo (owner, 6.10): "unica", "plan" under it — the words only since
+   12.12 (133; the table above them is gone). 44px tall is 91px wide. */
 .navLogoArt {
   display: block;
-  height: 62px;
+  height: 44px;
   width: auto;
 }
 

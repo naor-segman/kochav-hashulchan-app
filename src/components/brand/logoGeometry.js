@@ -9,6 +9,9 @@
  * letters: p = stem + the n's bowl, l = a stem with an ascender (without it the
  * word read "pIan"), the same A with its drop (without it the A read Λ), n.
  *
+ * Since 12.12 (WORKPLAN 133) the app shows the words only — wordLogo(); the
+ * table survives in the static icons and the og-image, see below.
+ *
  * Shapes are described with colour ROLES, not colours, so the React component
  * can paint them with CSS tokens and the asset script with hex values:
  *   ink    — the letters of "unica" and the outlines (dark on light, light on dark)
@@ -86,23 +89,53 @@ function table() {
   return shapes;
 }
 
-/* The full logo: table above, "unica", "plan" under it. */
-export function stackedLogo() {
+/* "unica" with "plan" centred under it, at the origin. */
+const PLAN_SCALE = 0.62;
+function words() {
   const unica = word("unica", "ink", 0, "accent");
-  const planScale = 0.62;
   const plan = word("plan", "accent", 0, "ink");
-  const centre = unica.width / 2;
   return {
-    viewBox: `-10 -150 ${(unica.width + 20).toFixed(1)} 372`,
+    width: unica.width,
     groups: [
-      { transform: `translate(${centre.toFixed(2)} -82) scale(0.85)`, shapes: table() },
       { transform: "", shapes: unica.shapes },
-      { transform: `translate(${((unica.width - plan.width * planScale) / 2).toFixed(2)} 128) scale(${planScale})`, shapes: plan.shapes },
+      { transform: `translate(${((unica.width - plan.width * PLAN_SCALE) / 2).toFixed(2)} 128) scale(${PLAN_SCALE})`, shapes: plan.shapes },
     ],
   };
 }
 
-/* The table alone — the app bar on a phone, the browser tab, the home screen. */
+/* The logo as the app shows it — the words only (owner, 12.12, WORKPLAN 133:
+   "להוריד את הסימן הזה של השולחן מכל המקומות ולהשאיר רק את המילים").
+   The box is the ink's own bounds plus PAD: the round stroke ends reach 0 and
+   unica.width across, the top of the u and the n's foot reach 0 and 100, and
+   "plan" reaches 128 + 0.62 × 136.8 (the p's descender) ≈ 212.8. */
+const PAD = 4;
+const WORDS_BOTTOM = 128 + PLAN_SCALE * (128 + STROKE / 2);
+export function wordLogo() {
+  const w = words();
+  return {
+    viewBox: `${-PAD} ${-PAD} ${(w.width + 2 * PAD).toFixed(1)} ${(WORDS_BOTTOM + 2 * PAD).toFixed(1)}`,
+    groups: w.groups,
+  };
+}
+
+/* ── The table — no longer shown anywhere in the app (133). Kept only for the
+   pictures that cannot be words: the favicon and home-screen icons
+   (qa/brandAssets.mjs) and the link-preview image (qa/ogImage.mjs). Whether
+   those change too is the owner's call. */
+
+/* Table above, "unica", "plan" under it — the og-image. */
+export function stackedLogo() {
+  const w = words();
+  return {
+    viewBox: `-10 -150 ${(w.width + 20).toFixed(1)} 372`,
+    groups: [
+      { transform: `translate(${(w.width / 2).toFixed(2)} -82) scale(0.85)`, shapes: table() },
+      ...w.groups,
+    ],
+  };
+}
+
+/* The table alone — the browser tab and the home-screen icons. */
 export function markLogo() {
   return { viewBox: "-80 -80 160 160", groups: [{ transform: "", shapes: table() }] };
 }

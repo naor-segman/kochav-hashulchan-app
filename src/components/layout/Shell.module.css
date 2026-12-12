@@ -50,8 +50,9 @@
 
 .logo:hover { opacity: 0.8; }
 
-.logoArt { display: block; height: 56px; width: auto; }
-.logoMarkArt { display: none; height: 36px; width: auto; }
+/* The words only (133): no table above them any more, so the box is the
+   letters' — 40px tall is 83px wide, "unica" 18px high. */
+.logoArt { display: block; height: 40px; width: auto; }
 
 @media (max-width: 480px) {
   /* The back link keeps its arrow and gives up its words. It is flex-shrink:0
@@ -669,8 +670,9 @@
 
 /* ── Mobile overrides ── */
 @media (max-width: 480px) {
-  .logoArt { display: none; }
-  .logoMarkArt { display: block; }
+  /* 24px is 50px wide — see .topbar below. 30px (62 wide) pushed "הצטרפו
+     חינם" 9–11px off the screen at 320 and 360. */
+  .logoArt { height: 24px; }
   /* Inside an event the back arrow already goes to the event list; the
      logo beside it was a second way to the same place, and the separator is
      decoration. Both give their room to the event's name, which may now take
@@ -702,8 +704,10 @@
   .subnavBtn { padding: 10px 8px; font-size: var(--step--2); }
   /* 52, not 62: the bar is the one thing that stays on screen while the
      host works, and every 10px of it is 10px less list (audit 192 M-03).
-     Its controls are 44px; the mark is 36. */
-  .topbar { padding: 0 14px; height: var(--shell-topbar-h-phone); }
+     Its controls are 44px; the logo is 24 (50 wide). The gap is 6, not 12:
+     the words are 6px wider than the 44px button the table sat in, and
+     that is what keeps "הצטרפו חינם" 6px off the edge at 360, as before. */
+  .topbar { padding: 0 14px; gap: 6px; height: var(--shell-topbar-h-phone); }
   /* Three area tabs plus "מפת האירוע" have to fit a 390px bar without the
      rail scrolling on arrival — the shortened labels are what makes that
      true. Measured, not assumed. */
@@ -857,13 +861,12 @@
 /* ── A phone on its side (audit 192 M-20) ─────────────────────────────────
    750×342 got the desktop chrome — full logo, labelled tabs, a sticky 62px
    bar and the area bar under it — and the first screen held no content at
-   all. On a short touch screen: the phone's mark, a 52px bar that scrolls
+   all. On a short touch screen: the phone's smaller logo, a 52px bar that scrolls
    away with the page, and the area tabs not sticky either. */
 @media (max-height: 500px) and (pointer: coarse) {
   .topbar { position: static; height: var(--shell-topbar-h-land); }
   .areaBar { position: static; }
-  .logoArt { display: none; }
-  .logoMarkArt { display: block; }
+  .logoArt { height: 30px; }
   .areaTab { padding: 8px 12px; }
   .subnavBtn { padding: 8px 10px; }
 }

@@ -48,11 +48,29 @@ describe("Shell skip link (AX9)", () => {
         <Shell screen="dashboard" activeEvent={null} go={vi.fn()} showToast={vi.fn()}><p /></Shell>
       </MemoryRouter>,
     );
-    // jsdom's accessible-name computation honours aria-hidden and display:none
-    // only through styles it can see; the phone-only mark is a second <svg>.
-    const logo = screen.getAllByRole("button", { name: new RegExp("^" + COMPANY.name) })[0];
-    expect(logo).toBeTruthy();
+    // One logo since 12.12 (133): the phone's table-only mark — a second <svg>
+    // named by the brand — is gone, so the name is said once, not twice.
+    const logo = screen.getByRole("button", { name: COMPANY.name });
+    expect(logo.querySelectorAll("svg")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /✦/ })).toBeNull();
+  });
+
+  // WORKPLAN 133 (owner, 12.12): the table with its chairs is gone from the
+  // logo everywhere — the app bar, the marketing header and the footer show
+  // the words only. The table is circles and rects; the letters are paths.
+  it("the app bar, marketing header and footer show the words only — no table", () => {
+    render(
+      <MemoryRouter>
+        <Shell screen="dashboard" activeEvent={null} go={vi.fn()} showToast={vi.fn()}><p /></Shell>
+        <SiteHeader /><Footer />
+      </MemoryRouter>,
+    );
+    const logos = screen.getAllByRole("img", { name: COMPANY.name });
+    expect(logos).toHaveLength(3);
+    for (const svg of logos) {
+      expect(svg.querySelectorAll("circle, rect")).toHaveLength(0);
+      expect(svg.querySelectorAll("path").length).toBeGreaterThanOrEqual(9);
+    }
   });
 });
 

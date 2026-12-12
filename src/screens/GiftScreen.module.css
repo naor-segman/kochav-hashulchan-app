@@ -701,5 +701,5 @@
 /* A way out of a dead link (WORKPLAN 108) — the one shared rule (ב9). */
 .homeLink { composes: homeLink from "../styles/homeLink.module.css"; }
 
-/* The logo (owner, 6.10). */
-.logoArt { display: block; height: 40px; width: auto; }
+/* The logo (owner, 6.10) — the words only since 12.12 (133). */
+.logoArt { display: block; height: 36px; width: auto; }

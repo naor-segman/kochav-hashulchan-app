@@ -3,9 +3,9 @@ import { describe, it, expect } from "vitest";
 import { render } from "@testing-library/react";
 import Logo from "./Logo.jsx";
 import { COMPANY } from "../../data/company.js";
-import { markLogo, stackedLogo, toSvgString } from "./logoGeometry.js";
+import { markLogo, stackedLogo, wordLogo, toSvgString } from "./logoGeometry.js";
 
-describe("Logo (owner's pick 6.10, direction B2)", () => {
+describe("Logo (owner's pick 6.10, direction B2; words only since 12.12)", () => {
   it("names itself for screen readers, or hides when told it is decorative", () => {
     const { container, rerender } = render(<Logo />);
     const svg = container.querySelector("svg");
@@ -16,27 +16,46 @@ describe("Logo (owner's pick 6.10, direction B2)", () => {
   });
 
   it("paints with tokens, never raw colours — a palette change reaches the logo", () => {
-    const { container } = render(<Logo />);
-    const paints = [...container.querySelectorAll("[fill],[stroke]")]
-      .flatMap(el => [el.getAttribute("fill"), el.getAttribute("stroke")]).filter(v => v && v !== "none");
-    expect(paints.length).toBeGreaterThan(20);
-    for (const p of paints) expect(p).toMatch(/^var\(--[a-z-]+\)$/);
+    for (const tone of ["light", "dark"]) {
+      const { container } = render(<Logo tone={tone} />);
+      const paints = [...container.querySelectorAll("[fill],[stroke]")]
+        .flatMap(el => [el.getAttribute("fill"), el.getAttribute("stroke")]).filter(v => v && v !== "none");
+      expect(paints.length).toBeGreaterThan(10);
+      for (const p of paints) expect(p).toMatch(/^var\(--[a-z-]+\)$/);
+    }
   });
 
-  it("the table stays light with dark plates on a dark ground; only the outline flips", () => {
-    const dark = render(<Logo variant="mark" tone="dark" />).container;
-    const top = [...dark.querySelectorAll("circle")].find(c => c.getAttribute("r") === "40");
-    expect(top.getAttribute("fill")).toBe("var(--surface)");
-    expect(top.getAttribute("stroke")).toBe("var(--nav-text)");
-    const plate = [...dark.querySelectorAll("circle")].find(c => c.getAttribute("r") === "7");
-    expect(plate.getAttribute("stroke")).toBe("var(--text)");
+  // WORKPLAN 133 (owner, 12.12): "להוריד את הסימן הזה של השולחן מכל המקומות
+  // ולהשאיר רק את המילים". The table is drawn with circles (top, plates,
+  // centre piece) and rects (chairs); the letters are strokes only.
+  it("shows the words only — no table, no chairs, in either tone", () => {
+    for (const tone of ["light", "dark"]) {
+      const { container } = render(<Logo tone={tone} />);
+      expect(container.querySelectorAll("circle, rect")).toHaveLength(0);
+      for (const p of ["--surface", "--logo-teal", "--logo-yellow", "--logo-orange"])
+        expect(container.innerHTML).not.toContain(p);
+      // 5 letters of "unica" in the ink, 4 of "plan" in the accent.
+      const ink = tone === "dark" ? "var(--nav-text)" : "var(--text)";
+      const letters = [...container.querySelectorAll("path[stroke-width='17.6']")];
+      expect(letters.filter(p => p.getAttribute("stroke") === ink)).toHaveLength(5);
+      expect(letters.filter(p => p.getAttribute("stroke") === "var(--accent)")).toHaveLength(4);
+    }
   });
 
-  it("stacked = table + 'unica' (5 letters) + 'plan' (4); mark = the table alone", () => {
+  it("its box hugs the letters — the old table's room above them is gone", () => {
+    const [x, y, w, h] = wordLogo().viewBox.split(" ").map(Number);
+    expect(y).toBeGreaterThan(-10);       // the stacked logo started at -150, for the table
+    expect(w / h).toBeGreaterThan(1.9);   // wider than tall: a wordmark, not a badge
+    expect(x).toBeLessThan(0);
+  });
+
+  it("the static pictures keep the table until the owner decides (favicon, icons, og-image)", () => {
     const s = stackedLogo();
     expect(s.groups).toHaveLength(3);
     expect(s.groups[1].shapes.filter(x => x.stroke === "ink" && x.strokeWidth > 10)).toHaveLength(5);
     expect(s.groups[2].shapes.filter(x => x.stroke === "accent" && x.strokeWidth > 10)).toHaveLength(4);
+    // The words are the same words, placed the same way, as in the app.
+    expect(s.groups.slice(1)).toEqual(wordLogo().groups);
     expect(markLogo().groups).toHaveLength(1);
   });
 
