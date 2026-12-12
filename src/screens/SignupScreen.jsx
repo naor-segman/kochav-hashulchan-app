@@ -33,6 +33,8 @@ export default function SignupScreen() {
   // already carried the guest draft over, so the honest place to return to is
   // the page that sent them. LoginScreen has honoured this for a while.
   const from = location.state?.from || "/app";
+  // A package picked on /pricing (192 MP-12) — said back, with what happens now.
+  const pkg = location.state?.pkg;
 
   const [email,    setEmail]    = useState("");
   const [password, setPassword] = useState("");
@@ -295,6 +297,13 @@ export default function SignupScreen() {
 
           <h1 className={styles.title}>הרשמה</h1>
           <p className={styles.lead}>חשבון חינם — והאירוע נשמר בענן, נפתח מכל מכשיר, ואפשר לשלוח לאורחים את הקישור.</p>
+
+          {pkg?.name && (
+            <p className={styles.noticeInfo} role="note">
+              בחרתם ״{pkg.name}״{pkg.count ? ` — עד ${pkg.count} רשומות` : ""}{pkg.amount ? `, ${pkg.amount}` : ""}.
+              {" "}רכישת החבילות עוד לא פתוחה: בינתיים פותחים חשבון חינם ומתחילים לבנות, והחבילה נרכשת בתוך האירוע כשהרכישה תיפתח.
+            </p>
+          )}
 
           {!isSupabaseConfigured && (
             <div className={styles.noticeWarn}>

@@ -121,6 +121,18 @@
   text-align: start;
 }
 
+/* The package picked on /pricing, said back on the signup page (192 MP-12). */
+.noticeInfo {
+  margin: 0;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  padding: 10px 14px;
+  font-size: var(--step--1);
+  line-height: 1.55;
+  color: var(--text);
+  text-align: start;
+}
+
 .form {
   display: flex;
   flex-direction: column;

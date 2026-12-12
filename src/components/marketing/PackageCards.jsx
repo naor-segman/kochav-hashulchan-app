@@ -79,7 +79,12 @@ export default function PackageCards({ count = null, heading = "h3" }) {
               {free ? (
                 <Link to="/app" className={styles.cta}>{FREE_PACKAGE.cta} ←</Link>
               ) : count != null ? (
-                <Link to="/signup" className={[styles.cta, t.highlight ? styles.ctaHi : ""].join(" ")}>
+                /* The choice travels to the signup page (192 MP-12), which
+                   said nothing about it: the package and the count were
+                   dropped, and the host signed up with no trace of what they
+                   picked. */
+                <Link to="/signup" state={{ pkg: { name: t.name, amount, count } }}
+                      className={[styles.cta, t.highlight ? styles.ctaHi : ""].join(" ")}>
                   בחירת חבילה · {amount}
                 </Link>
               ) : (
