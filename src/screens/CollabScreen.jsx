@@ -72,6 +72,34 @@ function writeUnsaved(token, map) {
   } catch { /* storage refused — the row is still held on screen */ }
 }
 
+/* 192 G-04 — what this device folded, per link, so a reload does not open
+ * every row of a long list again. `seen` is every row this device has shown:
+ * a COMPLETE row it has never seen (a fresh load of someone else's list, rows
+ * others added since) starts folded — a family list of 25 open rows was
+ * 14,000px of phone — while a row that still needs something starts open,
+ * because that is the row someone has to type into. */
+const foldKey = (token) => "collab_fold:" + token;
+function readFold(token) {
+  try {
+    const o = JSON.parse(localStorage.getItem(foldKey(token)) || "null");
+    if (!o || !Array.isArray(o.folded) || !Array.isArray(o.seen)) return null;
+    return { folded: new Set(o.folded), seen: new Set(o.seen) };
+  } catch { return null; }
+}
+function writeFold(token, folded, seen) {
+  try { localStorage.setItem(foldKey(token), JSON.stringify({ folded: [...folded], seen: [...seen] })); }
+  catch { /* folding is a convenience */ }
+}
+function initialFolded(rows, saved) {
+  const ids = new Set(rows.map(r => r.id));
+  const out = new Set();
+  for (const r of rows) {
+    if (saved?.seen.has(r.id)) { if (saved.folded.has(r.id)) out.add(r.id); }
+    else if (isComplete(r)) out.add(r.id);
+  }
+  return new Set([...out].filter(id => ids.has(id)));
+}
+
 /* Why a save failed, and whether trying again can help (192 G-14). A closed
  * link was reported as a connection problem — "נסו לערוך שוב כשהחיבור
  * יחזור" — about a link no connection would ever reopen. The server's own
@@ -97,9 +125,11 @@ export default function CollabScreen() {
   const [deleteFailed, setDeleteFailed] = useState(null);   // the row's name, or null
   // Rows folded down to their name line (owner, 7.12 — 155: "ברשימות ארוכות
   // זה ממש ממש ארוך"). Per device, not shared: one relative folding the list
-  // must not fold it for the others. A row nobody folded — a new one, or one
-  // another relative just added — is open.
+  // must not fold it for the others. Kept on the device per link, and
+  // complete rows this device has not seen start folded (192 G-04) — see
+  // initialFolded. A row added or polled in while the page is open is open.
   const [folded, setFolded] = useState(() => new Set());
+  const seenRows = useRef(new Set());
   const [excelFailed, setExcelFailed]   = useState(false);
   const [me, setMe] = useState(() => { try { return localStorage.getItem("collab_me") || ""; } catch { return ""; } });
   // 152 — guests from this person's phone contacts. They say which side they
@@ -219,6 +249,9 @@ export default function CollabScreen() {
         }
         writeUnsaved(token, stash);
         setRows(merged);
+        const savedFold = readFold(token);
+        setFolded(initialFolded(merged, savedFold));
+        seenRows.current = new Set([...(savedFold?.seen || []), ...merged.map(r => r.id)]);
         if (restored.size) {
           setFailed(restored);
           setRetryNudge(n => n + 1);               // sent once this render has landed
@@ -516,12 +549,18 @@ export default function CollabScreen() {
   const completeCount = rows.filter(isComplete).length;
 
   const allFolded = rows.length > 0 && rows.every(r => folded.has(r.id));
-  const foldAll = () => setFolded(allFolded ? new Set() : new Set(rows.map(r => r.id)));
-  const foldRow = id => setFolded(prev => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
+  // Every fold the person makes is kept on this device (192 G-04).
+  const keepFold = (next) => {
+    rows.forEach(r => seenRows.current.add(r.id));
+    writeFold(token, next, seenRows.current);
     return next;
-  });
+  };
+  const foldAll = () => setFolded(keepFold(allFolded ? new Set() : new Set(rows.map(r => r.id))));
+  const foldRow = id => {
+    const next = new Set(folded);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setFolded(keepFold(next));
+  };
 
   return (
     <div className={styles.page}>
@@ -536,9 +575,10 @@ export default function CollabScreen() {
         <main>
         <div className={styles.card}>
           <h1 className={styles.title}>טבלת האורחים השיתופית</h1>
+          {/* One sentence, not three (192 G-04): on a phone the intro card
+              alone pushed the first row below the screen. */}
           <p className={styles.sub}>
-            כולם עורכים את אותה טבלה יחד, בזמן אמת. הוסיפו את המוזמנים שלכם —
-            שם וטלפון בהקלדה או מרשימה. רשומה מלאה נכנסת אוטומטית לרשימה של {hostsLabel(ev)}.
+            כולם עורכים יחד, בזמן אמת. שורה מלאה נכנסת לבד לרשימה של {hostsLabel(ev)}.
           </p>
 
           <label className={styles.meRow}>
@@ -552,9 +592,6 @@ export default function CollabScreen() {
             <button className={styles.btnGhost} onClick={() => setContactsOpen(o => !o)} aria-expanded={contactsOpen}>
               <Icon name="phone" /> מאנשי הקשר בטלפון
             </button>
-            {/* The label says WHICH list you get. A plain "הורדה לאקסל" is also
-                the guest manager's button, which hands you a different file. */}
-            <button className={styles.btnGhost} onClick={downloadExcel} disabled={rows.length === 0}><Icon name="download" /> הורדת הטבלה לאקסל</button>
           </div>
           {contactsOpen && (
             <div className={styles.contacts}>
@@ -590,6 +627,22 @@ export default function CollabScreen() {
             {rows.length} רשומות · <span className={styles.ok}>{completeCount} מלאות ומסונכרנות</span>
             {rows.length - completeCount > 0 && <> · <span className={styles.warn}>{rows.length - completeCount} חסרות פרטים</span></>}
           </div>
+          {/* The list's own tools, on one line under the counts (192 G-04):
+              folding, and the download — a secondary action, so not a third
+              full-width button above the rows. The label says WHICH list you
+              get: a plain "הורדה לאקסל" is also the guest manager's button,
+              which hands you a different file. */}
+          <div className={styles.listTools}>
+            {rows.length > 1 && (
+              <button type="button" className={styles.foldAll} onClick={foldAll}>
+                <Icon name={allFolded ? "chevronDown" : "chevronUp"} size={16} />
+                {allFolded ? "פתחו את הפרטים של כולם" : "קפלו את הפרטים של כולם"}
+              </button>
+            )}
+            <button type="button" className={styles.linkBtn} onClick={downloadExcel} disabled={rows.length === 0}>
+              <Icon name="download" size={16} /> הורדת הטבלה לאקסל
+            </button>
+          </div>
         </div>
 
         {rows.length === 0 && (
@@ -600,12 +653,6 @@ export default function CollabScreen() {
           <p className={styles.saveWarn} role="alert">
             המחיקה של {deleteFailed} לא נשמרה — בדקו חיבור ונסו שוב.
           </p>
-        )}
-        {rows.length > 1 && (
-          <button type="button" className={styles.foldAll} onClick={foldAll}>
-            <Icon name={allFolded ? "chevronDown" : "chevronUp"} size={16} />
-            {allFolded ? "פתחו את הפרטים של כולם" : "קפלו את הפרטים של כולם"}
-          </button>
         )}
         <div className={styles.rowsList}>
           {rows.map(r => {
@@ -629,16 +676,6 @@ export default function CollabScreen() {
                   <p className={styles.saveWarn} role="status">{failed.get(r.id).msg}</p>
                 )}
 
-                {/* Folded, the row is its name, one line of what it holds,
-                    and whether it saved — enough to find someone in a long
-                    list without scrolling through every field. */}
-                {isFolded && (
-                  <p className={styles.foldedLine}>
-                    {[`${seats} ${seats === 1 ? "מקום" : "מקומות"}`,
-                      r.side ? sides[r.side] : "",
-                      r.guest_group || ""].filter(Boolean).join(" · ")}
-                  </p>
-                )}
 
                 {/* `hidden`, not unmounted: aria-controls keeps pointing at
                     something, and nothing typed is lost by folding. */}
@@ -717,8 +754,21 @@ export default function CollabScreen() {
                     delete — away from the name field it used to sit beside
                     (192 G-01), and asked about before anything is removed. */}
                 <div className={styles.cardFoot}>
+                {/* Folded, the row is its name, one line of what it holds,
+                    and whether it saved — enough to find someone in a long
+                    list without scrolling through every field. A complete
+                    folded row says "saved" with the tick in that same line,
+                    so it costs one line under the name, not two (192 G-04). */}
+                {isFolded && (
+                  <p className={styles.foldedLine}>
+                    {complete && <span className={styles.foldedOk}><Icon name="check" size={13} /><span className={styles.srOnly}>מלאה — מסונכרנת לרשימה. </span></span>}
+                    {[`${seats} ${seats === 1 ? "מקום" : "מקומות"}`,
+                      r.side ? sides[r.side] : "",
+                      r.guest_group || ""].filter(Boolean).join(" · ")}
+                  </p>
+                )}
                 {complete
-                  ? <div className={styles.rowOk}><Icon name="check" size={13} /> מלאה — מסונכרנת לרשימה</div>
+                  ? (!isFolded && <div className={styles.rowOk}><Icon name="check" size={13} /> מלאה — מסונכרנת לרשימה</div>)
                   : (
                     <div className={styles.rowWarn}>
                       <Icon name="alert" size={13} /> חסר: {miss.join(", ")} — לא תסתנכרן עד שיושלם

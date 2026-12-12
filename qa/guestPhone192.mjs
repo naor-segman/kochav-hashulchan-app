@@ -1,0 +1,214 @@
+// The guest pages on a phone, after the 192 audit (owner, on his iPhone: "כל
+// הממשק בטלפון לא כזה נוח").
+//
+// One section per finding that only a real browser can measure — where a
+// row lands, what is on the first screen, what a tap actually hits:
+//
+//   node qa/guestPhone192.mjs                 every section
+//   node qa/guestPhone192.mjs collab card     just those
+//
+// Builds the app with VITE_SUPABASE_URL pointed at a host this harness answers
+// itself, so the real guest code path runs. GUEST_OUT=<dir> reuses a build
+// that was made with VITE_SUPABASE_URL=http://127.0.0.1:6399.
+//
+// Rules (CLAUDE.md): tap targets by elementFromPoint, sideways overflow by
+// scrollTo({left:-1e5}) and scrollX, never scrollWidth. Phone = Playwright's
+// iPhone 13; desktop = 1440x900.
+import { createRequire } from 'module';
+import { execFileSync } from 'child_process';
+import { mkdtempSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { startPreview } from './lib/preview.mjs';
+
+const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+const { chromium, devices } = createRequire(ROOT + '/')('playwright');
+const PORT = Number(process.env.GUEST_PORT || 5350);
+const SUPA_PORT = '6399';
+const ONLY = process.argv.slice(2);
+const want = (s) => !ONLY.length || ONLY.includes(s);
+
+let fails = 0;
+const ok = (c, what, detail = '') => {
+  if (!c) fails++;
+  console.log(`  ${c ? 'ok  ' : 'FAIL'} ${what}${detail ? '  — ' + detail : ''}`);
+};
+
+/* ── Fixtures ──────────────────────────────────────────────────────────── */
+const EV = {
+  id: '22222222-2222-4222-8222-222222222222', name: 'החתונה של דנה ויוסי', type: 'חתונה', date: '2027-06-01',
+  venue: 'אולם הגן', bride_name: 'דנה', groom_name: 'יוסי',
+  rsvp_token: 'tok12345', gift_token: 'tok12345', invite_token: 'tok12345', album_token: 'tok12345',
+  site: {
+    enabled: true, themeKey: 'rose', story: 'סיפור קצר.',
+    gallery: ['https://img.stub/1.png', 'https://img.stub/2.png'],
+    schedule: [{ id: 's1', time: '19:00', title: 'קבלת פנים' }, { id: 's2', time: '20:00', title: 'חופה' }],
+    address: 'רחוב 1, רחובות', wazeUrl: 'https://waze.com/ul?q=x',
+    shuttles: [{ id: 'sh1', place: 'תל אביב', time: '18:00', direction: 'הלוך' }],
+    faq: [{ id: 'f1', q: 'חניה?', a: 'כן' }],
+    sections: { schedule: true, location: true, gift: true, blessings: true, faq: true, shuttles: true, gallery: true },
+  },
+};
+const uuid = (i) => `bbbbbbbb-0000-4000-8000-${String(i).padStart(12, '0')}`;
+const collabRows = (n) => Array.from({ length: n }, (_, i) => ({
+  id: uuid(i + 1), name: 'אורח ' + (i + 1), phone: '05012345' + String(i).padStart(2, '0'),
+  side: i % 2 ? 'groom' : 'bride', guest_group: 'חברים', guests_count: 1 + (i % 3),
+  companions: i % 3 ? Array(i % 3).fill('בן זוג') : [], notes: '',
+}));
+
+function defaultRpc(name, args) {
+  const t = String(args.token_value || '');
+  if (t.startsWith('down')) return { status: 500, body: { message: 'upstream' } };
+  const ev = t.startsWith('tok') ? EV : t.startsWith('past') ? { ...EV, date: '2026-09-01' } : null;
+  switch (name) {
+    case 'public_event_by_token': {
+      if (!ev) return { body: null };
+      const o = { ...ev };
+      if (args.token_type !== 'invite') o.site = args.token_type === 'rsvp' ? { enabled: true, sections: ev.site.sections } : null;
+      return { body: o };
+    }
+    case 'gift_wall_by_token': return { body: [] };
+    case 'collab_event_by_token': return { body: ev && { id: ev.id, name: ev.name, type: ev.type, bride_name: ev.bride_name, groom_name: ev.groom_name } };
+    case 'collab_list_by_token': return { body: ev ? [] : null };
+    case 'album_list_by_token': return { body: [] };
+    default: return { status: 204, body: null };
+  }
+}
+
+/* ── Plumbing ──────────────────────────────────────────────────────────── */
+const OUT = process.env.GUEST_OUT || mkdtempSync(join(tmpdir(), 'guestphone-'));
+if (!process.env.GUEST_OUT) {
+  execFileSync('node', ['node_modules/vite/bin/vite.js', 'build', '--outDir', OUT, '--emptyOutDir', '--logLevel', 'error'], {
+    cwd: ROOT, stdio: 'inherit', env: { ...process.env, VITE_SUPABASE_URL: `http://127.0.0.1:${SUPA_PORT}`, VITE_SUPABASE_ANON_KEY: 'qa-dummy-key' },
+  });
+}
+const server = await startPreview(PORT, ROOT, ['--outDir', OUT]);
+const BASE = `http://127.0.0.1:${PORT}`;
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
+
+const DEV = {
+  phone: () => ({ ...devices['iPhone 13'] }),
+  se: () => ({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: devices['iPhone SE'].userAgent }),
+  desk: () => ({ viewport: { width: 1440, height: 900 } }),
+};
+
+/** rpc(name, args) → { status, body } | 'abort' | undefined (default answer). */
+async function open(path, { dev = 'phone', rpc, init } = {}) {
+  const ctx = await browser.newContext({ ...DEV[dev](), serviceWorkers: 'block', locale: 'he-IL', timezoneId: 'Asia/Jerusalem' });
+  const calls = [];
+  await ctx.route(u => { const x = new URL(u); return !/^(127\.0\.0\.1|localhost)$/.test(x.hostname) || x.port === SUPA_PORT; }, async (r) => {
+    const u = new URL(r.request().url());
+    if (u.hostname === 'img.stub') return r.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#b9a"/></svg>' });
+    if (u.port !== SUPA_PORT) return r.fulfill({ status: 204, body: '' });
+    const m = u.pathname.match(/\/rpc\/([a-z_]+)/);
+    if (!m) return r.fulfill({ status: 401, contentType: 'application/json', body: '{}' });
+    let args = {}; try { args = JSON.parse(r.request().postData() || '{}'); } catch { /* empty */ }
+    calls.push({ name: m[1], args });
+    let out = rpc ? await rpc(m[1], args) : undefined;
+    if (out === 'abort') return r.abort('internetdisconnected');
+    if (out === undefined) out = defaultRpc(m[1], args);
+    return r.fulfill({ status: out.status ?? 200, contentType: 'application/json', body: JSON.stringify(out.body ?? null) });
+  });
+  if (init) await ctx.addInitScript(init);
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto(BASE + path, { waitUntil: 'networkidle' });
+  await p.waitForTimeout(400);
+  return { ctx, p, calls, errs };
+}
+/** The effective tap box of an element: the hit area elementFromPoint sees. */
+async function tapBox(p, selector) {
+  return p.evaluate((sel) => {
+    const el = typeof sel === 'string' ? document.querySelector(sel) : null;
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const hits = (x, y) => { const h = document.elementFromPoint(x, y); return !!h && (h === el || el.contains(h)); };
+    let up = 0, down = 0, left = 0, right = 0;
+    while (up < 80 && hits(cx, cy - up - 1)) up++;
+    while (down < 80 && hits(cx, cy + down + 1)) down++;
+    while (left < 200 && hits(cx - left - 1, cy)) left++;
+    while (right < 200 && hits(cx + right + 1, cy)) right++;
+    return { w: left + right + 1, h: up + down + 1 };
+  }, selector);
+}
+const noSideways = (p) => p.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); const x = window.scrollX; window.scrollTo({ left: 0, behavior: 'instant' }); return x === 0; });
+
+try {
+  /* ── collab: G-01 delete, G-03 add row, G-04 long list ─────────────── */
+  if (want('collab')) {
+    console.log('collab (G-01, G-03, G-04)');
+    {
+      const rows = collabRows(25);
+      const { ctx, p, calls } = await open('/collab/tok12345', { rpc: (n) => (n === 'collab_list_by_token' ? { body: rows } : undefined) });
+      const m = await p.evaluate(() => {
+        const cs = [...document.querySelectorAll('[class*=guestCard]')];
+        return { firstTop: Math.round(cs[0].getBoundingClientRect().top + scrollY), docH: document.documentElement.scrollHeight, vh: innerHeight };
+      });
+      ok(m.firstTop + 60 < m.vh, 'iPhone: the first row starts on the first screen', JSON.stringify(m));
+      ok(m.docH < 25 * 240, '25 complete rows start folded — the page is not 22 screens long', `docH ${m.docH}`);
+      ok(await noSideways(p), 'no sideways scroll');
+      // G-03: add a row from the top of the page.
+      await p.evaluate(() => window.scrollTo(0, 0));
+      await p.getByRole('button', { name: '+ הוסיפו שורה' }).tap();
+      await p.waitForTimeout(900);
+      const a = await p.evaluate(() => {
+        const el = document.activeElement; const card = el.closest('[class*=guestCard]');
+        const r = card?.getBoundingClientRect();
+        return { label: el.getAttribute('aria-label'), value: el.value, top: Math.round(r?.top ?? -1), bottom: Math.round(r?.bottom ?? -1), vh: innerHeight };
+      });
+      ok(a.label === 'שם מלא' && a.value === '', 'G-03: the new row\'s name field has the cursor', JSON.stringify(a));
+      ok(a.top >= 0 && a.top < a.vh - 100, 'G-03: the new row is on screen', JSON.stringify(a));
+      // G-01: the delete is not beside the name, is a real target, and asks.
+      const geo = await p.evaluate(() => {
+        const card = document.querySelectorAll('[class*=guestCard]')[1];
+        const del = card.querySelector('button[aria-label^="מחיקת השורה של"], button[aria-label="מחיקת שורה"]');
+        const d = del.getBoundingClientRect();
+        const n = card.querySelector('input[aria-label="שם מלא"]').getBoundingClientRect();
+        return { gapBelowName: Math.round(d.top - n.bottom) };
+      });
+      ok(geo.gapBelowName >= 16, 'G-01: the delete is not beside the name field — a line below it, at the other end', JSON.stringify(geo));
+      const DEL = 'button[aria-label^="מחיקת השורה של"], button[aria-label="מחיקת שורה"]';
+      const box = await tapBox(p, `[class*=guestCard]:nth-child(2) :is(${DEL})`);
+      ok(box && box.h >= 44 && box.w >= 44, 'G-01: the delete is a 44px target', JSON.stringify(box));
+      await p.locator('[class*=guestCard]').nth(1).locator(DEL).first().tap();
+      await p.waitForTimeout(300);
+      const dlg = await p.locator('[role=alertdialog]').count();
+      const sent = calls.filter(c => c.name === 'collab_delete_by_token').length;
+      ok(dlg === 1 && sent === 0, 'G-01: one tap asks, and deletes nothing', `dialog ${dlg}, deletes ${sent}`);
+      if (dlg) await p.getByRole('button', { name: 'ביטול' }).tap();
+      // Fold state across a reload: open one complete row, reload.
+      // (Read before and after: a build that opens every row anyway is not
+      // remembering anything.)
+      const startOpen = await p.locator('button[aria-label^="הפרטים של"][aria-expanded=true]').count();
+      await p.getByRole('button', { name: 'הפרטים של אורח 5' }).tap();
+      await p.waitForTimeout(200);
+      const before = await p.getByRole('button', { name: 'הפרטים של אורח 5' }).getAttribute('aria-expanded');
+      await p.reload({ waitUntil: 'networkidle' }); await p.waitForTimeout(500);
+      const after = await p.getByRole('button', { name: 'הפרטים של אורח 5' }).getAttribute('aria-expanded');
+      const othersOpen = await p.locator('button[aria-label^="הפרטים של"][aria-expanded=true]').count();
+      ok(startOpen <= 1 && before === 'true' && after === 'true' && othersOpen === 1, 'G-04: a row opened by hand is still open after a reload, the rest stay folded', `${before} → ${after}, open ${othersOpen}`);
+      await ctx.close();
+    }
+    {
+      const rows = collabRows(25);
+      const { ctx, p } = await open('/collab/tok12345', { dev: 'desk', rpc: (n) => (n === 'collab_list_by_token' ? { body: rows } : undefined) });
+      const m = await p.evaluate(() => {
+        const cs = [...document.querySelectorAll('[class*=guestCard]')];
+        const onFirst = cs.filter(c => { const r = c.getBoundingClientRect(); return r.bottom <= innerHeight; }).length;
+        const firstScreen = cs.filter(c => { const r = c.getBoundingClientRect(); return r.top + scrollY < innerHeight * 2; }).length;
+        const cols = new Set(cs.map(c => Math.round(c.getBoundingClientRect().left))).size;
+        return { onFirst, inTwoScreens: firstScreen, cols, listW: Math.round(cs[0].parentElement.getBoundingClientRect().width) };
+      });
+      ok(m.cols >= 3 && m.inTwoScreens >= 12, 'G-04 desktop: rows flow into columns, a dozen within two screens', JSON.stringify(m));
+      ok(await noSideways(p), 'desktop: no sideways scroll');
+      await ctx.close();
+    }
+  }
+} finally {
+  await browser.close();
+  await server.stop();
+}
+console.log(fails ? `\n${fails} FAILED` : '\nall ok');
+process.exit(fails ? 1 : 0);
