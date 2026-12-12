@@ -7,6 +7,7 @@ import {
   companionsForCount, setCompanionAt, companionSlots,
   missingCompanionSeats, COMPANION_NAME_HINT, RSVP_OPTIONS, phoneProblem,
 } from "../../utils/guestForm.js";
+import { revealBelowBars } from "./revealBelowBars.js";
 import base from "../../styles/screenBase.module.css";
 import styles from "./GuestForm.module.css";
 
@@ -44,10 +45,13 @@ import styles from "./GuestForm.module.css";
  * @param {boolean} [focusOnMount] put the cursor in the name field (where the form
  *        sits on screen is the caller's: the screen scrolls the whole editor,
  *        heading included, into view)
+ * @param {import("react").ReactNode} [notice] add mode: the line about the
+ *        guest just added, drawn right above the name field the cursor goes
+ *        back to — and brought on screen with it after each add
  */
 export default function GuestForm({
   mode, initial, groupOptions, defaultGroup, sideLabel, onSubmit, onCancel, onDelete,
-  disabled = false, disabledTitle, nameRef: outerNameRef, focusOnMount = false,
+  disabled = false, disabledTitle, nameRef: outerNameRef, focusOnMount = false, notice = null,
 }) {
   const editing = mode === "edit";
   const [form, setForm] = useState(initial);
@@ -64,6 +68,7 @@ export default function GuestForm({
   const companionRefs = useRef([]);
   const groupInputRef = useRef(null);
   const phoneRef = useRef(null);
+  const noticeRef = useRef(null);
 
   const setNameEl = (el) => {
     innerNameRef.current = el;
@@ -147,7 +152,17 @@ export default function GuestForm({
     setForm(p => Object.assign({}, initial, { side: p.side, group: nextGroup }));
     setCountText(null);
     setCustomGroupInput("");
-    setTimeout(() => innerNameRef.current && innerNameRef.current.focus(), 50);
+    /* Back to the name for the next guest, with the line about the one just
+       added right above it, both clear of the bars (192 r3, G-02). focus()
+       alone scrolled only when the field was off screen, and centred it: the
+       line, then ABOVE the whole form, was at -29..33 under the top bar on an
+       iPhone after the "+" button and at -96..-15 at 320px on every path. */
+    setTimeout(() => {
+      const nameEl = innerNameRef.current;
+      if (!nameEl) return;
+      nameEl.focus({ preventScroll: true });
+      revealBelowBars(noticeRef.current || nameEl, nameEl);
+    }, 50);
   };
 
   /* The keyboard's action key saves from ANY field (G-18): it used to work in
@@ -228,6 +243,8 @@ export default function GuestForm({
       </div>
 
       <Divider label="מי מגיע?" />
+
+      {notice && <div ref={noticeRef}>{notice}</div>}
 
       <div className={base.grid2}>
         <Field label="שם מלא" required>

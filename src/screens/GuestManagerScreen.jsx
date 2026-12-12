@@ -663,6 +663,29 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     }, rowLimit);
     return reach >= visible.length ? visible : visible.slice(0, reach);
   }, [visible, rowLimit, editId, pinId]);
+  /* What was SAVED, read back from the stored row — the side, the group, the
+     seats, the phone as it was stored, the companions — right where the host
+     is typing: inside the form, directly above the name field the cursor goes
+     back to (192 r3, G-02). Above the whole form it was the side picker and
+     the group away from that field, and off screen after an add on a phone.
+     The row itself is at the far end of the list (192, G-02). */
+  const justAddedLine = addedGuest && (
+    <p className={styles.justAdded} role="status">
+      <span>
+        נוסף/ה לרשימה: <b>{addedGuest.name}</b>
+        {(addedGuest.count || 1) > 1 ? ` +${(addedGuest.count || 1) - 1}` : ""}
+        <span className={styles.justAddedMeta}>
+          {" · " + sideLabel(addedGuest.side) + " · " + addedGuest.group}
+          {addedGuest.phone ? <>{" · "}<bdi dir="ltr">{addedGuest.phone}</bdi></> : ""}
+          {guestCompanionNames(addedGuest).length ? " · עם " + guestCompanionNames(addedGuest).join(", ") : ""}
+        </span>
+      </span>
+      <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => revealGuest(justAdded.id)}>
+        הראו ברשימה
+      </button>
+    </p>
+  );
+
   const filtersSet = (filter.side !== "all") + (filter.group !== "all") + (filter.rsvp !== "all") + (sort !== "added");
 
   const bulkSetRsvp = async (rsvpValue) => {
@@ -1071,28 +1094,6 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         {/* Mounted while the paste / contacts panel is open, only hidden: a
             half-typed guest is still there when the host comes back. */}
         <div hidden={showList || showContacts}>
-          {/* What was SAVED, read back from the stored row — the side, the
-              group, the seats, the phone as it was stored, the companions —
-              right where the host is typing — ABOVE the form, next to the name
-              field the cursor goes back to (under it, on a phone it was 600px
-              down, below the fold); the row itself is at the far end of the
-              list (192, G-02). */}
-          {addedGuest && (
-            <p className={styles.justAdded} role="status">
-              <span>
-                נוסף/ה לרשימה: <b>{addedGuest.name}</b>
-                {(addedGuest.count || 1) > 1 ? ` +${(addedGuest.count || 1) - 1}` : ""}
-                <span className={styles.justAddedMeta}>
-                  {" · " + sideLabel(addedGuest.side) + " · " + addedGuest.group}
-                  {addedGuest.phone ? <>{" · "}<bdi dir="ltr">{addedGuest.phone}</bdi></> : ""}
-                  {guestCompanionNames(addedGuest).length ? " · עם " + guestCompanionNames(addedGuest).join(", ") : ""}
-                </span>
-              </span>
-              <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => revealGuest(justAdded.id)}>
-                הראו ברשימה
-              </button>
-            </p>
-          )}
           <GuestForm
             mode="add"
             initial={EF}
@@ -1103,6 +1104,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
             disabled={atCap}
             disabledTitle={`הגעתם למגבלת ${capLabel} — שדרגו את התוכנית`}
             nameRef={nameRef}
+            notice={justAddedLine}
           />
         </div>
       </div>

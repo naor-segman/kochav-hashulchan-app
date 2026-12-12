@@ -115,10 +115,43 @@ async function editorBars(browser, base) {
   }
 }
 
+// ── added: the line about the guest just added is on screen with the name ───
+async function justAdded(browser, base) {
+  for (const kind of ['phone', 'small', 'desk']) {
+    for (const how of ['button', 'enterName', 'enterPhone', 'second']) {
+      const p = await open(browser, kind, base);
+      const name = p.locator('input[placeholder="שם ושם משפחה"]').first();
+      await tapOrClick(p, kind, name);
+      await sleep(300);
+      await name.fill('נועם בדיקה');
+      if (how === 'button') await tapOrClick(p, kind, p.locator('button', { hasText: '+ הוסיפו אורח' }).first());
+      else if (how === 'enterPhone') { const ph = p.locator('input[type="tel"]').first(); await ph.fill('0541234567'); await ph.press('Enter'); }
+      else await name.press('Enter');
+      await sleep(900);
+      if (how === 'second') { await name.fill('שני בדיקה'); await name.press('Enter'); await sleep(900); }
+      const r = await p.evaluate(() => {
+        const line = [...document.querySelectorAll('[role="status"]')].find(x => /נוסף\/ה לרשימה/.test(x.textContent));
+        if (!line) return null;
+        const bt = [...line.querySelectorAll('button')].find(b => /הראו ברשימה/.test(b.textContent));
+        const b = bt.getBoundingClientRect();
+        const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        const n = document.querySelector('input[placeholder="שם ושם משפחה"]').getBoundingClientRect();
+        return { lineTop: Math.round(line.getBoundingClientRect().top), btnHit: !!h && bt.contains(h),
+          by: h && !bt.contains(h) ? String(h.className).slice(0, 40) : '', nameTop: Math.round(n.top),
+          nameBottom: Math.round(n.bottom), vh: innerHeight, nameFocused: document.activeElement?.placeholder === 'שם ושם משפחה' };
+      });
+      ok(r?.btnHit, `[${kind}] ${how}: "הראו ברשימה" of the guest just added is under a finger`, JSON.stringify(r));
+      ok(r && r.nameTop >= 0 && r.nameBottom <= r.vh && r.nameFocused, `[${kind}] ${how}: the name field is on screen with the cursor in it`, JSON.stringify(r));
+      await p.context().close();
+    }
+  }
+}
+
 const { base, stop } = await startPreview(PORT, ROOT, ['--outDir', OUT_DIR]);
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 try {
   if (ONLY.includes('editor')) await editorBars(browser, base);
+  if (ONLY.includes('added')) await justAdded(browser, base);
 } finally {
   await browser.close();
   await stop();
