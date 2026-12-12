@@ -20,6 +20,9 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const PORT = Number(arg("--port", 5341));
 const OUT_DIR = arg("--outDir", null);
 const SEED = arg("--seed", null);
+// A build with Supabase configured (VITE_SUPABASE_URL set), for the signed-out
+// checks: without it the app has no accounts and those screens say so instead.
+const STUB_DIR = arg("--stubOutDir", null);
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let failures = 0;
@@ -225,6 +228,7 @@ try {
       });
       await p.reload();
       await p.waitForSelector("[data-ask-sent]");
+      await p.evaluate(() => document.querySelector("[data-ask-sent]").scrollIntoView({ block: "center", behavior: "instant" }));
       await sleep(300);
       const yes = await hitBox(p, "[data-ask-sent]");
       const geo = await p.evaluate(() => {
@@ -318,6 +322,36 @@ try {
       check(`[${view}] costs: no sideways scroll`, (await sideways(p)) === 0);
       await c.close();
     }
+  }
+  // ── Signed out, Supabase configured: collab and RSVPs (DP-07, DP-08) ──
+  if (STUB_DIR) {
+    const stub = await startPreview(PORT + 1, process.cwd(), ["--outDir", STUB_DIR]);
+    try {
+      for (const view of ["phone", "desktop"]) {
+        const c = await ctxFor(browser, view);
+        await c.route("http://127.0.0.1:6399/**", r => r.abort());   // no session: nothing to fetch
+        const p = await c.newPage();
+        for (const [path, title] of [["/events/e1/collab", "הטבלה השיתופית עובדת עם חשבון"], ["/events/e1/rsvps", "כדי לקבל אישורי הגעה צריך חשבון"]]) {
+          await p.goto(stub.base + path);
+          await p.waitForSelector("h1");
+          await sleep(800);
+          const m = await p.evaluate((title) => {
+            const h = [...document.querySelectorAll("h2")].find(x => x.textContent === title);
+            const link = [...document.querySelectorAll("a")].find(a => a.textContent.includes("פתחו חשבון חינם"));
+            const r = link?.getBoundingClientRect();
+            return {
+              title: !!h,
+              linkBottom: r && Math.round(r.bottom), vh: innerHeight,
+              live: document.body.innerText.includes("הקישור פעיל"),
+              jargon: document.body.innerText.includes("סונכרן לענן"),
+            };
+          }, title);
+          check(`[${view}] signed out ${path}: an account card with sign-up on the first screen`, m.title && m.linkBottom <= m.vh, m);
+          check(`[${view}] signed out ${path}: no 'הקישור פעיל', no 'סונכרן לענן'`, !m.live && !m.jargon, m);
+        }
+        await c.close();
+      }
+    } finally { await stub.stop(); }
   }
 } finally {
   await browser.close();
