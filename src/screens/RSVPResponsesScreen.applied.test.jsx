@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
+// The screen reads who is signed in (192 DP-08: a guest-mode host is offered
+// an account); these tests are about a signed-in host.
+vi.mock("../hooks/useAuth.js", () => ({ useAuth: () => ({ user: { id: "u1" }, loading: false }), AuthProvider: ({ children }) => children }));
 import { render, screen, waitFor } from "../test/dom.js";
 
 /* ת3 (28.9): which answers were already applied lived in ONE browser's

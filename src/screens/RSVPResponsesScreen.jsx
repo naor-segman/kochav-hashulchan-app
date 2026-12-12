@@ -13,6 +13,8 @@ import Loading from "../components/feedback/Loading.jsx";
 import Icon from "../components/ui/Icon.jsx";
 import styles from "./RSVPResponsesScreen.module.css";
 import Illustration from "../components/brand/Illustration.jsx";
+import AccountNeeded from "../components/share/AccountNeeded.jsx";
+import { useAuth } from "../hooks/useAuth.js";
 
 // Map an RSVP answer to a guest-list rsvp value.
 const GUEST_RSVP = { yes: "confirmed", maybe: "maybe", no: "declined" };
@@ -21,6 +23,7 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
   const [responses, setResponses] = useState([]);
   const [loadState, setLoadState] = useState("loading"); // "loading" | "ready" | "error" | "offline"
   const [showForecast, setShowForecast] = useState(false);
+  const { user } = useAuth();
   // The response whose "+ הוסיפו לרשימה" is asking which side (owner, 3.10:
   // a guest added from an answer always landed on the first side).
   const [sidePickFor, setSidePickFor] = useState(null);
@@ -124,6 +127,12 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
     [ev.guests],
   );
   const noShowPct = Number.isFinite(ev.noShowPct) ? ev.noShowPct : 10;
+  /* The field holds what is TYPED; the event gets the clamped number. Clamped
+     on every keystroke, clearing the field snapped it to 0 and typing "25"
+     then showed "025" (192 DP-21). Saved while typing when the text is a
+     valid number, tidied on blur. */
+  const [noShowText, setNoShowText] = useState(null);   // null: show the saved value
+  const clampPct = (t) => Math.max(0, Math.min(40, parseInt(t, 10) || 0));
   const recommendedMeals = Math.round(confirmedSeats * (1 - noShowPct / 100));
 
   // A response is "applied" when the matched guest already reflects it.
@@ -360,7 +369,7 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
 
       {/* ── Meal forecast (optional — collapsed by default) ── */}
       {confirmedSeats > 0 && !showForecast && (
-        <button data-tour="rsvps.forecast" className={base.btnSecondary} style={{ marginBottom: 14 }} onClick={() => setShowForecast(true)}>
+        <button data-tour="rsvps.forecast" className={[base.btnSecondary, styles.forecastBtn].join(" ")} onClick={() => setShowForecast(true)}>
           <Icon name="food" /> הציגו תחזית מנות (אופציונלי)
         </button>
       )}
@@ -391,15 +400,22 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
           </p>
           <div className={styles.forecastRow}>
             <div className={styles.forecastField}>
-              <label className={styles.forecastLabel}>מקדם אי-הגעה</label>
+              <label className={styles.forecastLabel} htmlFor="noshow-pct">מקדם אי-הגעה</label>
               <div className={styles.forecastInputWrap}>
                 <input
+                  id="noshow-pct"
                   className={base.input}
-                  type="number" min="0" max="40"
-                  value={noShowPct}
+                  type="number" min="0" max="40" inputMode="numeric"
+                  value={noShowText ?? String(noShowPct)}
                   onChange={e => {
-                    const v = Math.max(0, Math.min(40, parseInt(e.target.value) || 0));
-                    patchEvent({ noShowPct: v });
+                    const t = e.target.value;
+                    setNoShowText(t);
+                    if (/^\d+$/.test(t)) patchEvent({ noShowPct: clampPct(t) });
+                  }}
+                  onBlur={() => {
+                    if (noShowText === null) return;
+                    patchEvent({ noShowPct: clampPct(noShowText) });
+                    setNoShowText(null);
                   }}
                 />
                 <span className={styles.forecastPct}>%</span>
@@ -417,11 +433,21 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
       )}
 
       {/* ── Offline / error states ── */}
-      {loadState === "offline" && (
+      {/* No account: say what is needed and offer it (192 DP-08). It was a
+          warning about a "cloud sync" with nothing to press, worded as if
+          waiting would bring the answers. */}
+      {loadState === "offline" && isSupabaseConfigured && !user && (
+        <AccountNeeded
+          tour="rsvps.offline"
+          title="כדי לקבל אישורי הגעה צריך חשבון"
+          text="האורחים עונים בקישור אישור ההגעה, והתשובות נאספות בחשבון שלכם. בלי חשבון הקישור לא נפתח אצל האורחים, ואין לאן שהתשובות יגיעו."
+        />
+      )}
+      {loadState === "offline" && (!isSupabaseConfigured || user) && (
         <div data-tour="rsvps.offline">
           <Banner variant="warn">
             {isSupabaseConfigured
-              ? "האירוע עדיין לא סונכרן לענן — תשובות יופיעו כאן לאחר הסנכרון הראשון (התחברו לחשבון אם עוד לא)."
+              ? "האירוע עוד לא נשמר בחשבון שלכם — זה קורה לבד כשיש חיבור. התשובות יופיעו כאן מיד אחרי זה."
               : "סנכרון ענן אינו מוגדר בסביבה זו."}
           </Banner>
         </div>
