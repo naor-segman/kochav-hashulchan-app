@@ -351,6 +351,16 @@ try {
         const barNow = (await stored(p)).floorPlan.elements.find(e => e.label === "בר");
         check(`[${view}] marker: a finger held on the name drags the bar`, !!barNow && x0 - barNow.x > 0.03, { x: [x0, barNow?.x] });
         await x.scrollIntoViewIfNeeded();
+      } else {
+        // Delete on a focused landmark hands focus to the next one (192 AV-17).
+        await p.getByRole("group", { name: "רחבת ריקודים — הזיזו עם החצים" }).focus();
+        await p.keyboard.press("Delete");
+        await p.waitForTimeout(400);
+        const f = await p.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.tagName);
+        const left0 = (await stored(p)).floorPlan.elements.map(e => e.label);
+        check(`[desk] marker: Delete removes the landmark and focus moves to the next one`, !left0.includes("רחבת ריקודים") && f === "בר — הזיזו עם החצים", { focus: f, left: left0 });
+        await p.getByRole("group", { name: "בר — הזיזו עם החצים" }).hover();
+        await p.waitForTimeout(300);
       }
       await x.click();
       await p.waitForTimeout(600);
