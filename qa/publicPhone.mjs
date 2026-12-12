@@ -136,6 +136,42 @@ block('menu', async () => {
   }
 });
 
+/* ── MP-08: the sample invitation's phone does not swallow the page ─────── */
+async function swipe(p, x, y0, y1) {
+  const c = await p.context().newCDPSession(p);
+  await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
+  for (let i = 1; i <= 12; i++) { await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + (y1 - y0) * i / 12 }] }); await sleep(16); }
+  await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(900);
+}
+block('sample', async () => {
+  const { ctx, p } = await page('iphone');
+  await p.goto(base + '/sample-invitation'); await sleep(2500);
+  const box = await p.evaluate(() => {
+    const d = document.querySelector('[aria-label="ההזמנה לדוגמה, בתוך טלפון"]');
+    d.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = d.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), h: Math.round(r.height), w: Math.round(r.width), vh: innerHeight };
+  });
+  await sleep(300);
+  ok(box.h <= box.vh * 0.76, 'iPhone: the phone is at most ~74% of the screen tall (SI-06)', JSON.stringify(box));
+  const before = await p.evaluate(() => Math.round(scrollY));
+  await swipe(p, box.x, box.y + 100, box.y - 150);
+  const after = await p.evaluate(() => Math.round(scrollY));
+  ok(after - before > 100, 'iPhone: a swipe that starts on the phone scrolls the page', `${before} -> ${after}`);
+  // The tap hands it over: then the phone takes the swipe.
+  const b2 = await p.evaluate(() => { const r = document.querySelector('[aria-label="ההזמנה לדוגמה, בתוך טלפון"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  await p.touchscreen.tap(b2.x, b2.y); await sleep(1200);
+  const frameBefore = await p.evaluate(() => document.querySelector('iframe').contentWindow.document.scrollingElement.scrollTop);
+  const pageBefore = await p.evaluate(() => Math.round(scrollY));
+  await swipe(p, b2.x, b2.y + 100, b2.y - 150);
+  const frameAfter = await p.evaluate(() => document.querySelector('iframe').contentWindow.document.scrollingElement.scrollTop);
+  ok(frameAfter > frameBefore, 'iPhone: after a tap, the phone scrolls inside', `frame ${frameBefore} -> ${frameAfter}, page ${pageBefore}`);
+  await p.evaluate(() => window.scrollTo({ left: -1e5, behavior: 'instant' }));
+  ok(await p.evaluate(() => window.scrollX) === 0, 'iPhone: no sideways scroll');
+  await ctx.close();
+});
+
 try {
   for (const [name, fn] of blocks) {
     if (ONLY && !ONLY.has(name)) continue;
