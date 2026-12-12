@@ -224,7 +224,8 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
                 <>
                   התאריך העברי: <strong>{hebrewCalendarDate(form.date, heTime)}</strong>
                   {startsAfterSunset(form.date, heTime) && <span className={styles.nowrap}> (אחרי השקיעה)</span>}
-                  {heFromSchedule && <span className={styles.nowrap}> · לפי {heTime} בלו״ז של אתר האירוע</span>}
+                  {/* Free to wrap: kept on one line it pushed a 320px screen sideways. */}
+                  {heFromSchedule && <> · לפי {heTime} בלו״ז של אתר האירוע</>}
                 </>
               )}
             </p>
