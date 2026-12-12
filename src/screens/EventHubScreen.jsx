@@ -108,16 +108,28 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
     return false;
   };
 
+  /* One word per unit on this page (audit 192 SS-09, M-13, AV-03): "אישרו
+     הגעה 238" and "112 אישרו מתוך 220" sat on one screen with no unit, and
+     "מקומות" meant the seats the guests need in one line and the chairs at the
+     tables in the next. Now, as on the tables screen ("310 מקומות ל-345
+     אורחים"): אורחים = people, רשומות = rows of the list (a family is one),
+     מקומות = chairs at tables. Every count says which. */
+  const rows = (n, verb = "") => (n === 1
+    ? `רשומה אחת${verb ? " " + verb.one : ""}`
+    : `${n} רשומות${verb ? " " + verb.many : ""}`);
+  const NOT_COMING = { one: "לא מגיעה", many: "לא מגיעות" };
   const state = (id) => {
     switch (id) {
       case "setup":       return ev.date ? fmtDate(ev.date) : "עוד אין תאריך";
       case "guests":      return stats.active
-        ? `${stats.active} רשומות · ${stats.seats} מקומות${stats.declined ? ` · ${stats.declined} לא מגיעים` : ""}`
-        : stats.declined ? `${stats.declined} לא מגיעים` : "הרשימה ריקה";
+        ? `${rows(stats.active)} · ${stats.seats} אורחים${stats.declined ? ` · ${rows(stats.declined, NOT_COMING)}` : ""}`
+        : stats.declined ? rows(stats.declined, NOT_COMING) : "הרשימה ריקה";
       case "tables":      return stats.tables ? `${stats.tables} שולחנות · ${stats.cap} מקומות` : "עוד לא הוגדרו";
       case "constraints": return stats.constraints ? `${stats.constraints} אילוצים` : "אין אילוצים";
-      case "seating":     return stats.seated ? `${stats.pct}% מהמקומות שובצו` : "עוד לא חושבה";
-      case "rsvps":       return stats.answered ? `${stats.confirmed} אישרו מתוך ${stats.guests}` : "עוד לא נשלחו";
+      case "seating":     return stats.seated ? `${stats.pct}% מהאורחים שובצו` : "עוד לא חושבה";
+      case "rsvps":       return stats.answered
+        ? `${rows(stats.confirmed, { one: "אישרה", many: "אישרו" })} מתוך ${stats.guests}`
+        : "עוד לא נשלחו";
       case "tasks":       return stats.tasks ? `${stats.tasksDone} מתוך ${stats.tasks} בוצעו` : null;
       case "vendors":     return stats.vendors ? `${stats.vendors} סגורים` : null;
       case "quotes":      return stats.quotes ? `${stats.quotes} פתוחות` : null;
@@ -150,23 +162,23 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
         </p>
 
         {/* The four numbers the host comes back for, at the size of an answer.
-            People, not rows (a row is a family): the item lines below keep
-            their row counts. */}
+            People, not rows (a row is a family) — and the label says so: the
+            item lines below count rows, and say that. */}
         {/* Not on an empty event with no date: four zeros say nothing, and
             they were the first thing a host saw on the day they started. */}
         {(stats.guests > 0 || (daysUntil(ev.date) ?? -1) >= 0) && (
         <dl className={styles.numbers}>
           <HubCountdown date={ev.date} />
           <div className={styles.num}>
-            <dt className={styles.numLabel}>מוזמנים</dt>
+            <dt className={styles.numLabel}>אורחים הוזמנו</dt>
             <dd className={styles.numBig}>{stats.invitedPeople}</dd>
           </div>
           <div className={styles.num}>
-            <dt className={styles.numLabel}>אישרו הגעה</dt>
+            <dt className={styles.numLabel}>אורחים אישרו</dt>
             <dd className={styles.numBig}>{stats.confirmedPeople}</dd>
           </div>
           <div className={styles.num}>
-            <dt className={styles.numLabel}>שובצו</dt>
+            <dt className={styles.numLabel}>מהאורחים שובצו</dt>
             <dd className={styles.numBig}>{stats.pct}<span className={styles.numUnit}>%</span></dd>
           </div>
         </dl>

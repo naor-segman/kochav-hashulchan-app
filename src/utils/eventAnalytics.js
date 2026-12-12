@@ -45,7 +45,9 @@ export function eventHealth(ev) {
     indicators.push({ key: "not_seated", label: "הושבה לא בוצעה",  severity: "warn" });
     needsAttention = true;
   } else if (unassigned > 0) {
-    indicators.push({ key: "unassigned", label: unassigned + (unassigned === 1 ? " מקום ממתין" : " מקומות ממתינים"), severity: "warn" });
+    // People waiting for a chair — "אורחים", because on the same card
+    // "מקומות" is the tables' capacity (audit 192 SS-09).
+    indicators.push({ key: "unassigned", label: unassigned === 1 ? "אורח אחד בלי מקום" : unassigned + " אורחים בלי מקום", severity: "warn" });
     needsAttention = true;
   }
   if (viols > 0) {
@@ -113,8 +115,8 @@ export function summaryMessages(stats) {
     // ממתין" correctly, so the dashboard used to show both forms at once.
     msgs.push({
       text: unassigned === 1
-        ? "נשאר מקום אחד ללא שיבוץ"
-        : "נשארו " + unassigned + " מקומות ללא שיבוץ",
+        ? "נשאר אורח אחד בלי מקום"
+        : "נשארו " + unassigned + " אורחים בלי מקום",
       severity: "warn",
     });
   }

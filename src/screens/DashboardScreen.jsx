@@ -132,7 +132,10 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           </div>
           <div className={styles.statTile}>
             <span className={styles.statValue}>{stats.totalGuests}</span>
-            <span className={styles.statLabel}>מקומות</span>
+            {/* People. "מקומות" is the chairs at the tables — the card chip
+                below — and the two were one word for two numbers on one
+                card (audit 192 SS-09). */}
+            <span className={styles.statLabel}>אורחים</span>
           </div>
           {/* The seating figure is the number a host opens this screen for —
               it carries the blush ground so the eye has somewhere to land. */}
@@ -204,7 +207,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                     ) : (
                       <>
                         <span className={styles.featBig}>{Math.round(h.pct * 100)}<span className={styles.featPct}>%</span></span>
-                        <span className={styles.featCaption}>מהמקומות שובצו</span>
+                        <span className={styles.featCaption}>מהאורחים שובצו</span>
                       </>
                     )}
                     {ev.tables.length > 0 && (
@@ -322,7 +325,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                   {h.totalSeats > 0 && (
                     <div className={styles.progressSection}>
                       <div className={styles.progressLabel}>
-                        <span>{h.seatedSeats} מתוך {h.totalSeats} שובצו</span>
+                        <span>{h.seatedSeats} מתוך {h.totalSeats} אורחים שובצו</span>
                         <span className={styles.progressPct}>{Math.round(h.pct * 100)}%</span>
                       </div>
                       <div className={styles.eventProgress}>

@@ -45,3 +45,25 @@ describe("dashboard — the event's name opens it (audit 192 SS-04)", () => {
     expect(h.onOpenEvent).toHaveBeenCalledWith("e2");
   });
 });
+
+describe("dashboard — 'מקומות' is chairs, people are 'אורחים' (audit 192 SS-09)", () => {
+  it("the card's capacity, the people it needs seats for and the account tile do not share a word", () => {
+    const wedding = {
+      id: "w", name: "החתונה", type: "חתונה", date: "", constraints: [],
+      tables: [{ id: "t1", name: "1", capacity: 12, shape: "round" }],
+      guests: [
+        { id: "a", name: "א", count: 4, rsvp: "confirmed" },
+        { id: "b", name: "ב", count: 3 },
+        { id: "c", name: "ג", count: 2, rsvp: "declined" },
+      ],
+      seating: { a: "t1" },
+    };
+    const { container } = render(<MemoryRouter><DashboardScreen events={[wedding]} isPaid={() => false}
+      onStartEvent={() => {}} onNewEvent={() => {}} onOpenEvent={() => {}} onDeleteEvent={() => {}} onDuplicateEvent={() => {}} /></MemoryRouter>);
+    expect(screen.getByText("12 מקומות")).toBeInTheDocument();          // the chairs
+    expect(screen.getByText("4 מתוך 7 אורחים שובצו")).toBeInTheDocument();
+    const tile = [...container.querySelectorAll("[data-tour='dashboard.stats'] span")].find(s => s.textContent === "7");
+    expect(tile.nextElementSibling.textContent).toBe("אורחים");
+    expect(screen.getByText("3 אורחים בלי מקום")).toBeInTheDocument();
+  });
+});
