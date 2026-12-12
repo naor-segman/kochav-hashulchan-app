@@ -268,7 +268,7 @@ function AppRoutes() {
   const navigate                                                        = useNavigate();
   // Logged-out drafts on this browser are offered, not taken (33d).
   const migration = useMigration(events, patchEventById, user,
-    { guestDrafts, adoptGuestDrafts, declineGuestDrafts, ready: eventsReady });
+    { guestDrafts, adoptGuestDrafts, declineGuestDrafts, ready: eventsReady, paused: cloudPaused });
 
   // Keep this tab on the deployed build. See useAppUpdate — the browser's own
   // update check is far too lazy for a link handed to hundreds of guests, and

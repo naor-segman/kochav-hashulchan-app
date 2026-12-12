@@ -307,3 +307,23 @@ describe("useMigration — drafts made without an account", () => {
     expect(fetchCloudEvents).not.toHaveBeenCalled();
   });
 });
+
+describe("useMigration — after the resync check (11.12)", () => {
+  it("asks the cloud nothing while the session is lost", async () => {
+    const patch = vi.fn();
+    renderHook(() => useMigration([ev("a")], patch, USER, { paused: true }));
+    await new Promise(r => setTimeout(r, 20));
+    expect(fetchCloudEvents).not.toHaveBeenCalled();
+  });
+
+  it("the offer goes away once the events were uploaded on their own — no '0 events' banner", async () => {
+    let events = [ev("a")];
+    const patch = vi.fn();
+    const { result, rerender } = renderHook(() => useMigration(events, patch, USER));
+    await waitFor(() => expect(result.current.shouldPrompt).toBe(true));
+    events = [ev("a", { cloudId: "c-a" })];   // useEvents uploaded it
+    rerender();
+    expect(result.current.shouldPrompt).toBe(false);
+  });
+});
+
