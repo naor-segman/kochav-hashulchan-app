@@ -109,6 +109,16 @@ html {
   scroll-padding-block-end: var(--consent-space, 0px);
 }
 
+/* A phone form with a save bar stuck to the foot of the screen
+   (data-sticky-actions, EventSetupScreen): focus scrolling stops short of the
+   bar too. A field reached with the keyboard's "next" sat under the bar, and
+   an error line under it below the screen (audit 192 SS-05). */
+@media (max-width: 599px) {
+  html:has([data-sticky-actions]) {
+    scroll-padding-block-end: calc(var(--consent-space, 0px) + var(--sticky-savebar-room));
+  }
+}
+
 body {
   /* + the guided tour's room to scroll while it is open (GuidedTour.jsx). The
      tour waits for the cookie answer, so the two never stack in practice. */

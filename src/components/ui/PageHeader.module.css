@@ -68,3 +68,27 @@
     width: 100%;
   }
 }
+
+/* On a phone the title leads, alone: the 48px drawing beside it and a
+   three-line explanation under it stood between the host and the screen's
+   first control on every event screen (audit 192 M-03). The explanation keeps
+   two lines; the screen's tour ("?" in the header) says the rest. */
+@media (max-width: 480px), (max-height: 500px) and (pointer: coarse) {
+  .pageHead { margin-bottom: 12px; gap: 8px; }
+  .pageTitle { font-size: var(--step-2); }
+  .mark { display: none; }
+  .pageSub {
+    font-size: var(--step--1);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+}
+
+/* On its side a phone has 342px: one line of explanation (audit 192 M-20). */
+@media (max-height: 500px) and (pointer: coarse) {
+  .pageSub { -webkit-line-clamp: 1; line-clamp: 1; }
+  .pageTitle { margin-bottom: 2px; }
+}

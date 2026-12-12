@@ -47,6 +47,7 @@ const VIEWS = {
   small: { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
   tiny: { viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
   land: { ...devices['iPhone 13 landscape'] },
+  pixel: { ...devices['Pixel 5'] },
   desk: { viewport: { width: 1440, height: 900 } },
 };
 
@@ -54,8 +55,8 @@ const extra = process.env.QA_DIST ? ['--outDir', process.env.QA_DIST] : [];
 const { base, stop } = await startPreview(PORT, undefined, extra);
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 
-async function page(view, { seed = SEED, nudgeDismissed = true } = {}) {
-  const ctx = await b.newContext({ ...VIEWS[view], locale: 'he-IL', serviceWorkers: 'block' });
+async function page(view, { seed = SEED, nudgeDismissed = true, reducedMotion } = {}) {
+  const ctx = await b.newContext({ ...VIEWS[view], locale: 'he-IL', serviceWorkers: 'block', ...(reducedMotion ? { reducedMotion } : {}) });
   await ctx.addInitScript(({ seed, tours, nudgeDismissed }) => {
     if (sessionStorage.getItem('__seeded')) return;
     sessionStorage.setItem('__seeded', '1');
@@ -219,6 +220,119 @@ try {
       ok(await sideways(p) === 0, `${view}: no sideways scroll on /app`);
       await p.context().close();
     }
+  }
+  // ── The work starts higher on a phone (M-03, M-20) ───────────────────────
+  if (want('fold')) {
+    console.log('── fold: chrome above the first control');
+    const FIRST = { setup: 'main input', constraints: 'main input', tables: 'main button[aria-label^="שולחן 1,"]' };
+    for (const view of ['iphone', 'small']) {
+      const p = await page(view);
+      for (const [screen, sel] of Object.entries(FIRST)) {
+        await go(p, '/events/e1/' + screen);
+        const m = await p.evaluate((sel) => {
+          const main = document.querySelector('main');
+          const t = [...main.querySelectorAll(sel)].find(e => e.getBoundingClientRect().height > 0);
+          const r = t?.getBoundingClientRect();
+          return { main: Math.round(main.getBoundingClientRect().top), top: r ? Math.round(r.top) : null, bottom: r ? Math.round(r.bottom) : null,
+                   bar: Math.round(document.querySelector('header').getBoundingClientRect().height),
+                   guide: [...main.querySelectorAll('[class*="_stepGuide_"]')].filter(e => e.getBoundingClientRect().height > 0).length };
+        }, sel);
+        const h = await vh(p);
+        if (screen === 'setup') {
+          ok(m.bar <= 52, `${view}: the top bar is 52px or less`, `${m.bar}px`);
+          ok(m.main <= 150, `${view}: the page starts under 150px of chrome`, `main at ${m.main}`);
+        }
+        ok(m.guide === 0, `${view}/${screen}: no "שלב N מתוך 5" box repeating the rail`);
+        ok(m.bottom !== null && m.bottom <= h, `${view}/${screen}: the first control is on the first screen`, `${m.top}–${m.bottom} of ${h}`);
+      }
+      await p.context().close();
+    }
+    // The save nudge, signed out after real work: one line, not a card.
+    const n = await page('iphone', { nudgeDismissed: false });
+    await go(n, '/events/e1/setup');
+    const nudge = await n.evaluate(() => {
+      const r = document.querySelector('[role="region"][aria-label="שמירת העבודה"]')?.getBoundingClientRect();
+      return r && Math.round(r.height);
+    });
+    ok(!!nudge && nudge <= 90, 'iphone: the save nudge is at most 90px tall', `${nudge}px (was 133)`);
+    await n.context().close();
+    // A phone on its side.
+    const l = await page('land');
+    await go(l, '/events/e1/setup');
+    const land = await l.evaluate(() => {
+      const hb = document.querySelector('header').getBoundingClientRect();
+      const main = document.querySelector('main').getBoundingClientRect();
+      window.scrollTo({ top: 200, behavior: 'instant' });
+      const after = document.querySelector('header').getBoundingClientRect().top;
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return { bar: Math.round(hb.height), main: Math.round(main.top), barTopAfterScroll: Math.round(after),
+               logo: [...document.querySelectorAll('header button svg')].length };
+    });
+    ok(land.bar <= 52, 'landscape: the top bar is the phone one', `${land.bar}px`);
+    ok(land.barTopAfterScroll < 0, 'landscape: it scrolls away with the page', `top ${land.barTopAfterScroll} after 200px`);
+    ok(land.main <= 150, 'landscape: the page starts under 150px of chrome', `main at ${land.main} of 342 (was 233 / 154)`);
+    await l.context().close();
+    // Desktop is left as it was.
+    const d = await page('desk');
+    await go(d, '/events/e1/setup');
+    const desk = await d.evaluate(() => ({ bar: Math.round(document.querySelector('header').getBoundingClientRect().height),
+      guide: [...document.querySelectorAll('main [class*="_stepGuide_"]')].filter(e => e.getBoundingClientRect().height > 0).length }));
+    ok(desk.bar === 62 && desk.guide === 1, 'desktop: the 62px bar and the step box are unchanged', JSON.stringify(desk));
+    await d.context().close();
+  }
+
+  // ── Saving the details form with no name, on a phone (SS-05) ─────────────
+  if (want('setup')) {
+    console.log('── setup: the name field and its error clear of the save bar');
+    for (const view of ['iphone', 'small', 'pixel']) {
+      const p = await page(view);
+      await go(p, '/events/e1/setup');
+      const onLoad = await landsOn(p, 'main input');
+      ok(onLoad.mine, `${view}: on load a tap on the name field reaches it`, `${onLoad.top}–${onLoad.bottom}, lands on "${onLoad.hit}"`);
+      await p.locator('main input').first().fill('');
+      await p.evaluate(() => window.scrollTo({ top: 400, behavior: 'instant' }));
+      await p.locator('[data-sticky-actions] button').nth(1).click();
+      await p.waitForTimeout(700);
+      const r = await p.evaluate(() => {
+        const inp = document.activeElement;
+        const bar = document.querySelector('[data-sticky-actions]').getBoundingClientRect();
+        const err = [...document.querySelectorAll('main *')].find(e => e.children.length === 0 && /יש להזין שם לאירוע/.test(e.textContent));
+        const ir = inp.getBoundingClientRect(), er = err?.getBoundingClientRect();
+        return { focused: inp.tagName, input: [Math.round(ir.top), Math.round(ir.bottom)], bar: Math.round(bar.top), err: er ? [Math.round(er.top), Math.round(er.bottom)] : null };
+      });
+      ok(r.focused === 'INPUT' && r.input[0] >= 52 && r.input[1] <= r.bar, `${view}: the empty name field is focused, clear of both bars`, `input ${r.input.join('–')}, save bar at ${r.bar}`);
+      ok(!!r.err && r.err[1] <= r.bar, `${view}: and its error is on screen above the save bar`, r.err ? `error ${r.err.join('–')}` : 'no error');
+      await p.context().close();
+    }
+  }
+
+  // ── Keyboard focus clear of the sticky bars (AV-06) ──────────────────────
+  if (want('focus')) {
+    console.log('── focus: Shift+Tab up a long list never lands under the bars');
+    // Reduced motion: reset.css scrolls smoothly otherwise, and a measurement
+    // taken mid-glide would describe the animation, not where focus lands.
+    const p = await page('desk', { reducedMotion: 'reduce' });
+    await go(p, '/events/e1/guests');
+    await p.evaluate(() => {
+      const all = [...document.querySelectorAll('main button, main input, main a[href], main select')].filter(e => e.getBoundingClientRect().height > 0);
+      all[all.length - 1].focus();
+    });
+    let covered = 0, n = 0, example = '';
+    for (let i = 0; i < 40; i++) {
+      await p.keyboard.press('Shift+Tab'); await p.waitForTimeout(40);
+      const r = await p.evaluate(() => {
+        const el = document.activeElement;
+        if (!el?.closest('main')) return null;
+        const b = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return { mine: !!hit && (hit === el || el.contains(hit) || hit.contains(el)), top: Math.round(b.top), what: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24) };
+      });
+      if (!r) continue;
+      n++;
+      if (!r.mine) { covered++; example ||= `${r.what} at ${r.top}`; }
+    }
+    ok(n >= 30 && covered === 0, 'desktop guests: no focused control is covered by the header', `${covered} of ${n} covered${example ? ' — ' + example : ''}`);
+    await p.context().close();
   }
 } finally {
   await b.close();

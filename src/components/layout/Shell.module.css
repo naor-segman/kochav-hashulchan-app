@@ -15,7 +15,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 62px;
+  height: var(--shell-topbar-h);
   padding: 0 24px;
   background: var(--nav-bg);
   border-bottom: 1px solid var(--nav-border);
@@ -417,7 +417,7 @@
   overflow-x: auto;
   scrollbar-width: none;
   position: sticky;
-  top: 62px;
+  top: var(--shell-topbar-h);
   z-index: 190;
 }
 
@@ -689,7 +689,10 @@
   .autoSaveText { display: none; }
   .autoSaveErr .autoSaveText { display: inline; }
   .subnavBtn { padding: 10px 8px; font-size: var(--step--2); }
-  .topbar { padding: 0 14px; }
+  /* 52, not 62: the bar is the one thing that stays on screen while the
+     host works, and every 10px of it is 10px less list (audit 192 M-03).
+     Its controls are 44px; the mark is 36. */
+  .topbar { padding: 0 14px; height: var(--shell-topbar-h-phone); }
   /* Three area tabs plus "מפת האירוע" have to fit a 390px bar without the
      rail scrolling on arrival — the shortened labels are what makes that
      true. Measured, not assumed. */
@@ -812,3 +815,43 @@
   }
 }
 
+
+/* ── A phone on its side (audit 192 M-20) ─────────────────────────────────
+   750×342 got the desktop chrome — full logo, labelled tabs, a sticky 62px
+   bar and the area bar under it — and the first screen held no content at
+   all. On a short touch screen: the phone's mark, a 52px bar that scrolls
+   away with the page, and the area tabs not sticky either. */
+@media (max-height: 500px) and (pointer: coarse) {
+  .topbar { position: static; height: var(--shell-topbar-h-phone); }
+  .areaBar { position: static; }
+  .logoArt { display: none; }
+  .logoMarkArt { display: block; }
+  .areaTab { padding: 8px 12px; }
+  .subnavBtn { padding: 8px 10px; }
+}
+
+/* ── Keyboard focus clear of the sticky bars (audit 192 AV-06) ────────────
+   Tab onto a control that sits under the bars and the browser scrolled it
+   only as far as the viewport's edge — behind the bars: tables 1–14 on the
+   hall map took focus at 15–84px, under 107px of chrome, and elementFromPoint
+   at their centre was the header. Scroll padding is what focus scrolling and
+   scrollIntoView stop short of. It lives on <html> (the scroller), and only
+   while the shell is on the page. */
+:global(html):has(.topbar) {
+  scroll-padding-block-start: calc(var(--shell-topbar-h) + var(--shell-scroll-gap));
+}
+@media (min-width: 768px) {
+  :global(html):has(.areaBar) {
+    scroll-padding-block-start: calc(var(--shell-topbar-h) + var(--shell-areabar-h) + var(--shell-scroll-gap));
+  }
+}
+@media (max-width: 480px) {
+  :global(html):has(.topbar) {
+    scroll-padding-block-start: calc(var(--shell-topbar-h-phone) + var(--shell-scroll-gap));
+  }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  :global(html):has(.topbar) {
+    scroll-padding-block-start: var(--shell-scroll-gap);
+  }
+}

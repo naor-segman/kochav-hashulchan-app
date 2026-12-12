@@ -51,6 +51,18 @@
   --container-max:     1200px;
   --container-padding: var(--space-4);
 
+  /* The app shell's sticky bars (Shell.module.css). Tokens, not literals,
+     because the page's scroll padding has to know them too: focus and
+     scrollIntoView stop clear of the bars only if they know how tall the
+     bars are (audit 192 AV-06). */
+  --shell-topbar-h:       62px;
+  --shell-topbar-h-phone: 52px;
+  --shell-areabar-h:      46px;
+  --shell-scroll-gap:     8px;
+  /* Room kept clear above a sticky save bar at the foot of a phone form: the
+     bar (~65px) plus the error line under a field (EventSetupScreen). */
+  --sticky-savebar-room:  104px;
+
   /* Radius — subset actually used in components */
   --radius-sm:   0.25rem;  /* ConstraintsScreen autocomplete */
   --radius-full: 9999px;   /* Shell nav badges */

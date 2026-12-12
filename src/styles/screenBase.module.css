@@ -22,6 +22,15 @@
   }
 }
 
+/* A phone on its side: 342px of height, so the page starts close under the
+   chrome (audit 192 M-20). */
+@media (max-height: 500px) and (pointer: coarse) {
+  .page,
+  .pageWide {
+    padding-block-start: 12px;
+  }
+}
+
 /* The screens fade in on mount. Under prefers-reduced-motion reset.css already
    collapses the duration, but an entrance that starts from translateY still
    flashes; state it here too so the page simply appears. */
@@ -292,6 +301,13 @@
   font-size: var(--step--1);
   color: var(--text2);
   line-height: 1.4;
+}
+
+/* On a phone the numbered rail right above it already says "step 2 of 5",
+   and this box (92px there) pushed every build screen's first field further
+   down (audit 192 M-03). The rail, and the screen's own tour, carry it. */
+@media (max-width: 480px), (max-height: 500px) and (pointer: coarse) {
+  .stepGuide { display: none; }
 }
 
 /* ── Buttons ──────────────────────────────────────────────────────────────
