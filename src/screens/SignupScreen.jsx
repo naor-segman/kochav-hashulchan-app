@@ -18,7 +18,16 @@ import { peekDraftCarry, markSignupDraftHere } from "../utils/draftCarry.js";
  * other. Its sign-in limit is 30 per 5 minutes per address of the network;
  * every 20 s is 15, and only while this tab is on screen. */
 export const CONFIRM_POLL_MS = 20_000;
-const CONFIRM_POLL_FOR_MS = 15 * 60_000;
+export const CONFIRM_POLL_FOR_MS = 15 * 60_000;
+/* After the first quarter of an hour it does not stop: the screen says it
+ * will sign in by itself, and a host who confirms on the phone an hour later
+ * and comes back to this tab must see that happen (192 r3). It stopped at 15
+ * minutes and took its focus and visibility listeners with it, so nothing
+ * ever happened. Now it slows to every 2 minutes, and coming back to the tab
+ * (focus, visible again) checks at once. Still only while the tab is on
+ * screen; it stops for good only when signed in, when the address turns out
+ * to be registered, or when Supabase says "too many". */
+export const CONFIRM_POLL_SLOW_MS = 2 * 60_000;
 
 const isUnconfirmed = (err) =>
   err?.code === "email_not_confirmed" || /email not confirmed/i.test(String(err?.message || ""));
@@ -164,14 +173,20 @@ export default function SignupScreen() {
   useEffect(() => {
     if (!done) return undefined;
     let stopped = false;
-    const until = Date.now() + CONFIRM_POLL_FOR_MS;
+    const slowFrom = Date.now() + CONFIRM_POLL_FOR_MS;
+    let timer = setInterval(() => tick(), CONFIRM_POLL_MS);
+    let slow = false;
     const tick = async () => {
       if (stopped || document.visibilityState === "hidden") return;
       const r = await checkConfirmed(false);
-      if (r === "in" || r === "exists" || r === "stop" || Date.now() > until) stop();
+      if (r === "in" || r === "exists" || r === "stop") { stop(); return; }
+      if (!slow && !stopped && Date.now() > slowFrom) {
+        slow = true;
+        clearInterval(timer);
+        timer = setInterval(() => tick(), CONFIRM_POLL_SLOW_MS);
+      }
     };
     const onVisible = () => { if (document.visibilityState === "visible") tick(); };
-    const timer = setInterval(tick, CONFIRM_POLL_MS);
     const stop = () => {
       stopped = true;
       clearInterval(timer);

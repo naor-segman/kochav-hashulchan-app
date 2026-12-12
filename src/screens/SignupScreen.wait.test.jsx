@@ -21,7 +21,7 @@ const signIn = vi.fn();
 vi.mock("../hooks/useAuth.js", () => ({ useAuth: () => ({ user: null, loading: false, signUp, signIn }) }));
 vi.mock("../lib/supabase.js", () => ({ isSupabaseConfigured: true, supabase: { auth: { resend: vi.fn() } } }));
 vi.mock("../lib/analytics.js", async (orig) => ({ ...(await orig()), track: () => {} }));
-const { default: SignupScreen, CONFIRM_POLL_MS } = await import("./SignupScreen.jsx");
+const { default: SignupScreen, CONFIRM_POLL_MS, CONFIRM_POLL_FOR_MS, CONFIRM_POLL_SLOW_MS } = await import("./SignupScreen.jsx");
 
 const notConfirmed = Object.assign(new Error("Email not confirmed"), { code: "email_not_confirmed", status: 400 });
 const wrongPassword = Object.assign(new Error("Invalid login credentials"), { code: "invalid_credentials", status: 400 });
@@ -70,6 +70,30 @@ describe("confirmed on another device (ACC-03)", () => {
       const first = signIn.mock.calls.length;
       await act(async () => { await vi.advanceTimersByTimeAsync(CONFIRM_POLL_MS * 2 + 10); });
       expect(signIn.mock.calls.length, "the screen stopped asking after the first try").toBeGreaterThanOrEqual(first + 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not give up after a quarter of an hour: it slows down, and coming back to the tab checks at once (192 r3)", async () => {
+    vi.useFakeTimers();
+    try {
+      signIn.mockRejectedValue(notConfirmed);
+      await signUpAs();
+      await act(async () => { await vi.advanceTimersByTimeAsync(CONFIRM_POLL_FOR_MS + CONFIRM_POLL_MS * 2); });
+      const at15 = signIn.mock.calls.length;
+      // Confirmed on the phone 20 minutes in: the tab keeps asking, slower.
+      await act(async () => { await vi.advanceTimersByTimeAsync(CONFIRM_POLL_SLOW_MS * 3 + 10); });
+      const later = signIn.mock.calls.length;
+      expect(later, "the screen stopped asking after 15 minutes").toBeGreaterThanOrEqual(at15 + 2);
+      expect(later, "it should slow down, not keep the 20 s pace").toBeLessThanOrEqual(at15 + 4);
+      // Back to the computer: focus checks right away, and that signs in.
+      signIn.mockResolvedValue({});
+      await act(async () => { window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(0); });
+      expect(signIn.mock.calls.length).toBe(later + 1);
+      // Signed in: no more asking.
+      await act(async () => { await vi.advanceTimersByTimeAsync(CONFIRM_POLL_SLOW_MS * 3); });
+      expect(signIn.mock.calls.length).toBe(later + 1);
     } finally {
       vi.useRealTimers();
     }
