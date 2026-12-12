@@ -139,3 +139,15 @@ describe("tours — the texts keep up with the screens", () => {
     expect(readFileSync("src/screens/HelpScreen.jsx", "utf8")).toContain("אורח מוחקים מתוך טופס העריכה שלו");
   });
 });
+
+describe("tours name what the screen shows (192 SI-13)", () => {
+  it("no step points at a 'תצוגה מקדימה' button that does not exist", () => {
+    for (const key of ["site", "announce"]) {
+      for (const step of TOURS[key]) expect(step.text).not.toMatch(/תצוגה מקדימה|כאן גם התצוגה/);
+    }
+  });
+  it("the site link step names the button on that card", () => {
+    const step = TOURS.site.find(s => s.target === "site.link");
+    expect(step.text).toContain("פתחו בלשונית");
+  });
+});
