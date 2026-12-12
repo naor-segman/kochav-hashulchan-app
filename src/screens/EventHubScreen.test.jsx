@@ -187,6 +187,12 @@ describe("EventHubScreen — the moment the event is created", () => {
     expect(screen.queryByText(/מזל טוב/)).toBeNull();
   });
 
+  // Audit 192 SY-08: signed out, "saved" means this browser, and says so.
+  it("signed out, says the event is saved in this browser", () => {
+    renderAt({ pathname: "/events/e1", state: { created: true } });
+    expect(screen.getByText(/הכל נשמר תוך כדי, בדפדפן הזה/)).toBeInTheDocument();
+  });
+
   it("is not there when the hub is opened any other way", () => {
     renderAt("/events/e1");
     expect(screen.queryByText(/האירוע נפתח/)).toBeNull();

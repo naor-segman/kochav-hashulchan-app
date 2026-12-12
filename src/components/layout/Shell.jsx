@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { computeViolations } from "../../logic/seating.js";
 import SessionLostBanner from "./SessionLostBanner.jsx";
 import StorageFailBanner from "./StorageFailBanner.jsx";
@@ -39,6 +39,7 @@ const SAVE_LOOK = { saving: "autoSaving", pending: "autoSaving", device: "autoSa
 
 export default function Shell({ screen, tourKey = screen, activeEvent, go, children, syncStatus, showToast }) {
   const { user, loading: authLoading, sessionLost, dismissSessionLost, cloudPaused } = useAuth();
+  const { pathname } = useLocation();
   const isHub   = screen === "hub";
   const inEvent = !!activeEvent && screen !== "dashboard";
   const area    = areaOfScreen(screen);
@@ -144,7 +145,10 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
     <div className={styles.root}>
       <a href="#main" className={styles.skipLink} onClick={skipToMain}>דלגו לתוכן</a>
       <header className={styles.topbar}>
-        <button className={styles.logo} onClick={() => go("dashboard")}>
+        {/* Inside an event on a phone the logo gives its place to the event's
+            name: it went to the same list as the back arrow beside it, and
+            the two together left the name 56px (audit 192 SS-08, AV-15). */}
+        <button className={[styles.logo, inEvent && styles.logoInEvent].filter(Boolean).join(" ")} onClick={() => go("dashboard")}>
           {/* The full logo on a wide bar; the table alone on a phone, where
               the bar is full of tabs (it showed only ✦ there before too). */}
           <Logo tone="dark" className={styles.logoArt} title={COMPANY.name} />
@@ -172,10 +176,12 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
             <span className={styles.bcSep} aria-hidden="true">/</span>
             {/* The event name is the way back to its own map. It used to be
                 inert text, so the only way out of a screen was the browser. */}
+            {/* On a phone the name may take two lines: "החתונה של…" was every
+                wedding, cut at its first word (audit 192 SS-08, M-12, AV-15). */}
             {isHub ? (
-              <span className={styles.bcCurrent}>{activeEvent.name || "אירוע חדש"}</span>
+              <span className={styles.bcCurrent} title={activeEvent.name || undefined}>{activeEvent.name || "אירוע חדש"}</span>
             ) : (
-              <button className={styles.bcCurrentLink} onClick={() => go("hub")}>
+              <button className={styles.bcCurrentLink} onClick={() => go("hub")} title={activeEvent.name || undefined}>
                 {/* The ellipsis lives on an INNER span. Putting overflow:hidden
                     on the button itself clipped its own 44px tap pseudo-element,
                     so the control measured 28px on every event screen — the
@@ -220,8 +226,11 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
               host wants to be nine times out of ten — but that left NO way back
               out to the public site short of typing the address, and "/" bounces
               a logged-in user straight back into the app. This is that way out. */}
-          <Link to="/home" className={[styles.homeBtn, inEvent && tour.available ? styles.homeBtnInEvent : ""].filter(Boolean).join(" ")} title="לעמוד הבית של האתר">
-            <Icon name="arrowRight" size={13} />
+          {/* A house, not an arrow: on a phone the arrow alone read as "back",
+              and tapping it left the app for the marketing page (audit 192
+              SS-08, M-19). The words stay wherever they fit. */}
+          <Link to="/home" className={[styles.homeBtn, inEvent && tour.available ? styles.homeBtnInEvent : "", !user ? styles.homeBtnGuest : ""].filter(Boolean).join(" ")} title="לעמוד הבית של האתר" aria-label="עמוד הבית של האתר">
+            <Icon name="home" size={15} />
             <span className={styles.homeLabel}>עמוד הבית</span>
           </Link>
 
@@ -232,10 +241,18 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
                   <span className={styles.accountIcon}><Icon name="users" size={15} /></span>
                   <span className={styles.accountLabel}>{user.email.split("@")[0]}</span>
                 </Link>
-              ) : (
-                /* Signing up from inside the logged-out app carries its
-                   drafts into the new account (33d, draftCarry.js). */
-                <Link to="/signup" className={styles.signupBtn} onClick={() => markDraftCarry()}>
+              ) : (<>
+                {/* A way IN, not only a way to join (audit 192 SY-08): someone
+                    with an account whose session ended — another browser, the
+                    iPhone home-screen app with its own storage — saw only
+                    "הצטרפו חינם" and kept working on one device without
+                    knowing. Back to this page after signing in. */}
+                <Link to="/login" state={{ from: pathname }} className={styles.loginBtn}>כניסה</Link>
+                {/* Signing up from inside the logged-out app carries its
+                    drafts into the new account (33d, draftCarry.js). Inside an
+                    event on a phone it gives its room to the event's name; the
+                    event map and the save nudge offer it there. */}
+                <Link to="/signup" className={[styles.signupBtn, inEvent && styles.signupInEvent].filter(Boolean).join(" ")} onClick={() => markDraftCarry()}>
                   {/* Below 360px the long label left the event name beside it
                       47px of a 125px name (38b); the short one is shown there.
                       Only one is ever displayed, so the link's name is the
@@ -243,7 +260,7 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
                   <span className={styles.signupLong}>הצטרפו חינם</span>
                   <span className={styles.signupShort}>הצטרפו</span>
                 </Link>
-              )
+              </>)
           )}
         </div>
       </header>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
-import { render, screen, fireEvent } from "../test/dom.js";
+import { render, screen, fireEvent, within } from "../test/dom.js";
 
 /* Audit 192 SS-11: /events/<an id this device does not hold>/guests redirected
  * to /app in silence. App.jsx now passes the address it came from; the list
@@ -26,7 +26,7 @@ describe("dashboard — a link to an event this device does not hold", () => {
   it("says so, signed out, with a sign-in that comes back to the same link", () => {
     mount();
     expect(screen.getByRole("status").textContent).toMatch(/האירוע שבקישור לא נמצא בדפדפן הזה/);
-    fireEvent.click(screen.getByRole("link", { name: "כניסה לחשבון" }));
+    fireEvent.click(within(screen.getByRole("status")).getByRole("link", { name: "כניסה לחשבון" }));
     expect(screen.getByText("מסך הכניסה")).toBeInTheDocument();
     expect(loginState).toEqual({ from: "/events/zzz/guests" });
   });
@@ -34,7 +34,7 @@ describe("dashboard — a link to an event this device does not hold", () => {
   it("signed in, it says it may be deleted or another account's", () => {
     mount({ signedIn: true });
     expect(screen.getByRole("status").textContent).toMatch(/לא נמצא בחשבון הזה.*נמחק.*לחשבון אחר/);
-    expect(screen.queryByRole("link", { name: "כניסה לחשבון" })).toBeNull();
+    expect(within(screen.getByRole("status")).queryByRole("link", { name: "כניסה לחשבון" })).toBeNull();
   });
 
   it("is said above the start form too, when this device holds no events at all", () => {
@@ -51,5 +51,18 @@ describe("dashboard — a link to an event this device does not hold", () => {
   it("an ordinary visit has no note", () => {
     mount({ state: null });
     expect(screen.queryByText(/האירוע שבקישור לא נמצא/)).toBeNull();
+  });
+});
+
+describe("dashboard — signed out, it says where the events are (audit 192 SY-08)", () => {
+  it("only in this browser, with a way in and a way to join", () => {
+    mount({ state: null });
+    expect(screen.getByText(/לא מחוברים — האירועים כאן שמורים רק בדפדפן הזה/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "כניסה לחשבון" }).getAttribute("href")).toBe("/login");
+    expect(screen.getByRole("link", { name: "פתחו חשבון חינם" }).getAttribute("href")).toBe("/signup");
+  });
+  it("signed in, nothing of the sort", () => {
+    mount({ state: null, signedIn: true });
+    expect(screen.queryByText(/לא מחוברים/)).toBeNull();
   });
 });

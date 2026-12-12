@@ -192,7 +192,7 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
 
       {fromCheckout && planCard}
 
-      {justCreated && <CreatedMoment ev={ev} done={done} />}
+      {justCreated && <CreatedMoment ev={ev} done={done} signedIn={!!user} />}
 
       {/* Through the gate, like every tile below it. This button called `go`
           directly, so on an unnamed event it opened the screen the tiles refuse
@@ -300,7 +300,7 @@ const MAZAL_TOV = new Set(["חתונה", "בר מצווה", "בת מצווה", "
 /* The one step that is not required — said where the road is listed. */
 const OPTIONAL_STEP = "constraints";
 
-function CreatedMoment({ ev, done }) {
+function CreatedMoment({ ev, done, signedIn }) {
   const left = BUILD_STEPS.filter(s => !done(s.id)).length;
   const celebrate = MAZAL_TOV.has(ev.type);
   return (
@@ -315,7 +315,12 @@ function CreatedMoment({ ev, done }) {
           : left
           ? `נשארו עוד ${COUNT_WORD[left] || left + " צעדים"}, ובסופם לכל אורח יש מקום. `
           : ""}
-        הכל נשמר תוך כדי — אפשר לעצור ולחזור מתי שרוצים.
+        {/* Signed out, "saved" means this browser — and said so: the host who
+            later opens the app on another device found nothing (audit 192
+            SY-08). */}
+        {signedIn
+          ? "הכל נשמר תוך כדי — אפשר לעצור ולחזור מתי שרוצים."
+          : "הכל נשמר תוך כדי, בדפדפן הזה — אפשר לעצור ולחזור מתי שרוצים. כדי לראות אותו גם בטלפון או במחשב אחר, פתחו חשבון."}
       </p>
       <ol className={styles.createdPath}>
         {BUILD_STEPS.map(s => {

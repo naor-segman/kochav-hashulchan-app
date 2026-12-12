@@ -1377,3 +1377,28 @@
   letter-spacing: normal;
   text-transform: none;
 }
+
+/* Signed out: where the events are (audit 192 SY-08). Neutral band — a fact,
+   not a warning; the links are --accent-text on the --surface ground. */
+.guestNote {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  font-size: var(--step--1);
+  color: var(--text2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  line-height: 1.5;
+}
+.guestNote > svg { flex-shrink: 0; align-self: center; }
+.guestLink {
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .guestLink { display: inline-block; padding-block: 11px; margin-block: -11px; }
+}

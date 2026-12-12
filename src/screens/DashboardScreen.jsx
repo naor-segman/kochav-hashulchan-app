@@ -12,6 +12,7 @@ import { useConfirm } from "../components/ui/useConfirm.jsx";
 import styles from "./DashboardScreen.module.css";
 import Logo from "../components/brand/Logo.jsx";
 import { COMPANY } from "../data/company.js";
+import { markDraftCarry } from "../utils/draftCarry.js";
 
 /* `unpaidCount`, not `plan`. This screen used to be the only place a plan was
    prop-drilled, and it used it for exactly one thing: the event allowance. There
@@ -108,6 +109,22 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           </button>
         </div>
       </div>
+
+      {/* Signed out, nothing on this page said where the events are (audit 192
+          SY-08): an account holder whose session ended — another browser, the
+          iPhone home-screen app with its own storage — kept working on one
+          device. One line, with the way in and the way to join. */}
+      {!signedIn && (
+        <p className={styles.guestNote}>
+          <Icon name="cloudOff" size={14} />{" "}
+          <span>
+            לא מחוברים — האירועים כאן שמורים רק בדפדפן הזה.{" "}
+            <Link to="/login" className={styles.guestLink}>כניסה לחשבון</Link>
+            {" · "}
+            <Link to="/signup" className={styles.guestLink} onClick={() => markDraftCarry()}>פתחו חשבון חינם</Link>
+          </span>
+        </p>
+      )}
 
       {/* Over the cloud read's cap, the oldest events were not loaded. Said
           here, where a host would look for them (WORKPLAN 115). */}

@@ -45,6 +45,7 @@ const TOURS_SEEN = JSON.stringify(Object.fromEntries(['start', 'dashboard', 'hub
 const VIEWS = {
   iphone: { ...devices['iPhone 13'] },
   small: { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+  tiny: { viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
   land: { ...devices['iPhone 13 landscape'] },
   desk: { viewport: { width: 1440, height: 900 } },
 };
@@ -69,6 +70,14 @@ async function page(view, { seed = SEED, nudgeDismissed = true } = {}) {
 }
 const go = async (p, path) => { await p.goto(base + path, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(900); };
 const vh = (p) => p.evaluate(() => innerHeight);
+// Sideways overflow, the RTL way (CLAUDE.md): scroll far to the negative side
+// and see whether the page moved. Never scrollWidth.
+const sideways = (p) => p.evaluate(() => {
+  window.scrollTo({ left: -1e5, behavior: 'instant' });
+  const x = window.scrollX;
+  window.scrollTo({ left: 0, behavior: 'instant' });
+  return x;
+});
 /** What a finger at the centre of `sel` lands on, as its text. */
 const landsOn = (p, sel) => p.evaluate((sel) => {
   const el = document.querySelector(sel);
@@ -166,6 +175,50 @@ try {
     ok(!!note && note.bottom <= await vh(p), 'on the first screen', note ? `${note.top}–${note.bottom}` : '');
     ok(!!note?.login, 'signed out: with a way to sign in');
     await p.context().close();
+  }
+  // ── The phone header (SS-08, M-12, AV-15, M-19, SY-08, SY-05/M-01) ────────
+  if (want('header')) {
+    console.log('── header: which event, signed out, save state');
+    let arrowPath = null;
+    for (const view of ['iphone', 'small', 'tiny']) {
+      const p = await page(view);
+      await go(p, '/events/e1/guests');
+      ok(await sideways(p) === 0, `${view}: no sideways scroll on an event screen`);
+      const name = await p.evaluate(() => {
+        const el = document.querySelector('header [class*="_bcCurrentText_"], header [class*="_bcCurrent_"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        // Fully shown: nothing clipped by the ellipsis or the two-line clamp.
+        return { text: el.textContent, w: Math.round(r.width), clipped: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 };
+      });
+      ok(!!name && !name.clipped, `${view}: the event's whole name is in the header`, name ? `${name.text} in ${name.w}px${name.clipped ? ', CLIPPED' : ''}` : 'no name');
+      const login = await landsOn(p, 'header a[href="/login"]');
+      ok(login.found && login.mine, `${view}: signed out, the header has "כניסה"`, login.found ? `lands on "${login.hit}"` : 'no login link');
+      const chip = await p.evaluate(() => {
+        const el = document.querySelector('header [data-save]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { key: el.dataset.save, label: el.getAttribute('aria-label'), w: Math.round(r.width), shown: getComputedStyle(el).display !== 'none' && r.width > 0 };
+      });
+      ok(!!chip?.shown, `${view}: the save state is on the phone`, chip ? `${chip.key}, ${chip.w}px: ${chip.label?.slice(0, 40)}` : 'none');
+      ok(chip?.key === 'device', `${view}: signed out it says "only in this browser"`);
+      const chipHit = await landsOn(p, 'header [data-save]');
+      ok(chipHit.mine, `${view}: and a finger lands on it`);
+      for (const path of ['/events/e1', '/events/e1/setup']) {
+        await go(p, path);
+        ok(await p.locator('header [data-save]').count() === 1, `${view}: ${path.split('/').pop() === 'e1' ? 'hub' : 'setup'} shows it too`);
+      }
+      arrowPath ??= await p.evaluate(() => document.querySelector('header [class*="_bcBack_"] svg path')?.getAttribute('d'));
+      await go(p, '/app');
+      const home = await p.evaluate(() => {
+        const a = document.querySelector('header a[href="/home"]');
+        return a && { name: a.getAttribute('aria-label') || a.textContent.trim(), d: a.querySelector('svg path')?.getAttribute('d') };
+      });
+      ok(!!home && /עמוד הבית/.test(home.name), `${view}: /app's way out says "עמוד הבית"`);
+      ok(!!home && home.d !== arrowPath, `${view}: and is not the back arrow the event screens use`);
+      ok(await sideways(p) === 0, `${view}: no sideways scroll on /app`);
+      await p.context().close();
+    }
   }
 } finally {
   await b.close();
