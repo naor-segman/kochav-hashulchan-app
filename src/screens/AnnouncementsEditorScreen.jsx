@@ -173,8 +173,13 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
 
       </div>
 
-      {/* Content */}
-      <div data-tour="announce.content" className={base.card}>
+      {/* Content. Keyed on the kind (192 r3): a DraftText keeps what is typed
+          until a pause or a blur, and a tab pressed while the field still has
+          focus (assistive tech, a keyboard) switched the kind first — the
+          pending words were then committed to the OTHER page, and the field
+          went on showing them under it. A new kind is a new set of fields;
+          the old ones flush to their own kind as they unmount. */}
+      <div key={kind} data-tour="announce.content" className={base.card}>
         <SectionLabel>תוכן</SectionLabel>
         <div className={base.grid2}>
           <Field label="כותרת ראשית" hint="מה שקופץ לעין">

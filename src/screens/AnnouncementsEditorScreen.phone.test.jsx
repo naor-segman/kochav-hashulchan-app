@@ -114,3 +114,23 @@ describe("SI-15 — the invitation names the event", () => {
     expect(document.body.textContent).toContain("כנס לקוחות 2027");
   });
 });
+
+describe("192 r3 — words typed into one page kind stay on that kind", () => {
+  it("a kind tab pressed while the field keeps focus commits to the kind typed in", () => {
+    vi.useFakeTimers();
+    try {
+      const st = mount();
+      const field = screen.getByLabelText(/כותרת ראשית/);
+      const before = field.value;
+      act(() => { field.focus(); });
+      fireEvent.change(field, { target: { value: before + " XYZ" } });
+      // No blur: the tab is activated with the focus still in the field.
+      act(() => { screen.getByRole("button", { name: /הזמנה/ }).click(); });
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(st.ev.announcements.saveTheDate.headline).toBe(before + " XYZ");
+      expect(st.ev.announcements.invitation?.headline || "").not.toContain("XYZ");
+      // The field now on screen is the invitation's, not the typed text.
+      expect(screen.getByLabelText(/כותרת ראשית/).value).not.toContain("XYZ");
+    } finally { vi.useRealTimers(); }
+  });
+});
