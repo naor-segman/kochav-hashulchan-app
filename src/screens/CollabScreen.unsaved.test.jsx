@@ -192,3 +192,26 @@ describe("a save the table refuses for a reason the page does not know (192 roun
     expect(screen.queryByText(/הטבלה לא (קיבלה|מקבלת)/)).toBeNull();
   });
 });
+
+/* 192 r3: every "kept" line said "מה שהקלדתם שמור בטלפון הזה" — and the same
+ * component shows on a laptop. */
+describe("where the typing is kept is said without naming a phone (192 r3)", () => {
+  it("the connection, refused-then-retry and refused lines all say 'במכשיר הזה'", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "offline"; listFails = true;
+    fireEvent.change(phoneOf(), { target: { value: "0527777777" } });
+    await tick(700);
+    const lines = [screen.getByText(/לא נשמר עדיין/).textContent];
+    upsertMode = "refused"; listFails = false;
+    fireEvent.change(phoneOf(), { target: { value: "0527777778" } });
+    await tick(700);
+    lines.push(screen.getByText(/הטבלה לא קיבלה את השורה/).textContent);
+    await tick(64_000); await tick(64_000); await tick(64_000);
+    lines.push(screen.getByText(/הטבלה לא מקבלת את השורה הזו/).textContent);
+    for (const l of lines) {
+      expect(l).toMatch(/מה שהקלדתם שמור במכשיר הזה\.$/);
+      expect(l).not.toMatch(/בטלפון/);
+    }
+  });
+});

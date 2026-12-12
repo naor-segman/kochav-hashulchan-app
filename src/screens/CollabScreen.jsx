@@ -113,9 +113,14 @@ function initialFolded(rows, saved) {
  * sent again every poll, for ever, and blamed on the connection (192 round
  * 2). It is tried a few more times a minute apart, then left for the person
  * to change, and says so. `tries` counts these refusals in a row. */
-const AUTO_RETRY_TEXT = "לא נשמר עדיין — נשלח שוב לבד כשהחיבור יחזור. מה שהקלדתם שמור בטלפון הזה.";
-const REFUSED_RETRY_TEXT = "הטבלה לא קיבלה את השורה — ננסה שוב בעוד דקה. מה שהקלדתם שמור בטלפון הזה.";
-const REFUSED_TEXT = "הטבלה לא מקבלת את השורה הזו. נסו לשנות אותה, ואם זה חוזר — שלחו את הפרטים לבעלי האירוע. מה שהקלדתם שמור בטלפון הזה.";
+//
+// "במכשיר הזה", not "בטלפון הזה": the same lines show on a laptop, where a
+// relative was told their typing was kept "on this phone" (192 r3). The
+// contacts picker on this page says "נשמרת במכשיר" for the same thing.
+const KEPT_HERE = "מה שהקלדתם שמור במכשיר הזה.";
+const AUTO_RETRY_TEXT = `לא נשמר עדיין — נשלח שוב לבד כשהחיבור יחזור. ${KEPT_HERE}`;
+const REFUSED_RETRY_TEXT = `הטבלה לא קיבלה את השורה — ננסה שוב בעוד דקה. ${KEPT_HERE}`;
+const REFUSED_TEXT = `הטבלה לא מקבלת את השורה הזו. נסו לשנות אותה, ואם זה חוזר — שלחו את הפרטים לבעלי האירוע. ${KEPT_HERE}`;
 const REFUSED_TRIES = 3;
 const isConnectionError = (err) => {
   const m = String(err?.message || err || "").toLowerCase();
