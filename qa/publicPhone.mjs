@@ -83,6 +83,39 @@ block('sticky', async () => {
   }
 });
 
+/* ── AV-14 / MP-13: the seating film's laptop fits its column ───────────── */
+block('laptop', async () => {
+  for (const [label, extra] of [['1024', { viewport: { width: 1024, height: 768 } }], ['1440', {}]]) {
+    const { ctx, p } = await page('desk', { extra });
+    await p.goto(base + '/home'); await sleep(800);
+    const lap = p.locator('main [class*="laptop"]').first();
+    await lap.scrollIntoViewIfNeeded(); await sleep(500);
+    const m = await p.evaluate(() => {
+      const l = document.querySelector('main [class*="laptop"]');
+      const col = l.closest('[class*="visual"]');
+      const btn = l.querySelector('button[aria-label^="עצירת"], button[aria-label^="הפעלת"]');
+      const r = l.getBoundingClientRect(), c = col.getBoundingClientRect(), b = btn.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return { lap: [Math.round(r.left), Math.round(r.right)], col: [Math.round(c.left), Math.round(c.right)],
+        btn: [Math.round(b.left), Math.round(b.right)], vw: innerWidth, hit: !!hit && (hit === btn || btn.contains(hit)) };
+    });
+    ok(m.lap[0] >= m.col[0] - 1 && m.lap[1] <= m.col[1] + 1, `@${label} the laptop sits inside its column`, JSON.stringify(m));
+    ok(m.btn[0] >= 0 && m.btn[1] <= m.vw && m.hit, `@${label} its pause button is on screen and takes the tap`);
+    await ctx.close();
+  }
+  const { ctx, p } = await page('iphone');
+  await p.goto(base + '/home'); await sleep(800);
+  const phone = await p.evaluate(() => {
+    const img = document.querySelector('img[src$="shots-phone/seating.jpg"]');
+    if (!img) return null;
+    img.scrollIntoView({ block: 'center' });
+    const r = img.getBoundingClientRect();
+    return { w: Math.round(r.width), laptops: document.querySelectorAll('main [class*="laptop"]').length };
+  });
+  ok(!!phone && phone.laptops === 0, 'iPhone: the phone capture stands in for the laptop', JSON.stringify(phone));
+  await ctx.close();
+});
+
 try {
   for (const [name, fn] of blocks) {
     if (ONLY && !ONLY.has(name)) continue;

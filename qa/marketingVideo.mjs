@@ -432,6 +432,18 @@ if (FILM) {
     ff.stdin.end();
     await new Promise((res, rej) => ff.on("close", code => code === 0 ? res() : rej(new Error("ffmpeg exited " + code))));
     console.log(`seating-film.webm — ${frames} frames, ${(frames / FPS).toFixed(1)}s`);
+    /* And the H.264 copy LoopVideo offers first (192 MP-13: Safari on older
+       iPads plays no WebM; the encode is ~0.8 MB against ~3.9). Made from the
+       WebM so the two never differ. Playwright's ffmpeg has no libx264 — the
+       system one does. */
+    const { execFileSync } = await import("node:child_process");
+    try {
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-i", `${SHOTS}/seating-film.webm`, "-c:v", "libx264", "-profile:v", "high",
+        "-pix_fmt", "yuv420p", "-crf", "30", "-preset", "slow", "-movflags", "+faststart", "-an", `${SHOTS}/seating-film.mp4`], { stdio: "inherit" });
+      console.log("seating-film.mp4 — from the webm");
+    } catch {
+      console.log("WARNING: no ffmpeg with libx264 on PATH — seating-film.mp4 NOT regenerated and is now stale");
+    }
     await browser.close();
   } finally { server.stop(); }
   process.exit(0);
