@@ -191,6 +191,28 @@ try {
       ok(startOpen <= 1 && before === 'true' && after === 'true' && othersOpen === 1, 'G-04: a row opened by hand is still open after a reload, the rest stay folded', `${before} → ${after}, open ${othersOpen}`);
       await ctx.close();
     }
+    // Round 2: rows that still miss details — the usual state while the family
+    // is filling the table in. The delete must sit BESIDE the "חסר: …" chip,
+    // not on a line of its own under it (each such card grew by 60px), and
+    // "your name" must not be squeezed below its own placeholder.
+    for (const dev of ['phone', 'se']) {
+      const rows = collabRows(8).map((r, i) => ({ ...r, side: i % 2 ? null : r.side, guest_group: i % 3 ? r.guest_group : null }));
+      const { ctx, p } = await open('/collab/tok12345', { dev, rpc: (n) => (n === 'collab_list_by_token' ? { body: rows } : undefined) });
+      const lineOf = () => p.evaluate(() => [...document.querySelectorAll('[class*=guestCard]')].filter(c => c.querySelector('[class*=rowWarn]')).map(c => {
+        const d = c.querySelector('button[aria-label^="מחיקת השורה של"]').getBoundingClientRect();
+        const w = c.querySelector('[class*=rowWarn]').getBoundingClientRect();
+        return { beside: d.top < w.bottom && d.bottom > w.top, delTop: Math.round(d.top), chipBottom: Math.round(w.bottom) };
+      }));
+      const openCards = await lineOf();
+      ok(openCards.length >= 4 && openCards.every(c => c.beside), `${dev}: an incomplete row's delete sits beside its "חסר" chip, open`, JSON.stringify(openCards.slice(0, 3)));
+      await p.getByRole('button', { name: /קפלו את הפרטים של כולם/ }).tap();
+      await p.waitForTimeout(200);
+      const foldedCards = await lineOf();
+      ok(foldedCards.length >= 4 && foldedCards.every(c => c.beside), `${dev}: … and folded`, JSON.stringify(foldedCards.slice(0, 3)));
+      const box = await tapBox(p, 'button[aria-label^="מחיקת השורה של"]');
+      ok(box && box.h >= 44 && box.w >= 44, `${dev}: the delete is still a 44px target`, JSON.stringify(box));
+      await ctx.close();
+    }
     {
       const rows = collabRows(25);
       const { ctx, p } = await open('/collab/tok12345', { dev: 'desk', rpc: (n) => (n === 'collab_list_by_token' ? { body: rows } : undefined) });

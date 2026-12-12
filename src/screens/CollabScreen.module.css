@@ -133,7 +133,7 @@
    attribute and nothing would fold. */
 .cardBody { display: flex; flex-direction: column; gap: 10px; }
 .cardBody[hidden] { display: none; }
-.foldedLine { margin: 0; font-size: var(--step-0); color: var(--text2); overflow-wrap: anywhere; flex: 1 1 12ch; min-width: 0; }
+.foldedLine { margin: 0; font-size: var(--step-0); color: var(--text2); overflow-wrap: anywhere; max-width: 100%; }
 .foldedOk { color: var(--green); margin-inline-end: 6px; vertical-align: -2px; }
 .srOnly {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -162,7 +162,8 @@
    beside the name field, and says what it does in a word. Quiet until
    hovered: it is the one action on the card that cannot be taken back by
    typing. */
-.cardFoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.cardFoot { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.footStatus { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .del {
   flex-shrink: 0; min-height: 44px; padding: 8px 12px; border: 2px solid var(--border2); border-radius: 0;
   margin-inline-start: auto;
@@ -249,6 +250,15 @@
   .sub { margin-bottom: 12px; line-height: 1.55; }
   .meRow { flex-direction: row; align-items: center; gap: 10px; margin-bottom: 12px; }
   .meLabel { flex-shrink: 0; }
+
+  /* On a phone the delete is its icon in a 44px square (named by its
+     aria-label): with the word beside it, the "חסר: …" chip next to it was
+     squeezed into extra lines on every incomplete card (192 G-04, round 2). */
+  .del { padding: 8px; min-width: 44px; justify-content: center; }
+  .delText {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
   .counts { margin-top: 10px; }
 }
 

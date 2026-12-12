@@ -773,6 +773,12 @@ export default function CollabScreen() {
                     delete — away from the name field it used to sit beside
                     (192 G-01), and asked about before anything is removed. */}
                 <div className={styles.cardFoot}>
+                {/* The status takes the line's width and wraps INSIDE it, so
+                    the delete stays beside it: as a wrapping row the button
+                    dropped onto a line of its own under every "חסר: …" chip,
+                    and each incomplete card grew by 60px, open or folded
+                    (192 G-04, round 2). */}
+                <div className={styles.footStatus}>
                 {/* Folded, the row is its name, one line of what it holds,
                     and whether it saved — enough to find someone in a long
                     list without scrolling through every field. A complete
@@ -799,9 +805,10 @@ export default function CollabScreen() {
                       )}
                     </div>
                   )}
+                </div>
                   <button type="button" className={styles.del} onClick={() => askRemove(r)}
                     aria-label={`מחיקת השורה של ${r.name?.trim() || "שורה ריקה"}`}>
-                    <Icon name="trash" size={15} /> מחיקה
+                    <Icon name="trash" size={15} /> <span className={styles.delText}>מחיקה</span>
                   </button>
                 </div>
                 {r.updated_by && <div className={styles.byLine}>עודכן ע"י {r.updated_by}</div>}
