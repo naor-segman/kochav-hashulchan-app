@@ -527,8 +527,16 @@ export default function CollabScreen() {
   const askRemove = async (row) => {
     const name = (row.name || "").trim();
     if (serverIds.current.has(row.id) || name) {
+      // Only a COMPLETE row is surely in the hosts' list — useCollabSync
+      // applies nothing else, and drops a delete of a row it never applied.
+      // Said flatly about a named draft, the warning was not true (192
+      // round 2); an incomplete row may still have been complete earlier,
+      // so for it the sentence is conditional.
+      const reach = isComplete(row)
+        ? `השורה תימחק גם מרשימת האורחים של ${hostsLabel(ev)}, כולל המקום שנקבע לה בהושבה.`
+        : `אם השורה כבר נכנסה לרשימת האורחים של ${hostsLabel(ev)}, היא תימחק גם משם.`;
       const ok = await confirm(
-        `למחוק את ${name || "השורה"} מהטבלה?\nהשורה תימחק גם מרשימת האורחים של ${hostsLabel(ev)}, כולל המקום שנקבע לה בהושבה.`,
+        `למחוק את ${name || "השורה"} מהטבלה?\n${reach}`,
         { danger: true, confirmLabel: "מחיקה" },
       );
       if (!ok) return;

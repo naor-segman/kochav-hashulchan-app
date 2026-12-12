@@ -30,7 +30,7 @@ describe("deleting a row of the shared table (192 G-01)", () => {
     fireEvent.click(screen.getByRole("button", { name: "מחיקת השורה של משפחת כהן" }));
     const dlg = await screen.findByRole("alertdialog");
     expect(dlg.textContent).toMatch(/למחוק את משפחת כהן/);
-    expect(dlg.textContent).toMatch(/מרשימת האורחים של דנה ויוסי/);
+    expect(dlg.textContent).toMatch(/השורה תימחק גם מרשימת האורחים של דנה ויוסי, כולל המקום/);
     await act(async () => {});
     expect(del).not.toHaveBeenCalled();
     expect(screen.getByDisplayValue("משפחת כהן")).toBeTruthy();
@@ -61,6 +61,18 @@ describe("deleting a row of the shared table (192 G-01)", () => {
     expect(screen.queryByRole("button", { name: "מחיקת השורה של שורה ריקה" })).toBeNull();
     expect(del).toHaveBeenCalledTimes(1);          // the draft's own (harmless) delete; the saved row is untouched
     expect(screen.getByDisplayValue("משפחת כהן")).toBeTruthy();
+  });
+
+  it("a row that is not complete is not said to be in the hosts' list for certain (192 round 2)", async () => {
+    open();
+    await screen.findByDisplayValue("משפחת כהן");
+    fireEvent.click(screen.getByRole("button", { name: /הוסיפו שורה/ }));
+    fireEvent.change(screen.getAllByLabelText("שם מלא")[0], { target: { value: "רון" } });
+    fireEvent.click(screen.getByRole("button", { name: "מחיקת השורה של רון" }));
+    const dlg = await screen.findByRole("alertdialog");
+    expect(dlg.textContent).toMatch(/למחוק את רון מהטבלה/);
+    expect(dlg.textContent).toMatch(/אם השורה כבר נכנסה לרשימת האורחים של דנה ויוסי, היא תימחק גם משם/);
+    expect(dlg.textContent).not.toMatch(/כולל המקום שנקבע לה בהושבה/);
   });
 
   it("the delete is not beside the name field", async () => {
