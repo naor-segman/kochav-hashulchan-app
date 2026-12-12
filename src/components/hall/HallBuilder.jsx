@@ -239,7 +239,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
               </select>
               <SeatStepper size="sm" value={other.capacity} label="מקומות בשולחן החדש"
                 onChange={n => setOther(o => ({ ...o, capacity: n }))} />
-              <button type="button" className={base.btnSm} onClick={() => { add({ ...other, type: other.shape === "rect" ? "knight" : "regular" }); setOther(null); refocusOther.current = true; }}>הוסיפו</button>
+              <button type="button" className={[base.btnSm, styles.otherAdd].join(" ")} onClick={() => { add({ ...other, type: other.shape === "rect" ? "knight" : "regular" }); setOther(null); refocusOther.current = true; }}>הוסיפו</button>
             </div>
           ) : (
             <button type="button" ref={otherBtnRef} className={[styles.trayKind, styles.addOther].join(" ")} onClick={() => setOther({ shape: "round", capacity: 10 })}>

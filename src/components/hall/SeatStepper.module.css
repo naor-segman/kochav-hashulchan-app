@@ -40,9 +40,11 @@
 .num:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; border-color: var(--text2); }
 
 /* In the tray, a mouse gets the tray's smaller scale; a finger keeps 44. */
-.sm { gap: 0 4px; flex-wrap: nowrap; }
-.sm button { width: 34px; height: 34px; }
-.sm .num { width: 48px; height: 34px; font-size: var(--step-0); }
+/* It sits in one tray cell, which on a 360px phone is ~136px: the number
+   gives way (down to 36px) before the buttons do. */
+.sm { gap: 0 4px; flex-wrap: nowrap; width: 100%; justify-content: center; }
+.sm button { width: 34px; height: 34px; flex-shrink: 0; }
+.sm .num { width: 48px; min-width: 36px; flex: 0 1 48px; height: 34px; font-size: var(--step-0); }
 
 @media (pointer: coarse) {
   .sm button { width: 44px; height: 44px; }

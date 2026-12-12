@@ -388,6 +388,34 @@ try {
     await at("landmark palette 'חופה'", p.getByRole("button", { name: "חופה", exact: true }));
     await ctx.close();
   });
+  // ── T-12 (verifier): the tray's 'שולחן אחר' form on a phone ─────────────
+  //    It spanned two columns: on a phone it took a row of its own and left a
+  //    hole beside the last kind, and its 'הוסיפו' was 34px tall.
+  if (want("tray")) for (const [view, w] of [["iphone", null], ["iphone", 360], ["desk", null]]) await section(`[${view}${w ? " " + w : ""}] tray`, async () => {
+    const { ctx, p } = await open(b, base, view);
+    if (w) await p.setViewportSize({ width: w, height: 780 });
+    await p.getByRole("button", { name: /שולחן אחר/ }).click();
+    await p.waitForTimeout(300);
+    const g = await p.evaluate(() => {
+      const form = document.querySelector("select[aria-label='צורה']").parentElement;
+      const grid = form.parentElement;
+      const cells = [...grid.children].map(c => c.getBoundingClientRect());
+      const cols = new Set(cells.map(r => Math.round(r.left))).size;
+      const rows = new Set(cells.map(r => Math.round(r.top))).size;
+      const fr = form.getBoundingClientRect();
+      const inside = [...form.querySelectorAll("button, input, select")].every(el => {
+        const r = el.getBoundingClientRect(); return r.left >= fr.left - 0.5 && r.right <= fr.right + 0.5; });
+      return { cells: cells.length, cols, rows, holes: cols * rows - cells.length, inside };
+    });
+    check(`[${view}${w ? " " + w : ""}] tray: the 'שולחן אחר' form takes its own cell — no hole, nothing sticks out`, g.holes === 0 && g.inside, g);
+    if (view === "iphone") {
+      const add = await hitBox(p.getByRole("button", { name: "הוסיפו", exact: true }));
+      check(`[${view}${w ? " " + w : ""}] tray: its 'הוסיפו' is drawn ≥44 tall`, add.centre && add.h >= 44 && add.box[1] >= 44, add);
+    }
+    check(`[${view}${w ? " " + w : ""}] tray: page does not scroll sideways`, (await sideways(p)) === 0, {});
+    await p.screenshot({ path: `${OUT}/tray-other-${view}${w || ""}.png` });
+    await ctx.close();
+  });
   // ── T-09 / T-15 / AV-05 / T-02 in a real browser ─────────────────────────
   if (want("sheet")) for (const view of ["iphone", "desk"]) await section(`[${view}] sheet`, async () => {
     const { ctx, p } = await open(b, base, view);

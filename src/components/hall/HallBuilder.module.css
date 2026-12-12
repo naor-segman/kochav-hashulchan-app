@@ -170,8 +170,16 @@
 .trayKind small { font-size: var(--step--3); color: var(--muted); font-weight: 600; }
 .addOther { justify-content: center; border-style: dashed; cursor: pointer; color: var(--text2); }
 .addOther:hover { border-color: var(--text2); }
-.otherKind { gap: 8px; grid-column: span 2; }
+/* The form takes the cell of the button it replaced — one column, not two.
+   Spanning two pushed it onto a row of its own on a phone and left a hole
+   beside the last kind (192 T-12, verifier). Its parts stack to the cell's
+   width; its "הוסיפו" is a finger's 44 on a touch screen (it was 34). */
+.otherKind { gap: 8px; }
 .otherKind select { width: 100%; }
+.otherAdd { width: 100%; }
+@media (pointer: coarse) {
+  .otherKind .otherAdd { min-height: 44px; }
+}
 
 .stepper { display: flex; align-items: center; }
 .stepper button {
