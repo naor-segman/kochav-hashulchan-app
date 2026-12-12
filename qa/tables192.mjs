@@ -231,6 +231,22 @@ try {
     const placeBtn = p.getByRole("button", { name: "מקמו את שולחן 31 במפה" });
     const hb = await hitBox(placeBtn);
     check(`[${view}] place: 'מקמו' is a ≥44 target`, hb.h >= 44 && hb.w >= 44, hb);
+    // 192 r3: the marker took focus under the iPhone's sticky top bar (its
+    // centre was the breadcrumb) and the hint was off the screen.
+    const pb = await placeBtn.boundingBox();
+    if (view === "desk") await p.mouse.click(pb.x + pb.width / 2, pb.y + pb.height / 2); else await p.touchscreen.tap(pb.x + pb.width / 2, pb.y + pb.height / 2);
+    await p.waitForTimeout(900);
+    const seen = await p.evaluate(() => {
+      const c = document.querySelector("[data-place-cursor]"), r = c.getBoundingClientRect();
+      const hint = document.querySelector("p[role=status][class*=placeHint]"), hr = hint.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const hat = document.elementFromPoint(hr.left + 12, hr.top + hr.height / 2);
+      return { focused: document.activeElement === c, cursorOwn: !!at && (at === c || c.contains(at)), hintOwn: !!hat && hint.contains(hat),
+        cursor: Math.round(r.top), hint: Math.round(hr.top), onScreen: r.bottom <= innerHeight && hr.top >= 0 };
+    });
+    check(`[${view}] place: the focused marker and the hint are on screen, each its own (not under the top bar)`, seen.focused && seen.cursorOwn && seen.hintOwn && seen.onScreen, seen);
+    await p.getByRole("button", { name: "ביטול", exact: true }).click();
+    await p.waitForTimeout(300);
     await placeBtn.click();
     const room = p.getByRole("group", { name: "מפת האולם" }).first();
     await room.scrollIntoViewIfNeeded();

@@ -101,6 +101,19 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
   // goes back. A tap anywhere on the room still places it at once.
   const [cursor, setCursor] = useState(null);
   const placedFocus = useRef(null);
+  const cursorRef = useRef(null);
+  const hintRef = useRef(null);
+  // The marker takes focus — and is scrolled clear of the sticky top bar AND
+  // of the hint, which sticks under it while a table is placed (192 r3). With
+  // autoFocus alone, on an iPhone the marker sat under the top bar (its
+  // centre was the breadcrumb link) and the hint was off the screen.
+  useEffect(() => {
+    const c = cursorRef.current;
+    if (!placing || !c) return;
+    c.focus({ preventScroll: true });
+    c.style.scrollMarginBlockStart = (hintRef.current?.offsetHeight || 0) + 8 + "px";
+    c.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [placing]);
   const startPlacing = (id) => {
     if (placing === id) { setPlacing(null); return; }
     setPlacing(id);
@@ -144,7 +157,7 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
   return (
     <>
       {placingTable && (
-        <p className={styles.placeHint} role="status">
+        <p className={styles.placeHint} role="status" ref={hintRef}>
           <span>{`לחצו במפה איפה לשים את "${placingTable.name}"`}<span className={styles.keysHint}> — או הזיזו את הסימן בחצים ולחצו Enter</span></span>
           <button type="button" className={styles.placeCancel} onClick={() => setPlacing(null)}>ביטול</button>
         </p>
@@ -157,7 +170,7 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
           onClick={canExpand ? (e => { if (e.target === e.currentTarget) setWhole(true); }) : undefined}>
           {elements.map((el, n) => <Fixture key={el.id} el={el} place={fixturePlaces[n]} onOpen={onOpenFixture} />)}
           {placingTable && cursor && (
-            <button type="button" className={styles.placeCursor} data-place-cursor autoFocus onKeyDown={cursorKey}
+            <button type="button" ref={cursorRef} className={styles.placeCursor} data-place-cursor onKeyDown={cursorKey}
               style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%` }}
               aria-label={`המקום של ${placingTable.name}: הזיזו בחצים, Enter מניח אותו כאן, Escape מבטל`}>
               <Icon name="plus" size={18} />
