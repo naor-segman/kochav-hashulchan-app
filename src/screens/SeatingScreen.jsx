@@ -450,10 +450,14 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     // לתוצאה"): the button sits above the fold and the result below it. The
     // waiting list when someone did not fit — that is what needs them — else
     // the tables. After the render, so the panel exists.
-    setTimeout(() => {
+    // The timer is cleared if the screen goes first: it fired after the
+    // screen (and, in a test, the whole page) was gone (CI, 12.12).
+    clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
       const target = missed > 0 ? waitingRef.current : tablesRef.current;
+      if (!target) return;
       const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      target?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
+      target.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
     }, 80);
   };
 
@@ -757,6 +761,8 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
      compensate at the top of the page — there the panel simply appears, and the
      host can see it happen. */
   const waitingRef    = useRef(null);
+  const scrollTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(scrollTimerRef.current), []);
   // Where focus goes when seating the last waiting guest unmounts the list.
   const tablesRef     = useRef(null);
   const waitingGeom = useRef({ h: 0, stacked: true, above: false });
