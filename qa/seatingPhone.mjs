@@ -140,6 +140,18 @@ if (want('layout')) {
   const cards = await d.evaluate(() => { const vh = innerHeight; return [...document.querySelectorAll('[data-tour="seating.tables"] > *')].filter(c => { const q = c.getBoundingClientRect(); return q.bottom > 0 && q.top < vh; }).length; });
   check(cards >= 8, 'table cards on screen together with the waiting list', String(cards));
   await d.context().close();
+
+  // A 1024 laptop too (verifier, 192 M-21): the two columns started at 1100,
+  // and at 1024 the list sat above the tables, 2.6 screens down.
+  console.log('\nמחשב 1024: גם שם הממתינים לצד השולחנות (M-21)');
+  const s = await open({ viewport: { width: 1024, height: 768 } }, rich());
+  const S = await layout(s);
+  const besideS = S.waiting && S.waiting.top < S.tables.bottom && (S.waiting.left >= S.tables.right - 2 || S.waiting.right <= S.tables.left + 2);
+  check(besideS, '1024: waiting list beside the tables', `waiting x ${S.waiting?.left}-${S.waiting?.right} y ${S.waiting?.top}, tables x ${S.tables.left}-${S.tables.right} y ${S.tables.top}`);
+  check(S.tables.top < 1.6 * S.vh, '1024: tables start within 1.6 screens', `top ${S.tables.top}`);
+  const twoUp = await s.evaluate(() => { const c = [...document.querySelectorAll('[data-tour="seating.tables"] > *')].slice(0, 2).map(e => e.getBoundingClientRect().top); return c.length === 2 && Math.abs(c[0] - c[1]) < 2; });
+  check(twoUp, '1024: two table cards a row beside the list', String(twoUp));
+  await s.context().close();
 }
 
 /* A real finger: CDP touch events, so the browser's own scroll chaining
@@ -170,6 +182,22 @@ if (want('traps')) {
     check(y1 - y0 > 150, `a swipe starting on the ${name} scrolls the page`, `scrollY ${y0} → ${y1}, finger at ${JSON.stringify(at)}`);
   }
   await p.context().close();
+
+  // A touch tablet on its side is wide enough for the two columns — and the
+  // sticky column's inner scroller was a trap there: two swipes moved only
+  // the list (verifier, 192, iPad Pro 11 landscape).
+  console.log('\nטאבלט לרוחב (מגע): החלקה על הרשימה מזיזה את הדף');
+  const t = await open({ ...devices['iPad Pro 11 landscape'] }, rich());
+  const tc = await t.context().newCDPSession(t);
+  const listCss = await t.evaluate(() => { const e = document.querySelector('[data-tour="seating.waiting"] [class*="unassignedList"]'); return [getComputedStyle(e).overflowY, e.scrollHeight, e.clientHeight]; });
+  await t.evaluate(() => { const e = document.querySelector('[data-tour="seating.waiting"]'); window.scrollTo({ top: scrollY + e.getBoundingClientRect().top - 60, behavior: 'instant' }); });
+  await sleep(300);
+  const ty0 = await t.evaluate(() => Math.round(scrollY));
+  const tat = await t.evaluate(() => { const q = document.querySelector('[data-tour="seating.waiting"] [class*="unassignedList"]').getBoundingClientRect(); return { x: Math.round(q.right - 60), y: Math.round(Math.min(q.top + 300, innerHeight - 60)) }; });
+  await swipe(t, tc, tat.x, tat.y, tat.y - 250);
+  const ty1 = await t.evaluate(() => Math.round(scrollY));
+  check(ty1 - ty0 > 150, 'tablet: the first swipe on the waiting list scrolls the page', `scrollY ${ty0} → ${ty1}, list ${JSON.stringify(listCss)}`);
+  await t.context().close();
 }
 
 if (want('rows')) {

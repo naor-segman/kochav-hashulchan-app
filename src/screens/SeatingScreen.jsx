@@ -110,7 +110,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
   const [violAll, setViolAll]               = useState(false);
   const [waOpen, setWaOpen]                 = useState(false);
   // Waiting list beside the tables, not above them (192 SEAT-05, M-21).
-  const wide   = useMediaQuery("(min-width: 1100px)");
+  const wide   = useMediaQuery("(min-width: 1000px)");   // = the CSS breakpoint
   const coarse = useMediaQuery("(pointer: coarse)");
   const narrow = useMediaQuery("(max-width: 560px)");
   const violShown = narrow ? VIOL_SHOWN_NARROW : VIOL_SHOWN;

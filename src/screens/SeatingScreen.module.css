@@ -123,7 +123,10 @@
   min-width: 0;
 }
 
-@media (min-width: 1100px) {
+/* From 1000px, not 1100: a 1024 laptop is the commonest small screen there is,
+   and at 1100 it still got the list stacked above the tables, 2.6 screens
+   down (verifier, 192 M-21). */
+@media (min-width: 1000px) {
   .seatingPage.seatingPage {
     max-width: var(--container-max);
   }
@@ -134,10 +137,24 @@
     gap: 16px;
     align-items: start;
   }
+}
 
-  /* Under the two sticky bars (~107px; the same 120 as scroll-margin below),
-     and never taller than the screen: the rows scroll inside it there, where
-     a mouse wheel at the end of the list hands on to the page. */
+/* Below 1280 the list takes its narrowest width, so the tables keep two cards
+   a row (each card is at least 300px). */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .boardTwo {
+    grid-template-columns: 20rem minmax(0, 1fr);
+  }
+}
+
+/* Sticky, with the rows scrolling inside it — only under a mouse. Under the
+   two sticky bars (~107px; the same 120 as scroll-margin below), and never
+   taller than the screen, where a wheel at the end of the list hands on to
+   the page. On a touch tablet (an iPad on its side is 1194px wide) an inner
+   scroller is the scroll trap SEAT-02 removed: two swipes on the list moved
+   only the list and never the page (verifier, 192). There the column stays in
+   the page's own scroll, paged like on a phone. */
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
   .boardTwo .unassignedCard {
     position: sticky;
     top: 120px;
