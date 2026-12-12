@@ -2,6 +2,8 @@
  * measured in a real browser on a real build.
  *
  *   node qa/dayof192.mjs [--outDir <built dist>] [--port N] [--seed <seed.json>]
+ *                        [--stubOutDir <dist built with VITE_SUPABASE_URL=http://127.0.0.1:6399>]
+ *                        [--only door,messages,tasks,costs,signedout]
  *
  * Every check reads the result back out of the page (geometry with
  * getBoundingClientRect / elementFromPoint, values out of localStorage), never
@@ -23,6 +25,8 @@ const SEED = arg("--seed", null);
 // A build with Supabase configured (VITE_SUPABASE_URL set), for the signed-out
 // checks: without it the app has no accounts and those screens say so instead.
 const STUB_DIR = arg("--stubOutDir", null);
+const ONLY = arg("--only", "").split(",").filter(Boolean);
+const want = (k) => !ONLY.length || ONLY.includes(k);
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let failures = 0;
@@ -116,7 +120,7 @@ const browser = await chromium.launch({
 try {
   for (const view of ["phone", "desktop"]) {
     // ── Door: the tour does not open by itself (DP-02) ──
-    {
+    if (want("door")) {
       const c = await ctxFor(browser, view, { unseen: ["entrance"] });
       const p = await c.newPage();
       await p.goto(base + "/events/e1/entrance");
@@ -134,7 +138,7 @@ try {
     }
 
     // ── Door: results above the keyboard, own names first (M-07, DP-03) ──
-    {
+    if (want("door")) {
       const c = await ctxFor(browser, view);
       const p = await c.newPage();
       await p.goto(base + "/events/e1/entrance");
@@ -169,7 +173,7 @@ try {
     }
 
     // ── Door: un-mark offers undo (DP-13) ──
-    {
+    if (want("door")) {
       const c = await ctxFor(browser, view);
       const p = await c.newPage();
       await p.goto(base + "/events/e1/entrance");
@@ -192,7 +196,7 @@ try {
     }
 
     // ── Door: the walk-in sheet's buttons are on screen (M-15) ──
-    {
+    if (want("door")) {
       const c = await ctxFor(browser, view);
       const p = await c.newPage();
       await p.goto(base + "/events/e1/entrance");
@@ -215,7 +219,7 @@ try {
     }
 
     // ── Messages (DP-04, DP-05) ──
-    {
+    if (want("messages")) {
       const c = await ctxFor(browser, view);
       const p = await c.newPage();
       await p.goto(base + "/events/e1/messages");
@@ -317,7 +321,7 @@ try {
     // ── Tasks and vendors: ✎ far down brings the form in BELOW the sticky
     //    bars (DP-06; the verifier found 88px left it under the desktop's
     //    area bar) ──
-    {
+    if (want("tasks")) {
       const c = await ctxFor(browser, view);
       const p = await c.newPage();
       for (const [path, ready] of [["/events/e1/tasks", "tasks"], ["/events/e1/vendors", "vendors"]]) {
@@ -363,7 +367,7 @@ try {
     }
 
     // ── Costs (DP-16, DP-19, DP-20, AV-24, DP-01) ──
-    {
+    if (want("costs")) {
       const c = await ctxFor(browser, view);
       const p = await c.newPage();
       await p.goto(base + "/events/e1/costs");
@@ -430,29 +434,35 @@ try {
     }
   }
   // ── Signed out, Supabase configured: collab and RSVPs (DP-07, DP-08) ──
-  if (STUB_DIR) {
+  if (STUB_DIR && want("signedout")) {
     const stub = await startPreview(PORT + 1, process.cwd(), ["--outDir", STUB_DIR]);
     try {
       for (const view of ["phone", "desktop"]) {
         const c = await ctxFor(browser, view);
         await c.route("http://127.0.0.1:6399/**", r => r.abort());   // no session: nothing to fetch
         const p = await c.newPage();
-        for (const [path, title] of [["/events/e1/collab", "הטבלה השיתופית עובדת עם חשבון"], ["/events/e1/rsvps", "כדי לקבל אישורי הגעה צריך חשבון"]]) {
+        for (const [path, title, tour] of [["/events/e1/collab", "הטבלה השיתופית עובדת עם חשבון", "collab.offline"], ["/events/e1/rsvps", "כדי לקבל אישורי הגעה צריך חשבון", "rsvps.offline"]]) {
           await p.goto(stub.base + path);
           await p.waitForSelector("h1");
           await sleep(800);
-          const m = await p.evaluate((title) => {
-            const h = [...document.querySelectorAll("h2")].find(x => x.textContent === title);
-            const link = [...document.querySelectorAll("a")].find(a => a.textContent.includes("פתחו חשבון חינם"));
+          const m = await p.evaluate(({ title, tour }) => {
+            const card = document.querySelector(`[data-tour="${tour}"]`);
+            const h = card && [...card.querySelectorAll("h2")].find(x => x.textContent === title);
+            // The CARD's own sign-up — not the first such link on the page,
+            // which is the draft banner at the top (192 r3: the check passed on
+            // the banner while the card's button sat below the fold).
+            const link = card && [...card.querySelectorAll("a")].find(a => a.textContent.includes("פתחו חשבון חינם"));
             const r = link?.getBoundingClientRect();
+            const hit = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
             return {
               title: !!h,
-              linkBottom: r && Math.round(r.bottom), vh: innerHeight,
+              linkTop: r && Math.round(r.top), linkBottom: r && Math.round(r.bottom), vh: innerHeight,
+              hits: !!hit && (hit === link || link.contains(hit)),
               live: document.body.innerText.includes("הקישור פעיל"),
               jargon: document.body.innerText.includes("סונכרן לענן"),
             };
-          }, title);
-          check(`[${view}] signed out ${path}: an account card with sign-up on the first screen`, m.title && m.linkBottom <= m.vh, m);
+          }, { title, tour });
+          check(`[${view}] signed out ${path}: the account card's own sign-up is on the first screen`, m.title && m.linkTop >= 0 && m.linkBottom <= m.vh && m.hits, m);
           check(`[${view}] signed out ${path}: no 'הקישור פעיל', no 'סונכרן לענן'`, !m.live && !m.jargon, m);
         }
         await c.close();
