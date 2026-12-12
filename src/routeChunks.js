@@ -147,18 +147,28 @@ export const chunksFor = (pathname) => chunksForWith(ROUTE_TABLES, pathname);
  * resolves them. Each file is listed once and named by its index — the whole
  * map for every route costs the page about 2 KB gzipped. Never throws into
  * the page: a preload is an optimisation.
+ *
+ * `lead` is asked for first, on every address: the entry's own stylesheet. It
+ * is what the first paint waits on (index.html paints the wait inside #root),
+ * and over HTTP/1.1 a style preload and the stylesheet share one priority and
+ * leave in the order asked — the route's CSS, preloaded here, put the entry's
+ * behind nine others: first paint 2.9 s against 2.1 s before the split, at
+ * 562 ms RTT (192 r3, measured on /app).
  */
-export function preloadScript(files) {
-  const list = [...new Set(Object.values(files).flat())];
+export function preloadScript(files, lead = []) {
+  const list = [...new Set([...lead, ...Object.values(files).flat()])];
   const idx = Object.fromEntries(Object.entries(files).map(([n, fs]) => [n, fs.map(f => list.indexOf(f))]));
   return "(function(){try{" +
-    "var T=" + JSON.stringify(ROUTE_TABLES) + ",L=" + JSON.stringify(list) + ",F=" + JSON.stringify(idx) + ",seen={};" +
+    "var T=" + JSON.stringify(ROUTE_TABLES) + ",L=" + JSON.stringify(list) + ",F=" + JSON.stringify(idx) +
+    ",A=" + JSON.stringify(lead.map(f => list.indexOf(f))) + ",seen={};" +
     "var chunksForWith=" + chunksForWith.toString() + ";" +
-    "chunksForWith(T,location.pathname).forEach(function(n){(F[n]||[]).forEach(function(i){" +
+    "function add(i){" +
     "if(seen[i])return;seen[i]=1;var f=L[i],l=document.createElement('link');" +
     // crossOrigin on both: vite adds the stylesheet later with crossorigin="",
     // and a preload in another CORS mode is not reused — it is fetched twice.
     "if(/\\.css$/.test(f)){l.rel='preload';l.setAttribute('as','style');}else{l.rel='modulepreload';}" +
-    "l.crossOrigin='';l.href='/'+f;document.head.appendChild(l);});});" +
+    "l.crossOrigin='';l.href='/'+f;document.head.appendChild(l);}" +
+    "A.forEach(add);" +
+    "chunksForWith(T,location.pathname).forEach(function(n){(F[n]||[]).forEach(add);});" +
     "}catch(e){}})();";
 }

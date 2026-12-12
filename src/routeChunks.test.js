@@ -94,6 +94,16 @@ describe("the inline script index.html carries", () => {
     const hrefs = run("/login").map((l) => l[1]);
     expect(hrefs).toEqual(["/assets/App-1.js", "/assets/shared-1.js", "/assets/App-1.css", "/assets/LoginScreen-1.js"]);
   });
+  it("the entry's stylesheet is asked for first, on every address — the first paint waits on it alone", () => {
+    for (const path of ["/rsvp/abc", "/login", "/", "/events/e1"]) {
+      const dom = new JSDOM("<!doctype html><head></head>", { url: "https://plan.example" + path, runScripts: "outside-only" });
+      dom.window.eval(preloadScript(files, ["assets/index-1.css"]));
+      const links = [...dom.window.document.head.querySelectorAll("link")];
+      expect(links[0].getAttribute("href"), path).toBe("/assets/index-1.css");
+      expect([links[0].rel, links[0].getAttribute("as"), links[0].crossOrigin], path).toEqual(["preload", "style", ""]);
+      expect(links.filter((l) => l.getAttribute("href") === "/assets/index-1.css"), path).toHaveLength(1);
+    }
+  });
   it("never throws into the page", () => {
     const dom = new JSDOM("<!doctype html><head></head>", { url: "https://plan.example/rsvp/x", runScripts: "outside-only" });
     dom.window.document.createElement = () => { throw new Error("no DOM"); };

@@ -139,7 +139,10 @@ function routePreload() {
         walk(own)
         files[name] = [...out]
       }
-      const tag = `<script>${preloadScript(files)}</script>`
+      // The entry's stylesheet first, on every address: the first paint waits
+      // on it alone (routeChunks.js preloadScript).
+      const lead = chunks.filter(c => c.isEntry).flatMap(c => [...(c.viteMetadata?.importedCss || [])])
+      const tag = `<script>${preloadScript(files, lead)}</script>`
       // Right AFTER the entry's <script>: the entry is the one request
       // everything waits on, and over HTTP/1.1 (six connections) the script
       // placed first queued it behind 17 preloads. And BEFORE the stylesheet:

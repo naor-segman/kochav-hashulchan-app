@@ -21,11 +21,17 @@ initAnalytics();
 
 /* The first render waits until the address's app and first screen are loaded
  * (192 r3): their chunks left with the entry (index.html, routeChunks.js), and
- * rendering before they are evaluated commits a spinner that React then keeps
- * up for 300 ms after they arrive. Never longer than FIRST_RENDER_WAIT_MS: on a
- * slow line the spinner is better than a blank page. A failed load renders
- * anyway, and the app's own lazy() meets the error and shows it. */
-const FIRST_RENDER_WAIT_MS = 1000;
+ * rendering before they are evaluated commits a Suspense fallback that React
+ * then keeps up for 300 ms after they arrive. Waiting is not a blank page:
+ * index.html paints the wait inside #root with the HTML, before any script has
+ * arrived, and the first commit replaces it. That is also why the cap is long —
+ * the first version held a blank screen and capped it at 1 s, and on a slow
+ * line it both painted a second later than before and ran out anyway (the
+ * verifier, 562 ms RTT: first paint 3.1 s against 2.1 s, and the fallback was
+ * committed after all on /login and /app). The cap is only for a load that
+ * never settles; a failed load renders at once, and the app's own lazy() meets
+ * the error and shows it. */
+const FIRST_RENDER_WAIT_MS = 10000;
 const render = () => createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>

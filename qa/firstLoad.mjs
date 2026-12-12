@@ -14,6 +14,10 @@
 //      (utils/lazyReady.js), so the generic "טוען…" fallback is never
 //      committed before the page's h1 — React 19 holds content back for 300 ms
 //      after a fallback was shown.
+//   3. NOT BLANK. While it waits, the wait is on screen: index.html paints it
+//      inside #root (data-boot) with the HTML, so the first contentful paint
+//      comes before the entry has even arrived. The first version of 2. held
+//      a blank page instead, up to a second longer than before the split.
 //
 //   DIST=<dir> node qa/firstLoad.mjs     measure an existing build
 //   node qa/firstLoad.mjs                build this checkout into a temp dir first
@@ -61,7 +65,7 @@ try {
         if (window.__h1) return;
         if (document.querySelector('h1')) { window.__h1 = true; return; }
         const r = document.getElementById('root');
-        if (r && [...r.querySelectorAll('[role="status"]')].some(e => e.textContent.includes('טוען…'))) window.__fallbackBeforeH1 = true;
+        if (r && [...r.querySelectorAll('[role="status"]:not([data-boot])')].some(e => e.textContent.includes('טוען…'))) window.__fallbackBeforeH1 = true;
       }).observe(document, { childList: true, subtree: true });
     }, SEED);
     const p = await c.newPage();
@@ -83,6 +87,13 @@ try {
       ok(scr.t < entry.end, `${screen}*.js is requested before the entry has finished (in parallel)`,
         `requested +${Math.round((scr.t - entry.t) * 1000)} ms, entry done +${Math.round((entry.end - entry.t) * 1000)} ms`);
     }
+    const paint = await p.evaluate(() => {
+      const entry = performance.getEntriesByType('resource').find(e => /\/index-[^/]+\.js$/.test(e.name));
+      const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+      return { fcp: fcp ? Math.round(fcp.startTime) : null, entryEnd: entry ? Math.round(entry.responseEnd) : null };
+    });
+    ok(paint.fcp != null && paint.entryEnd != null && paint.fcp < paint.entryEnd,
+      'the wait is painted before the entry has arrived (not a blank page)', `first paint ${paint.fcp} ms, entry in at ${paint.entryEnd} ms`);
     if (checkFallback) {
       ok(!(await p.evaluate(() => window.__fallbackBeforeH1)), 'no "טוען…" fallback committed before the page');
     }
