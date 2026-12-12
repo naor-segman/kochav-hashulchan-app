@@ -717,6 +717,33 @@
   .homeBtn { padding: 6px 8px; font-size: var(--step--2); }
 }
 
+/* ── Inside an event, between a phone and a desk (192 r3) ────────────────
+   481–767px — a small tablet, a phone on its side (iPhone SE: 667) — got the
+   desktop bar: the full logo, "כל האירועים" in words, the save chip in words
+   ("רק בדפדפן הזה"), "כניסה" and "הצטרפו חינם". The event's name — the one
+   thing on the bar that says where you are — measured 0px wide from 500 to
+   600, 18px at 640, and painted "החתונה ..." on an iPhone SE on its side.
+   The phone's trade here too: the back arrow without its words, the save
+   chip as its icon (words when something is wrong; its name says it all),
+   and no logo beside the back arrow, which goes to the same place. */
+@media (max-width: 767px) {
+  .logoInEvent { display: none; }
+  .bcBackLabel { display: none; }
+  .autoSaveText { display: none; }
+  .autoSaveErr .autoSaveText { display: inline; }
+  /* …and a long name may take two lines, as on a phone. */
+  .bcCurrent,
+  .bcCurrentText {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* ── Print: hide shell chrome ── */
 @media print {
   .topbar,
