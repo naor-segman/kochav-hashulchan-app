@@ -123,6 +123,10 @@ export default function CollabScreen() {
   const meRef     = useRef(me);
   const retryRef  = useRef(() => {});
   const [retryNudge, setRetryNudge] = useState(0);
+  // 192 G-03 — the row "+ הוסיפו שורה" just added, to bring into view and
+  // type into. On a phone it landed below the fold with focus left on the
+  // button: nothing visibly happened, so relatives tapped again and again.
+  const newRowId = useRef(null);
   useEffect(() => { rowsRef.current = rows; failedRef.current = failed; meRef.current = me; });
 
   // Merge a freshly-polled full list into local state without clobbering rows
@@ -327,6 +331,14 @@ export default function CollabScreen() {
   useEffect(() => { retryRef.current = retryFailed; });
   // After the refs above are current — effects run in the order declared.
   useEffect(() => { if (retryNudge) retryRef.current(); }, [retryNudge]);
+  useEffect(() => {
+    if (!newRowId.current) return;
+    const input = document.getElementById(`collab-name-${newRowId.current}`);
+    if (!input) return;
+    newRowId.current = null;
+    input.focus({ preventScroll: true });
+    input.closest("[data-row]")?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  });
 
   // Every state is the page's one <main> (38a).
   if (state === "loading")  return <main className={styles.state}><span className={styles.star} aria-hidden="true">✦</span><p role="status">טוען…</p></main>;
@@ -398,6 +410,7 @@ export default function CollabScreen() {
     // field (collabRowMissing), so an unset one says "חסר: צד" until chosen.
     const row = { id: uid(), name: "", phone: "", side: "", guest_group: "", guests_count: 1, companions: [], notes: "" };
     setRows(prev => [row, ...prev]);
+    newRowId.current = row.id;
   };
 
   /* 192 G-01: one tap on the X, eight pixels from the name field, deleted the
@@ -602,14 +615,14 @@ export default function CollabScreen() {
             const seats = r.guests_count || 1;
             const bodyId = `collab-row-${r.id}`;
             return (
-              <div key={r.id} className={[styles.guestCard, complete ? styles.cardOk : styles.cardWarn].join(" ")}>
+              <div key={r.id} data-row={r.id} className={[styles.guestCard, complete ? styles.cardOk : styles.cardWarn].join(" ")}>
                 <div className={styles.cardTop}>
                   <button type="button" className={styles.fold} onClick={() => foldRow(r.id)}
                     aria-expanded={!isFolded} aria-controls={bodyId}
                     aria-label={`הפרטים של ${r.name?.trim() || "השורה"}`}>
                     <Icon name={isFolded ? "chevronDown" : "chevronUp"} size={16} />
                   </button>
-                  <input className={[styles.input, styles.nameInput].join(" ")} value={r.name || ""} placeholder="שם מלא" aria-label="שם מלא"
+                  <input id={`collab-name-${r.id}`} className={[styles.input, styles.nameInput].join(" ")} value={r.name || ""} placeholder="שם מלא" aria-label="שם מלא"
                     onChange={e => editRow(r.id, { name: e.target.value })} />
                 </div>
                 {failed.has(r.id) && (
