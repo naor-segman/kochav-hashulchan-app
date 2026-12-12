@@ -35,8 +35,10 @@ export const NOT_PUBLISHED_TEXT = {
   body:  "בעלי האירוע עדיין עובדים עליו — נסו שוב מאוחר יותר",
 };
 
-/** The server cannot be reached. One copy. */
+/** The server cannot be reached. One copy. Every page that shows it tries
+ *  again by itself (useGuestRetry, the wall's own timer) — "נסו לרענן את
+ *  הדף" asked for a reload that WhatsApp's in-app browser hides (192 G-12). */
 export const UNREACHABLE_TEXT = {
   title: "אין חיבור כרגע",
-  body:  "לא הצלחנו להגיע לשרת — הקישור עצמו בסדר. נסו לרענן את הדף בעוד רגע.",
+  body:  "לא הצלחנו להגיע לשרת — הקישור עצמו בסדר. ננסה שוב לבד בעוד רגע.",
 };

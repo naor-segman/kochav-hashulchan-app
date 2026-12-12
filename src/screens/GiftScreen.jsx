@@ -11,6 +11,8 @@ import { prefixed } from "../utils/hebrewPrefix.js";
 import { COMPANY } from "../data/company.js";
 import { guestHosts, guestEventType } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 import { rsvpSuccessLinks } from "../utils/rsvpLinks.js";
 
@@ -45,6 +47,7 @@ export default function GiftScreen() {
   const [loading, setLoading]     = useState(true);
   const [unreachable, setUnreachable] = useState(false);
   useGuestTitle(event ? `מתנה וברכה · ${guestHosts(event)}` : unreachable ? OFFLINE_TAB : !loading && DEAD_LINK_TAB);
+  const [attempt, retryLoad] = useGuestRetry(unreachable);
   const [amount, setAmount]       = useState(null);   // number | "custom" | null
   const [customAmt, setCustomAmt] = useState("");
   const [message, setMessage]     = useState("");
@@ -66,6 +69,7 @@ export default function GiftScreen() {
         return;
       }
       if (!cancelled) {
+        setUnreachable(false);
         if (!ev && !import.meta.env.DEV) {
           setEvent(null);
         } else {
@@ -75,7 +79,7 @@ export default function GiftScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [token]);
+  }, [token, attempt]);
 
   // Whole shekels, typed on the digit keypad (192 G-17). The field was
   // type=number with no inputmode, so iOS showed the symbols keyboard, and
@@ -137,6 +141,7 @@ export default function GiftScreen() {
           <span className={styles.loadingStar} aria-hidden="true">✦</span>
           <h1 className={styles.loadingText}>{UNREACHABLE_TEXT.title}</h1>
           <p className={styles.loadingText}>{UNREACHABLE_TEXT.body}</p>
+          <GuestRetry onRetry={() => { setUnreachable(false); setLoading(true); retryLoad(); }} />
         </main>
       </div>
     );

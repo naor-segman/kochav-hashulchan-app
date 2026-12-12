@@ -339,6 +339,32 @@ try {
       await ctx.close();
     }
   }
+
+  /* ── no connection: G-12 retry, G-21 the star ──────────────────────────── */
+  if (want('down')) {
+    console.log('down (G-12, G-21)');
+    const paths = ['/rsvp/', '/invite/', '/card/', '/gift/', '/album/', '/invitation/', '/save-the-date/', '/collab/'];
+    for (const base of paths) {
+      let up = false;
+      const { ctx, p } = await open(base + 'tok12345', {
+        rpc: (n, a) => (up ? undefined : (a.token_value ? { status: 500, body: { message: 'upstream' } } : undefined)),
+      });
+      const btn = p.getByRole('button', { name: 'נסו שוב עכשיו' });
+      const has = await btn.count();
+      const box = has ? await tapBox(p, 'main button') : null;
+      const tree = await p.locator('main').ariaSnapshot();
+      ok(has === 1 && box && box.h >= 44, `${base}: "נסו שוב" is offered, a 44px target`, JSON.stringify(box));
+      ok(!/text: ✦/.test(tree), `${base}: the ✦ is not read aloud`, tree.split('\n')[0]);
+      if (has) {
+        up = true;
+        await btn.tap();
+        await p.waitForTimeout(800);
+        const still = await p.getByText('אין חיבור כרגע').count();
+        ok(still === 0, `${base}: once the server answers, the tap loads the page`);
+      }
+      await ctx.close();
+    }
+  }
 } finally {
   await browser.close();
   await server.stop();

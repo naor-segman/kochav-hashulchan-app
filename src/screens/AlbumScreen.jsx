@@ -8,6 +8,8 @@ import { isSampleToken } from "../data/sampleEvent.js";
 import Icon from "../components/ui/Icon.jsx";
 import { guestHosts } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import { prepareAlbumPhoto, ALBUM_ACCEPT, ALBUM_REFUSAL_TEXT } from "../utils/albumPhoto.js";
 import PhotoLightbox from "../components/guest/PhotoLightbox.jsx";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
@@ -48,6 +50,7 @@ export default function AlbumScreen() {
   const [state, setState]   = useState("loading");
   const [photos, setPhotos] = useState([]);
   useGuestTitle(event ? `אלבום משותף · ${guestHosts(event)}` : state === "unreachable" ? OFFLINE_TAB : state === "error" && DEAD_LINK_TAB);
+  const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
   const [name, setName]     = useState(readName);
   const [busy, setBusy]     = useState(0);
   const [error, setError]   = useState("");
@@ -84,7 +87,7 @@ export default function AlbumScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [token]);
+  }, [token, attempt]);
 
   const reload = useCallback(async () => {
     if (!event?.cloudId) return;
@@ -162,7 +165,7 @@ export default function AlbumScreen() {
   if (state === "nocloud") {
     return (
       <main className={styles.state}>
-        <span className={styles.star}>✦</span>
+        <span className={styles.star} aria-hidden="true">✦</span>
         <p>האלבום אינו זמין</p>
         <p className={styles.sub}>האירוע עדיין לא סונכרן לענן</p>
       </main>
@@ -171,9 +174,10 @@ export default function AlbumScreen() {
   if (state === "unreachable") {
     return (
       <main className={styles.state}>
-        <span className={styles.star}>✦</span>
+        <span className={styles.star} aria-hidden="true">✦</span>
         <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
         <p className={styles.sub}>{UNREACHABLE_TEXT.body}</p>
+        <GuestRetry onRetry={() => { setState("loading"); retryLoad(); }} />
       </main>
     );
   }

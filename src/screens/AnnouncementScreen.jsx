@@ -12,6 +12,8 @@ import { COMPANY } from "../data/company.js";
 import { guestHosts } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB, NOT_PUBLISHED_TAB } from "../hooks/useGuestTitle.js";
 import { NOT_PUBLISHED_TEXT } from "../data/guestCopy.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
 
 /**
@@ -81,7 +83,8 @@ export default function AnnouncementScreen({ kind, localEvent }) {
   // cloud. Without this the preview iframe would 404 on a fresh event.
   const isPreview = !!localEvent;
   const [event, setEvent] = useState(null);
-  const [state, setState] = useState("loading"); // loading | ready | error
+  const [state, setState] = useState("loading"); // loading | ready | error | unreachable
+  const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
 
   useEffect(() => {
     if (localEvent) {
@@ -116,7 +119,7 @@ export default function AnnouncementScreen({ kind, localEvent }) {
       else setState("error");
     })();
     return () => { cancelled = true; };
-  }, [token, localEvent]);
+  }, [token, localEvent, attempt]);
 
   const ann = useMemo(
     () => normalizeAnnouncement(event?.announcements?.[kind], kind, event?.type),
@@ -155,9 +158,10 @@ export default function AnnouncementScreen({ kind, localEvent }) {
   if (state === "unreachable") {
     return (
       <main className={styles.state}>
-        <span className={styles.star}>✦</span>
+        <span className={styles.star} aria-hidden="true">✦</span>
         <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
         <p className={styles.stateSub}>{UNREACHABLE_TEXT.body}</p>
+        <GuestRetry onRetry={() => { setState("loading"); retryLoad(); }} />
       </main>
     );
   }
@@ -167,7 +171,7 @@ export default function AnnouncementScreen({ kind, localEvent }) {
   if (!ann.enabled && !isPreview) {
     return (
       <main className={styles.state}>
-        <span className={styles.star}>✦</span>
+        <span className={styles.star} aria-hidden="true">✦</span>
         <h1 className={styles.stateTitle}>{NOT_PUBLISHED_TEXT.title}</h1>
         <p className={styles.stateSub}>{NOT_PUBLISHED_TEXT.body}</p>
         <Link to="/" className={styles.homeLink}>לדף הבית</Link>

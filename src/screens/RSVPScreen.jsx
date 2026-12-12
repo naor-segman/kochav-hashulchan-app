@@ -6,6 +6,8 @@ import { guestEventType, guestHosts } from "../utils/guestRoutes.js";
 import { rsvpSuccessLinks } from "../utils/rsvpLinks.js";
 import { daysUntilIsrael } from "../utils/dateFormat.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import { MEAL_OPTIONS } from "../data/constants.js";
 import { COMPANION_NAME_HINT, missingCompanionSeats } from "../utils/guestForm.js";
 import { buildEventIcs, icsFileName, downloadIcs, knownStartTime } from "../utils/calendarFile.js";
@@ -89,6 +91,7 @@ export default function RSVPScreen() {
   const [submitError, setSubmitError] = useState("");
   const [answer, setAnswer] = useState(null); // "yes" | "maybe" | "no"
   useGuestTitle(event ? `אישור הגעה · ${guestHosts(event)}` : loadState === "unreachable" ? OFFLINE_TAB : loadState === "error" && DEAD_LINK_TAB);
+  const [attempt, retryLoad] = useGuestRetry(loadState === "unreachable");
 
   // Each step replaces the whole card, and focus stayed on the button that
   // was pressed — a button no longer in the page — so a screen reader was
@@ -132,7 +135,7 @@ export default function RSVPScreen() {
     }
     load();
     return () => { cancelled = true; };
-  }, [token]);
+  }, [token, attempt]);
 
   const handleYesClick   = () => { setAnswer("yes");   setStep("details"); };
   const handleMaybeClick = () => { setAnswer("maybe"); setStep("details"); };
@@ -248,6 +251,7 @@ export default function RSVPScreen() {
               <span className={styles.errorIcon} aria-hidden="true"><Icon name="alert" size={26} /></span>
               <h1 className={styles.errorTitle}>{UNREACHABLE_TEXT.title}</h1>
               <p className={styles.errorBody}>{UNREACHABLE_TEXT.body}</p>
+              <GuestRetry onRetry={() => { setLoadState("loading"); retryLoad(); }} />
             </div>
           </div>
         </main>

@@ -12,6 +12,8 @@ import Icon from "../components/ui/Icon.jsx";
 import { COMPANY } from "../data/company.js";
 import { guestHosts } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
 
 // Development fallback — displayed when Supabase is not configured locally
@@ -53,6 +55,7 @@ export default function InviteScreen() {
   const [notFound, setNotFound] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
   useGuestTitle(event ? `הזמנה · ${guestHosts(event)}` : unreachable ? OFFLINE_TAB : notFound && DEAD_LINK_TAB);
+  const [attempt, retryLoad] = useGuestRetry(unreachable);
   const [copied,   setCopied]   = useState(false);
   const [qrUrl,    setQrUrl]    = useState("");
 
@@ -106,6 +109,7 @@ export default function InviteScreen() {
         return;
       }
       if (cancelled) return;
+      setUnreachable(false);
       if (data) {
         setEvent(data);
       } else if (import.meta.env.DEV && !isSupabaseConfigured) {
@@ -121,7 +125,7 @@ export default function InviteScreen() {
     }
     load();
     return () => { cancelled = true; };
-  }, [token]);
+  }, [token, attempt]);
 
   async function handleShare() {
     // The GENERAL invitation, never the address bar. On a personal card the
@@ -174,6 +178,7 @@ export default function InviteScreen() {
           <span className={styles.notFoundStar} aria-hidden="true">✦</span>
           <h1 className={styles.stateText}>{UNREACHABLE_TEXT.title}</h1>
           <p className={styles.stateSub}>{UNREACHABLE_TEXT.body}</p>
+          <GuestRetry onRetry={() => { setUnreachable(false); setLoading(true); retryLoad(); }} />
         </main>
       </div>
     );

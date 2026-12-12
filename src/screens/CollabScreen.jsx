@@ -20,6 +20,8 @@ import ContactsPicker from "../components/guests/ContactsPicker.jsx";
 import { collabDraftKey, clearContactsDraft } from "../utils/contactsDraft.js";
 import { guestWriteError } from "../utils/publicTokens.js";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 
 // DEV mock so the page can be designed without a live token.
 const MOCK = { cloudId: null, name: "חתונת נועה וטל", type: "חתונה", brideName: "נועה", groomName: "טל", coupleType: "bride-groom", sideLabels: null };
@@ -141,6 +143,7 @@ export default function CollabScreen() {
   const [whoOpen, setWhoOpen] = useState(false);   // "change" pressed on the side/group line
   const dropped = useRef(new Set());    // rows deleted while a contacts batch is still writing
   const { confirm, dialog } = useConfirm();
+  const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
 
   const editing   = useRef(new Set());  // row ids being edited locally right now
   const timers    = useRef(new Map());  // id -> debounce timeout
@@ -294,7 +297,7 @@ export default function CollabScreen() {
       cancelled = true; if (poll) clearInterval(poll); pending.forEach(clearTimeout);
       window.removeEventListener("online", onOnline);
     };
-  }, [token, mergePolled]);
+  }, [token, mergePolled, attempt]);
 
   // Persist a row (debounced). Nameless drafts stay local until they get a name,
   // so clicking "add" doesn't spam the shared table with empty rows.
@@ -414,6 +417,7 @@ export default function CollabScreen() {
       <span className={styles.star} aria-hidden="true"><Icon name="alert" size={26} /></span>
       <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
       <p className={styles.stateHint}>{UNREACHABLE_TEXT.body}</p>
+      <GuestRetry onRetry={() => { setState("loading"); retryLoad(); }} />
     </main>
   );
 

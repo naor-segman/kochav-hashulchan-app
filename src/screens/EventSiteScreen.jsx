@@ -3,6 +3,8 @@ import { useParams, Link } from "react-router-dom";
 import { fetchEventByToken, fetchGiftWall, UNREACHABLE_TEXT, INVALID_LINK_TEXT } from "../utils/publicTokens.js";
 import { guestEventType, guestHosts } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
+import { useGuestRetry } from "../hooks/useGuestRetry.js";
+import GuestRetry from "../components/guest/GuestRetry.jsx";
 import { getSiteTheme, getSiteFont } from "../data/eventSiteTemplates.js";
 import { buildEventIcs, icsFileName, downloadIcs, eventStartTime, knownStartTime, israelInstant } from "../utils/calendarFile.js";
 import { daysUntilIsrael } from "../utils/dateFormat.js";
@@ -101,6 +103,7 @@ export default function EventSiteScreen({ localEvent }) {
   const [state, setState] = useState("loading"); // loading | ready | notfound | unreachable
   const [wishes, setWishes] = useState([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
   const [photo, setPhoto] = useState(null);         // the gallery photo open full size (192 G-22)
   const closePhoto = useCallback(() => setPhoto(null), []);
   // Not in the host's in-app preview: that tab is the host's app.
@@ -150,7 +153,7 @@ export default function EventSiteScreen({ localEvent }) {
       else setState("notfound");
     })();
     return () => { cancelled = true; };
-  }, [token, localEvent]);
+  }, [token, localEvent, attempt]);
 
   const site = ev?.site;
   // A question the host never answered is not shown to guests. The default
@@ -203,9 +206,10 @@ export default function EventSiteScreen({ localEvent }) {
   if (state === "unreachable") {
     return (
       <main className={styles.stateWrap}>
-        <span className={styles.stateStar}>✦</span>
+        <span className={styles.stateStar} aria-hidden="true">✦</span>
         <h1 className={styles.stateTitle}>{UNREACHABLE_TEXT.title}</h1>
         <p>{UNREACHABLE_TEXT.body}</p>
+        <GuestRetry onRetry={() => { setState("loading"); retryLoad(); }} />
       </main>
     );
   }
