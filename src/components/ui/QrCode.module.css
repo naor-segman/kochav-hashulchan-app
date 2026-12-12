@@ -50,6 +50,25 @@
   box-shadow: var(--shadow-lg);
 }
 
+/* A phone: a sheet at the bottom of the screen, not a popover hanging off the
+   button (192 SI-02). Anchored to the button, the 208px box ran past the
+   screen's edge wherever the button sat near it — 29px off at 390 on the
+   share screen, 133 of 208px off at 360 in the announce editor, "הורדה" cut
+   in half — and the page does not scroll sideways, so that part was
+   unreachable. Above the preview button (880) and under the guided tour. */
+@media (max-width: 600px) {
+  .pop {
+    position: fixed;
+    inset-block-start: auto;
+    inset-block-end: calc(16px + env(safe-area-inset-bottom, 0px));
+    inset-inline: 16px;
+    width: auto;
+    max-width: 360px;
+    margin-inline: auto;
+    z-index: 900;
+  }
+}
+
 .img {
   width: 168px;
   height: 168px;
