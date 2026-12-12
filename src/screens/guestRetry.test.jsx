@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
-import { render, screen, fireEvent, act } from "../test/dom.js";
+import { render, screen, fireEvent, act, waitFor } from "../test/dom.js";
 import { UNREACHABLE_TEXT } from "../data/guestCopy.js";
 
 /* 192 G-12 / G-21 — every guest page that could not reach the server said
@@ -67,8 +67,14 @@ describe.each(Object.keys(PAGES))("%s, with the server unreachable (192 G-12, G-
   it("tries again by itself when the browser comes back online", async () => {
     await openPage(key);
     down = false;
-    await act(async () => { window.dispatchEvent(new Event("online")); });
-    expect((await screen.findAllByText(PAGES[key].ready, {}, WAIT)).length).toBeGreaterThan(0);
+    // The page starts listening for "online" in an effect; under a loaded CI
+    // run the event could fire before that effect had run, and nothing loaded
+    // (failed on main after #136). Fire it until the page answers — still
+    // only "online" can reload it here: the 15s timer is longer than WAIT.
+    await waitFor(async () => {
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      expect(screen.queryAllByText(PAGES[key].ready).length).toBeGreaterThan(0);
+    }, { ...WAIT, interval: 250 });
   });
 
   it("the decorative star is not read aloud", async () => {
