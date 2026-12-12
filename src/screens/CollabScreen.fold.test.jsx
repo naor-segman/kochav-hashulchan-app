@@ -55,24 +55,24 @@ describe("folding the shared table (155)", () => {
 
   it("the one button folds every row, then opens every row", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "קפלו את הפרטים של כולם" }));
+    fireEvent.click(screen.getByRole("button", { name: "קפלו הכול" }));
     expect(body("דנה כהן").hidden).toBe(true);
     expect(body("אבי לוי").hidden).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "פתחו את הפרטים של כולם" }));
+    fireEvent.click(screen.getByRole("button", { name: "פתחו הכול" }));
     expect(body("דנה כהן").hidden).toBe(false);
     expect(body("אבי לוי").hidden).toBe(false);
   });
 
   it("a row added while everything is folded opens, ready to type in", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "קפלו את הפרטים של כולם" }));
+    fireEvent.click(screen.getByRole("button", { name: "קפלו הכול" }));
     fireEvent.click(screen.getByRole("button", { name: "+ הוסיפו שורה" }));
     expect(body("השורה").hidden).toBe(false);
   });
 });
 
 /* 192 G-04 (audit, iPhone 13, 25 rows): every row opened at 389–641px, a
- * 14,676px page, and after "קפלו את הפרטים של כולם" a reload opened all of
+ * 14,676px page, and after "קפלו את הפרטים של כולם" (now "קפלו הכול") a reload opened all of
  * them again. */
 describe("folding is kept, and complete rows start folded (192 G-04)", () => {
   it("a complete row starts folded; a row that still needs something starts open", async () => {
@@ -90,7 +90,7 @@ describe("folding is kept, and complete rows start folded (192 G-04)", () => {
     await open();
     expect(body("דנה כהן").hidden).toBe(false);
     expect(body("אבי לוי").hidden).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "קפלו את הפרטים של כולם" }));
+    fireEvent.click(screen.getByRole("button", { name: "קפלו הכול" }));
     cleanup();
     await open();
     expect(body("דנה כהן").hidden).toBe(true);
@@ -105,5 +105,41 @@ describe("folding is kept, and complete rows start folded (192 G-04)", () => {
     await open();
     expect(body("רון גל").hidden).toBe(true);
     expect(body("דנה כהן").hidden).toBe(false);
+  });
+});
+
+/* 192 r3 (G-04): a list still being filled in is mostly incomplete rows, and
+ * those all started open — on an iPhone 13 the audit's 25-row list was
+ * 14,798px, no shorter than before the fold existed. */
+describe("a list mostly still being filled in starts folded (192 r3)", () => {
+  const incomplete = (i) => ({ id: "n" + i, name: "אורח " + i, phone: "", side: "bride", guest_group: "משפחה", guests_count: 1, companions: [] });
+
+  it("past three incomplete rows they start folded, each still saying what it misses", async () => {
+    for (let i = 1; i <= 4; i++) server.set("n" + i, incomplete(i));
+    await open();
+    for (let i = 1; i <= 4; i++) expect(body("אורח " + i).hidden).toBe(true);
+    expect(body("אבי לוי").hidden).toBe(true);
+    const chips = [...document.querySelectorAll(".rowWarn")].map(c => c.textContent.trim());
+    expect(chips.length).toBe(5);
+    expect(chips.every(t => t === "חסר: טלפון")).toBe(true);     // short while folded
+    fireEvent.click(screen.getByRole("button", { name: "הפרטים של אורח 1" }));
+    expect(body("אורח 1").hidden).toBe(false);
+    expect(document.querySelector(`[data-row="n1"] .rowWarn`).textContent).toMatch(/חסר: טלפון — לא תסתנכרן עד שיושלם/);
+  });
+
+  it("up to three, they start open — those are the rows to type into", async () => {
+    for (let i = 1; i <= 2; i++) server.set("n" + i, incomplete(i));
+    await open();
+    expect(body("אורח 1").hidden).toBe(false);
+    expect(body("אורח 2").hidden).toBe(false);
+    expect(body("אבי לוי").hidden).toBe(false);
+    expect(body("דנה כהן").hidden).toBe(true);
+  });
+
+  it("a row added while they are folded opens, ready to type in", async () => {
+    for (let i = 1; i <= 4; i++) server.set("n" + i, incomplete(i));
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "+ הוסיפו שורה" }));
+    expect(body("השורה").hidden).toBe(false);
   });
 });

@@ -103,8 +103,13 @@ function lostExpired(token, now = Date.now()) {
  * every row of a long list again. `seen` is every row this device has shown:
  * a COMPLETE row it has never seen (a fresh load of someone else's list, rows
  * others added since) starts folded — a family list of 25 open rows was
- * 14,000px of phone — while a row that still needs something starts open,
- * because that is the row someone has to type into. */
+ * 14,000px of phone. A row that still needs something starts open, because
+ * that is the row someone has to type into — but only while there are a few
+ * of them. A list still being filled in is mostly such rows, and opened all
+ * at once it was the same 14,798px the finding measured (192 r3): past
+ * OPEN_INCOMPLETE_MAX they start folded too, each still saying what it is
+ * missing, one tap from its fields. */
+const OPEN_INCOMPLETE_MAX = 3;
 const foldKey = (token) => "collab_fold:" + token;
 function readFold(token) {
   try {
@@ -120,9 +125,11 @@ function writeFold(token, folded, seen) {
 function initialFolded(rows, saved) {
   const ids = new Set(rows.map(r => r.id));
   const out = new Set();
+  const unseen = rows.filter(r => !saved?.seen.has(r.id));
+  const openIncomplete = unseen.filter(r => !isComplete(r)).length <= OPEN_INCOMPLETE_MAX;
   for (const r of rows) {
     if (saved?.seen.has(r.id)) { if (saved.folded.has(r.id)) out.add(r.id); }
-    else if (isComplete(r)) out.add(r.id);
+    else if (isComplete(r) || !openIncomplete) out.add(r.id);
   }
   return new Set([...out].filter(id => ids.has(id)));
 }
@@ -795,7 +802,10 @@ export default function CollabScreen() {
           )}
           <GuestPrivacyNote text="מה שתוסיפו גלוי לכל מי שיש לו את הקישור לטבלה, ועובר לבעלי האירוע." />
           <div className={styles.counts}>
-            {rows.length} רשומות · <span className={styles.ok}>{completeCount} מלאות ומסונכרנות</span>
+            {/* "מלאות", not "מלאות ומסונכרנות": the line wrapped to two on a
+                phone, and the intro just above already says a complete row
+                goes into the hosts' list by itself (192 r3, G-04). */}
+            {rows.length} רשומות · <span className={styles.ok}>{completeCount} מלאות</span>
             {rows.length - completeCount > 0 && <> · <span className={styles.warn}>{rows.length - completeCount} חסרות פרטים</span></>}
           </div>
           {/* The list's own tools, on one line under the counts (192 G-04):
@@ -807,11 +817,16 @@ export default function CollabScreen() {
             {rows.length > 1 && (
               <button type="button" className={styles.foldAll} onClick={foldAll}>
                 <Icon name={allFolded ? "chevronDown" : "chevronUp"} size={16} />
-                {allFolded ? "פתחו את הפרטים של כולם" : "קפלו את הפרטים של כולם"}
+                {/* Short, so it shares a line with the download on a phone (192 r3). */}
+                {allFolded ? "פתחו הכול" : "קפלו הכול"}
               </button>
             )}
             <button type="button" className={styles.linkBtn} onClick={downloadExcel} disabled={rows.length === 0}>
-              <Icon name="download" size={16} /> הורדת הטבלה לאקסל
+              {/* On a 320px phone "הורדת" is dropped so the line holds both
+                  tools; what you get — this table, as Excel — stays (192 r3). */}
+              <Icon name="download" size={16} />
+              {/* One flex item, so the words keep their space and one underline. */}
+              <span><span className={styles.narrowHide}>הורדת</span> הטבלה לאקסל</span>
             </button>
           </div>
         </div>
@@ -967,7 +982,11 @@ export default function CollabScreen() {
                   ? (!isFolded && <div className={styles.rowOk}><Icon name="check" size={13} /> מלאה — מסונכרנת לרשימה</div>)
                   : (
                     <div className={styles.rowWarn}>
-                      <Icon name="alert" size={13} /> חסר: {miss.join(", ")} — לא תסתנכרן עד שיושלם
+                      {/* Folded, the chip is what is missing and no more: the
+                          consequence is said in full on the open card, and
+                          on a folded list of incomplete rows it wrapped every
+                          card to three lines (192 r3, G-04). */}
+                      <Icon name="alert" size={13} /> חסר: {miss.join(", ")}{!isFolded && " — לא תסתנכרן עד שיושלם"}
                       {/* Never a scolding, always an instruction: the one case
                           where a person can be genuinely stuck is not knowing
                           the name, so say what to write. */}

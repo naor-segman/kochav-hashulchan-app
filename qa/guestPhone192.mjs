@@ -204,9 +204,12 @@ try {
         const w = c.querySelector('[class*=rowWarn]').getBoundingClientRect();
         return { beside: d.top < w.bottom && d.bottom > w.top, delTop: Math.round(d.top), chipBottom: Math.round(w.bottom) };
       }));
+      // Six of the eight miss something, so they start folded (192 r3): open them.
+      const openAll = p.locator('[class*=listTools] button', { hasText: /^פתחו/ });
+      if (await openAll.count()) { await openAll.tap(); await p.waitForTimeout(200); }
       const openCards = await lineOf();
       ok(openCards.length >= 4 && openCards.every(c => c.beside), `${dev}: an incomplete row's delete sits beside its "חסר" chip, open`, JSON.stringify(openCards.slice(0, 3)));
-      await p.getByRole('button', { name: /קפלו את הפרטים של כולם/ }).tap();
+      await p.locator('[class*=listTools] button', { hasText: /^קפלו/ }).tap();
       await p.waitForTimeout(200);
       const foldedCards = await lineOf();
       ok(foldedCards.length >= 4 && foldedCards.every(c => c.beside), `${dev}: … and folded`, JSON.stringify(foldedCards.slice(0, 3)));
@@ -218,6 +221,34 @@ try {
       ok(me.content >= me.placeholder, `${dev}: "your name" is wide enough for its placeholder`, JSON.stringify(me));
       const box = await tapBox(p, 'button[aria-label^="מחיקת השורה של"]');
       ok(box && box.h >= 44 && box.w >= 44, `${dev}: the delete is still a 44px target`, JSON.stringify(box));
+      await ctx.close();
+    }
+    // 192 r3 (G-04): a list still being filled in — 25 rows, most of them
+    // missing something. Opened all at once it was 14,798px on an iPhone 13
+    // and 15,497px at 320x568, where the first row started at 635 of 568.
+    for (const dev of ['phone', 'se']) {
+      const rows = collabRows(25).map((r, i) => ({ ...r, phone: i % 4 ? r.phone : '', side: i % 5 === 0 ? null : r.side, guest_group: i % 3 ? r.guest_group : null, companions: i % 3 === 2 ? ['א', ''] : r.companions }));
+      const { ctx, p } = await open('/collab/tok12345', { dev, rpc: (n) => (n === 'collab_list_by_token' ? { body: rows } : undefined) });
+      const m = await p.evaluate(() => {
+        const cs = [...document.querySelectorAll('[class*=guestCard]')];
+        return { firstTop: Math.round(cs[0].getBoundingClientRect().top + scrollY), docH: document.documentElement.scrollHeight, vh: innerHeight,
+          incomplete: cs.filter(c => c.querySelector('[class*=rowWarn]')).length,
+          open: document.querySelectorAll('button[aria-label^="הפרטים של"][aria-expanded=true]').length,
+          chips: [...document.querySelectorAll('[class*=rowWarn]')].slice(0, 2).map(c => c.textContent.trim()) };
+      });
+      ok(m.incomplete >= 20 && m.docH < 25 * 240, `${dev}: a mostly incomplete list of 25 starts folded, not 22 screens long`, JSON.stringify(m));
+      ok(m.firstTop < m.vh, `${dev}: the first row starts on the first screen`, JSON.stringify(m));
+      ok(m.chips.every(t => /^חסר: /.test(t) && !/תסתנכרן/.test(t)), `${dev}: a folded row's chip says what is missing, on one short line`, JSON.stringify(m.chips));
+      const lt = await p.evaluate(() => { const t = [...document.querySelector('[class*=listTools]').children].map(e => Math.round(e.getBoundingClientRect().top)); return { tops: t }; });
+      ok(new Set(lt.tops).size === 1, `${dev}: "קפלו הכול" and the download share one line`, JSON.stringify(lt));
+      const fold = await tapBox(p, '[class*=listTools] button');
+      ok(fold && fold.h >= 44 && fold.w >= 44, `${dev}: "קפלו הכול" is a 44px target`, JSON.stringify(fold));
+      // One tap opens a row; what it misses is said in full there.
+      await p.locator('button[aria-label^="הפרטים של"]').first().tap();
+      await p.waitForTimeout(200);
+      const chip = await p.locator('[class*=guestCard]').first().locator('[class*=rowWarn]').textContent();
+      ok(/לא תסתנכרן עד שיושלם/.test(chip), `${dev}: open, the row says it will not sync until complete`, chip);
+      ok(await noSideways(p), `${dev}: no sideways scroll`);
       await ctx.close();
     }
     {
