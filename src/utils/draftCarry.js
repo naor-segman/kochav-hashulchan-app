@@ -21,6 +21,18 @@ export function markDraftCarry(now = Date.now()) {
   try { sessionStorage.setItem(KEY, String(now)); } catch { /* private mode: the banner still asks */ }
 }
 
+/** Whether a fresh mark is set, without spending it — the signup page asks,
+ *  so the account can say "a draft is waiting on the device you signed up
+ *  from" when the link is confirmed on another one (192 ACC-03). */
+export function peekDraftCarry(now = Date.now()) {
+  try {
+    const at = Number(sessionStorage.getItem(KEY));
+    return at > 0 && now >= at && now - at < CARRY_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
 /** Read once, at sign-in. Always clears the mark; true only while it is fresh. */
 export function takeDraftCarry(now = Date.now()) {
   try {

@@ -16,6 +16,7 @@ import { join } from "path";
  * there. */
 
 const auth = {
+  initialize: vi.fn(),
   verifyOtp: vi.fn(),
   updateUser: vi.fn(),
   resetPasswordForEmail: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("../lib/supabase.js", () => ({ supabase: { auth }, isSupabaseConfigured:
 
 const { default: ResetPasswordScreen } = await import("./ResetPasswordScreen.jsx");
 const { default: AuthCallbackScreen } = await import("./AuthCallbackScreen.jsx");
+const { captureAuthUrl } = await import("../lib/authRedirect.js");
 
 const at = (url, el) => {
   history.replaceState({}, "", url);
@@ -37,6 +39,7 @@ beforeEach(() => {
   Object.values(auth).forEach(f => f.mockReset?.());
   auth.onAuthStateChange.mockImplementation(() => ({ data: { subscription: { unsubscribe() {} } } }));
   auth.getSession.mockResolvedValue({ data: { session: null } });
+  auth.initialize.mockResolvedValue({ error: null });
   auth.verifyOtp.mockResolvedValue({ error: null });
   auth.updateUser.mockResolvedValue({ error: null });
   auth.resetPasswordForEmail.mockResolvedValue({ error: null });
@@ -161,5 +164,98 @@ describe("the confirmation page never hangs (review 5.10)", () => {
     await flush();
     expect(document.body.textContent).toMatch(/הקישור הזה כבר לא פעיל/);
     expect(document.body.textContent).not.toMatch(/מאמתים…/);
+  });
+});
+
+/* 192 ACC-12 / ACC-13 — what an emailed link says depends on the link, not on
+ * whatever session the browser already had. */
+describe("a link is judged by itself (192 ACC-12)", () => {
+  const bob = { data: { session: { user: { id: "bob", email: "bob@example.com" } } } };
+
+  it("a failed link on a phone signed in to another account says the link failed — not 'אושר'", async () => {
+    auth.getSession.mockResolvedValue(bob);
+    at("/auth/callback#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired", <AuthCallbackScreen />);
+    await flush();
+    expect(document.body.textContent).toMatch(/הקישור הזה כבר לא פעיל/);
+    expect(document.body.textContent).not.toMatch(/האימייל אושר/);
+  });
+
+  it("a link with no token of its own confirms nothing, whatever session is here (?code=abc)", async () => {
+    auth.getSession.mockResolvedValue(bob);
+    at("/auth/callback?code=abc", <AuthCallbackScreen />);
+    await flush();
+    expect(document.body.textContent).toMatch(/הקישור הזה כבר לא פעיל/);
+  });
+
+  it("an old link the client accepted still confirms", async () => {
+    auth.getSession.mockResolvedValue(bob);
+    at("/auth/callback#access_token=tok&type=signup", <AuthCallbackScreen />);
+    await flush();
+    expect(screen.getByRole("status")).toHaveTextContent("האימייל אושר");
+  });
+
+  it("an old link the client refused does not — the session already here is another one", async () => {
+    auth.getSession.mockResolvedValue(bob);
+    auth.initialize.mockResolvedValue({ error: { message: "invalid JWT" } });
+    at("/auth/callback#access_token=forged&type=signup", <AuthCallbackScreen />);
+    await flush();
+    expect(document.body.textContent).toMatch(/הקישור הזה כבר לא פעיל/);
+  });
+
+  it("the fragment Supabase already wiped is read from the address the page opened with", async () => {
+    auth.getSession.mockResolvedValue(bob);
+    captureAuthUrl({ pathname: "/auth/callback", search: "", hash: "#error=access_denied&error_code=otp_expired" });
+    try {
+      at("/auth/callback#", <AuthCallbackScreen />);
+      await flush();
+      expect(document.body.textContent).toMatch(/הקישור הזה כבר לא פעיל/);
+    } finally { captureAuthUrl(null); }
+  });
+});
+
+describe("the old reset link after Supabase read it (192 ACC-13)", () => {
+  it("shows the form: the fragment is gone from the bar, but the page was opened with it", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: { user: { id: "alice" } } } });
+    captureAuthUrl({ pathname: "/reset-password", search: "", hash: "#access_token=at-alice&expires_in=3600&refresh_token=rt&token_type=bearer&type=recovery" });
+    try {
+      at("/reset-password#", <ResetPasswordScreen />);
+      await flush();
+      expect(screen.getByLabelText("סיסמה חדשה")).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/הקישור הזה כבר לא פעיל/);
+    } finally { captureAuthUrl(null); }
+  });
+
+  it("a made-up fragment on a signed-in browser opens nothing — the client refused it", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: { user: { id: "u1" } } } });
+    auth.initialize.mockResolvedValue({ error: { message: "invalid JWT" } });
+    at("/reset-password#access_token=forged&type=recovery", <ResetPasswordScreen />);
+    await flush();
+    expect(screen.queryByLabelText("סיסמה חדשה")).toBeNull();
+  });
+
+  it("type=recovery with no token is not a recovery link either", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: { user: { id: "u1" } } } });
+    at("/reset-password#type=recovery", <ResetPasswordScreen />);
+    await flush();
+    expect(screen.queryByLabelText("סיסמה חדשה")).toBeNull();
+  });
+});
+
+describe("confirmed on a phone, signed up on the computer (192 ACC-03)", () => {
+  it("says the event built there joins the account — no empty start form inviting a second one", async () => {
+    auth.verifyOtp.mockResolvedValue({ data: { user: { user_metadata: { draft_on_signup_device: true } } }, error: null });
+    at("/auth/callback?token_hash=sig&type=email", <AuthCallbackScreen />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "אישור והמשך" })); });
+    expect(document.body.textContent).toMatch(/האירוע יעבור לחשבון/);
+    expect(screen.getByRole("link", { name: "לאירועים שלי ←" })).toHaveAttribute("href", "/app");
+  });
+
+  it("on the same device the draft comes along by itself — straight in", async () => {
+    sessionStorage.setItem("kochav_carry_drafts", String(Date.now()));
+    auth.verifyOtp.mockResolvedValue({ data: { user: { user_metadata: { draft_on_signup_device: true } } }, error: null });
+    at("/auth/callback?token_hash=sig&type=email", <AuthCallbackScreen />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "אישור והמשך" })); });
+    expect(screen.getByRole("status")).toHaveTextContent("מעבירים אתכם");
+    sessionStorage.clear();
   });
 });
