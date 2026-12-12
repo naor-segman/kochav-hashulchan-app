@@ -148,6 +148,11 @@ const SORTS = [
   { value: "name",     label: "לפי שם (א–ת)" },
   { value: "unseated", label: "מי שלא שובץ קודם" },
 ];
+/* One guest is "אורח אחד" and its verb agrees (192): with a search down to a
+   single guest the bulk actions said "להעביר 1 אורחים", "1 אורחים נמחקו". */
+const oneOrMany = (n, one, many) => (n === 1 ? one : many);
+const nGuests = (n) => oneOrMany(n, "אורח אחד", `${n} אורחים`);
+
 const byName = (a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""), "he");
 
 // A touch screen (152 / 11.12). Read once: it does not change while the page is open.
@@ -475,7 +480,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     const withPhone = countWithPhone(rows);
     const seats     = countSeats(rows);
     showToast(
-      "נוספו " + newGuests.length + " אורחים" +
+      oneOrMany(newGuests.length, "נוסף אורח אחד", "נוספו " + newGuests.length + " אורחים") +
       (seats > newGuests.length ? ` · ${seats} מקומות` : "") +
       (withPhone ? ` · ${withPhone} עם טלפון` : "") +
       (alreadyListed ? ` · ${alreadyListed} שכבר ברשימה לא נוספו שוב` : "") +
@@ -616,8 +621,11 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     const label0 = RSVP_OPTIONS.find(o => o.value === rsvpValue)?.label || rsvpValue;
     const changing = matching.filter(g => (g.rsvp || "pending") !== rsvpValue && (g.rsvp || "pending") !== "pending").length;
     const ok = await confirm(
-      `לסמן ${ids.size} אורחים כ"${label0}"?` +
-      (changing ? `\n\n${changing} מהם כבר ענו אחרת — התשובה שלהם תוחלף.` : ""),
+      `לסמן ${nGuests(ids.size)} כ"${label0}"?` +
+      (!changing ? ""
+        : ids.size === 1 ? "\n\nהוא כבר ענה אחרת — התשובה שלו תוחלף."
+        : changing === 1 ? "\n\nאחד מהם כבר ענה אחרת — התשובה שלו תוחלף."
+        : `\n\n${changing} מהם כבר ענו אחרת — התשובה שלהם תוחלף.`),
       { confirmLabel: "סמנו", danger: changing > 0 },
     );
     if (!ok) return;
@@ -626,7 +634,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       guests: e.guests.map(g => ids.has(g.id) ? { ...g, rsvp: rsvpValue } : g),
     }));
     const label = RSVP_OPTIONS.find(o => o.value === rsvpValue)?.label || rsvpValue;
-    showToast(`${ids.size} אורחים עודכנו ל"${label}" ✓`);
+    showToast(`${oneOrMany(ids.size, "אורח אחד עודכן", `${ids.size} אורחים עודכנו`)} ל"${label}" ✓`);
   };
 
   const undoImport = async () => {
@@ -638,12 +646,15 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     // Taking back what was just added needs no question — unless some of it
     // has been seated since, which the undo would also take back.
     if (seated && !await confirm(
-      `להסיר את ${still.length} האורחים שנוספו מהרשימה?\n\n${seated} מהם כבר שובצו — השיבוץ שלהם יוסר.`,
+      `להסיר את ${oneOrMany(still.length, "האורח שנוסף", `${still.length} האורחים שנוספו`)} מהרשימה?\n\n` +
+      (still.length === 1 ? "הוא כבר שובץ — השיבוץ שלו יוסר."
+        : seated === 1 ? "אחד מהם כבר שובץ — השיבוץ שלו יוסר."
+        : `${seated} מהם כבר שובצו — השיבוץ שלהם יוסר.`),
       { danger: true, confirmLabel: "הסירו" },
     )) return;
     removeGuests(still.map(g => g.id));
     setLastImport(null);
-    showToast(`ההוספה בוטלה — ${still.length} אורחים הוסרו ✓`);
+    showToast(`ההוספה בוטלה — ${oneOrMany(still.length, "אורח אחד הוסר", `${still.length} אורחים הוסרו`)} ✓`);
   };
 
   /* The filtered rows, all at once (192, G-05). A list pasted into the wrong
@@ -652,10 +663,10 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const bulkMove = async (field, value, label) => {
     const ids = new Set(matching.map(g => g.id));
     const already = matching.filter(g => g[field] === value).length;
-    if (already === ids.size) { showToast(`כל ${ids.size} המסוננים כבר ב${label}`); return; }
-    if (!await confirm(`להעביר ${ids.size} אורחים ל${label}?`, { confirmLabel: "העבירו" })) return;
+    if (already === ids.size) { showToast(`${oneOrMany(ids.size, "האורח המסונן", `כל ${ids.size} המסוננים`)} כבר ב${label}`); return; }
+    if (!await confirm(`להעביר ${nGuests(ids.size)} ל${label}?`, { confirmLabel: "העבירו" })) return;
     patchEvent(e => ({ ...e, guests: e.guests.map(g => (ids.has(g.id) ? { ...g, [field]: value } : g)) }));
-    showToast(`${ids.size} אורחים הועברו ל${label} ✓`);
+    showToast(`${oneOrMany(ids.size, "אורח אחד הועבר", `${ids.size} אורחים הועברו`)} ל${label} ✓`);
   };
   const bulkSide = (side) => side && bulkMove("side", side, sideLabel(side));
   const bulkGroup = (group) => {
@@ -667,15 +678,18 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     const ids = matching.map(g => g.id);
     const seated = matching.filter(g => ev.seating[g.id]).length;
     const ok = await confirm(
-      `למחוק ${ids.length} אורחים מהרשימה?` +
-      (seated ? `\n\n${seated} מהם משובצים — השיבוץ שלהם יוסר.` : "") +
+      `למחוק ${nGuests(ids.length)} מהרשימה?` +
+      (!seated ? ""
+        : ids.length === 1 ? "\n\nהוא משובץ — השיבוץ שלו יוסר."
+        : seated === 1 ? "\n\nאחד מהם משובץ — השיבוץ שלו יוסר."
+        : `\n\n${seated} מהם משובצים — השיבוץ שלהם יוסר.`) +
       "\n\nפעולה זו אינה ניתנת לביטול.",
-      { danger: true, confirmLabel: `מחקו ${ids.length}` },
+      { danger: true, confirmLabel: oneOrMany(ids.length, "מחקו", `מחקו ${ids.length}`) },
     );
     if (!ok) return;
     removeGuests(ids);
     setFilter({ side: "all", group: "all", rsvp: "all", search: "" });
-    showToast(`${ids.length} אורחים נמחקו ✓`);
+    showToast(`${oneOrMany(ids.length, "אורח אחד נמחק", `${ids.length} אורחים נמחקו`)} ✓`);
   };
 
   const groups     = Array.from(new Set(ev.guests.map(g => g.group))).sort();
@@ -991,7 +1005,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                 onClick={reviewFromList}
                 disabled={parsedList.length === 0}
               >
-                בדקו {parsedList.length} אורחים לפני ההוספה
+                בדקו {nGuests(parsedList.length)} לפני ההוספה
                 {parsedSeats > parsedList.length ? ` · ${parsedSeats} מקומות` : ""}
                 {parsedWithPhone > 0 ? ` · ${parsedWithPhone} עם טלפון` : ""}
               </button>
@@ -1116,8 +1130,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       <DuplicatesCard ev={ev} patchEvent={patchEvent} sideLabel={sideLabel} confirm={confirm} showToast={showToast} />
 
       {isFiltered && matching.length > 0 && (
-        <div className={styles.bulkBar} role="group" aria-label={`פעולות על ${matching.length} המסוננים`}>
-          <span className={styles.bulkLabel}>עדכנו {matching.length} מסוננים:</span>
+        <div className={styles.bulkBar} role="group" aria-label={`פעולות על ${oneOrMany(matching.length, "האורח המסונן", `${matching.length} המסוננים`)}`}>
+          <span className={styles.bulkLabel}>{oneOrMany(matching.length, "עדכנו את האורח המסונן:", `עדכנו ${matching.length} מסוננים:`)}</span>
           <div className={styles.bulkRow}>
             {RSVP_OPTIONS.map(o => (
               <button
@@ -1147,7 +1161,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               <option value="__addgroup__">+ קבוצה חדשה…</option>
             </select>
             <button type="button" className={[base.btnSm, base.btnDanger, styles.bulkDelete].join(" ")} onClick={bulkDelete}>
-              מחקו {matching.length === 1 ? "אורח אחד" : `${matching.length} אורחים`}
+              מחקו {nGuests(matching.length)}
             </button>
           </div>
         </div>

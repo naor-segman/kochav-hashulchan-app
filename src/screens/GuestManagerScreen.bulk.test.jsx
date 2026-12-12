@@ -59,12 +59,34 @@ describe("bulk actions on the filtered guests (192)", () => {
     fireEvent.click(within(bar()).getByRole("button", { name: "מחקו 3 אורחים" }));
     const dlg = await screen.findByRole("alertdialog");
     expect(dlg.textContent).toMatch(/למחוק 3 אורחים/);
-    expect(dlg.textContent).toMatch(/1 מהם משובצים/);
+    expect(dlg.textContent).toMatch(/אחד מהם משובץ — השיבוץ שלו יוסר/);
     await confirmDialog();
     await waitFor(() => expect(m.get().guests.map(g => g.id)).toEqual(["x"]));
     expect(m.get().seating).toEqual({});
     expect(m.get().constraints).toEqual([]);
     expect(m.get().lockedGuests).toEqual([]);
+  });
+
+  it("one filtered guest is 'אורח אחד', never '1 אורחים', and the verbs agree (192)", async () => {
+    const m = mount();
+    filterSearch("יוסי");
+    expect(bar().getAttribute("aria-label")).toBe("פעולות על האורח המסונן");
+    expect(bar().textContent).toMatch(/עדכנו את האורח המסונן:/);
+    fireEvent.change(within(bar()).getByLabelText("העבירו את המסוננים לצד"), { target: { value: "bride" } });
+    let dlg = await screen.findByRole("alertdialog");
+    expect(dlg.textContent).toMatch(/להעביר אורח אחד ל/);
+    await confirmDialog();
+    await waitFor(() => expect(m.get().guests.find(g => g.id === "x").side).toBe("bride"));
+    expect(m.showToast.mock.calls.at(-1)[0]).toMatch(/^אורח אחד הועבר ל/);
+    fireEvent.click(within(bar()).getByRole("button", { name: "מחקו אורח אחד" }));
+    dlg = await screen.findByRole("alertdialog");
+    expect(dlg.textContent).toMatch(/למחוק אורח אחד מהרשימה\?/);
+    expect(within(dlg).getByRole("button", { name: "מחקו" })).toBeTruthy();
+    await confirmDialog();
+    await waitFor(() => expect(m.get().guests.map(g => g.id)).toEqual(["a", "b", "c"]));
+    expect(m.showToast.mock.calls.at(-1)[0]).toBe("אורח אחד נמחק ✓");
+    // Nothing anywhere said "1 אורחים".
+    expect(m.showToast.mock.calls.map(c => c[0]).join("|")).not.toMatch(/(^|\D)1 אורחים/);
   });
 
   it("an import can be taken back in one tap", async () => {
