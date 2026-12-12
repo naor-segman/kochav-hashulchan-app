@@ -191,12 +191,14 @@ export default function GuestForm({
           after the thing that changes every time. */}
       {/* Not on a phone (192 r3, M-03): there the card's own heading is right
           above it and the side buttons say what they are; its 36px kept the
-          add form's group choice off the first screen. */}
+          add form's group choice off the first screen. "מי מגיע?" below goes
+          the same way there — the name field's own label says it — because
+          even without both the name field was under the fold (192 r3 verify). */}
       <div className={styles.assignDivider}>
         <Divider label="למי משייכים?" />
       </div>
 
-      <div className={base.grid2}>
+      <div className={[base.grid2, styles.assignRow].join(" ")}>
         <Field label="מי הזמין אותם" hint="לפי זה נדע לשבת אותם באזור הנכון באולם">
           <div className={base.seg} role="group" aria-label="מי הזמין אותם">
             {["bride", "groom"].map(s => (
@@ -247,7 +249,9 @@ export default function GuestForm({
         </Field>
       </div>
 
-      <Divider label="מי מגיע?" />
+      <div className={styles.assignDivider}>
+        <Divider label="מי מגיע?" />
+      </div>
 
       {notice && <div ref={noticeRef}>{notice}</div>}
 

@@ -61,7 +61,7 @@
   .waysHelp[open] summary { margin-block: 0; }
   .ways .waysGrid { margin-top: 14px; }
   .waysGrid .wayTitle { display: none; }
-  .waysGrid .wayShort { display: inline; font-size: var(--step--1); font-weight: 700; }
+  .waysGrid .wayShort { display: inline; font-size: var(--step--1); font-weight: 700; line-height: 1.2; }
   .waysGrid .way { min-height: 44px; padding-block: 8px; }
 }
 
@@ -86,6 +86,13 @@
   .waysGrid .way { padding: 10px 8px; align-items: center; text-align: center; justify-content: center; }
   .waysGrid .wayTitle { font-size: var(--step--1); }
   .waysGrid .wayIcon { display: none; }
+}
+/* Four across on a phone too (192 r3 verify, M-03): their short words fit a
+   quarter of the width on two lines at most, and two by two cost a 50px row
+   that kept the add form's name field under the fold. */
+@media (max-width: 480px) {
+  .waysGrid { grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .waysGrid .way { padding: 4px 2px; }
 }
 
 .way {

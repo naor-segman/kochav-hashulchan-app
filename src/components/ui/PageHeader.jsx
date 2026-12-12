@@ -14,7 +14,7 @@ import styles from "./PageHeader.module.css";
  * none has another heading above it (WORKPLAN 108 — until 29.9 it was an h2
  * and sixteen screens had no h1 at all).
  *
- * The explanation is held to two lines on a phone and to one beside the title
+ * The explanation is held to one line on a phone and to one beside the title
  * on a phone on its side (M-03, M-20). Cut that way, the rest of it could not
  * be read at all — "מי באמת הגיע נרשם ביום האירוע, בעמדת הכניסה." was lost
  * on the guests screen (192 r3). When it is cut, "עוד" opens it whole.

@@ -44,8 +44,17 @@
    "שמרו שינויים". */
 .deleteBtn { margin-inline-start: auto; }
 
-/* The "למי משייכים?" divider gives its room to the fields on a phone (192 r3,
-   M-03); "מי מגיע?" still splits the form in two. */
+/* The "למי משייכים?" and "מי מגיע?" dividers give their room to the fields
+   on a phone (192 r3, M-03): with them the name field was under the fold. */
 @media (max-width: 480px) {
   .assignDivider { display: none; }
+}
+
+/* The side and the group side by side on a phone too, from 360px (192 r3
+   verify, M-03). Stacked they took 150px, and the name field under them was
+   still under the fold. Each label's "—" hint wraps under its own words; the
+   two columns are the same shape, so the controls stay level. Below 360 a
+   quarter of the width cannot hold "צד …", and they stack again. */
+@media (min-width: 360px) and (max-width: 480px) {
+  div.assignRow { grid-template-columns: 1fr 1fr; column-gap: 10px; }
 }

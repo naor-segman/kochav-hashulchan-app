@@ -177,9 +177,11 @@ async function rowsDrawn(browser, base) {
   await p.context().close();
 }
 
-// ── fold: on a phone the ways in and the add form start on the first screen (M-03)
+// ── fold: on a phone the ways in and the add form start on the first screen
+// (M-03). Measured both ways: with the signed-out "שמרו" bar showing (a first
+// visit) and with it dismissed (or signed in, where it never shows).
 async function fold(browser, base) {
-  for (const [kind, dev] of [['iPhone 13', devices['iPhone 13']], ['Pixel 5', devices['Pixel 5']]]) {
+  for (const [kind, dev] of [['iPhone 13', devices['iPhone 13']], ['Pixel 5', devices['Pixel 5']]]) for (const nudge of [true, false]) {
     const ctx = await browser.newContext({ ...dev, locale: 'he-IL', serviceWorkers: 'block' });
     const p = await ctx.newPage();
     await p.goto(base + '/app', { waitUntil: 'domcontentloaded' });
@@ -191,19 +193,31 @@ async function fold(browser, base) {
     await p.goto(base + '/events/e1/guests', { waitUntil: 'domcontentloaded' });
     await sleep(1200);
     const later = p.getByRole('button', { name: 'לא עכשיו' });
-    if (await later.count()) { await later.first().click(); await sleep(400); }
+    const shown = await later.count() > 0;
+    if (!nudge && shown) { await later.first().click(); await sleep(400); }
     const m = await p.evaluate(() => {
       const B = (e) => e && e.getBoundingClientRect();
+      const form = document.querySelector('[data-tour="guests.form"]');
       const ways = [...document.querySelectorAll('[data-tour="guests.ways"] button')].map(B);
-      const side = [...document.querySelectorAll('[data-tour="guests.form"] [role="group"] button')].map(B);
-      const sel = B(document.querySelector('[data-tour="guests.form"] select'));
+      const side = [...form.querySelectorAll('[role="group"] button')].map(B);
+      const sel = B(form.querySelector('select'));
+      const nameEl = form.querySelector('input');
+      const name = B(nameEl);
+      const nameLabel = B(document.querySelector(`label[for="${nameEl.id}"]`));
       return { vh: innerHeight, waysBottom: Math.round(Math.max(...ways.map(r => r.bottom))),
-        sideBottom: Math.round(Math.max(...side.map(r => r.bottom))), selectTop: Math.round(sel.top),
+        sideBottom: Math.round(Math.max(...side.map(r => r.bottom))), selectBottom: Math.round(sel.bottom),
+        nameTop: Math.round(name.top), nameBottom: Math.round(name.bottom), nameLabelBottom: Math.round(nameLabel.bottom),
         names: [...document.querySelectorAll('[data-tour="guests.ways"] button')].map(b => b.getAttribute('aria-label') || b.textContent.trim()) };
     });
-    ok(m.waysBottom <= m.vh && m.sideBottom <= m.vh, `[${kind}] the four ways and the add form's side buttons are whole on the first screen`, JSON.stringify(m));
-    ok(m.selectTop < m.vh, `[${kind}] the add form's group select starts on the first screen`, `top ${m.selectTop}, vh ${m.vh}`);
-    ok(m.names.every(Boolean) && m.names[0] === 'פשוט להקליד בעצמכם', `[${kind}] each way keeps its whole name`, m.names.join(' / '));
+    const tag = `[${kind}, ${nudge ? 'save bar showing' : 'save bar dismissed'}]`;
+    ok(!nudge || shown, `${tag} the signed-out save bar is there to measure`);
+    ok(m.waysBottom <= m.vh && m.sideBottom <= m.vh && m.selectBottom <= m.vh, `${tag} the four ways, the side buttons and the group select are whole on the first screen`, JSON.stringify(m));
+    // The one gap left: iPhone 13 with the bar showing puts the name field's
+    // label on the first screen and the field itself just under it (192 r3
+    // verify) — the bar is gone once dismissed or signed in.
+    if (nudge && kind === 'iPhone 13') ok(m.nameLabelBottom <= m.vh, `${tag} the name field's label is on the first screen`, `label bottom ${m.nameLabelBottom}, field ${m.nameTop}..${m.nameBottom}, vh ${m.vh}`);
+    else ok(m.nameBottom <= m.vh, `${tag} the name field is whole on the first screen`, `name ${m.nameTop}..${m.nameBottom}, vh ${m.vh}`);
+    ok(m.names.every(Boolean) && m.names[0] === 'פשוט להקליד בעצמכם', `${tag} each way keeps its whole name`, m.names.join(' / '));
     await ctx.close();
   }
 }
