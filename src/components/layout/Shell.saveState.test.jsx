@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import { render, screen, fireEvent } from "../../test/dom.js";
+import { render, fireEvent } from "../../test/dom.js";
 import { normalizeEvent } from "../../utils/eventHelpers.js";
 import { SYNC_STATUS } from "../../utils/cloudSync.js";
 
