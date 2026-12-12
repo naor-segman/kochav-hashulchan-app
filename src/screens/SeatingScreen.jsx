@@ -14,6 +14,7 @@ import { RowMouseSensor, RowTouchSensor } from "../components/seating/rowSensors
 import { pointerThenOverlap } from "../components/seating/collision.js";
 import { autoRunMessage, waitingReason, waitingShortfall } from "../logic/autoRunMessage.js";
 import { autoAssign, computeViolations } from "../logic/seating.js";
+import { autoAssignAsync } from "../logic/autoAssignAsync.js";
 import { contradictedPairs } from "../logic/constraintConflicts.js";
 import { canSeatMore } from "../utils/featureGates.js";
 import { usePlan } from "../hooks/usePlan.js";
@@ -367,7 +368,10 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     // never fills it on its own. It is closed for this run, exactly like a
     // locked table, and offered below only if someone is left standing.
     const reserveIds = ev.tables.filter(isReserve).map(t => t.id);
-    const newSeating = autoAssign(
+    // In a worker (192 P-04): the page stays live while it runs. The board
+    // is inert meanwhile (below), so nothing the host does can be overwritten
+    // by the result.
+    const newSeating = await autoAssignAsync(
       [...activeGuests, ...seatedDeclined], ev.tables, ev.constraints, lockedSeating,
       ev.floorPlan?.tablePositions, [...(ev.lockedTables || []), ...reserveIds]
     );
@@ -400,7 +404,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
       // question used to say "45 places are missing, the reserve has 10 free —
       // seat THEM there?", which promised all 45; it took 9 records, said
       // "✓", and the 35 still standing were mentioned nowhere.
-      const withReserve = autoAssign([...activeGuests, ...seatedDeclined], ev.tables, ev.constraints, newSeating,
+      const withReserve = await autoAssignAsync([...activeGuests, ...seatedDeclined], ev.tables, ev.constraints, newSeating,
         ev.floorPlan?.tablePositions, ev.lockedTables || []);
       const gained = activeGuests.filter(g => withReserve[g.id] && !newSeating[g.id]);
       if (gained.length > 0) {
@@ -920,6 +924,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                   <button
                     className={[base.btnSm, base.btnDanger].join(" ")}
                     onClick={clearAll}
+                    disabled={running}
                   >
                     נקו הכל
                   </button>
@@ -927,7 +932,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                 <button
                   className={[base.btnSm, base.btnGhost, styles.undoBtn].join(" ")}
                   onClick={undo}
-                  disabled={seatingHistory.length === 0}
+                  disabled={seatingHistory.length === 0 || running}
                   title={seatingHistory.length === 0 ? "אין שינויים לביטול"
                     : "בטלו את השינוי האחרון" + (seatingHistory.length > 1 ? ` (אפשר לבטל עוד ${seatingHistory.length - 1} אחריו)` : "")}
                 >
@@ -997,7 +1002,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
           )}
 
           {violations.length > 0 && (
-            <div className={styles.violCard}>
+            <div className={styles.violCard} inert={running}>
               <div className={styles.violHeader}>
                 <span className={styles.violTitle}>
                   <Icon name="alert" /> {violations.length} {violations.length === 1 ? "הפרה" : "הפרות"} בסידור הנוכחי
@@ -1074,7 +1079,10 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
               1,000-row event. On a wide screen the waiting list is a sticky
               column BESIDE the tables (SEAT-05, M-21), so any table is a
               short drag away instead of a five-second held autoscroll. */}
-          <div className={[styles.board, sideBySide ? styles.boardTwo : ""].filter(Boolean).join(" ")}>
+          {/* inert while the engine runs in its worker (192 P-04): the page
+              scrolls and answers, but an edit made now would be overwritten
+              by the result a moment later. */}
+          <div className={[styles.board, sideBySide ? styles.boardTwo : ""].filter(Boolean).join(" ")} inert={running} aria-busy={running || undefined}>
             {(unassigned.length > 0 || !!activeId || sideBySide) && (
               <DroppableWrapper id="unassigned">
                 {({ ref, isOver: isDragOver }) => (
@@ -1200,11 +1208,13 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
 
           {/* Advice, after the work — closed until opened (192 SEAT-01). */}
           {(ev.guests.length > 0 && ev.tables.length > 0) && (
-            <SuggestionsPanel
-              suggestions={panelSuggestions}
-              qualityScore={qualityScore}
-              onApply={handleApplySuggestion}
-            />
+            <div inert={running}>
+              <SuggestionsPanel
+                suggestions={panelSuggestions}
+                qualityScore={qualityScore}
+                onApply={handleApplySuggestion}
+              />
+            </div>
           )}
 
           {/* The day-before job (send each guest their table), so it comes

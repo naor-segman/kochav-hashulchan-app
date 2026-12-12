@@ -327,7 +327,7 @@ if (want('perf')) {
   // cannot see the window; the page records it itself — a frame that ran
   // while the button read "מחשב…" is a frame the host saw it in.
   await p.evaluate(() => {
-    window.__busy = { seen: false, framed: false };
+    window.__busy = { seen: false, framed: false, frames: 0, lt: [] };
     new MutationObserver(() => {
       const busy = [...document.querySelectorAll('button')].some(b => /מחשב/.test(b.textContent) && b.disabled);
       if (busy && !window.__busy.seen) {
@@ -335,6 +335,12 @@ if (want('perf')) {
         requestAnimationFrame(() => { window.__busy.framed = [...document.querySelectorAll('button')].some(b => /מחשב/.test(b.textContent)); });
       }
     }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    // Frames painted, and long tasks, WHILE the button says it is working —
+    // the page staying live is the other half of P-04 (verifier: one 2,387ms
+    // task at 4x, so ~3 frames in the whole run).
+    const tick = () => { if ([...document.querySelectorAll('button')].some(b => /מחשב/.test(b.textContent))) window.__busy.frames++; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    new PerformanceObserver(l => l.getEntries().forEach(e => { if (window.__busy.seen && [...document.querySelectorAll('button')].some(b => /מחשב/.test(b.textContent))) window.__busy.lt.push(Math.round(e.duration)); })).observe({ type: 'longtask' });
   });
   const t2 = Date.now();
   await btn(p, /^חשבו מחדש$|^לחצו להושבה אוטומטית$/);
@@ -343,6 +349,7 @@ if (want('perf')) {
   await p.waitForFunction(() => window.__busy.seen && ![...document.querySelectorAll('button')].some(b => /מחשב/.test(b.textContent)), null, { timeout: 120000 }).catch(() => {});
   const busy = await p.evaluate(() => window.__busy);
   check(busy.seen && busy.framed, 'the run button shows that it is working, for at least one frame', JSON.stringify(busy));
+  check(busy.frames >= 10 && Math.max(0, ...busy.lt) < 400, 'the page keeps painting while the run works (no task of 400 ms+)', `${busy.frames} frames, long tasks ${JSON.stringify(busy.lt)}`);
   console.log(`    run total ${Date.now() - t2} ms`);
   await ctx.close();
 }
