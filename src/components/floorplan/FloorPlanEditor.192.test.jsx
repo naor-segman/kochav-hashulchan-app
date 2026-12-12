@@ -38,6 +38,7 @@ describe("a fixture of a kind the list does not know (192 T-10)", () => {
     ] } });
     expect(screen.getByText("פסנתר")).toBeTruthy();
     expect(screen.getByText("אחר")).toBeTruthy();
+    fireEvent.click(screen.getByText("פסנתר"));
     fireEvent.click(screen.getByRole("button", { name: "הסירו פסנתר" }));
     expect(state().floorPlan.elements.map(e => e.id)).toEqual(["f1", "f3"]);
   });
@@ -77,6 +78,7 @@ describe("a landmark removed from the keyboard hands focus on (192 AV-17, verifi
   });
   it("the last one gone, focus goes to the landmark palette", () => {
     mount({ floorPlan: { image: IMG, tablePositions: {}, elements: [els[1]] } });
+    fireEvent.click(screen.getByRole("group", { name: "בר — הזיזו עם החצים" }));
     const x = screen.getByRole("button", { name: "הסירו בר" });
     x.focus();
     fireEvent.click(x);
@@ -91,12 +93,15 @@ describe("on a touch screen a swipe over a table does not drag it (192 T-04)", (
   const dragging = (name) => /chipDragging/.test(chip(name).closest("[data-table-chip]").className);
   const ev0 = { floorPlan: { image: IMG, tablePositions: { t1: { x: 0.3, y: 0.3 }, t2: { x: 0.7, y: 0.3 } } } };
 
-  it("(control) a mouse that presses and moves 10px picks the table up", () => {
+  it("(control) a mouse that presses and moves 10px picks the table up", async () => {
     mount(ev0);
     fireEvent.mouseDown(chip("שולחן 1"), { button: 0, clientX: 100, clientY: 100 });
     fireEvent.mouseMove(document, { clientX: 110, clientY: 100 });
     expect(dragging("שולחן 1")).toBe(true);
     fireEvent.mouseUp(document, { clientX: 110, clientY: 100 });
+    // dnd-kit swallows clicks on the document for 50ms after a drag ends;
+    // left armed, it ate the first click of the next test.
+    await new Promise(r => setTimeout(r, 80));
   });
   it("a finger's pointer events — a quick swipe — do not: touch is the TouchSensor's alone", () => {
     mount(ev0);
@@ -114,5 +119,52 @@ describe("tables the venue map measured are drawn at the map's sizes (192 T-05)"
     const a = svgW("שולחן 1"), b = svgW("שולחן 2");
     expect(b / a).toBeGreaterThan(1.8);
     expect(b / a).toBeLessThan(2.2);
+  });
+});
+
+/* 192 r3 (T-13 regression): the bar's ✕ — always there on a touch screen,
+   with a finger's reach drawn over table 28 — took that table's taps, and one
+   tap removed the bar with no word and no way back. */
+describe("a landmark's ✕ is there only once the landmark is picked, and a removal can be taken back (192 r3 T-13)", () => {
+  const els = [{ id: "f1", kind: "stage", x: 0.3, y: 0.5 }, { id: "f2", kind: "bar", x: 0.7, y: 0.5 }, { id: "f3", kind: "dancefloor", x: 0.5, y: 0.2 }];
+  const mark = (name) => screen.getByRole("group", { name: name + " — הזיזו עם החצים" });
+  const ev0 = { floorPlan: { image: IMG, tablePositions: { t1: { x: 0.7, y: 0.45 } }, elements: els } };
+
+  it("no landmark offers a ✕ until it is tapped; a tap on it brings its own ✕ only", () => {
+    mount(ev0);
+    expect(screen.queryAllByRole("button", { name: /^הסירו (במה|בר|רחבת ריקודים)$/ })).toHaveLength(0);
+    fireEvent.click(mark("בר"));
+    expect(screen.getAllByRole("button", { name: /^הסירו (במה|בר|רחבת ריקודים)$/ }).map(b => b.getAttribute("aria-label"))).toEqual(["הסירו בר"]);
+  });
+
+  it("picking a table, or the bare sketch, puts the ✕ away again", () => {
+    mount(ev0);
+    fireEvent.click(mark("בר"));
+    fireEvent.click(screen.getByLabelText(/^שולחן 1, .*גררו כדי להזיז/));
+    expect(screen.queryByRole("button", { name: "הסירו בר" })).toBeNull();
+    fireEvent.click(mark("בר"));
+    fireEvent.click(screen.getByAltText("מפת אולם"));
+    expect(screen.queryByRole("button", { name: "הסירו בר" })).toBeNull();
+  });
+
+  it("removed, it says so and offers \"החזירו\", which puts it back in its place in the list", () => {
+    const { state } = mount(ev0);
+    fireEvent.click(mark("בר"));
+    fireEvent.click(screen.getByRole("button", { name: "הסירו בר" }));
+    expect(state().floorPlan.elements.map(e => e.id)).toEqual(["f1", "f3"]);
+    expect(screen.getByText(/הוסר מהסקיצה/).textContent).toContain("בר");
+    fireEvent.click(screen.getByRole("button", { name: "החזירו" }));
+    expect(state().floorPlan.elements).toEqual(els);
+    expect(screen.queryByRole("button", { name: "החזירו" })).toBeNull();
+  });
+
+  it("removed by the keyboard, focus moves to the next landmark without a ✕ on it", () => {
+    mount(ev0);
+    const m = screen.getByRole("group", { name: "במה — הזיזו עם החצים" });
+    m.focus();
+    fireEvent.keyDown(m, { key: "Delete" });
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "בר — הזיזו עם החצים" }));
+    expect(screen.queryByRole("button", { name: "הסירו בר" })).toBeNull();
+    expect(screen.getByRole("button", { name: "החזירו" })).toBeTruthy();
   });
 });

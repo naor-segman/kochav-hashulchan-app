@@ -81,6 +81,8 @@ function measureArrangeBox(container) {
 // How long a finger rests on a table or a landmark before it is picked up,
 // and how far it may wander meanwhile — past that it is a scroll (192 T-04).
 const TOUCH_HOLD_MS = 220, TOUCH_TOLERANCE = 6;
+// How long "החזירו" stays after a landmark is removed.
+const UNDO_MS = 8000;
 // The size a typical table is never drawn under on the sketch — the hall
 // tab's own floor (HallMap MIN_TABLE_PX).
 const MIN_TABLE_PX = 46;
@@ -187,7 +189,7 @@ function UploadZone({ onClick, onDrop }) {
  * is not a drop target, so it deliberately does NOT use dnd-kit — a plain
  * pointer drag keeps it out of the guest/table drag flow entirely.
  */
-function VenueMarker({ element, containerRef, onMove, onRemove }) {
+function VenueMarker({ element, containerRef, selected, onSelect, onDeselect, onMove, onRemove }) {
   // Every fixture the hall draws is drawn here too, under the name the hall
   // gives it: a kind the list does not know ("other", or one a venue map
   // read) returned null, so "פסנתר" was on the hall tab and could be neither
@@ -255,15 +257,22 @@ function VenueMarker({ element, containerRef, onMove, onRemove }) {
     } else if ((e.key === "Delete" || e.key === "Backspace") && e.target === e.currentTarget) {
       e.preventDefault();
       onRemove({ refocus: true });
+    } else if (e.key === "Escape" && selected) {
+      onDeselect();
     }
   };
 
   return (
     <div
-      className={styles.venueMarker}
+      className={[styles.venueMarker, selected ? styles.venueSelected : ""].filter(Boolean).join(" ")}
       data-venue-id={element.id}
       style={{ left: element.x * 100 + "%", top: element.y * 100 + "%" }}
-      onClick={e => e.stopPropagation()}
+      // A tap, a click or the keyboard picks the landmark first; only then is
+      // its ✕ there (192 r3, T-13). The ✕ used to be there all the time on a
+      // touch screen, its finger-sized reach over the table beside it: a tap
+      // aimed at table 28 removed the bar, silently.
+      onClick={e => { e.stopPropagation(); onSelect(); }}
+      onFocus={onSelect}
       onPointerDown={startDrag}
       onKeyDown={onKey}
       tabIndex={0}
@@ -273,15 +282,18 @@ function VenueMarker({ element, containerRef, onMove, onRemove }) {
     >
       <span className={styles.venueIcon} aria-hidden="true"><Icon name={meta.icon} size={18} /></span>
       <span className={styles.venueLabel}>{meta.label}</span>
-      <button
-        className={styles.venueRemove}
+      {selected && <button
+        type="button"
+        // Beside the landmark, on the side with room: one near the sketch's
+        // left edge puts it on its right, or a phone clipped it away.
+        className={[styles.venueRemove, element.x < 0.25 ? styles.venueRemoveRight : ""].filter(Boolean).join(" ")}
         onPointerDown={e => e.stopPropagation()}
         // Focus was on the ✕ (a keyboard Enter, or a click that focused it):
         // it goes on to the next landmark rather than to <body> (192 AV-17).
         onClick={e => { e.stopPropagation(); onRemove({ refocus: document.activeElement === e.currentTarget }); }}
         title={"הסירו " + meta.label}
         aria-label={"הסירו " + meta.label}
-      >✕</button>
+      >✕</button>}
     </div>
   );
 }
@@ -307,6 +319,14 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   // tables, thirty sets of handles is clutter; they belong to the one you
   // are working on (and to whichever the mouse is over).
   const [selectedId, setSelectedId] = useState(null);
+  // The landmark whose ✕ is showing — one at a time, picked by a tap (192 r3).
+  const [selectedElId, setSelectedElId] = useState(null);
+  // The landmark just removed, kept for a few seconds so "החזירו" can put it
+  // back where it was (192 r3, T-13): a removal is one tap, and it said
+  // nothing and could not be taken back.
+  const [removedEl, setRemovedEl] = useState(null);
+  const removedTimer = useRef(null);
+  useEffect(() => () => clearTimeout(removedTimer.current), []);
   // The frame the sketch sits in is measured, not the sketch: a hall read off
   // a venue map draws the sketch wider than a phone and scrolls it in this
   // frame (192 T-05), as the hall tab does.
@@ -520,7 +540,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
 
   const handleImageClick = (e) => {
     // A click on the bare sketch puts the selected table down.
-    if (!placingId && !placingKind) { setSelectedId(null); return; }
+    if (!placingId && !placingKind) { setSelectedId(null); setSelectedElId(null); return; }
     const rect = containerRef.current.getBoundingClientRect();
     const x = Math.min(0.94, Math.max(0.06, (e.clientX - rect.left) / rect.width));
     const y = Math.min(0.94, Math.max(0.06, (e.clientY - rect.top)  / rect.height));
@@ -584,12 +604,19 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
   // <body>, back at the top of the page (192 AV-17, verifier).
   const fixturesRef = useRef(null);
   const focusAfterRemove = useRef(null);
+  const focusOnly = useRef(false);
   const removeElement = (id, { refocus = false } = {}) => {
+    const els = floorPlan.elements ?? [];
+    const i = els.findIndex(el => el.id === id);
     if (refocus) {
-      const els = floorPlan.elements ?? [];
-      const i = els.findIndex(el => el.id === id);
       focusAfterRemove.current = { next: (els[i + 1] ?? els[i - 1])?.id ?? null };
     }
+    if (i >= 0) {
+      clearTimeout(removedTimer.current);
+      setRemovedEl({ el: els[i], index: i });
+      removedTimer.current = setTimeout(() => setRemovedEl(null), UNDO_MS);
+    }
+    setSelectedElId(null);
     patchEvent(e => ({
       ...e,
       floorPlan: {
@@ -599,12 +626,32 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
     }));
   };
 
+  // "החזירו": the landmark goes back where it was, in its place in the list
+  // (so the hall tab draws it the same), unless one with its id is back already.
+  const undoRemove = () => {
+    const r = removedEl;
+    clearTimeout(removedTimer.current);
+    setRemovedEl(null);
+    if (!r) return;
+    patchEvent(e => {
+      const cur = e.floorPlan?.elements ?? [];
+      if (cur.some(el => el.id === r.el.id)) return e;
+      const next = [...cur];
+      next.splice(Math.min(r.index, next.length), 0, r.el);
+      return { ...e, floorPlan: { ...e.floorPlan, elements: next } };
+    });
+  };
+
   useEffect(() => {
     const want = focusAfterRemove.current;
     if (!want) return;
     focusAfterRemove.current = null;
     const next = want.next && containerRef.current?.querySelector(`[data-venue-id="${want.next}"]`);
+    // Focus moves on; the ✕ does not come with it. Picking the next landmark
+    // here put a live ✕ on it the moment the last one was removed.
+    focusOnly.current = true;
     (next || fixturesRef.current?.querySelector("button"))?.focus();
+    focusOnly.current = false;
   }, [floorPlan.elements]);
 
   // Every table on the sketch a step bigger or smaller at once (157) — a
@@ -834,6 +881,9 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
             key={el.id}
             element={el}
             containerRef={containerRef}
+            selected={selectedElId === el.id}
+            onSelect={() => { if (focusOnly.current) return; setSelectedElId(el.id); setSelectedId(null); }}
+            onDeselect={() => setSelectedElId(null)}
             onMove={(x, y) => moveElement(el.id, x, y)}
             onRemove={(o) => removeElement(el.id, o)}
           />
@@ -857,7 +907,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
                   fit={fit}
                   px={sized ? sized.sizeOf(table, pos) : null}
                   selected={selectedId === table.id}
-                  onSelect={() => setSelectedId(table.id)}
+                  onSelect={() => { setSelectedId(table.id); setSelectedElId(null); }}
                   onRemove={() => removeFromSketch(table.id)}
                   onResize={(s) => setTableSize(table.id, s)}
                 />
@@ -927,6 +977,13 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
           </div>
         )}
       </DragOverlay>
+
+      {removedEl && (
+        <div className={styles.undoBar} role="status">
+          <span>&ldquo;{removedEl.el.label || venueElement(removedEl.el.kind)?.label || "אחר"}&rdquo; הוסר מהסקיצה</span>
+          <button type="button" className={styles.undoBtn} onClick={undoRemove}>החזירו</button>
+        </div>
+      )}
 
       {needsAccount && <MapNeedsAccount onClose={() => setNeedsAccount(false)} />}
       {sketchTour.open && <GuidedTour key="floorplan" steps={TOURS.floorplan} onClose={sketchTour.close} />}
