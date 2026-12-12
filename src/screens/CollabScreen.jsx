@@ -105,13 +105,32 @@ function initialFolded(rows, saved) {
 /* Why a save failed, and whether trying again can help (192 G-14). A closed
  * link was reported as a connection problem — "נסו לערוך שוב כשהחיבור
  * יחזור" — about a link no connection would ever reopen. The server's own
- * reason decides; anything else is the line, and is sent again by itself. */
+ * reason decides.
+ *
+ * Only a request that never reached the table is the line, and only that is
+ * sent again whenever the table answers. Anything else is the table refusing
+ * the row for a reason this page does not know (a database error): it was
+ * sent again every poll, for ever, and blamed on the connection (192 round
+ * 2). It is tried a few more times a minute apart, then left for the person
+ * to change, and says so. `tries` counts these refusals in a row. */
 const AUTO_RETRY_TEXT = "לא נשמר עדיין — נשלח שוב לבד כשהחיבור יחזור. מה שהקלדתם שמור בטלפון הזה.";
-function saveFailure(err) {
+const REFUSED_RETRY_TEXT = "הטבלה לא קיבלה את השורה — ננסה שוב בעוד דקה. מה שהקלדתם שמור בטלפון הזה.";
+const REFUSED_TEXT = "הטבלה לא מקבלת את השורה הזו. נסו לשנות אותה, ואם זה חוזר — שלחו את הפרטים לבעלי האירוע. מה שהקלדתם שמור בטלפון הזה.";
+const REFUSED_TRIES = 3;
+const isConnectionError = (err) => {
+  const m = String(err?.message || err || "").toLowerCase();
+  return err instanceof TypeError || err?.name === "AbortError" || err?.name === "TimeoutError"
+    || /failed to fetch|network|load failed|fetch failed|timed? ?out|offline/.test(m);
+};
+function saveFailure(err, prev) {
   const m = String(err?.message || err || "").toLowerCase();
   if (/rate limited/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: Date.now() + 60_000 };
   if (/invalid (album )?token|limit reached|name required/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: null };
-  return { msg: AUTO_RETRY_TEXT, retryAt: 0 };
+  if (isConnectionError(err)) return { msg: AUTO_RETRY_TEXT, retryAt: 0 };
+  const tries = (prev?.tries || 0) + 1;
+  return tries >= REFUSED_TRIES
+    ? { msg: REFUSED_TEXT, retryAt: null, tries }
+    : { msg: REFUSED_RETRY_TEXT, retryAt: Date.now() + 60_000, tries };
 }
 
 export default function CollabScreen() {
@@ -263,6 +282,7 @@ export default function CollabScreen() {
         setFolded(initialFolded(merged, savedFold));
         seenRows.current = new Set([...(savedFold?.seen || []), ...merged.map(r => r.id)]);
         if (restored.size) {
+          failedRef.current = restored;
           setFailed(restored);
           loadIds.current = new Set(list.map(r => r.id));
           setRetryNudge(n => n + 1);               // sent once this render has landed
@@ -337,8 +357,17 @@ export default function CollabScreen() {
     const stash = readUnsaved(token);
     if (id in stash) { delete stash[id]; writeUnsaved(token, stash); }
   };
-  const markFailed = (id, err) => setFailed(prev => new Map(prev).set(id, saveFailure(err)));
-  const clearFailed = (id) => setFailed(prev => {
+  // The ref is updated AT ONCE, not at the next render: the poll and the
+  // 'online' listener read it to decide what to send, and a refusal counted
+  // a render late let the next poll send the row again regardless.
+  const updateFailed = (fn) => {
+    const next = fn(failedRef.current);
+    if (next === failedRef.current) return;
+    failedRef.current = next;
+    setFailed(next);
+  };
+  const markFailed = (id, err) => updateFailed(prev => new Map(prev).set(id, saveFailure(err, prev.get(id))));
+  const clearFailed = (id) => updateFailed(prev => {
     if (!prev.has(id)) return prev;
     const n = new Map(prev); n.delete(id); return n;
   });
@@ -401,7 +430,7 @@ export default function CollabScreen() {
       forgetRow(id);
     }
     setRows(prev => prev.filter(r => !ids.has(r.id)));
-    setFailed(prev => { const n = new Map(prev); ids.forEach(id => n.delete(id)); return n; });
+    updateFailed(prev => { const n = new Map(prev); ids.forEach(id => n.delete(id)); return n; });
     setDeletedElsewhere(prev => [...prev, ...gone.filter(r => (r.name || "").trim())]);
   };
   useEffect(() => { retryRef.current = retryFailed; });

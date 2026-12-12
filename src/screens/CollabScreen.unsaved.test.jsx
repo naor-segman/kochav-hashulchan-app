@@ -12,11 +12,12 @@ import { render, screen, fireEvent, act, cleanup } from "../test/dom.js";
  *    was typed. */
 const server = new Map();
 let linkOpen = true;
-let upsertMode = "ok";          // ok | offline | closed
+let upsertMode = "ok";          // ok | offline | closed | refused
 let listFails = false;
 const upsert = vi.fn(async (_t, row) => {
   if (upsertMode === "offline") throw new TypeError("Failed to fetch");
   if (upsertMode === "closed") throw new Error("invalid token");
+  if (upsertMode === "refused") throw new Error("value too long for type character varying(60)");
   server.set(row.id, { ...row });
 });
 vi.mock("../utils/publicTokens.js", async (orig) => ({
@@ -160,5 +161,34 @@ describe("a save refused because the link was closed (192 G-14)", () => {
     expect(screen.getByText("הקישור אינו פעיל")).toBeTruthy();
     expect(document.body.textContent).toMatch(/משפחת כהן · 0529999999/);
     expect(upsert.mock.calls.length).toBe(sends);       // a refusal is not hammered every poll
+  });
+});
+
+describe("a save the table refuses for a reason the page does not know (192 round 2)", () => {
+  it("is not blamed on the connection, not re-sent every poll, and stops after a few tries", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "refused";
+    fireEvent.change(phoneOf(), { target: { value: "0526666666" } });
+    await tick(700);
+    expect(screen.getByText(/הטבלה לא קיבלה את השורה — ננסה שוב בעוד דקה/)).toBeTruthy();
+    expect(screen.queryByText(/כשהחיבור יחזור/)).toBeNull();
+    const first = upsert.mock.calls.length;
+    await tick(15_500);                                 // five polls answered
+    expect(upsert.mock.calls.length).toBe(first);       // was 5 more, one per poll
+    await tick(60_000);                                 // a minute later: tried again
+    expect(upsert.mock.calls.length).toBe(first + 1);
+    await tick(63_000);
+    expect(upsert.mock.calls.length).toBe(first + 2);
+    expect(screen.getByText(/הטבלה לא מקבלת את השורה הזו/)).toBeTruthy();
+    await tick(180_000);                                // and then it is left to the person
+    expect(upsert.mock.calls.length).toBe(first + 2);
+    expect(JSON.parse(localStorage.getItem(KEY)).r1.row.phone).toBe("0526666666");
+    // Changing the row sends it again, as any edit does.
+    upsertMode = "ok";
+    fireEvent.change(phoneOf(), { target: { value: "0526666667" } });
+    await tick(700);
+    expect(server.get("r1").phone).toBe("0526666667");
+    expect(screen.queryByText(/הטבלה לא (קיבלה|מקבלת)/)).toBeNull();
   });
 });
