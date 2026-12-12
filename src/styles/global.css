@@ -155,3 +155,27 @@ body {
     overflow: hidden;
   }
 }
+
+/* ── Windows high contrast / forced colours (audit 192 AV-18) ──────────────
+   Forced colours replace every background with the system's, so whatever this
+   app draws as a FILL disappears: the capacity bar on the tables screen went
+   blank, the selected way of adding guests looked like the other three, and
+   the current step and view tab differed only by weight. Two rules, by role
+   rather than by class, so they reach every screen:
+   - a chosen option (aria-pressed / aria-current / aria-selected) gets a
+     Highlight outline;
+   - a meter's fill — a sized child of an aria-hidden bar, the shape every bar
+     here takes — is drawn in Highlight inside a CanvasText frame. */
+@media (forced-colors: active) {
+  #root :is([aria-pressed="true"], [aria-current="page"], [aria-current="step"], [aria-selected="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  #root [aria-hidden="true"]:has(> [style*="width"]) {
+    border: 1px solid CanvasText;
+  }
+  #root [aria-hidden="true"] > [style*="width"] {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

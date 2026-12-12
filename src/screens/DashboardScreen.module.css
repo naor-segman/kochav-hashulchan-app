@@ -1402,3 +1402,11 @@
 @media (pointer: coarse) {
   .guestLink { display: inline-block; padding-block: 11px; margin-block: -11px; }
 }
+
+/* Forced colours (audit 192 AV-18): the progress fill is a background, which
+   forced colours erase. It keeps its own (inline) colour instead, inside a
+   CanvasText frame. */
+@media (forced-colors: active) {
+  .eventProgress { border: 1px solid CanvasText; }
+  .eventProgressFill { forced-color-adjust: none; }
+}

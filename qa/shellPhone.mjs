@@ -334,6 +334,32 @@ try {
     ok(n >= 30 && covered === 0, 'desktop guests: no focused control is covered by the header', `${covered} of ${n} covered${example ? ' — ' + example : ''}`);
     await p.context().close();
   }
+  // ── Forced colours: choices and meters still show (AV-18) ────────────────
+  if (want('forced')) {
+    console.log('── forced colours (Windows high contrast)');
+    const p = await page('desk');
+    await p.emulateMedia({ forcedColors: 'active' });
+    await go(p, '/events/e1/tables');
+    const meter = await p.evaluate(() => {
+      const fill = document.querySelector('[data-tour="tables.meter"] [aria-hidden="true"] > [style*="width"]');
+      if (!fill) return null;
+      const cs = getComputedStyle(fill);
+      return { bg: cs.backgroundColor, w: Math.round(fill.getBoundingClientRect().width), frame: getComputedStyle(fill.parentElement).borderTopStyle };
+    });
+    ok(!!meter && meter.w > 0 && !/rgba\(0, 0, 0, 0\)|transparent/.test(meter.bg) && meter.frame === 'solid',
+      'tables: the capacity bar is drawn', meter ? `fill ${meter.bg}, ${meter.w}px, frame ${meter.frame}` : 'no bar');
+    await go(p, '/events/e1/guests');
+    const cards = await p.evaluate(() => {
+      const on = document.querySelector('main [aria-pressed="true"]');
+      const off = document.querySelector('main [aria-pressed="false"]');
+      const o = (el) => el && getComputedStyle(el).outlineStyle;
+      return { on: o(on), off: o(off) };
+    });
+    ok(cards.on === 'solid' && cards.off !== 'solid', 'guests: the chosen way of adding stands out from the others', JSON.stringify(cards));
+    const step = await p.evaluate(() => getComputedStyle(document.querySelector('nav [aria-current="page"][data-nav]')).outlineStyle);
+    ok(step === 'solid', 'the current rail item is outlined', step);
+    await p.context().close();
+  }
 } finally {
   await b.close();
   stop();
