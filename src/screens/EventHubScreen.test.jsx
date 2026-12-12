@@ -57,7 +57,7 @@ describe("EventHubScreen — rows are not seats", () => {
   it("reports guest ROWS and guest SEATS as two different numbers", () => {
     renderHub();
     // 4 rows, 13 seats. `guests.length` for both would read "4 רשומות · 4 אורחים".
-    expect(screen.getByText("4 רשומות · 13 אורחים")).toBeInTheDocument();
+    expect(screen.getByText("4 רשומות · 13 אורחים לשבץ")).toBeInTheDocument();
   });
 
   it("treats a row with no count as exactly one seat, never zero", () => {
@@ -65,15 +65,15 @@ describe("EventHubScreen — rows are not seats", () => {
     // and the hub renders "NaN אורחים"; `s + (g.count || 0)` silently loses the
     // whole row and undercounts the venue.
     renderHub({ guests: [{ id: "a", name: "א" }, { id: "b", name: "ב", count: 3 }] });
-    expect(screen.getByText("2 רשומות · 4 אורחים")).toBeInTheDocument();
+    expect(screen.getByText("2 רשומות · 4 אורחים לשבץ")).toBeInTheDocument();
   });
 
   it("computes the seating percentage over SEATS, not over rows", () => {
     // Seated seats 4 + 2 = 6 of 13 → 46%. Counting rows gives 2 of 4 = 50%,
     // which is close enough to look right and wrong enough to matter.
     renderHub();
-    expect(screen.getByText("46% מהאורחים שובצו")).toBeInTheDocument();
-    expect(screen.queryByText("50% מהאורחים שובצו")).toBeNull();
+    expect(screen.getByText("46% שובצו · 6 מתוך 13 לשבץ")).toBeInTheDocument();
+    expect(screen.queryByText(/^50% שובצו/)).toBeNull();
   });
 
   it("counts capacity in seats and tables in tables", () => {
@@ -105,13 +105,13 @@ describe("EventHubScreen — rows are not seats", () => {
       seating: { g1: "t1", g2: "t1", g4: "t2" },
     });
     // 3 active rows, 4 + 1 + 2 = 7 seats; seated 4 + 2 = 6 → 86%.
-    expect(screen.getByText("3 רשומות · 7 אורחים · רשומה אחת לא מגיעה")).toBeInTheDocument();
-    expect(screen.getByText("86% מהאורחים שובצו")).toBeInTheDocument();
+    expect(screen.getByText("3 רשומות · 7 אורחים לשבץ · רשומה אחת לא מגיעה")).toBeInTheDocument();
+    expect(screen.getByText("86% שובצו · 6 מתוך 7 לשבץ")).toBeInTheDocument();
   });
 
   it("one person is 'אורח אחד', not '1 אורחים' (192 SS-09 follow-up)", () => {
     renderHub({ guests: [guest("g1", 1), { ...guest("g2", 2), rsvp: "declined" }], seating: {} });
-    expect(screen.getByText("רשומה אחת · אורח אחד · רשומה אחת לא מגיעה")).toBeInTheDocument();
+    expect(screen.getByText("רשומה אחת · אורח אחד לשבץ · רשומה אחת לא מגיעה")).toBeInTheDocument();
   });
 
   it("an all-declined list is not called empty", () => {
@@ -229,7 +229,11 @@ describe("EventHubScreen — every count names its unit (audit 192 SS-09, M-13, 
     expect(tile("אורחים אישרו")).toBe("7");
     expect(tile("אורחים הוזמנו")).toBe("11");
     expect(screen.getByText("2 רשומות אישרו מתוך 4")).toBeInTheDocument();
-    expect(screen.getByText("3 רשומות · 8 אורחים · רשומה אחת לא מגיעה")).toBeInTheDocument();
+    expect(screen.getByText("3 רשומות · 8 אורחים לשבץ · רשומה אחת לא מגיעה")).toBeInTheDocument();
+    // Those who need a chair are "לשבץ", and the "% שובצו" tile names that
+    // base: plain "אורחים" was 11 in one tile and 8 in the line (192 r3).
+    expect([...container.querySelectorAll("dt")].some(dt => dt.textContent === "שובצו מתוך 8 לשבץ")).toBe(true);
+    expect(container.textContent).not.toMatch(/\d+ אורחים(?! לשבץ| הוזמנו| אישרו)/);
     // "מקומות" is left for the chairs at the tables.
     expect(screen.getByText("2 שולחנות · 22 מקומות")).toBeInTheDocument();
   });

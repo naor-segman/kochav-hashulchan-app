@@ -118,16 +118,20 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
     ? `רשומה אחת${verb ? " " + verb.one : ""}`
     : `${n} רשומות${verb ? " " + verb.many : ""}`);
   const NOT_COMING = { one: "לא מגיעה", many: "לא מגיעות" };
-  const people = (n) => (n === 1 ? "אורח אחד" : `${n} אורחים`);
+  /* The guests who need a chair — everyone but the declined — are "לשבץ"
+     (192 r3). Plain "אורחים" was 476 in the tile above and 345 here, on one
+     screen, and the "% שובצו" tile is of the 345, not of the 476 — the same
+     word the dashboard's tile uses ("אורחים לשבץ"). */
+  const toSeat = (n) => (n === 1 ? "אורח אחד לשבץ" : `${n} אורחים לשבץ`);
   const state = (id) => {
     switch (id) {
       case "setup":       return ev.date ? fmtDate(ev.date) : "עוד אין תאריך";
       case "guests":      return stats.active
-        ? `${rows(stats.active)} · ${people(stats.seats)}${stats.declined ? ` · ${rows(stats.declined, NOT_COMING)}` : ""}`
+        ? `${rows(stats.active)} · ${toSeat(stats.seats)}${stats.declined ? ` · ${rows(stats.declined, NOT_COMING)}` : ""}`
         : stats.declined ? rows(stats.declined, NOT_COMING) : "הרשימה ריקה";
       case "tables":      return stats.tables ? `${stats.tables} שולחנות · ${stats.cap} מקומות` : "עוד לא הוגדרו";
       case "constraints": return stats.constraints ? `${stats.constraints} אילוצים` : "אין אילוצים";
-      case "seating":     return stats.seated ? `${stats.pct}% מהאורחים שובצו` : "עוד לא חושבה";
+      case "seating":     return stats.seated ? `${stats.pct}% שובצו · ${stats.seated} מתוך ${stats.seats} לשבץ` : "עוד לא חושבה";
       case "rsvps":       return stats.answered
         ? `${rows(stats.confirmed, { one: "אישרה", many: "אישרו" })} מתוך ${stats.guests}`
         : "עוד לא נשלחו";
@@ -179,7 +183,8 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
             <dd className={styles.numBig}>{stats.confirmedPeople}</dd>
           </div>
           <div className={styles.num}>
-            <dt className={styles.numLabel}>מהאורחים שובצו</dt>
+            {/* Of the guests TO SEAT — not of the invited above it. */}
+            <dt className={styles.numLabel}>שובצו מתוך {stats.seats} לשבץ</dt>
             <dd className={styles.numBig}>{stats.pct}<span className={styles.numUnit}>%</span></dd>
           </div>
         </dl>
