@@ -126,34 +126,11 @@ export function isSafeToReload(doc = document, guestFormTouched = false) {
   return true;
 }
 
-export function useAppUpdate() {
-  const registrationRef = useRef(null);
-  const pendingRef      = useRef(false);
-  const touchedRef      = useRef(false);
-  const [needReload, setNeedReload] = useState(false);
-
-  const { needRefresh, updateServiceWorker } = useRegisterSW({
-    // autoUpdate mode: the new worker is already in control; only the reload
-    // is left, and it waits for the same safe moment as everything else.
-    onNeedReload() { setNeedReload(true); },
-    onRegisteredSW(_swUrl, registration) {
-      if (!registration) return;
-      registrationRef.current = registration;
-      // The browser's own update check is far too lazy for a link handed out to
-      // hundreds of people. `registration.update()` is cheap — one conditional
-      // request for the service worker file.
-      const ask = () => { registration.update().catch(() => {}); };
-      // Clear first. The unmount cleanup below already clears this timer — a
-      // review reported it as never cleared, which is not what the code does —
-      // but nothing stops `onRegisteredSW` from firing twice for the same
-      // registration, and the second call would orphan the first interval with
-      // no handle left to clear it.
-      if (registration.__kochavTimer) clearInterval(registration.__kochavTimer);
-      registration.__kochavTimer = setInterval(ask, CHECK_EVERY_MS);
-    },
-    onRegisterError() {},
-  });
-
+/* What a page needs to survive a deploy whether or not the service worker
+   runs on it: the failed-chunk reload, and the guest page's "in use" mark that
+   holds it back. Shared by useAppUpdate (every host page) and
+   useGuestPageUpdate (a guest page on a device that never installed the app). */
+function usePageKeeping(touchedRef) {
   /* ── While the reload waits, the OLD build's files are gone (סב47) ─────────
      Holding the reload back (above) had a cost the first version missed: the
      new worker is already in control and has dropped the old build's chunks,
@@ -230,6 +207,37 @@ export function useAppUpdate() {
       document.removeEventListener("click", onUse, true);
     };
   }, []);
+}
+
+export function useAppUpdate() {
+  const registrationRef = useRef(null);
+  const pendingRef      = useRef(false);
+  const touchedRef      = useRef(false);
+  const [needReload, setNeedReload] = useState(false);
+
+  const { needRefresh, updateServiceWorker } = useRegisterSW({
+    // autoUpdate mode: the new worker is already in control; only the reload
+    // is left, and it waits for the same safe moment as everything else.
+    onNeedReload() { setNeedReload(true); },
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return;
+      registrationRef.current = registration;
+      // The browser's own update check is far too lazy for a link handed out to
+      // hundreds of people. `registration.update()` is cheap — one conditional
+      // request for the service worker file.
+      const ask = () => { registration.update().catch(() => {}); };
+      // Clear first. The unmount cleanup below already clears this timer — a
+      // review reported it as never cleared, which is not what the code does —
+      // but nothing stops `onRegisteredSW` from firing twice for the same
+      // registration, and the second call would orphan the first interval with
+      // no handle left to clear it.
+      if (registration.__kochavTimer) clearInterval(registration.__kochavTimer);
+      registration.__kochavTimer = setInterval(ask, CHECK_EVERY_MS);
+    },
+    onRegisterError() {},
+  });
+
+  usePageKeeping(touchedRef);
 
   // What a host has typed and not sent, on any screen (see hasTypedWork).
   useEffect(() => {
@@ -283,5 +291,46 @@ export function useAppUpdate() {
       const reg = registrationRef.current;
       if (reg?.__kochavTimer) clearInterval(reg.__kochavTimer);
     };
+  }, []);
+}
+
+/* ── A guest page does not install the app (192 PWA-07) ─────────────────────
+   One RSVP visit registered the service worker, which then downloaded the
+   whole host app into the guest's phone in the background: 187 requests and
+   2.1 MB, against 21 requests and 568 KB for the page itself — for every guest
+   of every event, on cellular data, for an app they will never open.
+
+   A guest page on a device where the app is not installed now registers
+   nothing: it loads from the network every time, so it is always the current
+   build (the stale-guest-link concern this file was written for, gone at the
+   root). It still reloads on a failed chunk and still holds that reload while
+   the guest is mid-form. A device that DOES run the app (the host opening
+   their own link) keeps its worker and its update checks — and a worker that
+   an earlier guest visit installed, on a device holding no host data at all,
+   is removed. */
+
+/** Does this device hold the host app — an event of its own or a session? */
+export function holdsHostApp(storage = globalThis.localStorage) {
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (/^sb-.+-auth-token$/.test(k)) return true;
+      if (k.startsWith("kochav_hashulchan_v1")) {
+        const events = JSON.parse(storage.getItem(k) || "{}")?.events;
+        if (Array.isArray(events) && events.length > 0) return true;
+      }
+    }
+  } catch { /* blocked storage: treat as a guest */ }
+  return false;
+}
+
+/** Hook for the guest pages: no service worker of their own. */
+export function useGuestPageUpdate() {
+  const touchedRef = useRef(false);
+  usePageKeeping(touchedRef);
+  useEffect(() => {
+    const sw = globalThis.navigator?.serviceWorker;
+    if (!sw?.getRegistrations || holdsHostApp()) return;
+    sw.getRegistrations().then(regs => regs.forEach(r => r.unregister())).catch(() => {});
   }, []);
 }

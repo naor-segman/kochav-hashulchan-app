@@ -166,6 +166,8 @@ const NO_OWN_MAIN = new Set([
   "AccountScreen",
   // Thin wrappers around EventSiteScreen / AnnouncementScreen (above).
   "EventSitePreview", "AnnouncementPreview",
+  // The greeter's EntranceScreen (above) inside the auth provider (192 P-11).
+  "GuestEntrance",
   // Its own route table — its screens are checked below.
   "AdminApp",
 ]);
@@ -178,7 +180,11 @@ const PENDING = new Set([
 describe("App.jsx's route table: every page component is accounted for (38a)", () => {
   const app = read("src/App.jsx");
   const body = app.slice(app.indexOf("function AppRoutes"));
-  const table = body.slice(body.indexOf("<Routes>"), body.indexOf("</Routes>"));
+  // And the guest pages' own table (192 P-11: GuestApp.jsx, not App.jsx).
+  const guestApp = read("src/GuestApp.jsx");
+  const guestBody = guestApp.slice(guestApp.indexOf("export default function GuestApp"));
+  const table = body.slice(body.indexOf("<Routes>"), body.indexOf("</Routes>"))
+    + guestBody.slice(guestBody.indexOf("<Routes>"), guestBody.indexOf("</Routes>"));
   const used = [...new Set([...table.matchAll(/<([A-Z]\w+)/g)].map(m => m[1]))].filter(n => n !== "Route" && n !== "Routes");
 
   it("finds the route table", () => {

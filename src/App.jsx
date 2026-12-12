@@ -74,13 +74,9 @@ const PlanningServiceScreen  = lazy(() => import("./screens/services/PlanningSer
 const RsvpServiceScreen      = lazy(() => import("./screens/services/RsvpServiceScreen.jsx"));
 const EventDayServiceScreen  = lazy(() => import("./screens/services/EventDayServiceScreen.jsx"));
 const GiftsServiceScreen     = lazy(() => import("./screens/services/GiftsServiceScreen.jsx"));
-// Public pages — standalone, no auth, token-based
-const RSVPScreen     = lazy(() => import("./screens/RSVPScreen.jsx"));
+// The host's previews of two guest pages, from local data (the guest routes
+// themselves are in GuestApp.jsx).
 const EventSiteScreen = lazy(() => import("./screens/EventSiteScreen.jsx"));
-const CollabScreen   = lazy(() => import("./screens/CollabScreen.jsx"));
-const InviteScreen   = lazy(() => import("./screens/InviteScreen.jsx"));
-const GiftScreen     = lazy(() => import("./screens/GiftScreen.jsx"));
-const GiftWallScreen = lazy(() => import("./screens/GiftWallScreen.jsx"));
 // App screens — lazy to keep initial bundle lean
 const CostScreen          = lazy(() => import("./screens/CostScreen.jsx"));
 const TasksScreen         = lazy(() => import("./screens/TasksScreen.jsx"));
@@ -88,10 +84,9 @@ const AnnouncementsEditorScreen = lazy(() => import("./screens/AnnouncementsEdit
 const VendorsScreen             = lazy(() => import("./screens/VendorsScreen.jsx"));
 const MessagesScreen            = lazy(() => import("./screens/MessagesScreen.jsx"));
 const NameTagsScreen            = lazy(() => import("./screens/NameTagsScreen.jsx"));
-// NOT AlbumScreen — that is the GUEST page at /album/:token, imported below.
+// NOT AlbumScreen — that is the GUEST page at /album/:token (GuestApp.jsx).
 // This is the host's side of the same album (checklist 57).
 const AlbumManagerScreen        = lazy(() => import("./screens/AlbumManagerScreen.jsx"));
-const AlbumScreen               = lazy(() => import("./screens/AlbumScreen.jsx"));
 const AnnouncementScreen        = lazy(() => import("./screens/AnnouncementScreen.jsx"));
 const RSVPResponsesScreen = lazy(() => import("./screens/RSVPResponsesScreen.jsx"));
 const CollabReviewScreen  = lazy(() => import("./screens/CollabReviewScreen.jsx"));
@@ -551,33 +546,17 @@ function AppRoutes() {
           </Suspense>
         }
       />
-      {/* ── Public token-based pages — no auth required ── */}
-      {/* /gift/:token/wall is listed first for readability, NOT because it must
-          be. React Router 7 ranks by specificity, not declaration order, so the
-          wall wins either way — the old comment here claimed the ordering was
-          load-bearing and would have misled anyone reordering these. */}
-      <Route path="/gift/:token/wall" element={<Suspense fallback={<Loading />}><GiftWallScreen /></Suspense>} />
-      <Route path="/gift/:token"      element={<Suspense fallback={<Loading />}><GiftScreen /></Suspense>} />
-      <Route path="/rsvp/:token"      element={<Suspense fallback={<Loading />}><RSVPScreen /></Suspense>} />
-      <Route path="/invite/:token"    element={<Suspense fallback={<Loading />}><EventSiteScreen /></Suspense>} />
-      <Route path="/card/:token"      element={<Suspense fallback={<Loading />}><InviteScreen /></Suspense>} />
-      <Route path="/album/:token"     element={<Suspense fallback={<Loading />}><AlbumScreen /></Suspense>} />
-      <Route path="/save-the-date/:token" element={<Suspense fallback={<Loading />}><AnnouncementScreen kind="saveTheDate" /></Suspense>} />
-      <Route path="/invitation/:token"    element={<Suspense fallback={<Loading />}><AnnouncementScreen kind="invitation" /></Suspense>} />
-      <Route path="/hostess/:token"   element={<Suspense fallback={<Loading />}><EntranceScreen mode="token" /></Suspense>} />
-      <Route path="/collab/:token"    element={<Suspense fallback={<Loading />}><CollabScreen /></Suspense>} />
+      {/* ── Public token-based pages (/rsvp/:token, /invite/:token, /gift/…,
+          /entrance/:token…) live in GuestApp.jsx (192 P-11): Root.jsx sends
+          those addresses there, so a guest never loads this file. ── */}
       {/* ── עמדת הכניסה — the one day-of screen ──────────────────────────
-          Two ways in, one screen: the host's own device (owner) and a hired
-          greeter's phone with no account (token). `/checkin` and `/hostess`
-          stay routed as aliases — they are printed on QR codes that are already
-          out in the world — and both now render the same thing. */}
+          Two ways in, one screen: the host's own device (owner, here) and a
+          hired greeter's phone with no account (token — GuestApp.jsx).
+          `/checkin` stays routed as an alias of the owner's — it is printed on
+          QR codes that are already out in the world. */}
       <Route
         path="/events/:eventId/entrance"
         element={<Suspense fallback={<Loading />}><EntranceScreen mode="owner" events={events} patchEventById={patchEventById} loading={authLoading || !eventsReady || syncStatus === SYNC_STATUS.SYNCING} /></Suspense>}
-      />
-      <Route
-        path="/entrance/:token"
-        element={<Suspense fallback={<Loading />}><EntranceScreen mode="token" /></Suspense>}
       />
       {/* The alias. Identical to /entrance above — `showToast` used to be
           threaded through the shim and EntranceScreen never had such a prop,

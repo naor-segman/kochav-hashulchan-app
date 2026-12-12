@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import './styles/global.css'
-import App from './App.jsx'
+import Root from './Root.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import ScrollToTop from './components/layout/ScrollToTop.jsx'
 import { SampleLinkGuard } from './components/guest/SampleDemo.jsx'
@@ -24,7 +24,8 @@ createRoot(document.getElementById('root')).render(
       <ErrorBoundary>
         <ScrollToTop />
         <SampleLinkGuard />
-        <App />
+        {/* The host app or the guest pages, by address (192 P-11). */}
+        <Root />
         {/* No floating WhatsApp button (WORKPLAN 185, owner 10.12): where people
             want to reach us there are contact links (footer, help screen,
             the sign-in forms' SupportLine), and help choosing a package has
