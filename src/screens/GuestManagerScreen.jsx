@@ -98,7 +98,9 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideTex
             {/* Said by the "+N" beside the name; a phone row skips it. */}
             {(g.count || 1) > 1 && <span className={styles.seatsPart}>{" · " + g.count + " מקומות"}</span>}
             {mealText ? " · " + mealText : ""}
-            {g.phone ? " · " + g.phone : ""}
+            {/* Isolated LTR: a foreign number is stored "+44…" (192), and in an
+                RTL line its "+" painted on the far side of the digits. */}
+            {g.phone ? <>{" · "}<bdi dir="ltr">{g.phone}</bdi></> : ""}
             {g.notes ? " · " + g.notes : ""}
           </span>
           {/* The table, inside the line — phone only; a desk has the chip. */}
@@ -1074,7 +1076,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                 {(addedGuest.count || 1) > 1 ? ` +${(addedGuest.count || 1) - 1}` : ""}
                 <span className={styles.justAddedMeta}>
                   {" · " + sideLabel(addedGuest.side) + " · " + addedGuest.group}
-                  {addedGuest.phone ? " · " + addedGuest.phone : ""}
+                  {addedGuest.phone ? <>{" · "}<bdi dir="ltr">{addedGuest.phone}</bdi></> : ""}
                   {guestCompanionNames(addedGuest).length ? " · עם " + guestCompanionNames(addedGuest).join(", ") : ""}
                 </span>
               </span>

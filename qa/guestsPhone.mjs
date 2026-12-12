@@ -417,6 +417,28 @@ async function deleteConfirm(p, kind) {
   await p.locator('[role="alertdialog"] button', { hasText: 'ביטול' }).click();
 }
 
+// A foreign number keeps its "+" in front in an RTL row (192): measured by
+// the painted position of the characters, not the DOM order.
+async function foreignPhone(browser, base, kind) {
+  console.log(`[${kind}] a foreign number in the row`);
+  const ev = JSON.parse(STATE);
+  ev.events[0].guests[0] = { ...ev.events[0].guests[0], phone: '+447911123' };
+  const p = await open(browser, kind, base, JSON.stringify(ev));
+  const r = await p.evaluate(() => {
+    const row = document.querySelector('[data-gid="g0"]');
+    const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) {
+      const i = n.data.indexOf('+447911123');
+      if (i < 0) continue;
+      const at = (k) => { const g = document.createRange(); g.setStart(n, i + k); g.setEnd(n, i + k + 1); return g.getBoundingClientRect().left; };
+      return { plus: Math.round(at(0)), four: Math.round(at(1)) };
+    }
+    return null;
+  });
+  ok(r && r.plus < r.four, '"+447911123" paints with the + on the left of its digits', r ? `+ at ${r.plus}, 4 at ${r.four}` : 'not found');
+  await p.context().close();
+}
+
 // ── 6b. Deleting from a phone: in the guest's edit form (192, G-02) ───────
 async function deleteFromEditor(p, kind) {
   console.log(`[${kind}] deleting from the edit form`);
@@ -525,6 +547,7 @@ try {
   }
   await longNames(browser, base);
   for (const kind of ['phone', 'desk']) await waysAndContacts(browser, base, kind);
+  for (const kind of ['phone', 'desk']) await foreignPhone(browser, base, kind);
   await dupsFolded(browser, base);
   await bigList(browser, base);
 } finally {

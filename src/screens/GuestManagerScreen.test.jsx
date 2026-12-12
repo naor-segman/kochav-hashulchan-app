@@ -525,6 +525,13 @@ describe("GuestManagerScreen — a phone that is not a number (192)", () => {
     expect(patchEvent).not.toHaveBeenCalled();
   });
 
+  it("a foreign number in the row is isolated LTR, so its '+' stays in front (192)", () => {
+    renderGuests({ guests: [{ id: "a", name: "טל", phone: "+447911123", side: "bride", group: "חברים", count: 1 }] });
+    const row = screen.getByRole("button", { name: "עריכה: טל" }).closest("[data-gid]");
+    const bdi = [...row.querySelectorAll("bdi")].find(x => x.textContent === "+447911123");
+    expect(bdi?.getAttribute("dir")).toBe("ltr");
+  });
+
   it("a stored phone WhatsApp cannot open gets no WhatsApp button", () => {
     renderGuests({ guests: [
       { id: "a", name: "טל", phone: "abc", side: "bride", group: "חברים", count: 1 },
