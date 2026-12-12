@@ -34,7 +34,8 @@ describe("shared family table", () => {
   it("a delete that fails puts the row back and says so", async () => {
     open();
     await screen.findByDisplayValue("משפחת כהן");
-    fireEvent.click(screen.getByLabelText("מחיקת שורה"));
+    fireEvent.click(screen.getByRole("button", { name: /מחיקת השורה של/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "מחיקה" }));   // the confirm (192 G-01)
     await waitFor(() => expect(del).toHaveBeenCalled());
     expect(await screen.findByText(/המחיקה של משפחת כהן לא נשמרה/)).toBeTruthy();
     expect(screen.getByDisplayValue("משפחת כהן")).toBeTruthy();

@@ -18,6 +18,7 @@ import { collabGroupOptions } from "../utils/guestRoutes.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 import ContactsPicker from "../components/guests/ContactsPicker.jsx";
 import { collabDraftKey, clearContactsDraft } from "../utils/contactsDraft.js";
+import { useConfirm } from "../components/ui/useConfirm.jsx";
 
 // DEV mock so the page can be designed without a live token.
 const MOCK = { cloudId: null, name: "חתונת נועה וטל", type: "חתונה", brideName: "נועה", groomName: "טל", coupleType: "bride-groom", sideLabels: null };
@@ -71,6 +72,7 @@ export default function CollabScreen() {
   const [mySide, setMySide] = useState(() => { try { return localStorage.getItem("collab_side:" + token) || ""; } catch { return ""; } });
   const [myGroup, setMyGroup] = useState("");
   const dropped = useRef(new Set());    // rows deleted while a contacts batch is still writing
+  const { confirm, dialog } = useConfirm();
 
   const editing   = useRef(new Set());  // row ids being edited locally right now
   const timers    = useRef(new Map());  // id -> debounce timeout
@@ -260,6 +262,23 @@ export default function CollabScreen() {
     // field (collabRowMissing), so an unset one says "חסר: צד" until chosen.
     const row = { id: uid(), name: "", phone: "", side: "", guest_group: "", guests_count: 1, companions: [], notes: "" };
     setRows(prev => [row, ...prev]);
+  };
+
+  /* 192 G-01: one tap on the X, eight pixels from the name field, deleted the
+   * row at once — and the host's app then removes that guest from the guest
+   * list, their seat and every rule that names them. Any relative holding the
+   * link could erase a seated guest with a stray thumb. A row the table already
+   * holds is asked about first; an empty draft nobody saved is just dropped. */
+  const askRemove = async (row) => {
+    const name = (row.name || "").trim();
+    if (serverIds.current.has(row.id) || name) {
+      const ok = await confirm(
+        `למחוק את ${name || "השורה"} מהטבלה?\nהשורה תימחק גם מרשימת האורחים של ${hostsLabel(ev)}, כולל המקום שנקבע לה בהושבה.`,
+        { danger: true, confirmLabel: "מחיקה" },
+      );
+      if (!ok) return;
+    }
+    removeRow(row.id);
   };
 
   const removeRow = async (id) => {
@@ -453,7 +472,6 @@ export default function CollabScreen() {
                   </button>
                   <input className={[styles.input, styles.nameInput].join(" ")} value={r.name || ""} placeholder="שם מלא" aria-label="שם מלא"
                     onChange={e => editRow(r.id, { name: e.target.value })} />
-                  <button className={styles.del} onClick={() => removeRow(r.id)} aria-label="מחיקת שורה" title="מחיקה"><Icon name="close" size={14} /></button>
                 </div>
                 {failed.has(r.id) && (
                   <p className={styles.saveWarn} role="status">
@@ -545,6 +563,10 @@ export default function CollabScreen() {
                 />
                 </div>
 
+                {/* The status, and at the far end of the card's last line the
+                    delete — away from the name field it used to sit beside
+                    (192 G-01), and asked about before anything is removed. */}
+                <div className={styles.cardFoot}>
                 {complete
                   ? <div className={styles.rowOk}><Icon name="check" size={13} /> מלאה — מסונכרנת לרשימה</div>
                   : (
@@ -558,6 +580,11 @@ export default function CollabScreen() {
                       )}
                     </div>
                   )}
+                  <button type="button" className={styles.del} onClick={() => askRemove(r)}
+                    aria-label={`מחיקת השורה של ${r.name?.trim() || "שורה ריקה"}`}>
+                    <Icon name="trash" size={15} /> מחיקה
+                  </button>
+                </div>
                 {r.updated_by && <div className={styles.byLine}>עודכן ע"י {r.updated_by}</div>}
               </div>
             );
@@ -565,6 +592,7 @@ export default function CollabScreen() {
         </div>
         </main>
 
+        {dialog}
         <footer className={styles.footer}>
           <Link to="/" className={styles.footerLink}><span aria-hidden="true">✦</span> נבנה עם {COMPANY.name}</Link>
         </footer>
