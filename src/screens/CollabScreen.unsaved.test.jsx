@@ -215,3 +215,37 @@ describe("where the typing is kept is said without naming a phone (192 r3)", () 
     }
   });
 });
+
+/* 192 r3: with two rows the line read "שורות נמחקו … בזמן שהשינוי שלכם חיכה
+ * לחיבור, ולכן הוא לא נשלח" — singular for several rows. */
+describe("rows deleted elsewhere: the sentence agrees with the count (192 r3)", () => {
+  it("one row is singular throughout, two rows plural throughout", async () => {
+    server.set("r2", { id: "r2", name: "משפחת לוי", phone: "0501234501", side: "groom", guest_group: "משפחה", guests_count: 1, companions: [] });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /^פתחו את הפרטים של כולם|^פתחו הכול/ }));
+    upsertMode = "offline"; listFails = true;
+    const phones = screen.getAllByLabelText("טלפון");
+    fireEvent.change(phones[0], { target: { value: "0525555551" } });
+    fireEvent.change(phones[1], { target: { value: "0525555552" } });
+    await tick(700);
+    server.delete("r1"); server.delete("r2");
+    upsertMode = "ok"; listFails = false;
+    await tick(3100 + 700);
+    const line = screen.getByText(/נמחקו מהטבלה/).textContent;
+    expect(line).toBe("שורות נמחקו מהטבלה על ידי מישהו אחר בזמן שהשינויים שלכם בהן חיכו לחיבור, ולכן הם לא נשלחו:");
+    expect(line).not.toMatch(/השינוי שלכם|הוא לא/);
+  });
+
+  it("one row", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /הפרטים של משפחת כהן/ }));
+    upsertMode = "offline"; listFails = true;
+    fireEvent.change(phoneOf(), { target: { value: "0525555553" } });
+    await tick(700);
+    server.delete("r1");
+    upsertMode = "ok"; listFails = false;
+    await tick(3100 + 700);
+    expect(screen.getByText(/נמחקה מהטבלה/).textContent)
+      .toBe("שורה נמחקה מהטבלה על ידי מישהו אחר בזמן שהשינוי שלכם בה חיכה לחיבור, ולכן הוא לא נשלח:");
+  });
+});

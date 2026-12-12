@@ -757,7 +757,11 @@ export default function CollabScreen() {
         {deletedElsewhere.length > 0 && (
           <div className={styles.saveWarn} role="status">
             <p className={styles.goneText}>
-              {deletedElsewhere.length === 1 ? "שורה נמחקה" : "שורות נמחקו"} מהטבלה על ידי מישהו אחר בזמן שהשינוי שלכם חיכה לחיבור, ולכן הוא לא נשלח:
+              {/* Agreement follows the count all the way through: "השינויים
+                  … הם לא נשלחו" for several rows (192 r3). */}
+              {deletedElsewhere.length === 1
+                ? "שורה נמחקה מהטבלה על ידי מישהו אחר בזמן שהשינוי שלכם בה חיכה לחיבור, ולכן הוא לא נשלח:"
+                : "שורות נמחקו מהטבלה על ידי מישהו אחר בזמן שהשינויים שלכם בהן חיכו לחיבור, ולכן הם לא נשלחו:"}
             </p>
             <ul className={styles.goneList}>
               {deletedElsewhere.map(r => (
