@@ -472,10 +472,22 @@
 @media (hover: none) {
   .venueRemove { opacity: 1; }
 }
-/* A finger's 44px around the ✕ (it was a 15×15 target in a draggable box). */
+/* A finger's 44px for the ✕ (it was a 15×15 target in a draggable box) —
+   grown AWAY from the name only. A 44px area centred on a 24px ✕ reached
+   10px over the label: a tap on the word "בר" removed the bar, and a held
+   finger there landed on the ✕, so the bar could not be dragged either
+   (192 M-17, a regression of the first pass). The ✕ sits at the inline end,
+   so the extra room goes past that end and above and below it, never back
+   toward the label; a gap keeps the label's own edge its own. */
 @media (pointer: coarse) {
-  .venueRemove { position: relative; width: 24px; height: 24px; font-size: var(--step--3); }
-  .venueRemove::after { content: ""; position: absolute; inset: -10px; }
+  .venueRemove { position: relative; width: 28px; height: 28px; margin-inline-start: 6px; font-size: var(--step--3); }
+  .venueRemove::after {
+    content: "";
+    position: absolute;
+    inset-block: -8px;
+    inset-inline-start: 0;
+    inset-inline-end: -16px;
+  }
 }
 
 /* ── View toggle (map / cards) ───────────────────────────────────────────── */

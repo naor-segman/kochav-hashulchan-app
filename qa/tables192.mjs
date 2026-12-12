@@ -295,6 +295,36 @@ try {
       const hb = await hitBox(x);
       check(`[${view}] marker: 'הסירו בר' is visible and its centre is its own`, vis === "1" && hb.centre, { opacity: vis, hb });
       if (view !== "desk") check(`[${view}] marker: 'הסירו בר' hit ≥44`, hb.w >= 44 && hb.h >= 44, hb);
+      if (view !== "desk") {
+        // The ✕'s room must not reach over the name: a tap on the word "בר"
+        // removed the bar, and a finger held there landed on the ✕, so the
+        // bar could not be dragged (192 M-17, a first-pass regression).
+        const marker = p.getByRole("group", { name: "בר — הזיזו עם החצים" });
+        const onName = await marker.evaluate((el) => {
+          const lab = el.querySelector("[class*=venueLabel]").getBoundingClientRect();
+          const xBtn = el.querySelector("button"); let onX = 0, tot = 0;
+          for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
+            tot++; const h = document.elementFromPoint(lab.left + 0.5 + (lab.width - 1) * i / 10, lab.top + 0.5 + (lab.height - 1) * j / 10);
+            if (h === xBtn) onX++;
+          }
+          return { onX, tot, centre: { x: lab.left + lab.width / 2, y: lab.top + lab.height / 2 } };
+        });
+        check(`[${view}] marker: no point of the name 'בר' lands on its ✕`, onName.onX === 0, { onX: onName.onX, tot: onName.tot });
+        await p.touchscreen.tap(onName.centre.x, onName.centre.y);
+        await p.waitForTimeout(500);
+        const afterTap = (await stored(p)).floorPlan.elements.map(e => e.label);
+        check(`[${view}] marker: a tap on the name keeps the bar`, afterTap.includes("בר"), afterTap);
+        const x0 = (await stored(p)).floorPlan.elements.find(e => e.label === "בר").x;
+        const cdp = await ctx.newCDPSession(p);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: onName.centre.x, y: onName.centre.y }] });
+        await p.waitForTimeout(400);
+        for (let i = 1; i <= 8; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: onName.centre.x - i * 6, y: onName.centre.y }] }); await p.waitForTimeout(20); }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await p.waitForTimeout(700);
+        const barNow = (await stored(p)).floorPlan.elements.find(e => e.label === "בר");
+        check(`[${view}] marker: a finger held on the name drags the bar`, !!barNow && x0 - barNow.x > 0.03, { x: [x0, barNow?.x] });
+        await x.scrollIntoViewIfNeeded();
+      }
       await x.click();
       await p.waitForTimeout(600);
       const left = (await stored(p)).floorPlan.elements.map(e => e.label);
