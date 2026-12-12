@@ -492,7 +492,17 @@ export function duplicateEvent(ev) {
     // with it. Stripping only the boolean left the copy with
     // `arrivedSeats: [0,1]` — nobody reads as arrived in the summary while the
     // entrance screen shows two of them already inside.
-    const { arrived, arrivedSeats, arrivedAt, arrivedBy, giftAmount, ...rest } = g;   // eslint-disable-line no-unused-vars
+    const { arrived, arrivedSeats, arrivedAt, arrivedBy, giftAmount, invitedCount, ...rest } = g;   // eslint-disable-line no-unused-vars
+    // The answer to the invitation belongs to that event too (audit 192 SS-03,
+    // CD-04). The copy came back with 57 rows already "declined" — left out
+    // of auto-seating and of every seat count without the host knowing — and
+    // 112 "confirmed" for an event nobody had been invited to yet. Every row
+    // starts unanswered. An answer that brought MORE people than were invited
+    // kept the invited size in `invitedCount` (RSVPResponsesScreen): the copy
+    // goes back to the invitation, not to the answer.
+    const answered = Number.isFinite(invitedCount) && invitedCount > 0
+      ? { rsvp: "pending", count: invitedCount }
+      : { rsvp: "pending" };
     // `companions` is the one field on a guest row that is an ARRAY, and the
     // rest-spread copies the reference. The comment further down lists six
     // nested collections deep-copied "so editing the duplicate never mutates
@@ -501,7 +511,7 @@ export function duplicateEvent(ev) {
     // (every writer builds a new array), so this is a trap rather than a live
     // bug, and it is the one field here the host typed by hand and nothing can
     // reconstruct.
-    return Object.assign({}, rest, {
+    return Object.assign({}, rest, answered, {
       id: newId,
       companions: Array.isArray(g.companions) ? [...g.companions] : g.companions,
     });

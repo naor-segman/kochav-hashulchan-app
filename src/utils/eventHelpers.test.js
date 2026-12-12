@@ -194,6 +194,32 @@ describe("duplicateEvent", () => {
     expect(e.tokens.album).not.toBe("keep-me-please");
   });
 
+  // Audit 192 SS-03 / CD-04: the copy carried every guest's answer to the
+  // ORIGINAL invitation — 57 "declined" rows silently out of the seating.
+  it("starts every copied guest unanswered, at the size they were invited for", () => {
+    const answeredEv = normalizeEvent({
+      id: "o2", name: "חתונה",
+      guests: [
+        { id: "a", name: "מאיה עמר", count: 2, rsvp: "confirmed", meal: "vegan" },
+        { id: "b", name: "דן לוי",   count: 3, rsvp: "declined" },
+        { id: "c", name: "רון כהן",  count: 4, rsvp: "confirmed", invitedCount: 2 },
+        { id: "d", name: "טל שגב",   count: 1, rsvp: "maybe" },
+        { id: "e", name: "נוי בר",   count: 1 },
+      ],
+    });
+    const dup = duplicateEvent(answeredEv);
+    expect(dup.guests.map(g => g.rsvp)).toEqual(["pending", "pending", "pending", "pending", "pending"]);
+    // An answer that grew the party goes back to the invitation.
+    expect(dup.guests.map(g => g.count)).toEqual([2, 3, 2, 1, 1]);
+    expect(dup.guests.some(g => "invitedCount" in g)).toBe(false);
+    // A person's meal is about the person, not the answer — kept.
+    expect(dup.guests[0].meal).toBe("vegan");
+    // The original is untouched.
+    expect(answeredEv.guests.slice(0, 4).map(g => g.rsvp)).toEqual(["confirmed", "declined", "confirmed", "maybe"]);
+    // And it survives the gateway every stored event goes through.
+    expect(normalizeEvent(dup).guests.every(g => g.rsvp === "pending")).toBe(true);
+  });
+
   it("deep-copies nested collections so editing the copy never touches the original", () => {
     const dup = duplicateEvent(base);
     dup.customGroups.push("קבוצה חדשה");
