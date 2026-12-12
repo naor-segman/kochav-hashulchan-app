@@ -323,10 +323,12 @@ function CreatedMoment({ ev, done, signedIn }) {
           : ""}
         {/* Signed out, "saved" means this browser — and said so: the host who
             later opens the app on another device found nothing (audit 192
-            SY-08). */}
+            SY-08). "גם בטלפון" told a host already ON a phone to open an
+            account to see it on a phone, and "אותו" after "הכל" pointed at
+            nothing (192 r3): the event, on any other device. */}
         {signedIn
           ? "הכל נשמר תוך כדי — אפשר לעצור ולחזור מתי שרוצים."
-          : "הכל נשמר תוך כדי, בדפדפן הזה — אפשר לעצור ולחזור מתי שרוצים. כדי לראות אותו גם בטלפון או במחשב אחר, פתחו חשבון."}
+          : "הכל נשמר תוך כדי, בדפדפן הזה — אפשר לעצור ולחזור מתי שרוצים. כדי לפתוח את האירוע גם במכשיר אחר, פתחו חשבון."}
       </p>
       <ol className={styles.createdPath}>
         {BUILD_STEPS.map(s => {

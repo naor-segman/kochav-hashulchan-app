@@ -196,6 +196,10 @@ describe("EventHubScreen — the moment the event is created", () => {
   it("signed out, says the event is saved in this browser", () => {
     renderAt({ pathname: "/events/e1", state: { created: true } });
     expect(screen.getByText(/הכל נשמר תוך כדי, בדפדפן הזה/)).toBeInTheDocument();
+    // …and names the event and any other device — not "גם בטלפון" to a host
+    // who may be holding one (192 r3).
+    expect(screen.getByText(/כדי לפתוח את האירוע גם במכשיר אחר, פתחו חשבון/)).toBeInTheDocument();
+    expect(screen.queryByText(/בטלפון/)).toBeNull();
   });
 
   it("is not there when the hub is opened any other way", () => {
