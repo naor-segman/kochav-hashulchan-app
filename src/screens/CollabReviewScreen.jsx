@@ -122,9 +122,11 @@ export default function CollabReviewScreen({ activeEvent: ev, patchEvent, go, sh
                 {!collabActive ? "הקישור סגור" : notLiveYet ? "הקישור יעבוד אחרי השמירה בחשבון" : "הקישור פעיל"}
               </span>
               <span className={styles.linkSwitchHint}>
-                {collabActive
-                  ? "כל מי שיש לו את הקישור יכול למלא ולערוך את הטבלה"
-                  : "אותו קישור יפסיק לענות לכולם. אפשר להחזיר אותו בכל רגע."}
+                {!collabActive
+                  ? "אותו קישור יפסיק לענות לכולם. אפשר להחזיר אותו בכל רגע."
+                  : notLiveYet
+                    ? "אחרי השמירה, כל מי שיש לו את הקישור יוכל למלא ולערוך את הטבלה"
+                    : "כל מי שיש לו את הקישור יכול למלא ולערוך את הטבלה"}
               </span>
             </div>
             <button

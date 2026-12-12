@@ -37,6 +37,9 @@ describe("192 DP-07 — the shared table in guest mode", () => {
     mount();
     expect(screen.queryByText("הקישור פעיל")).toBeNull();
     expect(screen.getByText("הקישור יעבוד אחרי השמירה בחשבון")).toBeInTheDocument();
+    // …and the line under it does not say it works now (192, verifier).
+    expect(screen.queryByText("כל מי שיש לו את הקישור יכול למלא ולערוך את הטבלה")).toBeNull();
+    expect(screen.getByText(/אחרי השמירה, כל מי שיש לו את הקישור יוכל/)).toBeInTheDocument();
     expect(screen.getByText(/עוד לא נשמר בחשבון שלכם/)).toBeInTheDocument();
   });
 
@@ -45,6 +48,7 @@ describe("192 DP-07 — the shared table in guest mode", () => {
     mount({ ...EV, cloudId: "c1" });
     expect(screen.getByText("הקישור פעיל")).toBeInTheDocument();
     expect(screen.queryByText(/פתחו חשבון חינם/)).toBeNull();
+    expect(screen.getByText("כל מי שיש לו את הקישור יכול למלא ולערוך את הטבלה")).toBeInTheDocument();
   });
 });
 
