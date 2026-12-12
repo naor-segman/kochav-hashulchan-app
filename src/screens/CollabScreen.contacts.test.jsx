@@ -47,10 +47,10 @@ describe("shared table — from the phone's contacts (152b)", () => {
     // אבי כהן's phone is already a row in the table.
     expect(screen.getByText("כבר ברשימה")).toBeTruthy();
     expect(btn(/הוסיפו לטבלה/).disabled).toBe(true);
-    expect(screen.getByText("בחרו למעלה מאיזה צד אתם.")).toBeTruthy();
+    expect(screen.getByText("בחרו כאן מאיזה צד אתם.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "צד יוסי" }));
     expect(btn(/הוסיפו לטבלה/).disabled).toBe(true);
-    expect(screen.getByText("בחרו למעלה קבוצה.")).toBeTruthy();
+    expect(screen.getByText("בחרו כאן קבוצה.")).toBeTruthy();
   });
 
   it("adds the picked contacts as rows on the chosen side and group, written to the table", async () => {
@@ -83,5 +83,24 @@ describe("shared table — from the phone's contacts (152b)", () => {
     await act(async () => { btn(/הוסיפו לטבלה/).click(); });
     await waitFor(() => expect(upsert).toHaveBeenCalledTimes(2));
     expect(most).toBe(1);
+  });
+
+  // 192 G-15: the side and group sat above the contact list, ~800px from the
+  // button they unlock on a 320px phone. They are in the footer, beside it.
+  it("the side and group choice sits in the picker's footer, beside the add button, and folds to one line", async () => {
+    const { container } = open();
+    await pickTwo(container);
+    const add = btn(/הוסיפו לטבלה/);
+    const footer = add.parentElement;
+    expect(footer.contains(screen.getByRole("group", { name: "מאיזה צד אתם" }))).toBe(true);
+    expect(footer.contains(screen.getByLabelText("הקבוצה של מי שתבחרו"))).toBe(true);
+    expect(footer.contains(screen.getByText("בחרו כאן מאיזה צד אתם."))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "צד יוסי" }));
+    fireEvent.change(screen.getByLabelText("הקבוצה של מי שתבחרו"), { target: { value: "חברים" } });
+    expect(footer.textContent).toMatch(/יתווספו לצד יוסי · חברים/);
+    expect(screen.queryByRole("group", { name: "מאיזה צד אתם" })).toBeNull();
+    expect(add.disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "שינוי" }));
+    expect(screen.getByRole("group", { name: "מאיזה צד אתם" })).toBeTruthy();
   });
 });

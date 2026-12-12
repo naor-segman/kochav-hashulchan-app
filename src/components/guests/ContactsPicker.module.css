@@ -165,4 +165,6 @@
 }
 /* The count on its own line, the two buttons together under it. */
 .count { flex: 1 1 100%; font-weight: 800; }
+/* A choice the button depends on, and why the button is greyed (192 G-15). */
+.footerExtra { flex: 1 1 100%; }
 .saved { flex: 1 1 100%; font-size: var(--step--1); color: var(--text2); }

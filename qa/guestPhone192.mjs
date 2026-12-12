@@ -206,6 +206,39 @@ try {
       await ctx.close();
     }
   }
+
+  /* ── contacts picker: G-15 side/group beside the add button ──────────── */
+  if (want('contacts')) {
+    console.log('contacts (G-15)');
+    let vcf = '';
+    for (let i = 0; i < 12; i++) vcf += `BEGIN:VCARD\nVERSION:3.0\nFN:איש קשר ${i + 1}\nTEL:05212345${String(i).padStart(2, '0')}\nEND:VCARD\n`;
+    for (const dev of ['se', 'phone']) {
+      const { ctx, p } = await open('/collab/tok12345', { dev });
+      await p.getByRole('button', { name: 'מאנשי הקשר בטלפון' }).tap();
+      await p.locator('input[type=file][accept*=vcf]').setInputFiles({ name: 'c.vcf', mimeType: 'text/vcard', buffer: Buffer.from(vcf) });
+      await p.waitForTimeout(600);
+      const boxes = p.locator('ul input[type=checkbox]');
+      await boxes.first().check(); await boxes.last().check();
+      await p.waitForTimeout(200);
+      // Where the person is when they reach for the button: at the end of
+      // the list they just ticked through.
+      await boxes.last().scrollIntoViewIfNeeded();
+      const pos = await p.evaluate(() => {
+        const add = [...document.querySelectorAll('button')].find(x => x.textContent.includes('הוסיפו לטבלה'));
+        const side = document.querySelector('[aria-label="מאיזה צד אתם"]');
+        const a = add.getBoundingClientRect(), s = side.getBoundingClientRect();
+        return { addTop: Math.round(a.top), sideTop: Math.round(s.top), sideBottom: Math.round(s.bottom), vh: innerHeight, disabled: add.disabled };
+      });
+      const both = pos.sideTop >= 0 && pos.sideBottom <= pos.vh && pos.addTop < pos.vh;
+      ok(both && Math.abs(pos.addTop - pos.sideTop) < 260, `${dev}: the side choice is on screen beside the add button it unlocks`, JSON.stringify(pos));
+      await p.locator('[aria-label="מאיזה צד אתם"] button').first().tap();
+      await p.locator('select[aria-label="הקבוצה של מי שתבחרו"]').selectOption({ index: 1 });
+      const enabled = await p.getByRole('button', { name: 'הוסיפו לטבלה' }).isEnabled();
+      ok(enabled, `${dev}: chosen there, the button unlocks`);
+      ok(await noSideways(p), `${dev}: no sideways scroll`);
+      await ctx.close();
+    }
+  }
 } finally {
   await browser.close();
   await server.stop();

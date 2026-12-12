@@ -78,7 +78,17 @@
 
 /* 152 — from this person's phone contacts. */
 .contacts { margin-top: 14px; padding: 14px; border: 2px solid var(--border2); background: var(--bg); display: grid; gap: 12px; }
-.contactsWho { display: grid; gap: 8px; }
+.contactsWho { display: grid; gap: 6px; }
+/* In the picker's sticky footer (192 G-15), so it has to be compact: the
+   label on one line, the two sides and the group on one row when they fit,
+   wrapping to two when the side names are long. */
+.whoLabel { font-size: var(--step--1); font-weight: 700; color: var(--text); }
+.whoRow { display: flex; flex-wrap: wrap; gap: 6px; }
+.whoRow .sidePick { flex: 2 1 12em; flex-wrap: nowrap; gap: 6px; }
+.whoRow .sideBtn { min-width: 0; min-height: 44px; padding: 6px 8px; }
+.whoGroup { flex: 1 1 7em; width: auto; min-height: 44px; padding-block: 8px; }
+/* 192 G-15 — side and group chosen: one line in the picker's footer. */
+.whoLine { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; color: var(--text); }
 .sidePick { display: flex; gap: 8px; flex-wrap: wrap; }
 .sideBtn {
   flex: 1; min-width: 120px; min-height: 48px; padding: 10px 12px; border: 2px solid var(--border2); border-radius: 0;

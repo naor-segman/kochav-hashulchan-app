@@ -28,11 +28,15 @@ import { normalizePhone } from "../../utils/parseGuestList.js";
  * @param {string} [continueLabel]
  * @param {string|null} [blocked]  a reason continuing is not possible yet
  *                                 (the shared table: "which side are you?")
+ * @param {import("react").ReactNode} [footerExtra]  drawn inside the sticky
+ *                             footer, beside the button — for a choice that
+ *                             gates it (the shared table's "which side",
+ *                             192 G-15: it sat ~800px above the button)
  * @param {string} [draftKey]  where the picks are kept on this device until
  *                             they are added or the person starts over (owner
  *                             11.12: "חשוב שזה ישמור את מה שהם עושים")
  */
-export default function ContactsPicker({ onPicked, onCancel, existingGuests = [], continueLabel = "המשך לבדיקה", blocked = null, draftKey = null }) {
+export default function ContactsPicker({ onPicked, onCancel, existingGuests = [], continueLabel = "המשך לבדיקה", blocked = null, draftKey = null, footerExtra = null }) {
   const [restored] = useState(() => loadContactsDraft(draftKey));
   const [contacts, setContacts] = useState(restored?.contacts ?? null);
   const [mode, setMode] = useState(restored?.mode ?? "list");   // "list" | "swipe"
@@ -418,8 +422,11 @@ export default function ContactsPicker({ onPicked, onCancel, existingGuests = []
       )}
 
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {blocked && picked.length > 0 && <p className={styles.error}>{blocked}</p>}
       <div className={styles.footer}>
+        {footerExtra && <div className={styles.footerExtra}>{footerExtra}</div>}
+        {/* In the footer, beside the button it disables — not at the end of
+            a long list, out of sight while the button sits greyed (192 G-15). */}
+        {blocked && picked.length > 0 && <p className={[styles.error, styles.footerExtra].join(" ")}>{blocked}</p>}
         <span className={styles.count} aria-live="polite">
           נבחרו {picked.length}{seats > picked.length ? ` · ${seats} מקומות` : ""}
         </span>

@@ -138,6 +138,7 @@ export default function CollabScreen() {
   const [contactsOpen, setContactsOpen] = useState(false);
   const [mySide, setMySide] = useState(() => { try { return localStorage.getItem("collab_side:" + token) || ""; } catch { return ""; } });
   const [myGroup, setMyGroup] = useState("");
+  const [whoOpen, setWhoOpen] = useState(false);   // "change" pressed on the side/group line
   const dropped = useRef(new Set());    // rows deleted while a contacts batch is still writing
   const { confirm, dialog } = useConfirm();
 
@@ -595,27 +596,41 @@ export default function CollabScreen() {
           </div>
           {contactsOpen && (
             <div className={styles.contacts}>
-              <div className={styles.contactsWho}>
-                <span className={styles.meLabel}>מאיזה צד אתם? (פעם אחת — נשמר בטלפון הזה)</span>
-                <div className={styles.sidePick} role="group" aria-label="מאיזה צד אתם">
-                  {["bride", "groom"].map(s => (
-                    <button key={s} type="button" aria-pressed={mySide === s}
-                      className={[styles.sideBtn, mySide === s ? styles.sideOn : ""].filter(Boolean).join(" ")}
-                      onClick={() => chooseSide(s)}>{sides[s]}</button>
-                  ))}
-                </div>
-                <select className={styles.input} aria-label="הקבוצה של מי שתבחרו" value={myGroup} onChange={e => setMyGroup(e.target.value)}>
-                  <option value="" disabled>קבוצה</option>
-                  {collabGroupOptions(GROUP_OPTIONS, storableGroups(ev.customGroups), myGroup).map(g => <option key={g} value={g}>{g}</option>)}
-                </select>
-              </div>
               <ContactsPicker
                 draftKey={collabDraftKey(token)}
                 existingGuests={rows.map(r => ({ name: (r.name || "").trim(), phone: r.phone }))}
                 continueLabel="הוסיפו לטבלה"
-                blocked={!mySide ? "בחרו למעלה מאיזה צד אתם." : !myGroup ? "בחרו למעלה קבוצה." : null}
+                blocked={!mySide ? "בחרו כאן מאיזה צד אתם." : !myGroup ? "בחרו כאן קבוצה." : null}
                 onCancel={() => setContactsOpen(false)}
                 onPicked={addFromContacts}
+                // 192 G-15: the side and group sit beside the button they
+                // unlock. Above the list they were ~800px from it on a small
+                // phone, and the disabled button said "בחרו למעלה". Once both
+                // are chosen they fold to one line with a way to change them.
+                footerExtra={mySide && myGroup && !whoOpen ? (
+                  <div className={styles.whoLine}>
+                    <span>יתווספו ל{sides[mySide]} · {myGroup}</span>
+                    <button type="button" className={styles.linkBtn} onClick={() => setWhoOpen(true)}>שינוי</button>
+                  </div>
+                ) : (
+                  <div className={styles.contactsWho}>
+                    <span className={styles.whoLabel}>מאיזה צד אתם ולאיזו קבוצה?</span>
+                    <div className={styles.whoRow}>
+                    <div className={styles.sidePick} role="group" aria-label="מאיזה צד אתם">
+                      {["bride", "groom"].map(s => (
+                        <button key={s} type="button" aria-pressed={mySide === s}
+                          className={[styles.sideBtn, mySide === s ? styles.sideOn : ""].filter(Boolean).join(" ")}
+                          onClick={() => { chooseSide(s); if (myGroup) setWhoOpen(false); }}>{sides[s]}</button>
+                      ))}
+                    </div>
+                    <select className={[styles.input, styles.whoGroup].join(" ")} aria-label="הקבוצה של מי שתבחרו" value={myGroup}
+                      onChange={e => { setMyGroup(e.target.value); setWhoOpen(false); }}>
+                      <option value="" disabled>קבוצה</option>
+                      {collabGroupOptions(GROUP_OPTIONS, storableGroups(ev.customGroups), myGroup).map(g => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                    </div>
+                  </div>
+                )}
               />
             </div>
           )}
