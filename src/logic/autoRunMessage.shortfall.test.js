@@ -17,12 +17,12 @@ describe("waitingShortfall", () => {
     const all = [g("a", 6), g("b", 6), g("c", 3)];
     // open table 10 (6 used → 4 free) + reserve 2: 9 waiting → 5 missing at the open tables.
     const s = waitingShortfall({ waiting: [all[1], all[2]], allGuests: all, tables: [t(1, 10), t(2, 2)], seating: { a: 1 }, reserveTables: [2] });
-    expect(s).toMatch(/^חסרים 5 מקומות בשולחנות הפתוחים, ועוד 2 מקומות פנויים בשולחנות הרזרבה לא יספיקו/);
+    expect(s).toMatch(/^חסרים 5 מקומות בשולחנות הפתוחים; גם 2 המקומות הפנויים ברזרבה לא יספיקו/);
   });
   it("says so when the reserve or a locked table can take the rest by hand", () => {
     const all = [g("a", 6), g("b", 6)];
     const s = waitingShortfall({ waiting: [all[1]], allGuests: all, tables: [t(1, 10), t(2, 10)], seating: { a: 1 }, lockedTables: [2] });
-    expect(s).toMatch(/^חסרים 2 מקומות בשולחנות הפתוחים\. יש עוד 10 מקומות פנויים בשולחנות הנעולים — שבצו בהם ידנית/);
+    expect(s).toMatch(/^חסרים 2 מקומות בשולחנות הפתוחים\. יש עוד 10 מקומות פנויים בשולחנות הנעולים — שבצו שם ידנית/);
   });
   it("one missing chair is said in the singular", () => {
     const all = [g("a", 9), g("b", 2)];

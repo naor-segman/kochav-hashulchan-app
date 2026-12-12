@@ -73,7 +73,7 @@ describe("the reserve question says how many it can take (SEAT-06)", () => {
     const card = document.querySelector('[data-tour="seating.waiting"]');
     // 30 waiting, the two open tables full: 30 missing where a run seats,
     // and the reserve's 10 named beside it — not "20" (verifier, 192).
-    expect(card.textContent).toMatch(/חסרים 30 מקומות בשולחנות הפתוחים, ועוד 10 מקומות פנויים בשולחנות הרזרבה לא יספיקו/);
+    expect(card.textContent).toMatch(/חסרים 30 מקומות בשולחנות הפתוחים; גם 10 המקומות הפנויים ברזרבה לא יספיקו/);
   });
 
   it("after 'לחכות' the card names the run toast's number, not another one", async () => {

@@ -51,11 +51,13 @@ function DroppableWrapper({ id, children }) {
 
 const MAX_UNDO = 20;
 
-// Violations listed before "הציגו את כל N" (192 SEAT-01) — two on a phone,
-// where each one carries its fix on a second line and the card sits between
-// the run button and the board.
+// Violations listed before "הציגו את כל N" (192 SEAT-01) — one on a phone,
+// where each one carries its fix on a second line (~150px) and the card sits
+// between the run button and the board. Two kept the tables 2.1 screens below
+// the run card on the audit's own event (verifier); the over-full tables are
+// also marked red on their cards.
 const VIOL_SHOWN = 3;
-const VIOL_SHOWN_NARROW = 2;
+const VIOL_SHOWN_NARROW = 1;
 
 // The assistant's items that restate a violation (192 M-04) — shown in the
 // violations card, with their fix, instead of a second time in the assistant.
@@ -858,7 +860,12 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
             <span className={base.stepBadge}>
               {`שלב ${buildStep("seating").num} מתוך ${BUILD_STEP_COUNT} — סידור הושבה`}
             </span>
-            <span className={base.stepText}>הריצו את הסידור האוטומטי ואז גררו אורחים בין שולחנות לפי הצורך. כל שינוי נשמר מיידית.</span>
+            {/* "ואז גררו" led with a drag on a phone, where the list's own hint
+                leads with the picker (verifier, 192 SEAT-05): "העבירו" is
+                true of both. On a narrow screen the line is not repeated at
+                all — the page header right above says the same — and the
+                board starts ~55px sooner (SEAT-01). */}
+            {!narrow && <span className={base.stepText}>הריצו את הסידור האוטומטי, ואז העבירו אורחים בין שולחנות לפי הצורך. כל שינוי נשמר מיידית.</span>}
           </div>
 
           {noTables && (
@@ -997,6 +1004,11 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                 </span>
                 {rerunHelps && <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={runAuto} disabled={running}>חשבו מחדש</button>}
               </div>
+              {/* The generic how-to is left out on a phone: each row's "תקנו"
+                  says it, and those two lines kept the tables past two screens
+                  (verifier, 192 SEAT-01). A contradiction or a lock is never
+                  left out — there the buttons do not explain themselves. */}
+              {(!narrow || violations.some(contradicted) || violations.some(lockBlocked)) && (
               <p className={styles.violExplain}>
                 {violations.some(contradicted)
                   ? "חלק מהאילוצים סותרים זה את זה, ואין סידור שמקיים את כולם — \"חשבו מחדש\" לא יפתור אותם. הסירו אחד מהם במסך האילוצים."
@@ -1007,6 +1019,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                   <> <button type="button" className={styles.violLink} onClick={() => go("constraints")}>למסך האילוצים</button></>
                 )}
               </p>
+              )}
               <div className={styles.violList}>
                 {/* The first few, then a button (192 SEAT-01): on a
                     1,000-row event this card alone was 1,095px, between the
@@ -1102,7 +1115,11 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                           seatsByTable={seatsByTable}
                           sideLabel={sideLabel}
                           onSeat={seatFromList}
-                          pageSize={narrow ? 8 : 12}
+                          // Six on a phone: a screenful, and the tables start
+                          // ~2 screens below the run card rather than 2.3
+                          // (verifier, 192 SEAT-01). A seated row leaves and
+                          // the next one moves up, so paging is rarely needed.
+                          pageSize={narrow ? 6 : 12}
                         />
                       </>
                     )}

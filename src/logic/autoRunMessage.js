@@ -137,13 +137,12 @@ export function waitingShortfall({ waiting, allGuests, tables, seating, lockedTa
   if (short > 0) {
     const n = short === 1 ? "חסר מקום אחד" : `חסרים ${short} מקומות`;
     const extra = gap.spareFree + gap.lockedFree;
-    if (!extra) return `${n} בשולחנות לכל הממתינים — הוסיפו שולחן, או הגדילו את מספר המקומות בשולחנות.`;
-    const where = gap.spareFree && gap.lockedFree ? "בשולחנות הרזרבה ובשולחנות הנעולים"
-      : gap.spareFree ? "בשולחנות הרזרבה" : "בשולחנות הנעולים";
-    const them = extra === 1 ? "מקום פנוי אחד" : `${extra} מקומות פנויים`;
+    if (!extra) return `${n} בשולחנות לכל הממתינים — הוסיפו שולחן, או הגדילו שולחנות.`;
+    const where = gap.spareFree && gap.lockedFree ? "ברזרבה ובשולחנות הנעולים"
+      : gap.spareFree ? "ברזרבה" : "בשולחנות הנעולים";
     return extra >= short
-      ? `${n} בשולחנות הפתוחים. יש עוד ${them} ${where} — שבצו בהם ידנית, או הוסיפו שולחן.`
-      : `${n} בשולחנות הפתוחים, ועוד ${them} ${where} לא יספיקו — הוסיפו שולחן, או הגדילו את מספר המקומות בשולחנות.`;
+      ? `${n} בשולחנות הפתוחים. יש עוד ${extra === 1 ? "מקום פנוי אחד" : `${extra} מקומות פנויים`} ${where} — שבצו שם ידנית, או הוסיפו שולחן.`
+      : `${n} בשולחנות הפתוחים; גם ${extra === 1 ? "המקום הפנוי" : `${extra} המקומות הפנויים`} ${where} לא יספיקו — הוסיפו שולחן, או הגדילו שולחנות.`;
   }
   const big = waiting.filter(g => size(g) > gap.maxCap);
   if (big.length === 1) return `"${big[0].name}" (${size(big[0])} מקומות) גדולים מכל שולחן — הגדילו שולחן, או פצלו את השורה.`;

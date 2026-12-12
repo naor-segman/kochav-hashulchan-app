@@ -107,6 +107,9 @@ if (want('layout')) {
   console.log('    ' + JSON.stringify(L));
   check(L.waiting && L.waiting.top < 2 * L.vh, 'waiting list starts within 2 screens', `top ${L.waiting?.top}, ${(L.waiting?.top / L.vh).toFixed(1)} screens`);
   check(L.tables && L.tables.top < 3 * L.vh, 'tables start within 3 screens', `top ${L.tables?.top}, ${(L.tables?.top / L.vh).toFixed(1)} screens`);
+  // The finding's own bar: within a screen or two of the run card — measured
+  // from the card's TOP, not the page's (verifier, 192: 2.3 on its event).
+  check(L.tables && L.run && L.tables.top - L.run.top < 2 * L.vh, 'tables start within 2 screens below the run card', `${((L.tables?.top - L.run?.top) / L.vh).toFixed(2)} screens`);
   check(L.assistantOpen === 'false', 'the assistant starts closed', L.assistantOpen);
   check(L.waOpen === 'false', 'the WhatsApp list starts closed', L.waOpen);
   // Order on the page: run → (violations) → waiting → tables → assistant → WhatsApp.
