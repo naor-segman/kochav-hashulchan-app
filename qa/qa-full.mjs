@@ -2,7 +2,7 @@ import { createRequire } from 'module';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
-const BASE = 'http://127.0.0.1:5188';
+const BASE = process.env.APP_BASE || 'http://127.0.0.1:5188';
 
 const b = await chromium.launch({
   executablePath: '/opt/pw-browsers/chromium',
@@ -96,7 +96,11 @@ const A11Y = () => {
     (el.getAttribute('aria-labelledby') && document.getElementById(el.getAttribute('aria-labelledby'))?.textContent) ||
     el.textContent || '').trim();
   document.querySelectorAll('button, a[href], [role=button]').forEach(el => {
-    if (!txt(el) && !el.querySelector('img[alt]:not([alt=""])'))
+    // A child image names its control: <img alt> or an SVG with role="img"
+    // and aria-label — the words-only logo (Logo.jsx, 12.12) is the latter,
+    // so every logo link/button was reported nameless while its accessible
+    // name was "Unica Plan".
+    if (!txt(el) && !el.querySelector('img[alt]:not([alt=""]), [role=img][aria-label]:not([aria-label=""])'))
       out.noName.push((el.tagName + '.' + (el.className || '').toString().split(' ')[0]).slice(0, 50));
   });
   document.querySelectorAll('img').forEach(el => { if (!el.hasAttribute('alt')) out.imgNoAlt.push(el.src.slice(-30)); });

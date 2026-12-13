@@ -169,9 +169,24 @@ for (const vp of VIEWPORTS) {
         if (b.height === 0 || b.top > window.innerHeight || b.bottom < 0) continue;
         const cx = b.left + b.width/2, cy = b.top + b.height/2;
         if (cx < 0 || cy < 0 || cx > window.innerWidth || cy > window.innerHeight) continue;
-        const hit = document.elementFromPoint(cx, cy);
-        if (hit && hit !== el && !el.contains(hit) && (!hit.closest || hit.closest('button,a') !== el)) {
-          out.covered.push(`${(el.textContent||'').trim().slice(0,20)} <- ${hit.tagName}.${String(hit.className).slice(0,20)}`);
+        const coveredBy = () => {
+          const r = el.getBoundingClientRect();
+          const h = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+          return h && h !== el && !el.contains(h) && (!h.closest || h.closest('button,a') !== el) ? h : null;
+        };
+        let hit = coveredBy();
+        // Anything that scrolls passes under a floating button at SOME offset
+        // (the announce editor's "תצוגה" sits on "פרסמו" at rest on a 320x568
+        // phone, and the page scrolls it clear). The defect is a button that
+        // can NOT be scrolled clear — the rule qa/hitAreaFull.mjs settled on
+        // (7.12, 177). So a button covered at rest is re-read centred.
+        if (hit) {
+          el.scrollIntoView({ block: 'center', behavior: 'instant' });
+          hit = coveredBy();
+          window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        }
+        if (hit) {
+          out.covered.push(`${(el.textContent||'').trim().slice(0,20)} <- ${hit.tagName}.${String(hit.className?.baseVal ?? hit.className).slice(0,20)}`);
         }
       }
       return out;
