@@ -81,7 +81,7 @@ describe("משוב מלקוחות", () => {
     expect(it0.textContent).toMatch(/רעיון/);
     for (const b of within(it0).getAllByText("dana.cohen@example.com", { selector: "bdi" })) expect(b.getAttribute("dir")).toBe("ltr");
     const reply = within(it0).getByRole("link", { name: "השיבו במייל" });
-    expect(reply.getAttribute("href")).toMatch(/^mailto:dana\.cohen%40example\.com\?subject=Unica%20Plan/);
+    expect(reply.getAttribute("href")).toMatch(/^mailto:dana\.cohen@example\.com\?subject=Unica%20Plan/);
   });
 
   it("mark handled → gone from 'חדשות'; undo reopens it", async () => {

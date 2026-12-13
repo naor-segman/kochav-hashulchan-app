@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { COMPANY } from "../../data/company.js";
 import { browserLabel, looksLikeEmail, replyHref, errorKindLabel, feedbackKindLabel } from "./queueLabels.js";
 
 describe("queueLabels", () => {
@@ -12,7 +13,9 @@ describe("queueLabels", () => {
     expect(looksLikeEmail("050-1234567")).toBe(false);
     expect(looksLikeEmail("dana@localhost")).toBe(false);
     expect(looksLikeEmail(null)).toBe(false);
-    expect(replyHref("dana@example.com")).toBe("mailto:dana%40example.com?subject=Unica%20Plan%20%E2%80%94%20%D7%AA%D7%A9%D7%95%D7%91%D7%94%20%D7%9C%D7%A4%D7%A0%D7%99%D7%99%D7%94%20%D7%A9%D7%9C%D7%9B%D7%9D");
+    const href = replyHref(" dana@example.com ");
+    expect(href.startsWith(["mailto", "dana@example.com?subject="].join(":"))).toBe(true);
+    expect(decodeURIComponent(href.split("subject=")[1])).toBe(`${COMPANY.name} — תשובה לפנייה שלכם`);
   });
   it("an unknown kind is a neutral word, never the raw key", () => {
     expect(errorKindLabel("toString")).toBe("שגיאה");

@@ -175,6 +175,12 @@ export function supportMailto(subject, body) {
   return mailto(supportEmail(), subject, body);
 }
 
+/** A `mailto:` to someone else — the admin panel's reply to a customer's
+ *  feedback (176). The same one builder, so the encoding cannot drift. */
+export function mailtoAddress(address, subject, body) {
+  return mailto(String(address ?? "").trim(), subject, body);
+}
+
 /** The same, for the sales mailbox behind the Enterprise plan's CTA. */
 export function contactMailto(subject, body) {
   return mailto(contactEmail(), subject, body);

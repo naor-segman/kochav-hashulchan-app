@@ -1,3 +1,5 @@
+import { COMPANY, mailtoAddress } from "../../data/company.js";
+
 /* Words for the two work queues — errors and customer feedback (176, spec
    §4.10 / §4.11). */
 
@@ -41,5 +43,5 @@ export function browserLabel(ua = "") {
 
 /** The reply link for a feedback row: subject in the product's name. */
 export function replyHref(to) {
-  return `mailto:${encodeURIComponent(String(to).trim())}?subject=${encodeURIComponent("Unica Plan — תשובה לפנייה שלכם")}`;
+  return mailtoAddress(to, `${COMPANY.name} — תשובה לפנייה שלכם`);
 }
