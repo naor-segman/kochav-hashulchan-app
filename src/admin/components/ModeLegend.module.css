@@ -1,0 +1,6 @@
+.legend { display: grid; gap: 6px; margin: 0; }
+.row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.row dt { margin: 0; flex-shrink: 0; min-width: 76px; }
+.row dd { margin: 0; font-size: var(--step--2); color: var(--text2); line-height: 1.4; }
+/* --nav-muted on --nav-bg2: 6.2:1. */
+.dark .row dd { color: var(--nav-muted); }

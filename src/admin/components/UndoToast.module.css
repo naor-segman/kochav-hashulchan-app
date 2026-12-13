@@ -1,0 +1,34 @@
+.region {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 16px;
+  display: flex;
+  justify-content: center;
+  padding-inline: 16px;
+  pointer-events: none;
+  z-index: 400;
+}
+/* The dark bar's palette: --nav-text on --nav-bg 16.6:1; the action in
+   --accent-on-dark (7.9:1 there), never --accent-text (bug class 4). */
+.toast {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 12px;
+  max-inline-size: 560px; inline-size: 100%;
+  padding: 8px 8px 8px 16px;
+  padding-inline-start: 16px;
+  background: var(--nav-bg);
+  color: var(--nav-text);
+  border-radius: 0;
+  box-shadow: var(--shadow-lg);
+  font-size: var(--step-0);
+}
+.msg { flex: 1; min-width: 0; line-height: 1.4; }
+.undo, .close {
+  min-height: 44px; min-width: 44px; padding: 0 12px;
+  background: transparent; border: 0; border-radius: 0; cursor: pointer;
+  font: inherit; font-weight: 700;
+}
+.undo { color: var(--accent-on-dark); }
+.close { color: var(--nav-muted); font-size: var(--step-2); line-height: 1; }
+.undo:focus-visible, .close:focus-visible { outline: 2px solid var(--nav-text); outline-offset: -2px; }
+.undo:disabled { opacity: .7; cursor: default; }

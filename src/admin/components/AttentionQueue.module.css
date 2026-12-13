@@ -1,0 +1,29 @@
+.block {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  padding: 14px 16px;
+}
+.title { margin: 0 0 8px; font-size: var(--step-1); font-weight: 700; color: var(--text); }
+.muted { margin: 0; font-size: var(--step--1); color: var(--text2); }
+/* --green on white 6.0:1; the check is a fill on --green-bg. */
+.ok { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--step-0); color: var(--green); font-weight: 600; }
+.okMark {
+  display: inline-flex; align-items: center; justify-content: center;
+  inline-size: 26px; block-size: 26px; flex-shrink: 0;
+  background: var(--green-bg); color: var(--green); border-radius: 50%;
+}
+.list { list-style: none; margin: 0; padding: 0; display: grid; }
+.list li + li { border-block-start: 1px solid var(--border); }
+.row {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 44px; padding: 8px 4px;
+  color: var(--text); text-decoration: none; font-size: var(--step-0);
+}
+.row:hover .text { text-decoration: underline; }
+.row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.dot { inline-size: 10px; block-size: 10px; border-radius: 50%; flex-shrink: 0; }
+.red { background: var(--red); }
+.warn { background: var(--warn); }
+.text { flex: 1; min-width: 0; line-height: 1.45; }
+.go { color: var(--text2); flex-shrink: 0; }

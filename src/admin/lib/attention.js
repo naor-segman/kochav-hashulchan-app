@@ -1,0 +1,64 @@
+/* "מחכה לכם" — the home screen's queue (WORKPLAN 176, spec §4.1, goal 1:
+   three seconds to "does anything need me?").
+
+   Built ONLY from real conditions in admin_overview(). Nothing here is a
+   reminder, a tip or a number shown for its own sake: every row is something
+   that is true right now and has a screen where it is dealt with. On a quiet
+   day the list is empty and the screen says "הכל בסדר".
+
+   Pure, so the rules are tested without a browser. Severity is a word, not a
+   colour: "red" = something is broken or money is stuck, "warn" = needs a
+   look soon. The sentence carries the meaning; the dot only repeats it. */
+
+const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const he = (v) => Number(v).toLocaleString("he-IL");
+
+/** AI calls today at or above this share of the daily cap → a row. */
+export const AI_NEAR_CAP = 0.8;
+
+export function buildAttentionItems(overview) {
+  if (!overview || typeof overview !== "object") return [];
+  const q = overview.queue ?? {};
+  const items = [];
+
+  const errors = n(q.errors_unseen_groups);
+  if (errors > 0) {
+    items.push({ id: "errors", severity: "red", to: "/admin/errors",
+      text: errors === 1 ? "סוג שגיאה חדש אחד באתר — כדאי להציץ" : `${he(errors)} סוגי שגיאות חדשים באתר — כדאי להציץ` });
+  }
+
+  const pastDue = n(overview.purchases?.past_due);
+  if (pastDue > 0) {
+    items.push({ id: "past_due", severity: "red", to: "/admin/purchases?f=past_due",
+      text: pastDue === 1 ? "רכישה אחת שהתשלום עליה נכשל" : `${he(pastDue)} רכישות שהתשלום עליהן נכשל` });
+  }
+
+  const feedback = n(q.feedback_unseen);
+  if (feedback > 0) {
+    items.push({ id: "feedback", severity: "warn", to: "/admin/feedback",
+      text: feedback === 1 ? "פנייה חדשה אחת מלקוחות" : `${he(feedback)} פניות חדשות מלקוחות` });
+  }
+
+  const cap = n(q.ai_cap);
+  const today = n(q.ai_today);
+  if (cap > 0 && today >= cap * AI_NEAR_CAP) {
+    items.push({ id: "ai_today", severity: today >= cap ? "red" : "warn", to: "/admin/limits",
+      text: today >= cap
+        ? `זיהויי ה־AI היום הגיעו למגבלה היומית: ${he(today)} מתוך ${he(cap)}`
+        : `זיהויי ה־AI היום קרובים למגבלה היומית: ${he(today)} מתוך ${he(cap)}` });
+  }
+
+  const capped = n(q.ai_capped_events_7d);
+  if (capped > 0) {
+    items.push({ id: "ai_capped", severity: "warn", to: "/admin/events?flag=ai_capped",
+      text: capped === 1 ? "אירוע אחד הגיע למגבלת ה־AI בשבוע האחרון" : `${he(capped)} אירועים הגיעו למגבלת ה־AI בשבוע האחרון` });
+  }
+
+  const near = n(q.near_cap_accounts);
+  if (near > 0) {
+    items.push({ id: "near_cap", severity: "warn", to: "/admin/customers?f=near_cap",
+      text: near === 1 ? "חשבון אחד קרוב למגבלת השימוש" : `${he(near)} חשבונות קרובים למגבלת השימוש` });
+  }
+
+  return items;
+}
