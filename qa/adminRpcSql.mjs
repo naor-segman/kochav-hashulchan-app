@@ -22,7 +22,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { newDb, applyAll, allMigs, runScript, mig, psql, par, MIGDIR, HOST, PORT } from './migrationFlight/lib.mjs';
 import { planForEvent, bestPlanOnAccount } from '../src/utils/entitlement.js';
-import { countGranting } from '../src/admin/lib/purchaseCounts.js';
+import { countGranting, planGrantedBy } from '../src/admin/lib/purchaseCounts.js';
 import { FIXTURES, makeAdminState } from './fixtures/adminRpc.js';
 
 const NEW = '20261213000100_admin_panel.sql';
@@ -616,6 +616,9 @@ if (ONLY.includes('parity')) {
   qi(`insert into auth.users (id, email) values ${users.join(',')}`);
   qi(`insert into public.events (id, user_id, name, payload) values ${events.join(',')}`);
   const summary0 = callJ(A, 'admin_list_purchases', `'all', null, 1`).summary;   // rows other sections left behind
+  const ov0 = callJ(A, 'admin_overview').purchases;
+  const live0 = callJ(A, 'admin_list_purchases', `'live', null, 1`).total;
+  const due0 = callJ(A, 'admin_list_purchases', `'past_due', null, 1`).total;
   qi(`insert into public.subscriptions (user_id, event_id, plan, status, expires_at, is_manually_managed, payment_past_due) values ${sqlRows.join(',')}`);
   const sqlOut = JSON.parse(q(`select json_agg(json_build_object('u', u.i, 'e1', public.event_entitlement_plan(u.e1), 'e2', public.event_entitlement_plan(u.e2), 'acc', public.account_best_plan(u.uid)) order by u.i)
      from (select i, ('${'x'}')::text from generate_series(0, ${scenarios.length - 1}) i) g(i, _)
@@ -642,6 +645,21 @@ if (ONLY.includes('parity')) {
   pass('the purchases summary counts live packages by the entitlement rule (orphans and refunds excluded)',
     summary.pro_live === jsCount.pro_live && summary.enterprise_live === jsCount.enterprise_live,
     `sql ${JSON.stringify(summary)} js ${JSON.stringify(jsCount)} orphans-live ${flat.filter(r => !r.event_id && !r.is_manually_managed && ['active', 'trialing'].includes(r.status)).length}`);
+  // The dashboard's "רכישות החודש" and the 'live' / 'past_due' chips count by
+  // the same rule as the header — an orphan is not a live purchase anywhere
+  // (review 13.12: they counted every active, unexpired row; 36 orphans here).
+  // Live by entitlement.js itself; a row of the free tier is asked as if paid,
+  // since the counts are of rows, whatever their plan.
+  const jsLive = flat.filter(r => planGrantedBy(r.plan === 'free' ? { ...r, plan: 'pro' } : r) !== 'free');
+  const ov1 = callJ(A, 'admin_overview').purchases;
+  const live1 = callJ(A, 'admin_list_purchases', `'live', null, 1`).total;
+  const due1 = callJ(A, 'admin_list_purchases', `'past_due', null, 1`).total;
+  pass('the overview\'s live and month counts leave the orphans out, like the header',
+    ov1.live - ov0.live === jsLive.length && ov1.month - ov0.month === jsLive.length,
+    `live +${ov1.live - ov0.live} month +${ov1.month - ov0.month} js ${jsLive.length}`);
+  pass('— and the "פעילות" chip counts the same rows', live1 - live0 === jsLive.length, `chip +${live1 - live0} js ${jsLive.length}`);
+  pass('— and "תשלום נכשל" too (on the dashboard queue and in the chip)', ov1.past_due - ov0.past_due === jsLive.filter(r => r.payment_past_due).length
+    && due1 - due0 === jsLive.filter(r => r.payment_past_due).length, `ov +${ov1.past_due - ov0.past_due} chip +${due1 - due0} js ${jsLive.filter(r => r.payment_past_due).length}`);
   const unknown = sh(`insert into public.subscriptions (user_id, plan) values ('${uid(0)}', 'gold')`);
   pass('an unknown plan cannot be stored at all (CHECK) — the JS skip is belt and braces', !unknown.ok && /check/.test(unknown.err));
 }

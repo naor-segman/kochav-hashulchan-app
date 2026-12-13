@@ -7954,15 +7954,23 @@ begin
       'week_new',  (select count(*) from public.events where created_at >= now() - interval '7 days'),
       'next30',    (select count(*) from public.events where public.safe_iso_date(date) between v_today and v_today + 30),
       'this_week', (select count(*) from public.events where public.safe_iso_date(date) between v_today and v_today + 7)),
+    -- A live purchase by the entitlement rule (entitlement.js, 20260928000200):
+    -- active or trialing, unexpired, AND attached — to an event, or account-wide
+    -- as an admin comp. A paid row whose event was deleted grants nothing and is
+    -- not counted; the purchases screen's header leaves it out too, and the two
+    -- disagreed when it was counted here (review 13.12).
     'purchases', jsonb_build_object(
       'live',     (select count(*) from public.subscriptions s
-                    where s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now())),
+                    where s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now())
+                      and (s.event_id is not null or s.is_manually_managed)),
       'month',    (select count(*) from public.subscriptions s
                     where s.created_at >= v_month
-                      and s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now())),
+                      and s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now())
+                      and (s.event_id is not null or s.is_manually_managed)),
       'past_due', (select count(*) from public.subscriptions s
                     where s.payment_past_due
-                      and s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now()))),
+                      and s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now())
+                      and (s.event_id is not null or s.is_manually_managed))),
     'queue', jsonb_build_object(
       'errors_unseen_groups', (select count(distinct public.admin_error_fp(r.kind, r.message, r.route))
                                  from public.error_reports r where r.seen = false),
@@ -8466,7 +8474,14 @@ language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
 declare
   v_lim   integer := public.admin_clamp(p_limit);
-  v_live  text := $l$(s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now()))$l$;
+  -- `live` is the entitlement rule, as in admin_overview and the summary below:
+  -- status and expiry, AND attached (an event, or an admin comp). `ended` is
+  -- the status/expiry half only, so an orphan — a paid row whose event was
+  -- deleted, still marked active — sits in neither chip: it is not a live
+  -- package, and it did not end (review 13.12). "הכל" shows it.
+  v_open  text := $l$(s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now()))$l$;
+  v_live  text := $l$(s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now())
+                      and (s.event_id is not null or s.is_manually_managed))$l$;
   v_where text;
   v_cur   text := 'true';
   v_rows  jsonb;
@@ -8480,7 +8495,7 @@ begin
     when 'live'     then v_live
     when 'manual'   then 's.is_manually_managed'
     when 'past_due' then 's.payment_past_due and ' || v_live
-    when 'ended'    then 'not ' || v_live
+    when 'ended'    then 'not ' || v_open
     else 'true' end;
   if p_cursor is not null then
     v_cur := format('(s.created_at, s.id) < (%L::timestamptz, %L::uuid)',
@@ -8526,7 +8541,7 @@ begin
         'pro_live', count(*) filter (where s.plan = 'pro'),
         'enterprise_live', count(*) filter (where s.plan = 'enterprise'))
         from public.subscriptions s
-       where %s and (s.event_id is not null or s.is_manually_managed)$q$, v_live) into v_sum;
+       where %s$q$, v_live) into v_sum;
   end if;
 
   return jsonb_build_object('rows', v_rows, 'next_cursor', v_next,
