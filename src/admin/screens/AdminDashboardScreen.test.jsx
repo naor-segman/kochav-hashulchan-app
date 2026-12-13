@@ -53,12 +53,17 @@ describe("סקירה", () => {
     expect(within(up).getAllByRole("link")[1].textContent).toMatch(/בעוד 12 ימים/);
     const recent = screen.getByRole("heading", { name: "נרשמו לאחרונה" }).closest("section");
     expect(within(recent).getByText("dana.cohen@example.com").closest("a").getAttribute("href")).toMatch(/^\/admin\/customers\/c0000000-/);
+    expect(within(recent).getByText("romi@example.com").closest("a").textContent).toMatch(/אין אירועים$/);
+    expect(recent.textContent).not.toMatch(/ 0 אירועים/);
   });
 
   it("the footer: AI in words with spaces, storage, the photo purge", () => {
     open(ready(ov()));
     expect(screen.getByText("זיהויי AI היום: 41 מתוך 300")).toBeTruthy();
-    expect(screen.getByText(/214 קבצים · 187.7 MB/)).toBeTruthy();
+    const storage = [...document.querySelectorAll("li")].find((li) => li.textContent.startsWith("קבצים שהועלו"));
+    expect(storage.textContent).toBe("קבצים שהועלו: 214 קבצים · 187.7 MB");
+    // "187.7 MB" after Hebrew paints as "MB 187.7" unless isolated (measured at 1440, 176).
+    expect(storage.querySelector("bdi[dir=ltr]").textContent).toBe("187.7 MB");
     expect(screen.getByText(/הניקוי הלילי של תמונות: רץ לאחרונה/)).toBeTruthy();
     for (const li of document.querySelectorAll("li")) expect(li.textContent).not.toMatch(/\d\/\d/);
   });

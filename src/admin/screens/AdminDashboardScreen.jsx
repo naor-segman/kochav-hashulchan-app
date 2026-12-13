@@ -8,6 +8,7 @@ import { useOverview } from "../lib/adminSession.js";
 import { buildAttentionItems } from "../lib/attention.js";
 import { rpcErrorMessage } from "../lib/adminRpc.js";
 import { daysPhrase, formatAgo, formatBytes, formatCount, formatDate, formatDateTime } from "../lib/adminFormat.js";
+import { eventsPhrase } from "./adminLabels.js";
 import s from "./adminScreen.module.css";
 import styles from "./AdminDashboardScreen.module.css";
 
@@ -97,7 +98,7 @@ export default function AdminDashboardScreen() {
                 <li key={u.id}>
                   <Link to={`/admin/customers/${u.id}`} className={s.rowLink}>
                     <bdi dir="ltr" className={s.rowMain}>{u.email}</bdi>
-                    <span className={s.rowMeta}>{formatAgo(u.created_at)} · {u.events === 1 ? "אירוע אחד" : `${formatCount(u.events ?? 0)} אירועים`}</span>
+                    <span className={s.rowMeta}>{formatAgo(u.created_at)} · {eventsPhrase(u.events)}</span>
                   </Link>
                 </li>
               ))}
@@ -108,7 +109,7 @@ export default function AdminDashboardScreen() {
 
       <ul className={styles.facts} aria-label="מצב המערכת">
         <li>זיהויי AI היום: {formatCount(ai.ai_today)} מתוך {formatCount(ai.ai_cap)}</li>
-        <li>קבצים שהועלו: {d.storage ? `${formatCount(d.storage.objects)} קבצים · ${formatBytes(d.storage.bytes)}` : "לא ידוע"}</li>
+        <li>קבצים שהועלו: {d.storage ? <>{formatCount(d.storage.objects)} קבצים · <bdi dir="ltr">{formatBytes(d.storage.bytes)}</bdi></> : "לא ידוע"}</li>
         <li>הניקוי הלילי של תמונות: {d.photo_purge?.last_run_at
           ? <>רץ לאחרונה <bdi dir="ltr">{formatDateTime(d.photo_purge.last_run_at)}</bdi>{d.photo_purge.last_status && d.photo_purge.last_status !== "succeeded" ? " — לא הצליח" : ""}</>
           : "לא ידוע"}</li>
