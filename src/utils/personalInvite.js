@@ -23,13 +23,19 @@ export function personalInviteMessage(ev, guest, origin) {
   }) + messageSignature();
 }
 
-/** Record the invitation as sent for the messages screen's sequence. */
+/**
+ * Record the invitation as sent for the messages screen's sequence — and the
+ * guest's personal link as sent, which is what lets the list say "לא פתח"
+ * (review 13.12). One patch, so the two never disagree.
+ */
 export function markInvitationSent(patchEvent, guestId) {
+  const at = Date.now();
   patchEvent(e => ({
     ...e,
+    guests: (e.guests || []).map(g => (g?.id === guestId ? { ...g, linkSentAt: at } : g)),
     messagesSent: {
       ...(e.messagesSent || {}),
-      invitation: { ...((e.messagesSent || {}).invitation || {}), [guestId]: Date.now() },
+      invitation: { ...((e.messagesSent || {}).invitation || {}), [guestId]: at },
     },
   }));
 }

@@ -12,8 +12,10 @@
  * other event. The server side is migration 20261213000300.
  *
  * A token is minted the first time the host copies or sends that guest's link
- * — never in the background — so "has a token" also means "was sent a
- * personal link", which is what makes "לא פתח" an honest statement.
+ * — never in the background. Minting is NOT sending: the token is minted
+ * before WhatsApp opens (the host may then answer "לא" to "נשלח?") and by a
+ * copy that may never be pasted. So "לא פתח" also needs `linkSentAt` on the
+ * row, stamped only when a send is recorded (review 13.12).
  *
  * Without `p` every page behaves exactly as before: the generic links are
  * untouched.
@@ -117,16 +119,32 @@ export function personalLinkUrl(ev, guest, origin, key = "rsvp") {
 /**
  * What the host sees about one guest's personal link:
  *   "viewed"    — the guest opened it ("צפה בהזמנה")
- *   "notOpened" — a link was sent/copied and not opened yet ("לא פתח")
- *   ""          — no personal link was ever made for this guest
+ *   "notOpened" — a personal link was recorded as SENT and not opened yet
+ *                 ("לא פתח")
+ *   ""          — nothing to say: no link, or one minted / copied but never
+ *                 recorded as sent, or the views are not known
  *
  * @param {object} guest
  * @param {Map<string, object>|null} views  guest id → view row (null: not loaded)
  */
 export function linkViewStatus(guest, views) {
   if (views?.has?.(guest?.id)) return "viewed";
-  if (!isLinkToken(guest?.linkToken) || !views) return "";
+  if (!isLinkToken(guest?.linkToken) || !guest?.linkSentAt || !views) return "";
   return "notOpened";
+}
+
+/**
+ * Record that this guest's personal link went out — the host's "כן" on the
+ * messages screen, or a WhatsApp send from the guest list / RSVP screen. The
+ * stamp alone says nothing: linkViewStatus also needs the token, which the
+ * same send minted in an earlier patch.
+ */
+export function markLinkSent(patchEvent, guestId) {
+  const at = Date.now();
+  patchEvent(e => {
+    if (!(e.guests || []).some(g => g?.id === guestId)) return e;
+    return { ...e, guests: e.guests.map(g => (g?.id === guestId ? { ...g, linkSentAt: at } : g)) };
+  });
 }
 
 export const VIEW_LABEL = { viewed: "צפה בהזמנה", notOpened: "לא פתח" };

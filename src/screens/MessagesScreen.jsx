@@ -6,7 +6,7 @@ import {
 } from "../data/messageSequence.js";
 import { fmtDate } from "../utils/dateFormat.js";
 import { buildGuestCardUrl } from "../utils/guestCard.js";
-import { personalize, ensureGuestLinkToken, linkViewStatus, PERSONAL_LINK_KEYS } from "../utils/guestLink.js";
+import { personalize, ensureGuestLinkToken, linkViewStatus, markLinkSent, PERSONAL_LINK_KEYS } from "../utils/guestLink.js";
 import { useGuestLinkViews } from "../hooks/useGuestLinkViews.js";
 import { ViewChip } from "../components/guests/PersonalLink.jsx";
 import Field from "../components/ui/Field.jsx";
@@ -105,7 +105,13 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
     if (on) stage[guestId] = Date.now(); else delete stage[guestId];
     return { ...prev, [stageKey]: stage };
   });
-  const confirmSent = (stageKey, guestId) => { markSent(stageKey, guestId); setOpenedFor(stageKey, guestId, false); };
+  // A "כן" on a personal-link stage is also what makes the list's "לא פתח"
+  // true: the token was minted before WhatsApp opened, not when it was sent.
+  const confirmSent = (stageKey, guestId, personal = false) => {
+    markSent(stageKey, guestId);
+    if (personal) markLinkSent(patchEvent, guestId);
+    setOpenedFor(stageKey, guestId, false);
+  };
 
   // Back from WhatsApp: put focus on the question for the guest just opened.
   const lastOpened = useRef(null);
@@ -451,7 +457,7 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                                   type="button"
                                   className={styles.askYes}
                                   data-ask-sent={`${stage.key}:${g.id}`}
-                                  onClick={() => confirmSent(stage.key, g.id)}
+                                  onClick={() => confirmSent(stage.key, g.id, personalLink(stage))}
                                   aria-label={`כן, נשלחה ל${g.name}`}
                                 >כן</button>
                                 <button
@@ -470,8 +476,8 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                                 aria-label={`${already ? "שלחו שוב" : "שלחו בוואטסאפ"} ל${g.name}`}
                                 onClick={() => {
                                   // The guest's token is minted at the send, never
-                                  // in the background (138): "has a token" is what
-                                  // lets the list say "לא פתח" honestly.
+                                  // in the background (138). "לא פתח" waits for the
+                                  // host's "כן" below (markLinkSent).
                                   const send = () => sendTo(stage, g, personalLink(stage)
                                     ? whatsappLink(g.phone, textFor(stage, { ...g, linkToken: ensureGuestLinkToken(g, patchEvent) }))
                                     : url);

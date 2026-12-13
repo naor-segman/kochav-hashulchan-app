@@ -21,7 +21,7 @@ const EV = {
   eventSite: { enabled: false },
   guests: [
     { id: "g1", name: "טל שוורץ", phone: "0501234567", side: "bride", group: "משפחה", count: 2, rsvp: "pending" },
-    { id: "g2", name: "רון לוי", phone: "0521234567", side: "groom", group: "חברים", count: 1, rsvp: "pending", linkToken: T },
+    { id: "g2", name: "רון לוי", phone: "0521234567", side: "groom", group: "חברים", count: 1, rsvp: "pending", linkToken: T, linkSentAt: 1 },
     { id: "g3", name: "נועה גל", phone: "0531234567", side: "groom", group: "חברים", count: 1, rsvp: "confirmed", linkToken: "pN1b2C3d4E5f6G7h8I9j0K" },
   ],
 };
@@ -42,6 +42,8 @@ describe("the row's WhatsApp button sends the personal link", () => {
     expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(decodeURIComponent(opened[0])).toContain(`/rsvp/rsvptok1?p=${token}`);
     expect(patched.at(-1).messagesSent.invitation.g1).toEqual(expect.any(Number));
+    // …and the link counts as sent, so the row may now say "לא פתח" (review 13.12).
+    expect(patched.at(-1).guests.find(g => g.id === "g1").linkSentAt).toEqual(expect.any(Number));
   });
   it("a guest with one keeps it", () => {
     mount();
@@ -84,5 +86,19 @@ describe("the edit form's personal-link block", () => {
     expect(block.textContent).toContain("קישור אישי");
     fireEvent.click(within(block).getByRole("button", { name: "העתיקו קישור אישי: רון לוי" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/rsvp/rsvptok1?p=${T}`));
+  });
+  // Review 13.12: a copy may never be pasted anywhere, so it is not a send —
+  // no "לא פתח" on its strength (an open still shows "צפה בהזמנה").
+  it("copying is not recorded as a send", async () => {
+    const writeText = vi.fn().mockResolvedValue();
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { container } = mount();
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: טל שוורץ" }));
+    const block = container.querySelector('[data-tour="guests.personal"]');
+    fireEvent.click(within(block).getByRole("button", { name: "העתיקו קישור אישי: טל שוורץ" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(patched.length).toBeGreaterThan(0);   // the token was minted…
+    expect(patched.every(e => e.guests.find(g => g.id === "g1").linkSentAt === undefined)).toBe(true);   // …not sent
+    expect(patched.every(e => !e.messagesSent)).toBe(true);
   });
 });

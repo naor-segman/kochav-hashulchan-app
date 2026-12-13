@@ -24,7 +24,7 @@ const ev = {
   id: "e1", cloudId: "c1", name: "החתונה", tables: [], seating: {}, eventSite: {}, rsvpApplied: [],
   tokens: { rsvp: "RSVPTOKEN", invite: "INVITETOKEN" },
   guests: [
-    { id: "g1", name: "דנה כהן", phone: "0501234567", rsvp: "pending", count: 1, linkToken: T1 },
+    { id: "g1", name: "דנה כהן", phone: "0501234567", rsvp: "pending", count: 1, linkToken: T1, linkSentAt: 1 },
     { id: "g2", name: "יוסי לוי", phone: "0527654321", rsvp: "pending", count: 1, linkToken: "pB1b2C3d4E5f6G7h8I9j0K" },
     { id: "g3", name: "רותי", phone: "0541112222", rsvp: "pending", count: 1 },
   ],

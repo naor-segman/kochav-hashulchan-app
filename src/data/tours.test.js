@@ -212,6 +212,11 @@ describe("tours — the personal guest link (138)", () => {
     expect(step("messages", "messages.link").text).toContain("הקישור אישי");
     expect(step("rsvps", "rsvps.list").text).toContain("בשם אחר");
   });
+  // Review 13.12: "לא פתח" needs a recorded send; a copy is not one.
+  it("says that a copied link is not counted as sent", () => {
+    expect(TOURS.rsvps.find(s => s.target === "rsvps.unanswered").text).toContain("שרק הועתק");
+    expect(readFileSync("src/screens/HelpScreen.jsx", "utf8")).toContain("שרק העתקתם לא נספר כנשלח");
+  });
   it("the help page answers it", () => {
     const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
     for (const word of ["קישור אישי", "צפה בהזמנה", "לא פתח", "בשם אחר", "הקישור הכללי ממשיך לעבוד"]) expect(help).toContain(word);

@@ -3,9 +3,10 @@
  *   <ViewChip status="viewed" />          "צפה בהזמנה" / "לא פתח"
  *   <PersonalLinkActions … />             copy the link · send it in WhatsApp
  *
- * The token is minted on the first copy or send (src/utils/guestLink.js), so
- * a guest who was never sent a personal link shows no chip at all — "לא פתח"
- * is only ever said about someone who was actually sent something.
+ * The token is minted on the first copy or send (src/utils/guestLink.js).
+ * "לא פתח" needs more: a recorded send (linkSentAt — the WhatsApp button here
+ * stamps it, a copy does not, since a copied link may never be pasted). A
+ * copied link that IS opened still shows "צפה בהזמנה".
  *
  * Both actions go through the caller's share gate: a guest-mode host has no
  * cloud copy, and a link to it resolves to nothing. */
