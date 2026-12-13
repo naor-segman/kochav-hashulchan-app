@@ -132,12 +132,14 @@ const OWN_MAIN = {
   LandingScreen: "src/screens/LandingScreen.jsx",
   PricingScreen: "src/screens/PricingScreen.jsx",
   SampleInvitationScreen: "src/screens/SampleInvitationScreen.jsx",
-  SeatingServiceScreen:   "src/screens/services/SeatingServiceScreen.jsx",
-  EventSiteServiceScreen: "src/screens/services/EventSiteServiceScreen.jsx",
-  PlanningServiceScreen:  "src/screens/services/PlanningServiceScreen.jsx",
-  RsvpServiceScreen:      "src/screens/services/RsvpServiceScreen.jsx",
-  EventDayServiceScreen:  "src/screens/services/EventDayServiceScreen.jsx",
-  GiftsServiceScreen:     "src/screens/services/GiftsServiceScreen.jsx",
+  /* The six service pages share one layout since 173 (ServiceLayout.jsx),
+     which holds the <main>; the test below pins that each renders it. */
+  SeatingServiceScreen:   "src/screens/services/ServiceLayout.jsx",
+  EventSiteServiceScreen: "src/screens/services/ServiceLayout.jsx",
+  PlanningServiceScreen:  "src/screens/services/ServiceLayout.jsx",
+  RsvpServiceScreen:      "src/screens/services/ServiceLayout.jsx",
+  EventDayServiceScreen:  "src/screens/services/ServiceLayout.jsx",
+  GiftsServiceScreen:     "src/screens/services/ServiceLayout.jsx",
   GiftWallScreen:     "src/screens/GiftWallScreen.jsx",
   GiftScreen:         "src/screens/GiftScreen.jsx",
   RSVPScreen:         "src/screens/RSVPScreen.jsx",
@@ -199,6 +201,13 @@ describe("App.jsx's route table: every page component is accounted for (38a)", (
   it("every page that owns its landmark has a <main> in its source", () => {
     const missing = Object.entries(OWN_MAIN).filter(([, f]) => !hasMain(f)).map(([n]) => n);
     expect(missing).toEqual([]);
+  });
+
+  it("every service page renders the shared layout that holds its <main> (173)", () => {
+    const pages = ["Seating", "EventSite", "Planning", "Rsvp", "EventDay", "Gifts"]
+      .map(n => `src/screens/services/${n}ServiceScreen.jsx`);
+    const without = pages.filter(f => !/<ServiceLayout[\s>]/.test(read(f)));
+    expect(without).toEqual([]);
   });
 
   it("Shell has exactly one, and the 404 inside it opts out of its own", () => {
