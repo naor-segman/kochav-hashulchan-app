@@ -84,6 +84,24 @@ describe("לקוח — grant a package (tier 1, then undo)", () => {
     expect(log).toContain("admin_revoke_package");
   });
 
+  it("arriving from the event screen (?grant=<event>) opens the form with that event chosen", async () => {
+    render(
+      <MemoryRouter initialEntries={[`/admin/customers/${DANA}?grant=${IDS.E(2)}`]}>
+        <UndoProvider><Routes><Route path="/admin/customers/:userId" element={<AdminCustomerScreen />} /></Routes></UndoProvider>
+      </MemoryRouter>);
+    const select = await screen.findByRole("combobox", { name: "למה" });
+    expect(select.value).toBe(IDS.E(2));
+  });
+
+  it("?grant= naming someone else's event is ignored (the form stays closed)", async () => {
+    render(
+      <MemoryRouter initialEntries={[`/admin/customers/${DANA}?grant=${IDS.E(4)}`]}>
+        <UndoProvider><Routes><Route path="/admin/customers/:userId" element={<AdminCustomerScreen />} /></Routes></UndoProvider>
+      </MemoryRouter>);
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("combobox", { name: "למה" })).toBeNull();
+  });
+
   it("only the paid plans are offered (frozen split: no tier is invented)", async () => {
     open(DANA);
     await screen.findByRole("heading", { level: 1 });

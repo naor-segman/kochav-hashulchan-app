@@ -70,8 +70,18 @@ function bulkCustomers(n) {
  *   bulkCustomers  n extra customers, so a list has more than one page
  *   quiet          nothing waits: every error and feedback seen, no AI-capped event
  */
-export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false } = {}) {
+/* The switch catalog ships EMPTY in production (spec D3): a switch exists only
+   with its server reader. Tests and the browser harness pass `catalog: true`
+   to get two invented keys, so the three-position control and the number
+   control can be driven without a real switch. */
+const TEST_CATALOG = [
+  { key: "test_switch", kind: "bool", default_value: false, label_he: "מתג בדיקה", help_he: "מתג שקיים רק בבדיקות.", guest_visible: false, min_int: null, max_int: null },
+  { key: "test_number", kind: "int", default_value: 10, label_he: "מספר בדיקה", help_he: "מספר שקיים רק בבדיקות.", guest_visible: false, min_int: 0, max_int: 50 },
+];
+
+export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog = false, admins = null } = {}) {
   return {
+    catalog: catalog ? TEST_CATALOG.map((c) => ({ ...c })) : [],
     extraCustomers: bulkCustomers(bulk),
     queuePatch: quiet ? { ai_capped_events_7d: 0, near_cap_accounts: 0 } : {},
     auditSeq: 100,
@@ -83,7 +93,7 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false } = {}) 
     notes: {},
     caps: { ai_daily_global_cap: 300, ai_per_event_cap: 30, max_events_per_user: 500, max_event_payload_bytes: 8000000, max_user_payload_bytes: 100000000, system_notes: null },
     capsUpdatedAt: "2026-12-10T08:00:00.123456+00:00",
-    admins: [ADMIN_ID],
+    admins: admins ?? [ADMIN_ID],
     feedbackSeen: Object.fromEntries(FEEDBACK.map((f) => [f.id, quiet ? true : f.seen])),
     errorsSeen: quiet ? Object.fromEntries(ERROR_GROUPS.map((g) => [g.fingerprint, true])) : {},
     purchases: PURCHASES.map((p) => ({ ...p })),
@@ -211,7 +221,11 @@ export const FIXTURES = {
       tables: Array.from({ length: Math.min(e.table_count, 12) }, (_, i) => ({ id: "t" + (i + 1), name: "שולחן " + (i + 1), capacity: i === 11 ? 12 : 10, shape: i % 4 === 3 ? "rect" : "round", seated: i < 8 ? 10 : i === 8 ? 6 : i === 10 ? 11 : 0 })),
       payload_bytes: 412345,
       payload_cap: s.caps.max_event_payload_bytes,
-      flags: [],
+      flags: s.catalog.map((c) => {
+        const f = s.flags[`${e.id}:${c.key}`];
+        return { key: c.key, label_he: c.label_he, help_he: c.help_he, kind: c.kind, min_int: c.min_int, max_int: c.max_int,
+          default: c.default_value, value: f ? f.value : null, effective: f ? f.value : c.default_value, note: f?.note ?? null, set_at: f?.set_at ?? null };
+      }),
       note: s.notes[`event:${e.id}`] ?? null,
       audit: s.audit.filter((r) => r.target_type === "event" && r.target_id === e.id).slice(0, 5),
     };
@@ -246,11 +260,19 @@ export const FIXTURES = {
     updated_at: s.capsUpdatedAt,
   }),
 
-  admin_list_overrides: (_a, s) => page(Object.entries(s.bonus).map(([eventId, b]) => {
-    const e = EVENTS.find((x) => x.id === eventId);
-    return { id: `${eventId}:ai_bonus`, event_id: eventId, event_name: e?.name ?? null, owner_id: e?.owner_id ?? null, owner_email: e?.owner_email ?? null,
-      key: "ai_bonus", label: "זיהויי AI נוספים", value: b.extra, note: b.note, set_by_email: ADMIN_EMAIL, set_at: ago(0, 6) };
-  })),
+  admin_list_overrides: (_a, s) => page([
+    ...Object.entries(s.bonus).map(([eventId, b]) => {
+      const e = EVENTS.find((x) => x.id === eventId);
+      return { id: `${eventId}:ai_bonus`, event_id: eventId, event_name: e?.name ?? null, owner_id: e?.owner_id ?? null, owner_email: e?.owner_email ?? null,
+        key: "ai_bonus", label: "זיהויי AI נוספים", value: b.extra, note: b.note, set_by_email: ADMIN_EMAIL, set_at: b.set_at ?? ago(0, 6) };
+    }),
+    ...Object.entries(s.flags).map(([k, f]) => {
+      const [eventId, key] = k.split(":");
+      const e = EVENTS.find((x) => x.id === eventId);
+      return { id: k, event_id: eventId, event_name: e?.name ?? null, owner_id: e?.owner_id ?? null, owner_email: e?.owner_email ?? null,
+        key, label: s.catalog.find((c) => c.key === key)?.label_he ?? key, value: f.value, note: f.note, set_by_email: ADMIN_EMAIL, set_at: f.set_at };
+    }),
+  ].sort((x, y) => String(y.set_at).localeCompare(String(x.set_at)))),
 
   admin_error_groups: (a = {}, s) => {
     const rows = ERROR_GROUPS.map((g) => ({ ...g, unseen: s.errorsSeen[g.fingerprint] ? 0 : g.count }));
@@ -303,7 +325,7 @@ export const FIXTURES = {
     if (!EVENTS.some((e) => e.id === a.p_event)) notFound();
     const before = s.bonus[a.p_event] ?? { extra: 0, note: null };
     const after = extra === 0 ? { extra: 0, note: null } : { extra, note: a.p_note ?? null };
-    if (extra === 0) delete s.bonus[a.p_event]; else s.bonus[a.p_event] = after;
+    if (extra === 0) delete s.bonus[a.p_event]; else s.bonus[a.p_event] = { ...after, set_at: new Date().toISOString() };
     const id = before.extra !== after.extra || before.note !== after.note ? audit(s, "ai_bonus.set", "event", a.p_event, before, after, a.p_note ?? null) : null;
     return { extra, used: usedFor(a.p_event), cap: s.caps.ai_per_event_cap + extra, audit_id: id };
   },
@@ -336,7 +358,24 @@ export const FIXTURES = {
     return { body, audit_id: before !== body ? audit(s, "note.set", a.p_type, a.p_id, { body: before }, { body }) : null };
   },
 
-  admin_set_event_flag: () => invalid("מתג לא מוכר"),
+  admin_set_event_flag: (a = {}, s) => {
+    const c = s.catalog.find((x) => x.key === a.p_key);
+    if (!c) invalid("מתג לא מוכר");
+    if (!EVENTS.some((e) => e.id === a.p_event)) notFound();
+    const v = a.p_value === undefined ? null : a.p_value;
+    if (v !== null) {
+      if (c.kind === "bool" && typeof v !== "boolean") invalid("ערך לא תקין למתג הזה");
+      if (c.kind === "int" && (!Number.isInteger(v) || (c.min_int !== null && v < c.min_int) || (c.max_int !== null && v > c.max_int))) {
+        if (!Number.isInteger(v)) invalid("ערך לא תקין למתג הזה");
+        invalid(`הערך מחוץ לטווח (${c.min_int ?? "…"} עד ${c.max_int ?? "…"})`);
+      }
+    }
+    const k = `${a.p_event}:${a.p_key}`;
+    const before = s.flags[k]?.value ?? null;
+    if (v === null) delete s.flags[k]; else s.flags[k] = { value: v, note: a.p_note ?? null, set_at: new Date().toISOString() };
+    const id = before !== v ? audit(s, "event_flag.set", "event", a.p_event, { key: a.p_key, value: before }, { key: a.p_key, value: v }, a.p_note ?? null) : null;
+    return { key: a.p_key, value: v, effective: v ?? c.default_value, audit_id: id };
+  },
 
   admin_grant_package: (a = {}, s) => {
     if (!["pro", "enterprise"].includes(a.p_plan)) invalid("אפשר לתת רק את החבילות בתשלום");
@@ -408,6 +447,10 @@ export const FIXTURES = {
       const k = `${row.target_type}:${row.target_id}`;
       if ((s.notes[k] ?? null) !== row.after.body) return { conflict: true, reason: "changed" };
       if (row.before.body) s.notes[k] = row.before.body; else delete s.notes[k];
+    } else if (row.action === "event_flag.set") {
+      const k = `${row.target_id}:${row.after.key}`;
+      if ((s.flags[k]?.value ?? null) !== row.after.value) return { conflict: true, reason: "changed" };
+      if (row.before.value === null) delete s.flags[k]; else s.flags[k] = { value: row.before.value, note: null, set_at: new Date().toISOString() };
     } else if (row.action === "errors.mark") {
       s.errorsSeen[row.target_id] = row.before.seen;
     } else if (row.action === "feedback.mark") {

@@ -33,3 +33,16 @@ describe("adminFormat — new helpers", () => {
     expect(signInPhrase(null)).toBe("לא נכנסו עדיין");
   });
 });
+
+describe("maskPhone (176, §4.5)", () => {
+  it("keeps only the last four digits", async () => {
+    const { maskPhone } = await import("./adminFormat.js");
+    expect(maskPhone("0501234567")).toBe("05X-XXX-4567");
+    expect(maskPhone("050-123-4567")).toBe("05X-XXX-4567");
+    expect(maskPhone("+972 50 123 4567")).toBe("+972-5X-XXX-4567");
+    expect(maskPhone("031234567")).toBe("XXX-4567");
+    expect(maskPhone("12")).toBe("XXX");
+    expect(maskPhone(null)).toBe("");
+    for (const p of ["0501234567", "+972501234567", "031234567"]) expect(maskPhone(p)).not.toMatch(/123/);
+  });
+});

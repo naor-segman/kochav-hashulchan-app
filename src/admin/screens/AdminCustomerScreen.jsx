@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase.js";
 import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import InlineConfirm from "../components/InlineConfirm.jsx";
@@ -102,8 +102,12 @@ export default function AdminCustomerScreen() {
 /** Tier 1 (spec §4.3): choose target and plan → before → after → אישור → 10 s undo. */
 function GrantPackage({ user, onChanged }) {
   const showUndo = useUndo();
-  const [step, setStep] = useState("closed");   // closed | form | confirm
-  const [target, setTarget] = useState(user.events?.[0]?.id ?? "account");
+  // "מתן חבילה לאירוע הזה" on the event screen lands here with ?grant=<event>:
+  // the form opens with that event chosen (spec §4.5 — the same form).
+  const [params] = useSearchParams();
+  const pre = user.events?.some((e) => e.id === params.get("grant")) ? params.get("grant") : null;
+  const [step, setStep] = useState(pre ? "form" : "closed");   // closed | form | confirm
+  const [target, setTarget] = useState(pre ?? user.events?.[0]?.id ?? "account");
   const [plan, setPlan] = useState("pro");
   const [until, setUntil] = useState("");
   const [done, setDone] = useState("");

@@ -57,6 +57,7 @@ export default function AdminApp() {
           <Route path="customers" element={<AdminCustomersScreen />} />
           <Route path="customers/:userId" element={<AdminCustomerScreen />} />
           <Route path="events" element={<AdminEventsScreen />} />
+          <Route path="events/:eventId" element={<AdminEventDetailScreen />} />
           <Route path="plans" element={<AdminPendingScreen title="חבילות ומחירים" modes="code" explainer="המחירים ותוכן החבילות קבועים בקוד — בכוונה." />} />
           <Route path="limits" element={<AdminPendingScreen title="מגבלות שימוש" modes="control" explainer="חמש המגבלות שהשרת אוכף, והשימוש בפועל לידן." />} />
           <Route path="overrides" element={<AdminPendingScreen title="חריגות לאירועים" modes="control" explainer="כל אירוע שקיבל משהו מעבר לברירת המחדל." />} />
@@ -64,7 +65,6 @@ export default function AdminApp() {
           <Route path="audit" element={<AdminPendingScreen title="יומן פעולות" modes="view" explainer="כל פעולה של מנהל: מי, מתי, מה היה ומה נהיה." />} />
           <Route path="admins" element={<AdminPendingScreen title="מנהלים" modes="control" explainer="מי יכול להיכנס לפאנל." />} />
         </Route>
-        <Route path="events/:eventId" element={<AdminEventDetailScreen />} />
         <Route path="purchases" element={<AdminSubscriptionsScreen />} />
         <Route path="errors" element={<AdminErrorsScreen />} />
         <Route path="feedback" element={<AdminFeedbackScreen />} />

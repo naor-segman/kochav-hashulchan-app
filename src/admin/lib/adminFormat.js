@@ -167,3 +167,15 @@ export function signInPhrase(iso, now = new Date()) {
   if (!iso) return "לא נכנסו עדיין";
   return formatRelative(iso, now);
 }
+
+/** A phone with only its last four digits: "05X-XXX-4567" for an Israeli
+ *  mobile, "XXX-4567" for anything else; "" when there is no number. The
+ *  guest list on the event screen shows this until "הצגת טלפון" (176, §4.5). */
+export function maskPhone(raw) {
+  const d = String(raw ?? "").replace(/\D/g, "");
+  if (d.length < 4) return d ? "XXX" : "";
+  const last = d.slice(-4);
+  if (/^05\d{8}$/.test(d)) return `05X-XXX-${last}`;
+  if (/^9725\d{8}$/.test(d)) return `+972-5X-XXX-${last}`;
+  return `XXX-${last}`;
+}
