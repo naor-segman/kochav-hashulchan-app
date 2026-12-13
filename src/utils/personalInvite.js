@@ -6,7 +6,7 @@
  */
 import { linkForStage, renderTemplate } from "../data/messageSequence.js";
 import { messageSignature } from "../data/company.js";
-import { personalize, stampLinkSent } from "./guestLink.js";
+import { personalize, stampLinkSent, replaceGuestLinkToken } from "./guestLink.js";
 
 export const PERSONAL_INVITE_TEMPLATE =
   "היי {{שם}}! 💛\nאתם מוזמנים ל{{אירוע}}.\nכל הפרטים ואישור הגעה כאן:\n{{קישור}}";
@@ -38,4 +38,25 @@ export function markInvitationSent(patchEvent, guestId) {
       invitation: { ...((e.messagesSent || {}).invitation || {}), [guestId]: at },
     },
   }));
+}
+
+/**
+ * The event with one guest's personal link replaced (owner 13.12, "החליפו
+ * קישור"): a new token, the old one dead, and the invitation offered again.
+ *
+ * The invitation stage is where markInvitationSent records this guest, and
+ * what it sent was the link that is now dead — so its mark goes, and the
+ * messages screen counts the guest as still to send. The other stages keep
+ * theirs: a save-the-date or a reminder WAS sent, and the new link goes out
+ * in the invitation. One patch with the token, so the two never disagree.
+ * Returns the same event for an unknown id.
+ */
+export function replacePersonalLink(ev, guestId, token, at) {
+  const guests = replaceGuestLinkToken(ev?.guests, guestId, token, at);
+  if (guests === ev?.guests || !Array.isArray(ev?.guests)) return ev;
+  const sent = ev.messagesSent || {};
+  if (!sent.invitation || !(guestId in sent.invitation)) return { ...ev, guests };
+  const invitation = { ...sent.invitation };
+  delete invitation[guestId];
+  return { ...ev, guests, messagesSent: { ...sent, invitation } };
 }

@@ -135,12 +135,17 @@ export function mergeGuests(ev, keepId, dropId) {
   const dropCollected = dt || (drop.linkTokenAliases || []).length || (drop.formerIds || []).length;
   const formerIds = uniq([...(keep.formerIds || []), ...(dropCollected ? [String(dropId)] : []), ...(drop.formerIds || [])], 50);
   const sentAt = Math.max(Number(keep.linkSentAt) || 0, Number(drop.linkSentAt) || 0);
-  delete merged.linkTokenAliases; delete merged.formerIds; delete merged.linkSentAt;
+  // A replace time ("החליפו קישור") belongs to the token the row keeps: the
+  // dropped row's, taken by the plain spread above, would hide the kept
+  // guest's own opens from before it.
+  const replacedAt = kt ? keep.linkReplacedAt : dt ? drop.linkReplacedAt : undefined;
+  delete merged.linkTokenAliases; delete merged.formerIds; delete merged.linkSentAt; delete merged.linkReplacedAt;
   Object.assign(merged,
     { linkToken: kt || dt || undefined },
     aliases.length ? { linkTokenAliases: aliases } : {},
     formerIds.length ? { formerIds } : {},
-    sentAt ? { linkSentAt: sentAt } : {});
+    sentAt ? { linkSentAt: sentAt } : {},
+    replacedAt ? { linkReplacedAt: replacedAt } : {});
   if (!merged.linkToken) delete merged.linkToken;
 
   // The kept guest's seat wins; with none, it takes the other's.

@@ -20,6 +20,7 @@ const { chromium } = require('playwright');
 const XLSX = require('xlsx');
 import { startDev } from './lib/preview.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const CLOUD = '0b6f6c1e-1111-4222-8333-444455556666';
 const ev = { id: 'e1', cloudId: CLOUD, name: 'החתונה של דנה', type: 'חתונה', date: '2027-06-01',
   guests: [{ id: 'g1', name: 'משפחת לוי', count: 4, rsvp: 'confirmed', arrivedSeats: [0, 1], arrived: true, giftAmount: 999 }],
@@ -44,6 +45,8 @@ try {
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   });
   await p.goto(`${base}/app`, { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(() => {
     const y = Math.floor(Date.now() / 1000) + 31_536_000;
     localStorage.setItem('sb-stub-auth-token', JSON.stringify({ access_token: 'a', refresh_token: 'r', token_type: 'bearer', expires_in: 31_536_000, expires_at: y,
@@ -51,6 +54,7 @@ try {
   });
   for (const k of ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1'])
     await p.evaluate(([key, e]) => localStorage.setItem(key, JSON.stringify({ events: [e], activeEventId: 'e1' })), [k, ev]);
+  await assertSeedHeld(p, ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1']);
   await p.goto(`${base}/events/e1/seating`, { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(3000);
   const [dl] = await Promise.all([

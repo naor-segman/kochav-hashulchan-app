@@ -14,6 +14,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium } = createRequire(ROOT + '/')('playwright');
 const SUPA = 'http://stub.supabase.co';
@@ -44,6 +45,8 @@ try {
     await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
     const p = await ctx.newPage();
     await p.goto(server.base + '/help');
+    // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+    await waitForMount(p);
     await p.evaluate(([u, ev]) => {
       localStorage.setItem('sb-stub-auth-token', JSON.stringify({
         access_token: 'stub-access', refresh_token: 'stub-refresh', token_type: 'bearer',
@@ -52,6 +55,7 @@ try {
       localStorage.setItem('kochav_hashulchan_v1::u_u-host', JSON.stringify({ events: [ev] }));
     }, [USER, EV]);
     const t0 = Date.now();
+    await assertSeedHeld(p, ['kochav_hashulchan_v1::u_u-host']);
     await p.goto(server.base + path);
     let seen = null;
     for (let i = 0; i < 20 && !seen; i++) {

@@ -11,6 +11,7 @@ import { createRequire } from 'module';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 import { REALISTIC, STORE_KEY, seedScript } from './seatingFixtures.mjs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 
 const BASE = process.env.QA_BASE || 'http://127.0.0.1:5188';
 let pass = 0, fail = 0;
@@ -30,7 +31,10 @@ const store = () => p.evaluate(k => JSON.parse(localStorage.getItem(k)).events[0
 const go    = async (path) => { await p.goto(BASE + path, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(1200); };
 
 await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+// Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+await waitForMount(p);
 await p.evaluate(([k, v]) => localStorage.setItem(k, v), [STORE_KEY, seedScript(REALISTIC)]);
+await assertSeedHeld(p, [STORE_KEY]);
 
 /* ── 1. Rename from the seating screen ──────────────────────────────────── */
 console.log('\n1 · שינוי שם שולחן ממסך ההושבה');

@@ -51,3 +51,26 @@ export async function assertEventSeeded(page, eventId, key = 'kochav_hashulchan_
   }, { id: eventId, k: key });
   if (!ok) throw new Error(`assertEventSeeded: event ${eventId} is no longer in ${key} at ${page.url()}`);
 }
+
+/**
+ * For a harness that seeds with its own page.evaluate (several keys, values
+ * built in the page): call waitForMount BEFORE that evaluate and this AFTER
+ * it. It reads the keys, waits a beat and reads them again — a key that is
+ * missing, or that something rewrote meanwhile, throws, as seedAfterMount
+ * does. `keys` are the app's store keys the harness wrote (the guest bucket
+ * by default; a signed-in harness passes its `::u_<id>` bucket too).
+ *
+ * @param {import('playwright').Page} page
+ * @param {string[]} [keys]
+ * @param {{ settleMs?: number }} [opts]
+ */
+export async function assertSeedHeld(page, keys = ['kochav_hashulchan_v1'], { settleMs = 300 } = {}) {
+  const read = () => page.evaluate((ks) => ks.map(k => localStorage.getItem(k)), keys);
+  const before = await read();
+  const missing = keys.filter((_, i) => before[i] == null);
+  if (missing.length) throw new Error(`assertSeedHeld: nothing seeded under ${missing.join(', ')}`);
+  await page.waitForTimeout(settleMs);
+  const after = await read();
+  const lost = keys.filter((_, i) => after[i] !== before[i]);
+  if (lost.length) throw new Error(`assertSeedHeld: the seed did not survive for ${lost.join(', ')} — something wrote over it`);
+}

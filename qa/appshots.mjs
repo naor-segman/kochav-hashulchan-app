@@ -3,6 +3,7 @@
    qa/shots/app-<name>-<width>.png. */
 import { createRequire } from 'module';
 import { mkdirSync } from 'fs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -71,8 +72,11 @@ for (const w of (widths.length ? widths : [1280])) {
   const ctx = await b.newContext({ viewport: { width: w, height: 900 }, deviceScaleFactor: 2 });
   const p = await ctx.newPage();
   await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
     JSON.stringify({ events: [e], activeEventId: 'e1' })), EVENT);
+  await assertSeedHeld(p);
   for (const [name, path] of routes) {
     await p.goto(BASE + path, { waitUntil: 'domcontentloaded' }).catch(() => {});
     await p.waitForTimeout(900);

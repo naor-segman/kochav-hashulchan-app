@@ -18,6 +18,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { startDev } from './lib/preview.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const require = createRequire(ROOT + '/');
 const { chromium } = require('playwright');
@@ -89,9 +90,12 @@ try {
   p.on('request', r => { if (/jsqr/i.test(r.url())) jsqrLoaded.push(r.url()); });
 
   await p.goto(server.base + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(e => {
     localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [e], activeEventId: 'e1' }));
   }, EVENT);
+  await assertSeedHeld(p);
   await p.goto(server.base + '/events/e1/checkin', { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(1200);
 
@@ -125,9 +129,11 @@ try {
     await c.route(/jsqr/i, r => r.abort('internetdisconnected'));
     const pg = await c.newPage();
     await pg.goto(server.base + '/app', { waitUntil: 'domcontentloaded' });
+    await waitForMount(pg);
     await pg.evaluate(e => {
       localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [e], activeEventId: 'e1' }));
     }, EVENT);
+    await assertSeedHeld(pg);
     await pg.goto(server.base + '/events/e1/checkin', { waitUntil: 'domcontentloaded' });
     await pg.waitForTimeout(1200);
     await pg.getByRole('button', { name: /סרקו קוד/ }).click();

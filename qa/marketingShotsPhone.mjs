@@ -30,6 +30,7 @@ function jpegSize(path) {
 
 import { COMPANY } from "../src/data/company.js";
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire("/home/user/kochav-hashulchan-app/");
 const { chromium } = require("playwright");
 
@@ -344,6 +345,8 @@ try {
   });
 
   await page.goto(ORIGIN + "/app", { waitUntil: "domcontentloaded" });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(page);
 
   /* ── Screens gated on an account cannot be shot here, and that is fine ──
    *
@@ -366,6 +369,7 @@ try {
   await page.evaluate(() => sessionStorage.setItem("save_nudge_dismissed", "1"));
 
   /* Run the real auto-assign once, and read the result back out of the page. */
+  await assertSeedHeld(page);
   await page.goto(ORIGIN + "/events/e1/seating", { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1200);
   // The label depends on state: "לחצו להושבה אוטומטית" on an empty event,

@@ -13,6 +13,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium } = createRequire(ROOT + '/')('playwright');
 const OUT = mkdtempSync(join(tmpdir(), 'announcenames-'));
@@ -47,6 +48,7 @@ try {
   await p.waitForFunction(() => !document.querySelector('[data-boot]'));
   await p.waitForTimeout(300);
   await p.evaluate(evs => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: evs, activeEventId: 'e0' })), EVENTS);
+  await assertSeedHeld(p);
   for (const [i, [type, owner]] of TYPES.entries()) {
     for (const kind of ['invitation', 'saveTheDate']) {
       await p.goto(`${server.base}/events/e${i}/preview-announce/${kind}`);

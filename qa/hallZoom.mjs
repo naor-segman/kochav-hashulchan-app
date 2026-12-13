@@ -20,6 +20,7 @@
 import { createRequire } from 'module';
 import { readFileSync } from 'fs';
 import { startPreview } from './lib/preview.mjs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const { chromium, devices } = createRequire('/home/user/kochav-hashulchan-app/')('playwright');
 
 const SCRATCH = '/tmp/claude-0/s/094327049041/scratchpad';
@@ -36,7 +37,10 @@ async function open(p, base) {
   const errs = [];
   p.on('pageerror', e => errs.push(e.message.slice(0, 160)));
   await p.goto(base + '/app');
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate((s) => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify(s)), SEED);
+  await assertSeedHeld(p);
   await p.goto(base + '/events/big/tables', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => document.querySelectorAll('[role="group"][aria-label="מפת האולם"] [aria-label*="לחצו לעריכה"]').length > 10, null, { timeout: 30000 });
   await p.keyboard.press('Escape').catch(() => {});

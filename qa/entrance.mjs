@@ -5,6 +5,7 @@
    node qa/entrance.mjs            → run everything
    node qa/entrance.mjs 390        → at a given viewport width                */
 import { createRequire } from 'module';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -71,6 +72,8 @@ const jsErrors = [];
 p.on('pageerror', e => jsErrors.push(String(e)));
 
 await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+// Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+await waitForMount(p);
 await p.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
   JSON.stringify({ events: [e], activeEventId: 'e1' })), EVENT);
 
@@ -96,6 +99,7 @@ note('parties with named companions', active.filter(g => g.companions.length).le
 // the check now pins their absence: three surfaces for one job is what caused
 // the confusion in the first place.
 console.log(`\n── 1. the seating screen no longer carries a second door ──`);
+await assertSeedHeld(p);
 await p.goto(BASE + '/events/e1/seating', { waitUntil: 'domcontentloaded' });
 await p.waitForTimeout(900);
 const oldDoors = await p.evaluate(() => [...document.querySelectorAll('button')]
