@@ -7714,7 +7714,7 @@ create or replace function public.submit_rsvp_by_token(
   shuttle_id    text,
   meal          text,
   guest_token   text default null
-) returns void language plpgsql volatile security definer set search_path = public as $$
+) returns void language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
   ev_id uuid;
   n     int;
@@ -7776,3 +7776,24 @@ end; $$;
 
 revoke all on function public.submit_rsvp_by_token(text, text, text, text, int, text[], text, text, text) from public;
 grant execute on function public.submit_rsvp_by_token(text, text, text, text, int, text[], text, text, text) to anon, authenticated;
+
+-- ── 5. 102d again — pg_temp last on every SECURITY DEFINER search_path ──────
+-- 20261001000000 set it once, after the fact. A definer function dropped and
+-- recreated since then (submit_rsvp_by_token above) or created without it
+-- (vendor_folder_has_room, 20261212000169) loses it. Same loop, same effect:
+-- it only ever ADDS pg_temp last. Verified by qa/guestLinkSql.mjs §7.
+do $$
+declare r record;
+begin
+  for r in
+    select p.oid::regprocedure as fn
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.prosecdef
+       and not exists (
+         select 1 from unnest(coalesce(p.proconfig, '{}')) c
+          where c like 'search_path=%pg_temp%')
+  loop
+    execute format('alter function %s set search_path = public, pg_temp', r.fn);
+  end loop;
+end $$;

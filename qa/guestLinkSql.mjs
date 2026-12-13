@@ -174,6 +174,18 @@ try {
   }
   const collab = psql(anon(`select coalesce((select json_agg(x)::text from public.collab_list_by_token('collab-tok-0001') x), '')`));
   ok(!collab.includes('pA1b'), 'the shared table carries no link token');
+
+  // 102d (20261001000000) set pg_temp last on every SECURITY DEFINER function
+  // once, after the fact. A function this migration DROPS and recreates loses
+  // that unless it says so itself — submit_rsvp_by_token did (review, 13.12).
+  console.log('\n── 7. pg_temp last on every SECURITY DEFINER search_path (102d)');
+  const bare = psql(`select coalesce(string_agg(p.oid::regprocedure::text, ' | ' order by 1), '')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.prosecdef
+       and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%pg_temp%')`);
+  ok(bare === '', 'no definer function in public without pg_temp', bare);
+  const rsvpCfg = psql(`select string_agg(array_to_string(proconfig, ';'), ' | ' order by pronargs) from pg_proc where proname = 'submit_rsvp_by_token'`);
+  ok(/^search_path=public, pg_temp \| search_path=public, pg_temp$/.test(rsvpCfg), 'both submit_rsvp_by_token functions', rsvpCfg);
 } finally {
   spawnSync('su', ['postgres', '-c', `${PGBIN}/pg_ctl -D ${DIR} -m immediate stop`]);
   rmSync(DIR, { recursive: true, force: true });
