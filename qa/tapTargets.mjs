@@ -15,7 +15,7 @@ import { outDir } from './lib/outDir.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
-const BASE = 'http://127.0.0.1:5188';
+const BASE = process.env.APP_BASE || 'http://127.0.0.1:5188';
 const SCREENS = [
   ['home','/app'], ['setup','/events/e1/setup'], ['tables','/events/e1/tables'],
   ['guests','/events/e1/guests'], ['constraints','/events/e1/constraints'],

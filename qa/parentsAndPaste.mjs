@@ -7,7 +7,7 @@
 import { createRequire } from 'module';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
-const BASE = 'http://127.0.0.1:5188';
+const BASE = process.env.APP_BASE || 'http://127.0.0.1:5188';
 
 const b = await chromium.launch({
   executablePath: '/opt/pw-browsers/chromium',

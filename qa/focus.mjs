@@ -26,7 +26,7 @@ const ROUTES = [
   '/services/seating', '/services/event-site', '/services/planning', '/services/rsvp', '/services/event-day', '/services/gifts',   // checklist 87
 ];
 for (const route of ROUTES) {
-  await p.goto('http://127.0.0.1:5188'+route,{waitUntil:'domcontentloaded'});
+  await p.goto((process.env.APP_BASE || 'http://127.0.0.1:5188')+route,{waitUntil:'domcontentloaded'});
   await p.waitForTimeout(1200);
   const r = await p.evaluate(async () => {
     const out={total:0,browserDefault:0,ours:0,none:0};
