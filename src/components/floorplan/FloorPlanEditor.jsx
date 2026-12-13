@@ -1,5 +1,6 @@
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import Icon from "../ui/Icon.jsx";
+import AiTag from "../ui/AiTag.jsx";
 import { canUseAI } from "../../utils/featureGates.js";
 import { usePlan } from "../../hooks/usePlan.js";
 import { useAuth } from "../../hooks/useAuth.js";
@@ -838,7 +839,7 @@ export default function FloorPlanEditor({ ev, patchEvent, showToast }) {
             onClick={handleDetect}
             disabled={detecting}
           >
-            {detecting ? "מזהה..." : <><Icon name="sparkle" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 4 }} />זיהוי שולחנות אוטומטי</>}
+            {detecting ? "מזהה..." : <><Icon name="sparkle" size={15} style={{ verticalAlign: "middle", marginInlineEnd: 4 }} />זיהוי שולחנות אוטומטי <AiTag /></>}
           </button>
         )}
         {placingId && (

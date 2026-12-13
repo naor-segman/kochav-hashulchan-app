@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../ui/Icon.jsx";
+import AiTag from "../ui/AiTag.jsx";
 import HallMap from "./HallMap.jsx";
 import TableSheet from "./TableSheet.jsx";
 import FixtureSheet from "./FixtureSheet.jsx";
@@ -142,12 +143,15 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
       {prominent ? (
         <button type="button" className={styles.bigBtn} onClick={pickMap} data-tour="tables.map">
           <Icon name="building" size={20} />
-          <span><b>יש לכם מפה מהאולם?</b><small>העלו אותה, ונבנה את האולם בדיוק כמוה — שולחנות, מספרים, רחבה ובמה</small></span>
+          {/* 174 — "✦ AI" on the button that runs the map reading (164: AI
+              that does the work for the host is marked; owner "כן", 13.12). */}
+          <span><b>יש לכם מפה מהאולם? <AiTag /></b><small>העלו אותה, ונבנה את האולם בדיוק כמוה — שולחנות, מספרים, רחבה ובמה</small></span>
         </button>
       ) : (
         <button type="button" className={styles.smallBtn} onClick={pickMap} data-tour="tables.map">
           <Icon name="building" size={15} />
           {(ev.floorPlan?.aspect && hadTables) ? "מפה חדשה מהאולם" : "העלו את מפת האולם"}
+          <AiTag />
         </button>
       )}
 

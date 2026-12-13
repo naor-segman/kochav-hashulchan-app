@@ -16,7 +16,9 @@
   cursor: pointer;
 }
 .bigBtn:hover { border-color: var(--text2); }
-.bigBtn span { display: flex; flex-direction: column; gap: 2px; }
+/* Direct child only: the "✦ AI" tag (174) is a span inside the <b>, and the
+   descendant selector made it a flex column too. */
+.bigBtn > span { display: flex; flex-direction: column; gap: 2px; }
 .bigBtn b { font-size: var(--step-0); font-weight: 900; }
 .bigBtn small { font-size: var(--step--2); color: var(--muted); font-weight: 600; }
 
