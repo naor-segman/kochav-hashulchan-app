@@ -1,63 +1,8 @@
-/* Admin templates screen — isolated from customer app styles */
-
-.page {
-  min-height: 100vh;
-  background: var(--adm-bg-sunken);
-  font-family: inherit;
-}
-
-/* ── Top bar ── */
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--adm-surface);
-  border-bottom: 1px solid var(--adm-line);
-  padding: 0 24px;
-  height: 56px;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.brand { display: flex; align-items: center; gap: 8px; }
-
-.backLink {
-  font-size: var(--step-1); color: var(--adm-ink-muted); text-decoration: none;
-  padding: 4px 6px; border-radius: var(--radius-md); line-height: 1;
-  transition: background 0.12s, color 0.12s;
-}
-.backLink:hover { background: var(--adm-bg-sunken); color: var(--adm-ink-dark); }
-
-.brandMark {
-  flex-shrink: 0;
-}
-
-.brandName {
-  /* An <h1> since AX9 (the screen had none). It keeps the span's look:
-     reset.css gives headings the display face and a tight line-height. */
-  font-family: inherit; line-height: inherit;
-  font-size: var(--step-1); font-weight: 800; color: var(--adm-ink); letter-spacing: -0.01em;
-}
-
-.brandSep { color: var(--adm-ink-faintest); }
-.brandSub { font-size: var(--step--1); color: var(--adm-ink-muted); }
-
-.topbarRight { display: flex; align-items: center; gap: 12px; }
-.adminEmail  { font-size: var(--step--1); color: var(--adm-ink-soft); direction: ltr; }
-
-.logoutBtn {
-  background: none; border: 1px solid var(--adm-line-strong); border-radius: var(--radius-md);
-  padding: 6px 14px; font-size: var(--step--1); font-weight: 600; color: var(--adm-ink-mid);
-  cursor: pointer; transition: background 0.12s, border-color 0.12s;
-  font-family: inherit;
-}
-.logoutBtn:hover { background: var(--adm-danger-bg); border-color: var(--adm-danger-border); color: var(--adm-danger); }
+/* תבניות פתיחה (176, spec §4.15) — V1 tokens, square corners; the frame,
+   the top bar and the h1 come from the panel's layout and page header. */
 
 /* ── Main ── */
 .main {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 28px 20px 64px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -66,19 +11,19 @@
 /* ── Error banner ── */
 .errorBanner {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  background: var(--adm-danger-bg); border: 1px solid var(--adm-danger-border-soft);
-  border-inline-start: 4px solid var(--adm-danger-soft);
-  border-radius: var(--radius-md); padding: 12px 16px;
-  font-size: var(--step--1); color: var(--adm-danger);
+  background: var(--red-bg); border: 1px solid var(--red-border);
+  border-inline-start: 4px solid var(--red);
+  border-radius: 0; padding: 12px 16px;
+  font-size: var(--step--1); color: var(--red-text);
 }
 
 .retryBtn {
-  background: none; border: 1px solid var(--adm-danger-border); border-radius: var(--radius-md);
-  padding: 4px 12px; font-size: var(--step--2); font-weight: 600; color: var(--adm-danger);
+  background: none; border: 1px solid var(--red-border); border-radius: 0;
+  padding: 4px 12px; font-size: var(--step--2); font-weight: 600; color: var(--red-text);
   cursor: pointer; white-space: nowrap; font-family: inherit; flex-shrink: 0;
   transition: background 0.12s;
 }
-.retryBtn:hover { background: var(--adm-danger-bg-strong); }
+.retryBtn:hover { background: var(--red-bg); }
 
 /* ── Toolbar ── */
 .toolbar {
@@ -88,41 +33,41 @@
   gap: 12px;
 }
 
-.resultCount { font-size: var(--step--1); color: var(--adm-ink-muted); }
+.resultCount { font-size: var(--step--1); color: var(--text2); }
 
 /* DESIGN.md rule 1: a filled button is --cta, never --accent (3.80:1). */
 .newBtn {
   display: inline-flex; align-items: center; gap: 6px;
-  background: var(--cta); color: var(--adm-surface); border: none;
-  border-radius: var(--radius-md); padding: 8px 18px;
+  background: var(--cta); color: var(--surface); border: none;
+  border-radius: 0; padding: 8px 18px;
   font-size: var(--step-0); font-weight: 700; cursor: pointer;
   font-family: inherit; transition: background 0.12s, box-shadow 0.12s;
   white-space: nowrap;
 }
 .newBtn:hover:not(:disabled) {
-  background: var(--adm-accent-dark);
-  box-shadow: 0 3px 10px var(--adm-focus-ring-strong);
+  background: var(--accent-text);
+  box-shadow: 0 3px 10px var(--focus-ring);
 }
 .newBtn:disabled { opacity: 0.55; cursor: default; }
 
 /* ── State boxes ── */
 .stateBox {
-  background: var(--adm-surface); border: 1px solid var(--adm-line);
-  border-radius: var(--radius); padding: 48px 24px; text-align: center;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 0; padding: 48px 24px; text-align: center;
 }
 
-.emptyTitle { font-size: var(--step-1); font-weight: 700; color: var(--adm-ink-dark); margin: 0 0 6px; }
-.emptyHint  { font-size: var(--step--1); color: var(--adm-ink-dim); margin: 0; }
+.emptyTitle { font-size: var(--step-1); font-weight: 700; color: var(--text); margin: 0 0 6px; }
+.emptyHint  { font-size: var(--step--1); color: var(--text2); margin: 0; }
 
 /* ── Table ── */
 .tableWrap {
   overflow-x: auto;
-  border-radius: var(--radius);
-  border: 1px solid var(--adm-line);
-  background: var(--adm-surface);
-  box-shadow: 0 1px 4px var(--adm-shadow);
+  border-radius: 0;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 1px 4px var(--shadow);
   scrollbar-width: thin;
-  scrollbar-color: var(--adm-line-strong) var(--adm-bg-sunken);
+  scrollbar-color: var(--border2) var(--bg);
 }
 
 /* Chromium ignores scrollbar-width's sizing for overlay scrollbars, so the
@@ -130,13 +75,13 @@
 .tableWrap::-webkit-scrollbar { height: 10px; }
 
 .tableWrap::-webkit-scrollbar-track {
-  background: var(--adm-bg-sunken);
-  border-top: 1px solid var(--adm-line);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 
 .tableWrap::-webkit-scrollbar-thumb {
-  background: var(--adm-line-strong);
-  border-radius: var(--radius-pill);
+  background: var(--border2);
+  border-radius: 0;
 }
 
 /* Measured 693px with the current columns; .main pads 12px a side on a phone,
@@ -147,7 +92,7 @@
   gap: 6px;
   margin: 0;
   font-size: var(--step--2);
-  color: var(--adm-ink-mid);
+  color: var(--text2);
 }
 
 @media (max-width: 740px) {
@@ -165,27 +110,27 @@
 }
 
 .table th {
-  background: var(--adm-bg-alt);
-  border-bottom: 1px solid var(--adm-line);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
   padding: 10px 14px;
-  font-size: var(--step--3); font-weight: 700; color: var(--adm-ink-soft);
+  font-size: var(--step--3); font-weight: 700; color: var(--text2);
   text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap;
 }
 
 .table td {
   padding: 10px 14px;
-  border-bottom: 1px solid var(--adm-line-soft);
-  color: var(--adm-ink-darker); vertical-align: middle;
+  border-bottom: 1px solid var(--border);
+  color: var(--text); vertical-align: middle;
 }
 
 .table tbody tr:last-child td { border-bottom: none; }
-.table tbody tr:hover td      { background: var(--adm-bg); }
+.table tbody tr:hover td      { background: var(--bg); }
 
 /* Dim inactive rows slightly */
 /* Was `opacity: 0.6`, which faded the TEXT too — "לא פעיל" measured 1.88:1,
    on the one row where the operator most needs to read the state. A sunken
    ground says "inactive" without taking the ink with it. */
-.rowInactive td { background: var(--adm-bg-sunken); }
+.rowInactive td { background: var(--bg); }
 
 /* Cell variants */
 .iconCol  { width: 44px; }
@@ -194,64 +139,64 @@
    that happens to have an emoji does not outweigh the panel's own iconography. */
 .iconCell { font-size: var(--step-0); text-align: center; }
 
-.nameCell { font-weight: 600; color: var(--adm-ink); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.typeCell { color: var(--adm-ink-mid); white-space: nowrap; }
-.descCell { color: var(--adm-ink-soft); max-width: 240px; font-size: var(--step--1); }
+.nameCell { font-weight: 600; color: var(--text); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.typeCell { color: var(--text2); white-space: nowrap; }
+.descCell { color: var(--text2); max-width: 240px; font-size: var(--step--1); }
 .numCol   { text-align: center; width: 60px; }
-.numCell  { text-align: center; font-variant-numeric: tabular-nums; color: var(--adm-ink-mid); }
-.dateCell { color: var(--adm-ink-muted); font-size: var(--step--2); white-space: nowrap; }
-.muted    { color: var(--adm-ink-faintest); }
+.numCell  { text-align: center; font-variant-numeric: tabular-nums; color: var(--text2); }
+.dateCell { color: var(--text2); font-size: var(--step--2); white-space: nowrap; }
+.muted    { color: var(--text2); }
 
 /* ── Status badges ── */
 .badgeActive, .badgeInactive {
-  display: inline-block; border-radius: var(--radius-lg);
+  display: inline-block; border-radius: 0;
   padding: 2px 10px; font-size: var(--step--3); font-weight: 700;
   white-space: nowrap;
 }
 
 /* Green is "בוצע" in this system, and a template being switched on is a state,
    not a completed action. Value ladder: filled ink is on, quiet is off. */
-.badgeActive   { background: var(--adm-ink-dark); color: var(--adm-surface); border: 1px solid var(--adm-ink-dark); }
-.badgeInactive { background: var(--adm-bg-sunken); color: var(--adm-ink-muted);    border: 1px solid var(--adm-line); }
+.badgeActive   { background: var(--text); color: var(--surface); border: 1px solid var(--text); }
+.badgeInactive { background: var(--bg); color: var(--text2);    border: 1px solid var(--border); }
 
 /* ── Row action buttons ── */
 .actions { display: flex; gap: 6px; align-items: center; }
 
 .editBtn {
-  background: none; border: 1px solid var(--adm-line); border-radius: var(--radius-md);
-  padding: 4px 10px; font-size: var(--step--2); font-weight: 600; color: var(--adm-ink-strong);
+  background: none; border: 1px solid var(--border); border-radius: 0;
+  padding: 4px 10px; font-size: var(--step--2); font-weight: 600; color: var(--text);
   cursor: pointer; font-family: inherit; transition: background 0.12s, border-color 0.12s;
   white-space: nowrap;
 }
-.editBtn:hover { background: var(--adm-bg-sunken); border-color: var(--adm-ink-faintest); }
+.editBtn:hover { background: var(--bg); border-color: var(--text2); }
 
 /* Green is "בוצע" in this system, so a green-outlined button coloured an
    ACTION in the colour that means completed — the same defect the customer
    app's WhatsApp button had. Both row actions are now quiet; only the
    deactivate confirmation is styled as destructive. */
 .activateBtn {
-  background: none; border: 1px solid var(--adm-line-strong); border-radius: var(--radius-md);
-  padding: 4px 10px; font-size: var(--step--2); font-weight: 600; color: var(--adm-ink-dark);
+  background: none; border: 1px solid var(--border2); border-radius: 0;
+  padding: 4px 10px; font-size: var(--step--2); font-weight: 600; color: var(--text);
   cursor: pointer; font-family: inherit; transition: background 0.12s;
   white-space: nowrap;
 }
-.activateBtn:hover   { background: var(--adm-bg-sunken); border-color: var(--adm-ink-faint); }
+.activateBtn:hover   { background: var(--bg); border-color: var(--text2); }
 .activateBtn:disabled { opacity: 0.5; cursor: default; }
 
 .deactivateBtn {
-  background: none; border: 1px solid var(--adm-line-strong); border-radius: var(--radius-md);
-  padding: 4px 10px; font-size: var(--step--2); font-weight: 600; color: var(--adm-ink-dark);
+  background: none; border: 1px solid var(--border2); border-radius: 0;
+  padding: 4px 10px; font-size: var(--step--2); font-weight: 600; color: var(--text);
   cursor: pointer; font-family: inherit; transition: background 0.12s;
   white-space: nowrap;
 }
-.deactivateBtn:hover    { background: var(--adm-bg-sunken); border-color: var(--adm-ink-faint); }
+.deactivateBtn:hover    { background: var(--bg); border-color: var(--text2); }
 .deactivateBtn:disabled { opacity: 0.5; cursor: default; }
 
 /* ── Modal ── */
 .modalOverlay {
   position: fixed;
   inset: 0;
-  background: var(--adm-overlay);
+  background: var(--scrim-45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -260,8 +205,8 @@
 }
 
 .modalCard {
-  background: var(--adm-surface);
-  border-radius: var(--radius);
+  background: var(--surface);
+  border-radius: 0;
   width: 100%;
   max-width: 480px;
   /* dvh, not vh. The form is 683px tall and the card is a 511px window onto it
@@ -273,7 +218,7 @@
      EntranceScreen.module.css. */
   max-height: 90dvh;
   overflow-y: auto;
-  box-shadow: 0 12px 60px var(--adm-shadow-strong);
+  box-shadow: 0 12px 60px var(--shadow-lg);
 }
 
 .modalHeader {
@@ -287,17 +232,17 @@
 .modalTitle {
   font-size: var(--step-1);
   font-weight: 800;
-  color: var(--adm-ink);
+  color: var(--text);
   margin: 0;
   letter-spacing: -0.02em;
 }
 
 .closeBtn {
-  background: none; border: none; font-size: var(--step-1); color: var(--adm-ink-faint);
-  cursor: pointer; padding: 4px 8px; border-radius: var(--radius-md);
+  background: none; border: none; font-size: var(--step-1); color: var(--text2);
+  cursor: pointer; padding: 4px 8px; border-radius: 0;
   line-height: 1; transition: background 0.12s, color 0.12s;
 }
-.closeBtn:hover { background: var(--adm-bg-sunken); color: var(--adm-ink-dark); }
+.closeBtn:hover { background: var(--bg); color: var(--text); }
 
 /* ── Form ── */
 .form {
@@ -318,49 +263,49 @@
 .fieldCheck  { display: flex; align-items: flex-end; padding-bottom: 6px; }
 
 .label {
-  font-size: var(--step--1); font-weight: 600; color: var(--adm-ink-dark);
+  font-size: var(--step--1); font-weight: 600; color: var(--text);
 }
 
 .input, .select {
-  border: 1px solid var(--adm-line-strong); border-radius: var(--radius-md);
-  padding: 8px 12px; font-size: var(--step-0); color: var(--adm-ink);
-  background: var(--adm-bg); outline: none; font-family: inherit;
+  border: 1px solid var(--border2); border-radius: 0;
+  padding: 8px 12px; font-size: var(--step-0); color: var(--text);
+  background: var(--bg); outline: none; font-family: inherit;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .input:focus, .select:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--adm-focus-ring);
-  background: var(--adm-surface);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+  background: var(--surface);
 }
 
 .textarea {
-  border: 1px solid var(--adm-line-strong); border-radius: var(--radius-md);
-  padding: 8px 12px; font-size: var(--step-0); color: var(--adm-ink);
-  background: var(--adm-bg); outline: none; font-family: inherit;
+  border: 1px solid var(--border2); border-radius: 0;
+  padding: 8px 12px; font-size: var(--step-0); color: var(--text);
+  background: var(--bg); outline: none; font-family: inherit;
   resize: vertical; min-height: 72px;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .textarea:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--adm-focus-ring);
-  background: var(--adm-surface);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+  background: var(--surface);
 }
 
 /* Icon field with inline preview */
 .iconWrap { display: flex; gap: 8px; align-items: center; }
 
 .iconInput {
-  border: 1px solid var(--adm-line-strong); border-radius: var(--radius-md);
-  padding: 8px 10px; font-size: var(--step-1); color: var(--adm-ink);
-  background: var(--adm-bg); outline: none; font-family: inherit;
+  border: 1px solid var(--border2); border-radius: 0;
+  padding: 8px 10px; font-size: var(--step-1); color: var(--text);
+  background: var(--bg); outline: none; font-family: inherit;
   width: 56px; text-align: center;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .iconInput:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--adm-focus-ring);
-  background: var(--adm-surface);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+  background: var(--surface);
 }
 
 /* Was a lone "?" at 20px in faint grey floating 30px from the field, which
@@ -369,29 +314,29 @@
   font-size: var(--step-0);
   min-width: 36px;
   text-align: center;
-  color: var(--adm-ink-dark);
+  color: var(--text);
 }
 
 .iconPreviewEmpty {
   font-size: var(--step--2);
   min-width: 36px;
-  color: var(--adm-ink-muted);
+  color: var(--text2);
   white-space: nowrap;
 }
 
 /* Active checkbox */
 .checkLabel {
   display: flex; align-items: center; gap: 8px;
-  font-size: var(--step-0); font-weight: 600; color: var(--adm-ink-dark);
+  font-size: var(--step-0); font-weight: 600; color: var(--text);
   cursor: pointer;
 }
 .checkbox { width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent); }
 
 /* Form error */
 .formError {
-  font-size: var(--step--1); color: var(--adm-danger);
-  background: var(--adm-danger-bg); border: 1px solid var(--adm-danger-border-soft);
-  border-radius: var(--radius-md); padding: 8px 12px; margin: 0;
+  font-size: var(--step--1); color: var(--red-text);
+  background: var(--red-bg); border: 1px solid var(--red-border);
+  border-radius: 0; padding: 8px 12px; margin: 0;
 }
 
 /* Form action buttons */
@@ -401,29 +346,27 @@
 }
 
 .cancelBtn {
-  background: none; border: 1px solid var(--adm-line-strong); border-radius: var(--radius-md);
-  padding: 10px 20px; font-size: var(--step-0); font-weight: 600; color: var(--adm-ink-mid);
+  background: none; border: 1px solid var(--border2); border-radius: 0;
+  padding: 10px 20px; font-size: var(--step-0); font-weight: 600; color: var(--text2);
   cursor: pointer; font-family: inherit; transition: background 0.12s;
 }
-.cancelBtn:hover:not(:disabled) { background: var(--adm-bg-sunken); }
+.cancelBtn:hover:not(:disabled) { background: var(--bg); }
 .cancelBtn:disabled { opacity: 0.55; cursor: default; }
 
 .saveBtn {
-  background: var(--cta); color: var(--adm-surface); border: none;
-  border-radius: var(--radius-md); padding: 10px 24px;
+  background: var(--cta); color: var(--surface); border: none;
+  border-radius: 0; padding: 10px 24px;
   font-size: var(--step-0); font-weight: 700; cursor: pointer;
   font-family: inherit; transition: background 0.12s, box-shadow 0.12s;
 }
 .saveBtn:hover:not(:disabled) {
-  background: var(--adm-accent-dark);
-  box-shadow: 0 3px 10px var(--adm-focus-ring-strong);
+  background: var(--accent-text);
+  box-shadow: 0 3px 10px var(--focus-ring);
 }
 .saveBtn:disabled { opacity: 0.55; cursor: default; }
 
 /* ── Mobile ── */
 @media (max-width: 600px) {
-  .topbar  { padding: 0 14px; height: auto; padding-block: 10px; }
-  .main    { padding: 16px 12px 40px; }
   .formRow { flex-direction: column; }
   .fieldNarrow { width: 100%; }
 }
@@ -438,37 +381,25 @@
 .table th:last-child {
   position: sticky;
   inset-inline-end: 0;
-  background: var(--adm-surface);
-  box-shadow: 6px 0 10px -6px var(--adm-shadow-mid), 1px 0 0 var(--adm-line);
+  background: var(--surface);
+  box-shadow: 6px 0 10px -6px var(--shadow-md), 1px 0 0 var(--border);
   z-index: 1;
 }
 
-.table th:last-child { background: var(--adm-bg-alt); z-index: 2; }
+.table th:last-child { background: var(--bg); z-index: 2; }
 
-.table tbody tr:hover td:last-child { background: var(--adm-bg); }
+.table tbody tr:hover td:last-child { background: var(--bg); }
 
 /* The pinned cell paints its own ground, so the inactive row's sunken tint has
    to be restated on it or the last column of a disabled row reads as active. */
-.rowInactive td:last-child { background: var(--adm-bg-sunken); }
+.rowInactive td:last-child { background: var(--bg); }
 
 /* ── Touch targets ────────────────────────────────────────────────────────────
-   Measured in a real touch context: back arrow 26x25, logout 65x33, "תבנית
+   Measured in a real touch context: "תבנית
    חדשה" 39 tall, and ערוך / השבת 27–28 — the two controls this whole screen
    exists for. See AdminUsersScreen.module.css for the idiom. Rows are 49px, so
    a 44px pad fits inside a row and does not extend the table's scroll area. */
 @media (pointer: coarse) {
-  .backLink { position: relative; }
-  .backLink::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 44px;
-    height: 44px;
-  }
-
-  .logoutBtn { min-height: 44px; }
   .newBtn    { min-height: 44px; }
 
   .editBtn,

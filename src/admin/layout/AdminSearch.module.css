@@ -1,0 +1,104 @@
+/* The top-bar search (176). On the dark bar every colour is measured against
+   --nav-bg2 (the field's own ground), not white (bug class 5):
+     --nav-text on --nav-bg2  14.4:1
+     --nav-muted on --nav-bg2  6.2:1  (placeholder, icon, the "/" key)
+   The dropdown and the phone sheet are light: --text / --text2 / --muted on
+   --surface, accent as text only as --accent-text (bug class 4). */
+.bar { position: relative; flex: 1 1 320px; max-inline-size: 420px; min-width: 0; }
+
+.field { position: relative; display: flex; align-items: center; min-width: 0; }
+.fieldIcon { position: absolute; inset-inline-start: 12px; color: var(--nav-muted); pointer-events: none; }
+.input {
+  inline-size: 100%; min-width: 0; min-height: 40px;
+  padding-block: 0; padding-inline: 40px 36px;
+  font: inherit; font-size: var(--step--1); color: var(--nav-text);
+  background: var(--nav-bg2); border: 1px solid var(--nav-border); border-radius: 0;
+  appearance: none;
+}
+.input::placeholder { color: var(--nav-muted); opacity: 1; }
+.input:focus-visible { outline: 2px solid var(--nav-text); outline-offset: 1px; }
+.input::-webkit-search-cancel-button { appearance: none; }
+.kbd {
+  position: absolute; inset-inline-end: 10px;
+  min-inline-size: 20px; padding: 0 6px; line-height: 1.5;
+  font: inherit; font-size: var(--step--2); font-weight: 700; color: var(--nav-muted);
+  border: 1px solid var(--nav-border); text-align: center; pointer-events: none;
+}
+@media (pointer: coarse) { .input { min-height: 44px; font-size: 1rem; } }
+
+.dropdown {
+  position: absolute; inset-block-start: calc(100% + 6px); inset-inline: 0;
+  min-inline-size: 360px; max-block-size: min(70vh, 560px); overflow-y: auto;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border2); box-shadow: var(--shadow-lg);
+  z-index: 250;
+}
+
+/* ── phone: the button and the full-screen sheet ─────────────────────────── */
+.trigger {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  min-width: 44px; min-height: 44px; padding: 0;
+  color: var(--nav-text); background: transparent;
+  border: 1px solid var(--nav-border); border-radius: 0; cursor: pointer;
+}
+.trigger:hover { background: var(--nav-bg2); }
+.trigger:focus-visible { outline: 2px solid var(--nav-text); outline-offset: 2px; }
+
+.sheet {
+  position: fixed; inset: 0; z-index: 300;
+  background: var(--surface); color: var(--text);
+  display: flex; flex-direction: column;
+  overscroll-behavior: contain;
+}
+.sheetInner { display: flex; flex-direction: column; block-size: 100%; min-height: 0; }
+.sheetHead {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px;
+  background: var(--nav-bg); border-block-end: 1px solid var(--nav-border);
+}
+.sheetHead .field { flex: 1; }
+.sheetClose {
+  flex-shrink: 0; min-height: 44px; padding: 0 12px;
+  font: inherit; font-size: var(--step--1); font-weight: 700; color: var(--nav-text);
+  background: transparent; border: 1px solid var(--nav-border); border-radius: 0; cursor: pointer;
+}
+.sheetClose:focus-visible { outline: 2px solid var(--nav-text); outline-offset: 2px; }
+.sheetBody { flex: 1; min-height: 0; overflow-y: auto; }
+.hint { margin: 0; padding: 16px; font-size: var(--step--1); color: var(--text2); line-height: 1.5; }
+
+/* ── the answer (both shapes) ────────────────────────────────────────────── */
+.results { padding-block: 4px 8px; }
+.note { margin: 0; padding: 14px 16px; font-size: var(--step--1); color: var(--text2); line-height: 1.5; }
+.term { font-weight: 700; color: var(--text); unicode-bidi: isolate; }
+.group + .group { border-block-start: 1px solid var(--border); }
+.groupTitle {
+  margin: 0; padding-block: 10px 4px; padding-inline: 16px;
+  font-size: var(--step--2); font-weight: 700; color: var(--muted);
+}
+.list { list-style: none; margin: 0; padding: 0; }
+.row {
+  display: flex; flex-direction: column; gap: 2px; justify-content: center;
+  min-height: 44px; padding-block: 6px; padding-inline: 16px;
+  color: var(--text); text-decoration: none; min-width: 0;
+}
+.row:hover, .row:focus-visible { background: var(--bg); }
+.row:focus-visible, .more:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.email, .name {
+  font-size: var(--step-0); font-weight: 600; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.email { unicode-bidi: isolate; align-self: flex-start; max-inline-size: 100%; }
+.meta {
+  font-size: var(--step--1); color: var(--text2); font-variant-numeric: tabular-nums;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.more {
+  display: flex; align-items: center; min-height: 44px; padding-inline: 16px;
+  font-size: var(--step--1); font-weight: 700; color: var(--accent-text); text-decoration: none;
+}
+.more:hover { text-decoration: underline; }
+
+.sr {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}

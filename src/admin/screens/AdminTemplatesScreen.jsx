@@ -1,17 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
 import { supabase } from "../../lib/supabase.js";
 import { invalidateTemplateCache } from "../../utils/templateHelpers.js";
 import { EVENT_TYPES } from "../../data/constants.js";
 import styles from "./AdminTemplatesScreen.module.css";
 import Loading from "../../components/feedback/Loading.jsx";
-import SectionMark from "../../components/ui/SectionMark.jsx";
+import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import Icon from "../../components/ui/Icon.jsx";
 import { useConfirm } from "../../components/ui/useConfirm.jsx";
 import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
 import { formatDate } from "../lib/adminFormat.js";
-import { useAdminLogout } from "../lib/useAdminLogout.js";
-import { COMPANY } from "../../data/company.js";
 
 const FORM_DEFAULTS = {
   name:        "",
@@ -223,10 +220,19 @@ function TemplateForm({ initial, onSave, onClose, saving, formError }) {
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
-export default function AdminTemplatesScreen() {
-  const handleLogout = useAdminLogout();
+const HELP = {
+  see: ["תבניות שלקוח יכול לבחור כשהוא פותח אירוע חדש", "היום האתר לוקח מהתבנית רק את סוג האירוע"],
+  change: ["הוספה, עריכה, השבתה והפעלה של תבנית"],
+  code: ["שהתבנית תמלא גם שולחנות, לוח זמנים או משימות — דורש קוד"],
+};
 
-  const [adminEmail,  setAdminEmail]  = useState(null);
+/**
+ * תבניות פתיחה (spec §4.15). The data path is unchanged — the templates table,
+ * on its existing admin policy (writes through an RPC are later debt, §11) —
+ * only the frame is the panel's now: no top bar of its own, the page header,
+ * V1 tokens, square corners.
+ */
+export default function AdminTemplatesScreen() {
   const [templates,   setTemplates]   = useState(null);   // null = loading
   const [error,       setError]       = useState(null);
   const [editTarget,  setEditTarget]  = useState(null);   // null=closed, FORM_DEFAULTS=new, obj=edit
@@ -235,13 +241,6 @@ export default function AdminTemplatesScreen() {
   const [toggling,    setToggling]    = useState(null);   // id of row currently toggling
   const [actionError, setActionError] = useState(null);   // failed activate/deactivate
   const { confirm, dialog }           = useConfirm();
-
-  useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user?.email) setAdminEmail(user.email);
-    });
-  }, []);
 
   /* A REFRESH keeps what is on screen (RG10b). This runs again after every
      save and from "רענן מהשרת", and it used to blank the list first and set it
@@ -365,24 +364,11 @@ export default function AdminTemplatesScreen() {
   const loading = templates === null;
 
   return (
-    <div className={styles.page}>
-
-      {/* ── Top bar ── */}
-      <header className={styles.topbar}>
-        <div className={styles.brand}>
-          <Link to="/admin/dashboard" className={styles.backLink} aria-label="חזרה ללוח הבקרה">→</Link>
-          <SectionMark name="adminTemplates" tone="admin" size={20} className={styles.brandMark} />
-          <h1 className={styles.brandName}>ניהול תבניות</h1>
-          <span className={styles.brandSep}>·</span>
-          <span className={styles.brandSub}>{COMPANY.name}</span>
-        </div>
-        <div className={styles.topbarRight}>
-          {adminEmail && <span className={styles.adminEmail}>{adminEmail}</span>}
-          <button className={styles.logoutBtn} onClick={handleLogout}>יציאה</button>
-        </div>
-      </header>
-
-      <main className={styles.main}>
+    <>
+      <AdminPageHeader title="תבניות פתיחה" modes="control"
+        explainer="אירועים מוכנים שלקוח יכול להתחיל מהם. היום האתר משתמש רק בסוג האירוע מהתבנית."
+        onRefresh={loadTemplates} help={HELP} />
+      <div className={styles.main}>
 
         {/* ── Error banner ── */}
         {error && (
@@ -498,7 +484,7 @@ export default function AdminTemplatesScreen() {
           </>
         )}
 
-      </main>
+      </div>
 
       {dialog}
 
@@ -513,6 +499,6 @@ export default function AdminTemplatesScreen() {
         />
       )}
 
-    </div>
+    </>
   );
 }

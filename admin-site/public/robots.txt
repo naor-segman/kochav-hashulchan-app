@@ -1,0 +1,4 @@
+# The Unica Plan admin panel (WORKPLAN 176). Nothing here is for search
+# engines; every response also carries X-Robots-Tag: noindex (netlify.toml).
+User-agent: *
+Disallow: /

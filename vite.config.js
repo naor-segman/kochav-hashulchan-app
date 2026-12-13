@@ -263,6 +263,12 @@ export default defineConfig({
         // controls the page, so after the first visit every one of them failed
         // offline and the installed app fell back to another font.
         globIgnores: ['**/AdminApp-*.{js,css}', '**/xlsx-*.js', '**/og-image.png', 'fonts/frl-*.woff2'],
+        // The admin panel is moving to its own site (WORKPLAN 176, spec §7).
+        // Without this the worker answers every navigation — /admin included —
+        // with the precached index.html, so once /admin/* redirects to the new
+        // domain an installed customer app would keep opening the OLD panel
+        // from cache and never see the redirect. It must ship before any redirect.
+        navigateFallbackDenylist: [/^\/admin(\/|$)/],
         // The self-hosted serif and the hero are what the landing page IS. They
         // are not matched by the glob (ignored above, or mp4/jpg), so the
         // installed app fell back to a system font and a blank hero offline.

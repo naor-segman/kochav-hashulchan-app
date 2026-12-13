@@ -219,11 +219,25 @@ describe("App.jsx's route table: every page component is accounted for (38a)", (
     expect(offenders).toEqual([]);
   });
 
-  it("every admin screen has a <main>", () => {
+  it("every admin screen has a <main> — its own, or AdminLayout's", () => {
+    // Since 176 the new screens render inside AdminLayout, whose <main> holds
+    // them (one landmark per page, like Shell). Screens routed OUTSIDE the
+    // layout — the login and the ones track 3 has not moved yet — keep their own.
     const admin = read("src/admin/AdminApp.jsx");
     const screens = [...admin.matchAll(/import (Admin\w+Screen)\s+from "\.\/screens\/(\w+)\.jsx"/g)];
     expect(screens.length).toBeGreaterThan(8);
-    const missing = screens.filter(([, , f]) => !hasMain(`src/admin/screens/${f}.jsx`)).map(([, n]) => n);
+    const start = admin.indexOf("<Route element={<AdminLayout />}>");
+    expect(start, "AdminLayout's route block was not found").toBeGreaterThan(0);
+    const inLayout = admin.slice(start, admin.indexOf("</Route>", start));
+    expect(hasMain("src/admin/layout/AdminLayout.jsx")).toBe(true);
+    const missing = screens
+      .filter(([, n]) => !new RegExp(`<${n}[\\s/>]`).test(inLayout))
+      .filter(([, , f]) => !hasMain(`src/admin/screens/${f}.jsx`)).map(([, n]) => n);
     expect(missing).toEqual([]);
+    // A screen inside the layout must NOT add a second <main>.
+    const doubled = screens
+      .filter(([, n]) => new RegExp(`<${n}[\\s/>]`).test(inLayout))
+      .filter(([, , f]) => /<main[\s>]/.test(read(`src/admin/screens/${f}.jsx`))).map(([, n]) => n);
+    expect(doubled).toEqual([]);
   });
 });

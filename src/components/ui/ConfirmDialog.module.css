@@ -127,6 +127,15 @@
   margin-bottom: 14px;
 }
 
+/* Typed confirmation: the word to type sits in the label, above the field. */
+.typedLabel {
+  display: grid;
+  gap: 6px;
+  font-size: var(--step--1);
+  color: var(--text2);
+}
+.typedLabel strong { color: var(--text); }
+
 .actions {
   display: flex;
   gap: 10px;

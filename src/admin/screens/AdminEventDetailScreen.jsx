@@ -1,491 +1,410 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
-import TableGlyph from "../../components/ui/TableGlyph.jsx";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { supabase } from "../../lib/supabase.js";
+import TableGlyph from "../../components/ui/TableGlyph.jsx";
+import AdminPageHeader from "../components/AdminPageHeader.jsx";
+import InlineConfirm from "../components/InlineConfirm.jsx";
+import NotMigrated from "../components/NotMigrated.jsx";
+import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.jsx";
+import { useAdminQuery } from "../lib/useAdminQuery.js";
+import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
+import { useUndo, UNDO_MS } from "../lib/undoContext.js";
+import { getPlanLabel } from "../lib/planConfig.js";
+import { auditLabel } from "../lib/auditLabels.js";
+import { aiKindLabel } from "../lib/aiCost.js";
+import { guestPageLinks, STAFF_LINKS } from "../lib/adminUrls.js";
+import { daysPhrase, formatBytes, formatCount, formatDate, formatDateTime, maskPhone } from "../lib/adminFormat.js";
+import { aiSummary, flagWords, sideWords } from "../lib/eventDetail.js";
+import s from "./adminScreen.module.css";
+import c from "../components/ControlRows.module.css";
 import styles from "./AdminEventDetailScreen.module.css";
-import Loading from "../../components/feedback/Loading.jsx";
-import SectionMark from "../../components/ui/SectionMark.jsx";
-import { formatDate, formatRelative } from "../lib/adminFormat.js";
-import { useAdminLogout } from "../lib/useAdminLogout.js";
-import { deriveEventStatus } from "../lib/eventStatus.js";
-import { COMPANY } from "../../data/company.js";
-import { getSideLabels, COUPLE_TYPES } from "../../utils/eventHelpers.js";
 
-/* Side and name labels come from the event, the same as in the customer app
- * (סב39). This screen had "כלה" / "חתן" hard-coded: a bar mitzvah's guests
- * were listed as the bride's and the groom's, and a couple of two brides had
- * the second name labelled "חתן". Support reads this screen to answer the
- * host; it has to use the host's words. */
-function eventLabels(event, payload) {
-  // `type` is a column; the payload carries the rest (sideLabels, coupleType,
-  // parentsType, brideName, groomName) — see cloudSync's mappers.
-  const ev = { ...payload, type: event?.type || payload?.type };
-  const couple = COUPLE_TYPES.find(c => c.value === payload?.coupleType) || COUPLE_TYPES[0];
-  return { sides: getSideLabels(ev), brideName: couple.brideLabel, groomName: couple.groomLabel };
-}
-const CONSTRAINT_LABEL = { together: "יחד", apart: "רחוק" };
+const HELP = {
+  see: ["מצב האירוע במילים: אורחים, אישורי הגעה, הושבה וזיהויי AI", "השולחנות ודפי האורחים — בלי שמות", "את רשימת האורחים רואים רק בלחיצה, והצפייה נרשמת ביומן"],
+  change: ["זיהויי AI נוספים לאירוע הזה (אפשר לבטל מיד)", "חבילה לאירוע הזה — דרך דף הלקוח", "הערה פנימית — רק מנהלים רואים אותה"],
+  code: ["עריכת תוכן האירוע — אף פעם מכאן: האירוע שייך ללקוח", "מתנות באשראי וסגירת דפי האורחים — עוד לא נבנו"],
+};
+const SOURCE = { manual: "ניתן ידנית", manual_account: "ניתן ידנית לכל החשבון", paid: "תשלום" };
+const GUEST_PAGE = 100;
 
-// ── Payload section component ─────────────────────────────────────────────────
-
-function Section({ title, count, children, empty }) {
-  return (
-    <div className={styles.section}>
-      <div className={styles.sectionHeader}>
-        <span className={styles.sectionTitle}>{title}</span>
-        {count !== undefined && (
-          <span className={styles.sectionCount}>{count}</span>
-        )}
-      </div>
-      {empty
-        ? <p className={styles.payloadEmpty}>{empty}</p>
-        : children
-      }
-    </div>
-  );
-}
-
-// ── Data fetching ─────────────────────────────────────────────────────────────
-
-async function loadEvent(eventId) {
-  const { data, error } = await supabase
-    .from("events")
-    .select("*, profiles!user_id(email, full_name)")
-    .eq("id", eventId)
-    .single();
-
-  if (error) throw error;
-  return data;
-}
-
-// ── Screen ────────────────────────────────────────────────────────────────────
-
-const GUESTS_DISPLAY_LIMIT = 100;
-
+/**
+ * אירוע (spec §4.5) — admin_event_detail(id): no payload, no guest names. The
+ * guest list is one deliberate, logged click away (admin_event_guests).
+ */
 export default function AdminEventDetailScreen() {
-  const { eventId }  = useParams();
-  const handleLogout = useAdminLogout();
+  const { eventId } = useParams();
+  const q = useAdminQuery("admin_event_detail", { p_id: eventId }, { pollMs: 0 });
+  const ev = q.data;
 
-  const [adminEmail, setAdminEmail] = useState(null);
-  const [event,      setEvent]      = useState(null);   // null = loading
-  const [error,      setError]      = useState(null);
-  const [notFound,   setNotFound]   = useState(false);
-
-  useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user?.email) setAdminEmail(user.email);
-    });
-  }, []);
-
-  const load = useCallback(async () => {
-    if (!supabase) return;
-    setEvent(null);
-    setError(null);
-    setNotFound(false);
-    try {
-      setEvent(await loadEvent(eventId));
-    } catch (err) {
-      // PGRST116 = PostgREST "not found" for .single()
-      if (err.code === "PGRST116") {
-        setNotFound(true);
-      } else {
-        setError(err.message || "טעינת האירוע נכשלה.");
-      }
-    }
-  }, [eventId]);
-
-  useEffect(() => { load(); }, [load]);
-
-
-  // ── Derived payload data ────────────────────────────────────────────────────
-
-  const {
-    payload, tables, guests, constraints, seating,
-    guestMap, tableMap,
-    seatedGuestCount, totalGuestCount,
-    tableSeating,
-  } = useMemo(() => {
-    const p   = event?.payload || {};
-    const tbl = Array.isArray(p.tables)      ? p.tables      : [];
-    const gst = Array.isArray(p.guests)      ? p.guests      : [];
-    const con = Array.isArray(p.constraints) ? p.constraints : [];
-    const sea = (p.seating && typeof p.seating === "object" && !Array.isArray(p.seating))
-                ? p.seating : {};
-
-    const gMap = new Map(gst.map((g) => [g.id, g]));
-    const tMap = new Map(tbl.map((t) => [t.id, t]));
-
-    // Reverse seating map: tableId → guestId[]
-    const tSeat = {};
-    Object.entries(sea).forEach(([guestId, tableId]) => {
-      if (!tSeat[tableId]) tSeat[tableId] = [];
-      tSeat[tableId].push(guestId);
-    });
-
-    const seatedIds  = new Set(Object.keys(sea));
-    const seatedCnt  = gst.filter((g) => seatedIds.has(g.id))
-                           .reduce((s, g) => s + (g.count || 1), 0);
-    const totalCnt   = gst.reduce((s, g) => s + (g.count || 1), 0);
-
-    return {
-      payload: p,
-      tables: tbl, guests: gst, constraints: con, seating: sea,
-      guestMap: gMap, tableMap: tMap,
-      seatedGuestCount: seatedCnt, totalGuestCount: totalCnt,
-      tableSeating: tSeat,
-    };
-  }, [event]);
-
-  // ── Render states ────────────────────────────────────────────────────────────
-
-  // The badge said "נתונים חיים" in green unconditionally — including with a
-  // 500 banner directly beneath it and zero rows on screen. A signal that
-  // never changes carries no information, and it misleads in the one state
-  // where it matters. It now reports what is actually true.
-  const dataState = error ? "error" : (event === null && !notFound ? "loading" : "live");
-
-  const topbar = (
-    <header className={styles.topbar}>
-      <div className={styles.brand}>
-        <Link to="/admin/events" className={styles.backLink} aria-label="חזרה לרשימת האירועים">→</Link>
-        <SectionMark name="adminEvents" tone="admin" size={20} className={styles.brandMark} />
-        <span className={styles.brandName}>פרטי אירוע</span>
-        <span className={styles.brandSep}>·</span>
-        <span className={styles.brandSub}>{COMPANY.name}</span>
-        {dataState === "live" && (
-          <span className={styles.liveBadge}>
-            <span className={styles.liveDot} />
-            נתונים חיים
-          </span>
+  if (q.loading) return <p className={s.loading} role="status">טוענים…</p>;
+  if (!ev) {
+    return (
+      <>
+        <AdminPageHeader title="אירוע" modes="control" />
+        {q.error?.kind === "notMigrated" ? <NotMigrated /> : (
+          <div className={s.errorBox} role="alert">
+            <p className={s.errorText}>{rpcErrorMessage(q.error)}</p>
+            {q.error?.kind !== "notFound" && <button type="button" className={s.btn} onClick={q.reload}>נסו שוב</button>}
+            <Link to="/admin/events" className={s.sectionMore}>לרשימת האירועים</Link>
+          </div>
         )}
-        {dataState === "loading" && (
-          <span className={styles.loadBadge}>
-            <span className={styles.loadDot} />
-            טוען נתונים
-          </span>
+      </>
+    );
+  }
+
+  const ai = aiSummary(ev.ai);
+  const plan = ev.plan?.plan || "free";
+  return (
+    <>
+      <AdminPageHeader title={ev.name || "אירוע בלי שם"} modes={["control", "view"]}
+        explainer="מה קורה באירוע הזה, ומה אפשר לתת לו. את תוכן האירוע רק הלקוח עורך."
+        updatedAt={q.updatedAt} onRefresh={q.reload} refreshing={q.refreshing} help={HELP} />
+      <div className={styles.idLine}>
+        <span>{ev.type || "סוג לא ידוע"}</span>
+        <span>{ev.date ? <><bdi dir="ltr">{formatDate(ev.date)}</bdi> · {daysPhrase(ev.days)}</> : "בלי תאריך"}</span>
+        {ev.venue && <span>{ev.venue}</span>}
+        {ev.owner && (
+          <Link to={`/admin/customers/${ev.owner.id}`} className={styles.owner}>
+            <bdi dir="ltr">{ev.owner.email || ev.owner.full_name || "הלקוח"}</bdi>
+          </Link>
         )}
-        {dataState === "error" && (
-          <span className={styles.staleBadge}>
-            <span className={styles.staleDot} />
-            הנתונים לא נטענו
-          </span>
-        )}
+        <span className={`${s.tag} ${plan !== "free" ? s.tagAdmin : ""}`}>
+          {getPlanLabel(plan)}{ev.plan?.source ? ` · ${SOURCE[ev.plan.source] ?? ""}` : ""}
+        </span>
       </div>
-      <div className={styles.topbarRight}>
-        {adminEmail && <span className={styles.adminEmail}>{adminEmail}</span>}
-        <button className={styles.logoutBtn} onClick={handleLogout}>יציאה</button>
+      {q.error && <p className={styles.stale} role="status">הרענון האחרון לא הצליח: {rpcErrorMessage(q.error)}</p>}
+
+      <ul className={styles.strip} aria-label="מצב האירוע">
+        <li>אורחים: {formatCount(ev.guest_count ?? 0)}</li>
+        {/* "N מתוך M" never breaks between its numbers: on a phone the strip
+            wrapped "312" onto its own line, under the 140 (measured, 390px). */}
+        <li>אישרו הגעה: <span className={styles.nowrap}>{formatCount(ev.counts?.rsvp_yes_guests ?? 0)} מתוך {formatCount(ev.guest_count ?? 0)}</span></li>
+        <li>הושבו: {formatCount(Math.round(Number(ev.seated_pct) || 0))}%</li>
+        <li>זיהויי AI: <span className={styles.nowrap}>{formatCount(ai.used)} מתוך {formatCount(ai.cap)}</span></li>
+      </ul>
+
+      <div className={styles.columns}>
+        <aside className={styles.side} aria-labelledby="switches-h">
+          <section className={s.section}>
+            <h2 id="switches-h" className={s.sectionTitle}>מתגים לאירוע</h2>
+            <div className={c.actions}>
+              <AiBonus ev={ev} ai={ai} onChanged={q.reload} />
+              <ControlRow title="חבילה">
+                <p className={c.why}>
+                  {getPlanLabel(plan)}{ev.plan?.source ? ` — ${SOURCE[ev.plan.source] ?? ""}` : plan === "free" ? " — לא נקנתה חבילה" : ""}
+                </p>
+                {ev.owner && (
+                  <Link to={`/admin/customers/${ev.owner.id}?grant=${ev.id}`} className={styles.linkBtn}>מתן חבילה לאירוע הזה</Link>
+                )}
+              </ControlRow>
+              {(ev.flags ?? []).map((f) => <FlagControl key={f.key} eventId={ev.id} flag={f} onChanged={q.reload} />)}
+              <DisabledRow title="מתנות באשראי" why="עוד לא נבנה, תלוי בספק הסליקה (41) ובמודל (145)." />
+              <DisabledRow title="סגירת דפי האורחים" why="נבנה כשנחליט (186)." />
+              <NoteEditor type="event" id={ev.id} note={ev.note} onChanged={q.reload} label="הערה על האירוע" srLabel="הערה פנימית על האירוע" />
+            </div>
+          </section>
+          <EventAudit audit={ev.audit} eventId={ev.id} />
+        </aside>
+
+        <div className={styles.main}>
+          <TablesSection tables={ev.tables} count={ev.table_count} />
+          <GuestPagesSection ev={ev} />
+          <GuestsSection eventId={ev.id} />
+          <details className={`${s.section} ${styles.tech}`}>
+            <summary className={styles.techSummary}>פרטים טכניים</summary>
+            <dl className={styles.kv}>
+              <dt>מזהה בענן</dt><dd><code dir="ltr">{ev.id}</code></dd>
+              <dt>מזהה במכשיר</dt><dd><code dir="ltr">{ev.local_id || "—"}</code></dd>
+              <dt>גרסה</dt><dd>{formatCount(ev.version)}</dd>
+              <dt>נוצר</dt><dd><bdi dir="ltr">{formatDateTime(ev.created_at)}</bdi></dd>
+              <dt>עודכן</dt><dd><bdi dir="ltr">{formatDateTime(ev.updated_at)}</bdi></dd>
+              <dt>גודל</dt><dd><bdi dir="ltr">{formatBytes(ev.payload_bytes)}</bdi> מתוך <bdi dir="ltr">{formatBytes(ev.payload_cap)}</bdi></dd>
+            </dl>
+          </details>
+        </div>
       </div>
-    </header>
+    </>
   );
+}
 
-  if (event === null && !error && !notFound) {
-    return (
-      <div className={styles.page}>
-        {topbar}
-        <main className={styles.main}>
-          <Loading rows={3} label="טוען אירוע…" />
-        </main>
-      </div>
-    );
+// ── the switch column ───────────────────────────────────────────────────────
+
+const STEPS = [5, 10, 20];
+
+/** זיהויי AI נוספים (tier 1): +5 / +10 / +20 or a total, before → after, אישור, 10 s undo. */
+function AiBonus({ ev, ai, onChanged }) {
+  const showUndo = useUndo();
+  const [next, setNext] = useState(null);       // the bonus to set, while confirming
+  const [custom, setCustom] = useState("");
+  const [err, setErr] = useState(null);
+  const [done, setDone] = useState("");
+
+  function propose(n) {
+    setDone("");
+    if (!Number.isInteger(n) || n < 0 || n > 1000) { setErr("התוספת צריכה להיות בין 0 ל־1000"); return; }
+    if (n === ai.bonus) { setErr("זו כבר התוספת של האירוע."); return; }
+    setErr(null);
+    setNext(n);
   }
-
-  if (notFound) {
-    return (
-      <div className={styles.page}>
-        {topbar}
-        <main className={styles.main}>
-          <div className={styles.stateBox}>
-            <p className={styles.emptyTitle}>האירוע לא נמצא</p>
-            <p className={styles.emptyHint}>ייתכן שהאירוע נמחק או שה-ID שגוי.</p>
-            <Link to="/admin/events" className={styles.backBtn}>חזרה לרשימת האירועים</Link>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className={styles.page}>
-        {topbar}
-        <main className={styles.main}>
-          <div className={styles.errorBanner}>
-            {error}
-            <button className={styles.retryBtn} onClick={load}>נסה שוב</button>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  const status = deriveEventStatus(event, styles);
-  const ownerEmail = event.profiles?.email || null;
-  const labels = eventLabels(event, payload);
-
-  // ── Full detail view ─────────────────────────────────────────────────────────
+  const customN = custom.trim() === "" ? null : Number(custom);
 
   return (
-    <div className={styles.page}>
-      {topbar}
+    <ControlRow title="זיהויי AI נוספים" open={next !== null} testId="ai-bonus">
+      <p className={c.why}>
+        נוצלו {formatCount(ai.used)} מתוך {formatCount(ai.cap)} · תוספת: {formatCount(ai.bonus)}
+      </p>
+      {ai.kinds.length > 0 && (
+        <ul className={styles.kinds}>
+          {ai.kinds.map((k) => <li key={k.kind}>{aiKindLabel(k.kind)}: {formatCount(k.used)} מתוך {formatCount(ai.cap)}</li>)}
+        </ul>
+      )}
+      {ev.ai?.bonus_note && <p className={c.why}>הערה: {ev.ai.bonus_note}</p>}
+      {done && next === null && <p className={c.ok} role="status">{done}</p>}
+      {next === null ? (
+        <>
+          <div className={c.segment} role="group" aria-label="הוספת זיהויים">
+            {STEPS.map((n) => (
+              <button key={n} type="button" className={c.segBtn} onClick={() => propose(Math.min(ai.bonus + n, 1000))}
+                aria-label={`הוספת ${n} זיהויים`}>+{n}</button>
+            ))}
+          </div>
+          <div className={c.row}>
+            <label className={c.field}>
+              <span>תוספת כוללת (0 עד 1000)</span>
+              <input className={c.input} type="number" inputMode="numeric" min={0} max={1000} step={1} dir="ltr"
+                value={custom} onChange={(e) => { setCustom(e.target.value); setErr(null); }} />
+            </label>
+            <button type="button" className={s.btn} onClick={() => propose(customN)} disabled={customN === null}>המשך</button>
+          </div>
+          {ai.bonus > 0 && <button type="button" className={c.textBtn} onClick={() => propose(0)}>החזרה לברירת המחדל (בלי תוספת)</button>}
+          {err && <p className={c.bad} role="alert">{err}</p>}
+        </>
+      ) : (
+        <InlineConfirm title="זיהויי AI לאירוע הזה, מכל סוג"
+          before={`${formatCount(ai.cap)} זיהויים`} after={`${formatCount(ai.base + next)} זיהויים`}
+          note noteLabel="למה (לא חובה, נשמר ביומן)"
+          onCancel={() => setNext(null)}
+          onConfirm={(note) => rpc("admin_set_ai_bonus", { p_event: ev.id, p_extra: next, p_note: note })}
+          onDone={(res) => {
+            setNext(null);
+            setCustom("");
+            setDone(next === 0 ? "התוספת הוסרה." : `נוספו זיהויים: עכשיו ${formatCount(res?.cap ?? ai.base + next)} לכל סוג.`);
+            onChanged();
+            if (res?.audit_id) {
+              showUndo({ message: "הזיהויים עודכנו", ms: UNDO_MS.tier1, undo: () => rpc("admin_undo", { p_audit_id: res.audit_id }),
+                onUndone: () => { setDone(""); onChanged(); } });
+            }
+          }} />
+      )}
+    </ControlRow>
+  );
+}
 
-      <main className={styles.main}>
+/**
+ * One switch from flag_catalog (spec §4.5, D2/D3): three positions —
+ * "ברירת מחדל | פתוח | סגור" for a yes/no, "ברירת מחדל" or a number for a
+ * number — and the effective state beside it. Rendered from the server's
+ * `flags`, so a key added to the catalog appears here with no code change.
+ */
+function FlagControl({ eventId, flag, onChanged }) {
+  const showUndo = useUndo();
+  const [next, setNext] = useState(undefined);  // undefined = not confirming; null = back to default
+  const [num, setNum] = useState("");
+  const [err, setErr] = useState(null);
+  const isDefault = flag.value === null || flag.value === undefined;
+  const effective = `${flagWords(flag.kind, flag.effective)}${isDefault ? " (ברירת מחדל)" : ""}`;
+  const afterWords = (v) => (v === null ? `${flagWords(flag.kind, flag.default)} (ברירת מחדל)` : flagWords(flag.kind, v));
+  const choose = (v) => { setErr(null); if (v === flag.value || (v === null && isDefault)) return; setNext(v); };
 
-        {/* ── Title row ── */}
-        <div className={styles.titleRow}>
-          <h1 className={styles.eventName}>{event.name || "ללא שם"}</h1>
-          <span className={status.cls}>{status.label}</span>
-        </div>
+  const positions = flag.kind === "bool"
+    ? [{ v: null, label: "ברירת מחדל" }, { v: true, label: "פתוח" }, { v: false, label: "סגור" }]
+    : [{ v: null, label: "ברירת מחדל" }];
+  const pressed = (v) => (v === null ? isDefault : flag.value === v);
 
-        {/* ── Meta card ── */}
-        <div className={styles.metaCard}>
-          <div className={styles.metaGrid}>
-            <div className={styles.metaField}>
-              <span className={styles.metaLabel}>סוג</span>
-              <span className={styles.metaValue}>{event.type || "—"}</span>
+  return (
+    <ControlRow title={flag.label_he || flag.key} open={next !== undefined} testId={`flag-${flag.key}`}>
+      {flag.help_he && <p className={c.why}>{flag.help_he}</p>}
+      <p className={styles.effective}>בפועל: <strong>{effective}</strong></p>
+      {next === undefined ? (
+        <>
+          <div className={c.segment} role="group" aria-label={flag.label_he || flag.key}>
+            {positions.map((p) => (
+              <button key={String(p.v)} type="button" className={c.segBtn} aria-pressed={pressed(p.v)} onClick={() => choose(p.v)}>{p.label}</button>
+            ))}
+          </div>
+          {flag.kind === "int" && (
+            <div className={c.row}>
+              <label className={c.field}>
+                <span>{flag.min_int !== null && flag.max_int !== null ? `מספר (${flag.min_int} עד ${flag.max_int})` : "מספר"}</span>
+                <input className={c.input} type="number" inputMode="numeric" step={1} dir="ltr" value={num}
+                  min={flag.min_int ?? undefined} max={flag.max_int ?? undefined}
+                  onChange={(e) => { setNum(e.target.value); setErr(null); }} />
+              </label>
+              <button type="button" className={s.btn} disabled={num.trim() === ""} onClick={() => {
+                const n = Number(num);
+                if (!Number.isInteger(n) || (flag.min_int !== null && n < flag.min_int) || (flag.max_int !== null && n > flag.max_int)) {
+                  setErr(`הערך מחוץ לטווח (${flag.min_int ?? "…"} עד ${flag.max_int ?? "…"})`);
+                  return;
+                }
+                choose(n);
+              }}>המשך</button>
             </div>
-            <div className={styles.metaField}>
-              <span className={styles.metaLabel}>תאריך</span>
-              <span className={styles.metaValue}>{formatDate(event.date)}</span>
-            </div>
-            <div className={styles.metaField}>
-              <span className={styles.metaLabel}>אולם</span>
-              <span className={styles.metaValue}>{event.venue || "—"}</span>
-            </div>
-            {payload.brideName && (
-              <div className={styles.metaField}>
-                <span className={styles.metaLabel}>{labels.brideName}</span>
-                <span className={styles.metaValue}>{payload.brideName}</span>
-              </div>
-            )}
-            {payload.groomName && (
-              <div className={styles.metaField}>
-                <span className={styles.metaLabel}>{labels.groomName}</span>
-                <span className={styles.metaValue}>{payload.groomName}</span>
-              </div>
-            )}
-            <div className={styles.metaField}>
-              <span className={styles.metaLabel}>בעלים</span>
-              <span className={[styles.metaValue, styles.metaEmail].join(" ")} dir="ltr" title={ownerEmail || undefined}>
-                {ownerEmail || "—"}
+          )}
+          {err && <p className={c.bad} role="alert">{err}</p>}
+          {flag.note && <p className={c.why}>הערה: {flag.note}</p>}
+        </>
+      ) : (
+        <InlineConfirm title={flag.label_he || flag.key} before={effective} after={afterWords(next)}
+          note noteLabel="למה (לא חובה, נשמר ביומן)"
+          onCancel={() => setNext(undefined)}
+          onConfirm={(note) => rpc("admin_set_event_flag", { p_event: eventId, p_key: flag.key, p_value: next, p_note: note })}
+          onDone={(res) => {
+            setNext(undefined);
+            setNum("");
+            onChanged();
+            if (res?.audit_id) {
+              showUndo({ message: "המתג עודכן", ms: UNDO_MS.tier1, undo: () => rpc("admin_undo", { p_audit_id: res.audit_id }), onUndone: onChanged });
+            }
+          }} />
+      )}
+    </ControlRow>
+  );
+}
+
+function EventAudit({ audit, eventId }) {
+  const list = audit ?? [];
+  return (
+    <section className={`${s.section} ${styles.auditBox}`} aria-labelledby="ev-audit-h">
+      <div className={s.sectionHead}>
+        <h2 id="ev-audit-h" className={s.sectionTitle}>פעולות מנהל על האירוע</h2>
+        <Link to={`/admin/audit?target=event:${eventId}`} className={s.sectionMore}>לכל היומן</Link>
+      </div>
+      {list.length === 0 ? <p className={s.muted}>עוד לא נעשו פעולות מנהל על האירוע הזה.</p> : (
+        <ul className={s.list}>
+          {list.slice(0, 5).map((a) => (
+            <li key={a.id} className={styles.plainRow}>
+              <span className={s.stack}>
+                <span className={s.rowMain}>{auditLabel(a.action)}</span>
+                <span className={s.muted}><bdi dir="ltr">{formatDateTime(a.at)}</bdi> · <bdi dir="ltr" className={s.email}>{a.actor_email || "מנהל"}</bdi>{a.note ? ` · ${a.note}` : ""}</span>
               </span>
-            </div>
-            <div className={styles.metaField}>
-              <span className={styles.metaLabel}>נוצר</span>
-              <span className={styles.metaValue}>{formatRelative(event.created_at)}</span>
-            </div>
-            <div className={styles.metaField}>
-              <span className={styles.metaLabel}>עדכון אחרון</span>
-              <span className={styles.metaValue}>{formatRelative(event.updated_at)}</span>
-            </div>
-            <div className={styles.metaField}>
-              <span className={styles.metaLabel}>גרסה</span>
-              <span className={styles.metaValue}>v{event.version ?? 1}</span>
-            </div>
-            <div className={styles.metaField}>
-              <span className={styles.metaLabel}>מזהה ענן</span>
-              <span className={[styles.metaValue, styles.metaId].join(" ")}>{event.id}</span>
-            </div>
-            {payload.localId && payload.localId !== event.id && (
-              <div className={styles.metaField}>
-                <span className={styles.metaLabel}>מזהה מקומי</span>
-                <span className={[styles.metaValue, styles.metaId].join(" ")}>{payload.localId}</span>
-              </div>
-            )}
-          </div>
-        </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
-        {/* ── Stats chips ── */}
-        <div className={styles.statsRow}>
-          <div className={styles.statChip}>
-            <span className={styles.statChipValue} dir="ltr">{event.guest_count}</span>
-            <span className={styles.statChipLabel}>אורחים</span>
-          </div>
-          <div className={styles.statChip}>
-            <span className={styles.statChipValue} dir="ltr">{event.table_count}</span>
-            <span className={styles.statChipLabel}>שולחנות</span>
-          </div>
-          <div className={styles.statChip}>
-            <span className={styles.statChipValue} dir="ltr">
-              {/* 0% seated is a fact, not missing data. "—" said "we do not
-                  know" about an event we know is at zero. */}
-              {event.seated_pct === null || event.seated_pct === undefined
-                ? "—"
-                : `${Math.round(event.seated_pct)}%`}
+// ── the main column ─────────────────────────────────────────────────────────
+
+function TablesSection({ tables, count }) {
+  const list = tables ?? [];
+  return (
+    <section className={s.section} aria-labelledby="tables-h">
+      <h2 id="tables-h" className={s.sectionTitle}>השולחנות ({formatCount(count ?? list.length)})</h2>
+      {list.length === 0 ? <p className={s.muted}>עוד אין שולחנות באירוע.</p> : (
+        <ul className={styles.tables}>
+          {list.map((t) => {
+            const over = t.capacity > 0 && t.seated > t.capacity;
+            return (
+              <li key={t.id} className={styles.table}>
+                <TableGlyph shape={t.shape || "round"} capacity={t.capacity || 1} taken={t.seated} size={36} />
+                <span className={styles.tableName}>{t.name || "שולחן בלי שם"}</span>
+                <span className={`${styles.tableCount} ${over ? styles.over : ""}`}>
+                  {formatCount(t.seated)} מתוך {formatCount(t.capacity)}{over ? " · מעל המקומות" : ""}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function GuestPagesSection({ ev }) {
+  const links = guestPageLinks(ev.guest_tokens ?? {});
+  return (
+    <section className={s.section} aria-labelledby="pages-h">
+      <h2 id="pages-h" className={s.sectionTitle}>דפי האורחים</h2>
+      <ul className={s.list}>
+        {links.map((l) => (
+          <li key={l.key} className={styles.pageRow}>
+            <span className={s.stack}>
+              <span className={s.rowMain}>{l.label}</span>
+              <span className={s.muted}>
+                {l.url ? "פעיל" : "לא נוצר"}
+                {l.key === "site" && l.url && !ev.site_enabled ? " · האתר כבוי אצל הלקוח" : ""}
+              </span>
             </span>
-            <span className={styles.statChipLabel}>ישיבה</span>
-          </div>
-          {totalGuestCount > 0 && (
-            <div className={styles.statChip}>
-              {/* 250 of 300 rendered as "300 / 250" — the biggest number on the
-                  page, reading as 20% overbooked. Nothing in "250 / 300" is a
-                  strong LTR character, so bidi rule N1 resolved the neutrals
-                  around the slash as RTL, so the glyphs on screen were
-                  "300 / 250" — and a slash between two numbers gets read as a
-                  fraction, left to right, which makes that twenty percent
-                  overbooked.
-                  Measured since, and worth being precise about: the token
-                  READING order (right to left) is correct in every one of these
-                  forms, with or without a Hebrew word, so this is about how a
-                  slash is read and not about the numbers being swapped. The
-                  other sites were unspaced instead — cheaper, same result.
-                  dir="ltr" states it outright. */}
-              <span className={styles.statChipValue} dir="ltr">
-                {seatedGuestCount} / {totalGuestCount}
-              </span>
-              <span className={styles.statChipLabel}>מקומות ישיבה</span>
-            </div>
-          )}
-        </div>
+            {l.url && <a href={l.url} target="_blank" rel="noopener noreferrer" className={styles.linkBtn}>פתיחה כמו אורח</a>}
+          </li>
+        ))}
+        {STAFF_LINKS.map((l) => (
+          <li key={l.key} className={styles.pageRow}>
+            <span className={s.stack}>
+              <span className={s.rowMain}>{l.label}</span>
+              <span className={s.muted}>{ev.tokens?.[l.tokenKey] ? "פעיל" : "לא נוצר"} · קישור לצוות, לא נפתח מכאן</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
-        {/* ── Payload sections ── */}
-
-        {/* Tables */}
-        <Section
-          title="שולחנות"
-          count={tables.length}
-          empty={tables.length === 0 ? "לא הוגדרו שולחנות לאירוע זה" : null}
-        >
-          <div className={styles.tableGrid}>
-            {tables.map((t) => {
-              const seatedHere = (tableSeating[t.id] || []).reduce(
-                (sum, gid) => sum + (guestMap.get(gid)?.count || 1), 0
-              );
-              return (
-                <div key={t.id} className={styles.tableCard}>
-                  {/* The panel is deliberately neutral grey, but this is the
-                      customer's table and the support person is looking at it
-                      to answer a question about their event — it should look
-                      like what the customer sees. */}
-                  <TableGlyph shape={t.shape} capacity={t.capacity ?? 0} taken={seatedHere} size={26} />
-                  <span className={styles.tableName}>{t.name || "—"}</span>
-                  {/* dir="ltr" on the fraction, exactly as on the stat chip
-                      thirty lines up. That fix was applied there and missed
-                      here: a spaced slash between two numbers leaves only
-                      NEUTRALS between them, bidi rule N1 resolves the run as
-                      RTL, and a table seating 8 of 10 rendered the glyphs
-                      `10 / 8` — a valid LTR fraction reading the wrong way
-                      round, i.e. an over-capacity table. Measured with Range
-                      rects, not judged by eye.
-
-                      The Hebrew word stays OUTSIDE the isolated span so the
-                      line still reads right-to-left as a whole. */}
-                  <span className={styles.tableCapacity}>
-                    <span dir="ltr">
-                      {seatedHere > 0
-                        ? `${seatedHere} / ${t.capacity ?? "—"}`
-                        : `${t.capacity ?? "—"}`}
+/** Hidden until asked; the reveal is logged (admin_event_guests → guests.view). */
+function GuestsSection({ eventId }) {
+  const [step, setStep] = useState("hidden");   // hidden | confirm | shown
+  const [data, setData] = useState(null);
+  const [shown, setShown] = useState(GUEST_PAGE);
+  const [phones, setPhones] = useState(() => new Set());
+  const guests = data?.guests ?? [];
+  return (
+    <section className={s.section} aria-labelledby="guests-h">
+      <h2 id="guests-h" className={s.sectionTitle}>רשימת האורחים</h2>
+      {step === "hidden" && (
+        <>
+          <p className={s.muted}>שמות וטלפונים של אורחים הם מידע של הלקוח. הם מוסתרים, וכל הצגה נרשמת ביומן הפעולות.</p>
+          <button type="button" className={`${s.btn} ${styles.reveal}`} onClick={() => setStep("confirm")}>הצגת רשימת האורחים (נרשם ביומן)</button>
+        </>
+      )}
+      {step === "confirm" && (
+        <InlineConfirm title="להציג את רשימת האורחים? הצפייה תירשם ביומן." confirmLabel="הצגה"
+          note noteLabel="סיבה (לא חובה, נשמרת ביומן)"
+          onCancel={() => setStep("hidden")}
+          onConfirm={(reason) => rpc("admin_event_guests", { p_id: eventId, p_reason: reason })}
+          onDone={(res) => { setData(res); setStep("shown"); }} />
+      )}
+      {step === "shown" && (
+        guests.length === 0 ? <p className={s.muted}>אין אורחים ברשימה.</p> : (
+          <>
+            <p className={s.muted}>{formatCount(guests.length)} שורות · הצפייה נרשמה ביומן.</p>
+            <ul className={s.list} data-testid="guest-list">
+              {guests.slice(0, shown).map((g, i) => (
+                <li key={i} className={styles.guestRow}>
+                  <span className={s.stack}>
+                    <span className={s.rowMain}>{g.name || "בלי שם"}{g.count > 1 ? ` · ${formatCount(g.count)} מקומות` : ""}</span>
+                    <span className={s.muted}>
+                      {[sideWords(data.labels, g.side), g.group, g.table ? `שולחן: ${g.table}` : "לא הושב"].filter(Boolean).join(" · ")}
                     </span>
-                    {" מקומות"}
                   </span>
-                  {t.type && <span className={styles.tableType}>{t.type}</span>}
-                </div>
-              );
-            })}
-          </div>
-        </Section>
-
-        {/* Guests */}
-        <Section
-          title="אורחים"
-          count={guests.length}
-          empty={guests.length === 0 ? "לא נוספו אורחים לאירוע זה" : null}
-        >
-          {guests.length > GUESTS_DISPLAY_LIMIT && (
-            <p className={styles.truncateNote}>
-              מציג {GUESTS_DISPLAY_LIMIT} מתוך {guests.length} אורחים
-            </p>
-          )}
-          <div className={styles.guestTableWrap}>
-            <table className={styles.guestTable}>
-              <thead>
-                <tr>
-                  <th>שם</th>
-                  <th>צד</th>
-                  <th>קבוצה</th>
-                  <th className={styles.numCol}>מקומות</th>
-                  <th>שולחן</th>
-                </tr>
-              </thead>
-              <tbody>
-                {guests.slice(0, GUESTS_DISPLAY_LIMIT).map((g) => {
-                  const tId    = seating[g.id];
-                  const tName  = tId ? (tableMap.get(tId)?.name || "—") : null;
-                  return (
-                    <tr key={g.id}>
-                      <td className={styles.guestName} title={g.name || undefined}>{g.name || "—"}</td>
-                      <td>
-                        {g.side
-                          ? <span className={g.side === "bride" ? styles.sideBride : styles.sideGroom}>
-                              {labels.sides[g.side] || g.side}
-                            </span>
-                          : <span className={styles.muted}>—</span>
-                        }
-                      </td>
-                      <td className={styles.guestGroup} title={g.group || undefined}>{g.group || <span className={styles.muted}>—</span>}</td>
-                      <td className={styles.numCell}>{g.count || 1}</td>
-                      <td className={styles.guestSeated} title={tName || undefined}>
-                        {tName
-                          ? <span className={styles.seatedAt}>{tName}</span>
-                          : <span className={styles.notSeated}>לא שובץ</span>
-                        }
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Section>
-
-        {/* Constraints */}
-        <Section
-          title="אילוצים"
-          count={constraints.length}
-          empty={constraints.length === 0 ? "לא הוגדרו אילוצים לאירוע זה" : null}
-        >
-          <ul className={styles.constraintList}>
-            {constraints.map((c) => {
-              const nameA = guestMap.get(c.guestA)?.name || c.guestA || "—";
-              const nameB = guestMap.get(c.guestB)?.name || c.guestB || "—";
-              return (
-                <li key={c.id} className={styles.constraintRow}>
-                  <span className={c.type === "together" ? styles.ctTogether : styles.ctApart}>
-                    {CONSTRAINT_LABEL[c.type] || c.type}
-                  </span>
-                  <span className={styles.constraintNames}>
-                    <strong>{nameA}</strong>
-                    <span className={styles.constraintConnector}>
-                      {c.type === "together" ? "עם" : "לא עם"}
+                  {g.phone && (
+                    <span className={styles.phone}>
+                      <bdi dir="ltr" data-testid="guest-phone">{phones.has(i) ? g.phone : maskPhone(g.phone)}</bdi>
+                      {!phones.has(i) && (
+                        <button type="button" className={c.textBtn} onClick={() => setPhones((p) => new Set(p).add(i))}>הצגת טלפון</button>
+                      )}
                     </span>
-                    <strong>{nameB}</strong>
-                  </span>
+                  )}
                 </li>
-              );
-            })}
-          </ul>
-        </Section>
-
-        {/* Seating summary */}
-        {Object.keys(seating).length > 0 && (
-          <Section title="סיכום ישיבה" count={undefined}>
-            <div className={styles.seatingSummary}>
-              <div className={styles.seatingStatRow}>
-                <span className={styles.seatingStatLabel}>אורחים ששובצו</span>
-                <span className={styles.seatingStatValue}>
-                  {seatedGuestCount.toLocaleString()} מתוך {totalGuestCount.toLocaleString()}
-                </span>
-              </div>
-              <div className={styles.seatingStatRow}>
-                <span className={styles.seatingStatLabel}>שולחנות פעילים</span>
-                <span className={styles.seatingStatValue}>
-                  {Object.keys(tableSeating).length} מתוך {tables.length}
-                </span>
-              </div>
-            </div>
-          </Section>
-        )}
-
-      </main>
-    </div>
+              ))}
+            </ul>
+            {shown < guests.length && (
+              <button type="button" className={s.btn} onClick={() => setShown((n) => n + GUEST_PAGE)}>הצגת עוד {formatCount(Math.min(GUEST_PAGE, guests.length - shown))}</button>
+            )}
+          </>
+        )
+      )}
+    </section>
   );
 }

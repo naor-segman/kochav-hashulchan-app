@@ -1,0 +1,43 @@
+/* לקוח (spec §4.3). The action column comes FIRST on a phone (source order),
+   and sits at the inline-end side from 1024px. */
+.idLine { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: -8px 0 16px; min-width: 0; }
+.email { font-size: var(--step-0); font-weight: 600; color: var(--text); unicode-bidi: isolate; overflow-wrap: anywhere; min-width: 0; }
+.stale { margin: 0 0 12px; padding: 8px 12px; font-size: var(--step--1); color: var(--text); background: var(--warn-bg); border: 1px solid var(--warn-border); }
+
+.columns { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.main { display: grid; gap: 14px; min-width: 0; }
+.side { min-width: 0; }
+@media (min-width: 1024px) {
+  .columns { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); }
+  .side { grid-column: 2; grid-row: 1; position: sticky; inset-block-start: calc(var(--shell-topbar-h) + 16px); }
+  .main { grid-column: 1; grid-row: 1; }
+}
+
+.actions { display: grid; gap: 0; margin-block-start: 6px; }
+/* The control rows themselves: components/ControlRows (shared with the event screen). */
+
+.form { display: grid; gap: 10px; }
+.field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--text2); min-width: 0; }
+.select {
+  font: inherit; font-size: var(--step-0); color: var(--text);
+  min-height: 44px; padding: 6px 10px; inline-size: 100%;
+  background: var(--surface); border: 1px solid var(--border2); border-radius: 0;
+}
+.select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.fieldset legend { font-size: var(--step--1); color: var(--text2); padding: 0; margin-block-end: 4px; }
+.radio { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: var(--step-0); color: var(--text); cursor: pointer; }
+.radio input { inline-size: 18px; block-size: 18px; accent-color: var(--text); }
+.row { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.textBtn {
+  min-height: 44px; padding: 0 8px; background: transparent; border: 0; border-radius: 0; cursor: pointer;
+  font: inherit; font-size: var(--step--1); font-weight: 600; color: var(--text2);
+}
+.textBtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ok { margin: 0; font-size: var(--step--1); color: var(--green); font-weight: 600; }
+.bad { margin: 0; font-size: var(--step--1); color: var(--red-text); font-weight: 600; }
+.id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--step--2); color: var(--text); background: var(--bg); padding: 4px 6px; overflow-wrap: anywhere; display: block; text-align: left; }
+
+.tags { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+.plainRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px; min-width: 0; }
+.msg { font-size: var(--step-0); color: var(--text); overflow-wrap: anywhere; line-height: 1.45; }

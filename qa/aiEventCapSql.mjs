@@ -91,12 +91,14 @@ pass('ten claims at once with a cap of 3 → exactly 3', +q(`select count(*) fro
   q(`select count(*) from public.ai_usage where event_id = '${EA}'`));
 pass('the cap is a setting (lowered to 3 above)', +q(`select ai_per_event_cap from public.app_settings ${SET}`) === 3);
 q(`update public.app_settings set ai_per_event_cap = 30 ${SET}`);
-// 8. the old per-user claim is GONE (164, 20261213000000_drop_claim_ai_call):
-// it was kept for clients from before the per-event cap, and dropped once the
-// last of them was seen on 9.12. This check said it "still resolves" and went
-// red the day the drop landed.
+// 8. the old per-user claim is GONE (20261213000000_drop_claim_ai_call, 12.12).
+// Until that migration this check asserted the opposite — "still resolves" —
+// and failed on every run after it landed: the harness followed the old rule,
+// not the code. Gone means a client from before gets "does not exist", never a
+// second path around the per-event cap.
 const legacy = sh(`select public.claim_ai_call('detect-floor-plan')`, B);
-pass('the old per-user claim is gone (164)', !legacy.ok && /does not exist/.test(legacy.err || ''), legacy.err ?? legacy.out);
+pass('the old one-argument claim is gone (no path around the per-event cap)', !legacy.ok && /claim_ai_call.*does not exist/.test(legacy.err), legacy.err ?? legacy.out);
+pass('— and no overload of it survives', +q(`select count(*) from pg_proc where proname = 'claim_ai_call' and pronamespace = 'public'::regnamespace`) === 0);
 // 9. a host cannot write usage directly
 pass('a host cannot insert usage rows', !sh(`insert into public.ai_usage (user_id, kind, event_id) values ('${A}', 'x', '${EA}')`, A).ok);
 pass('nor delete his own', sh(`delete from public.ai_usage where user_id = '${A}' returning 1`, A).out === '');

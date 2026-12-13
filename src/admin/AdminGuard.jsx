@@ -1,113 +1,135 @@
-import { useState, useEffect } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { COMPANY } from "../data/company.js";
+import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
+import Logo from "../components/brand/Logo.jsx";
+import { resolveAdminAccess } from "./lib/adminAccess.js";
+import { AdminSessionContext } from "./lib/adminSession.js";
+import { useIdleSignOut } from "./lib/useIdleSignOut.js";
+import { CUSTOMER_ORIGIN } from "./lib/adminUrls.js";
 import styles from "./AdminGuard.module.css";
 
 // ── AdminGuard ────────────────────────────────────────────────────────────────
 //
-// Two-step access check on every protected admin route:
-//   1. Is there an active Supabase session?
-//   2. Does profiles.role === 'admin' for that user?
+// Mounted ONCE around the whole panel (spec §6.3) — it used to wrap every
+// route and re-ran its two queries on every navigation.
 //
-// Redirect strategy (no sign-out — preserves customer sessions):
-//   no session          → /admin/login
-//   non-admin role      → / (customer home; they keep their customer session)
-//   DB error on check   → /admin/login with error message
-//   admin role          → render children
+// admin_whoami() decides, with the profiles.role read as the fallback while
+// the migration waits for the owner (adminAccess.js). Every outcome has its
+// own screen (spec §4.17):
 //
-// Status state machine:
-//   "loading"  — waiting for session + role check
-//   "allowed"  — session valid, role = admin → render children
-//   "denied"   — no session → <Navigate to="/admin/login">
-//   navigate() — non-admin / DB error → navigate, component unmounts
+//   loading     "בודק הרשאות…"
+//   signedOut   → /admin/login (where they were going is kept in state.from)
+//   notAdmin    "החשבון x אינו חשבון מנהל." — sign out and in with another
+//               account, or go to the customer site. NEVER a silent redirect
+//               to `/`: on the admin's own site `/` is the panel again, and a
+//               customer who typed /admin deserves to know why.
+//   failed      "לא הצלחנו לבדוק הרשאות. נסו שוב." + retry. No sign-out: the
+//               session may be fine and the network not.
+//   mfa         the second-factor message (D15: the screens come later)
+//   config      production: "המערכת לא זמינה כרגע"; dev: the variable names
+//
+// Signed in as an admin, it also signs out after 8 hours without any
+// interaction (useIdleSignOut).
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function AdminGuard({ children }) {
-  const [status, setStatus] = useState("loading");
+export default function AdminGuard() {
+  const [access, setAccess] = useState({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
-    if (!supabase) {
-      setStatus("denied");
-      return;
-    }
-
     let cancelled = false;
+    resolveAdminAccess(supabase).then((r) => { if (!cancelled) setAccess(r); });
+    return () => { cancelled = true; };
+  }, [attempt]);
 
-    async function checkAccess() {
-      // Step 1: session
-      const { data: { session } } = await supabase.auth.getSession();
-      if (cancelled) return;
-
-      if (!session) {
-        setStatus("denied");
-        return;
-      }
-
-      // Step 2: admin role from profiles table
-      const { data: profile, error } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", session.user.id)
-        // maybeSingle: an account with no profile row is "not an admin", not
-        // a database error — `.single()` made it one and sent it into the
-        // login redirect below (second review, סב18).
-        .maybeSingle();
-
-      if (cancelled) return;
-
-      if (error) {
-        // DB error — can't verify role; send to admin login for retry.
-        // Do NOT sign out: the session may be valid and the error transient.
-        if (!cancelled) {
-          navigate("/admin/login", {
-            replace: true,
-            state: { error: "גישה נדחתה: לא ניתן לאמת הרשאות מנהל." },
-          });
-        }
-        return;
-      }
-
-      if (profile?.role !== "admin") {
-        // Authenticated user without admin role (e.g. a regular customer).
-        // Redirect to customer home — do NOT sign them out.
-        if (!cancelled) navigate("/", { replace: true });
-        return;
-      }
-
-      setStatus("allowed");
-    }
-
-    checkAccess();
-
-    // React to SIGNED_OUT fired from another tab or token expiry.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (cancelled) return;
-      if (event === "SIGNED_OUT") setStatus("denied");
+  useEffect(() => {
+    if (!supabase) return undefined;
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") setAccess({ state: "signedOut" });
     });
+    return () => data?.subscription?.unsubscribe();
+  }, []);
 
-    return () => {
-      cancelled = true;
-      subscription.unsubscribe();
-    };
+  const signOut = useCallback(async (notice) => {
+    // This device only (owner, 12.12) — never every device's session.
+    try { if (supabase) await supabase.auth.signOut({ scope: "local" }); } catch { /* the navigate still runs */ }
+    navigate("/admin/login", { replace: true, state: notice ? { notice } : null });
   }, [navigate]);
 
-  if (status === "loading") {
-    // This is the full viewport on every admin page load, and it used to be a
-    // single "טוען…" in --adm-ink-dim (#999) on --adm-bg-tint — 2.68:1, the
-    // least legible thing in the panel, shown to the operator first. Legible
-    // now via the token ladder, and it says which of the two checks it is on.
-    return (
-      <div className={styles.loading} role="status">
-        <span className={styles.loadingDot} aria-hidden="true" />
-        <span>בודק הרשאות מנהל…</span>
+  useIdleSignOut(() => signOut("נותקתם אחרי 8 שעות בלי פעילות. התחברו שוב."), { enabled: access.state === "allowed" });
+
+  const session = useMemo(() => ({
+    userId: access.userId ?? null, email: access.email ?? null, role: access.role ?? null,
+    migrated: access.migrated !== false, signOut: () => signOut(),
+  }), [access, signOut]);
+
+  switch (access.state) {
+    case "allowed":
+      return <AdminSessionContext.Provider value={session}><Outlet /></AdminSessionContext.Provider>;
+    case "signedOut":
+      return <Navigate to="/admin/login" replace state={{ from: location.pathname + location.search }} />;
+    case "loading":
+      return (
+        <Card>
+          <p className={styles.status} role="status"><span className={styles.dot} aria-hidden="true" />בודק הרשאות…</p>
+        </Card>
+      );
+    case "notAdmin":
+      return (
+        <Card title="אין הרשאת ניהול">
+          <p className={styles.text}>
+            החשבון <bdi dir="ltr" className={styles.email}>{access.email || "הזה"}</bdi> אינו חשבון מנהל.
+          </p>
+          <div className={styles.actions}>
+            <button type="button" className={styles.primary} onClick={() => signOut()}>יציאה והתחברות עם חשבון אחר</button>
+            <a className={styles.link} href={CUSTOMER_ORIGIN}>לאתר של {COMPANY.name}</a>
+          </div>
+        </Card>
+      );
+    case "mfa":
+      return (
+        <Card title="נדרש קוד אימות">
+          <p className={styles.text}>החשבון מוגן בשני שלבים — הכניסה עם קוד תתווסף בקרוב.</p>
+          <div className={styles.actions}>
+            <button type="button" className={styles.secondary} onClick={() => signOut()}>יציאה</button>
+          </div>
+        </Card>
+      );
+    case "config":
+      return (
+        <Card title="המערכת לא זמינה כרגע">
+          <p className={styles.text}>נסו שוב מאוחר יותר.</p>
+          {import.meta.env.DEV && (
+            <p className={styles.dev} dir="ltr">dev: VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are missing.</p>
+          )}
+        </Card>
+      );
+    default:
+      return (
+        <Card title="לא הצלחנו לבדוק הרשאות">
+          <p className={styles.text}>לא הצלחנו לבדוק הרשאות. נסו שוב.</p>
+          <div className={styles.actions}>
+            <button type="button" className={styles.primary} onClick={() => { setAccess({ state: "loading" }); setAttempt((n) => n + 1); }}>נסו שוב</button>
+          </div>
+        </Card>
+      );
+  }
+}
+
+function Card({ title, children }) {
+  return (
+    <main className={styles.page}>
+      <div className={styles.card}>
+        <div className={styles.brand}>
+          <Logo tone="light" className={styles.logo} decorative />
+          <span className={styles.brandSub}>{COMPANY.name} · ניהול</span>
+        </div>
+        {title && <h1 className={styles.title}>{title}</h1>}
+        {children}
       </div>
-    );
-  }
-
-  if (status === "denied") {
-    return <Navigate to="/admin/login" replace />;
-  }
-
-  return children;
+    </main>
+  );
 }

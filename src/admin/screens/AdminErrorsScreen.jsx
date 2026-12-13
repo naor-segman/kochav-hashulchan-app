@@ -1,160 +1,93 @@
-import { useState, useEffect, useCallback } from "react";
-import {Link} from "react-router-dom";
-import { supabase } from "../../lib/supabase.js";
-import Icon from "../../components/ui/Icon.jsx";
-import SectionMark from "../../components/ui/SectionMark.jsx";
-import Loading from "../../components/feedback/Loading.jsx";
-import { formatDateTime, shortAgent } from "../lib/adminFormat.js";
-import { loadQueue, unseenSummary } from "../lib/workQueue.js";
-import styles from "./AdminErrorsScreen.module.css";
+import { useState } from "react";
+import AdminPageHeader from "../components/AdminPageHeader.jsx";
+import AdminTable from "../components/AdminTable.jsx";
+import { useAdminList } from "../lib/useAdminList.js";
+import { useListParams } from "../lib/useListParams.js";
+import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
+import { useUndo, UNDO_MS } from "../lib/undoContext.js";
+import { browserLabel, errorKindLabel } from "../lib/queueLabels.js";
+import { formatCount, formatDateTime } from "../lib/adminFormat.js";
+import s from "./adminScreen.module.css";
+import styles from "./AdminQueue.module.css";
 
-// Crashes, as they happen, in one list.
-//
-// Until this screen existed an exception on a customer's phone went to that
-// browser's console and disappeared — the owner heard about it only if the
-// couple happened to call. An event happens once, so "we'll reproduce it later"
-// is not available.
-//
-// Deliberately small: what broke, where, when, and whether it has been looked
-// at. Grouping and release tracking are what a real error service would add,
-// and are worth paying for only if the volume ever justifies it.
-
-const KIND_LABEL = {
-  render:  "רינדור",
-  window:  "שגיאה גלובלית",
-  promise: "הבטחה שנדחתה",
+const DEFAULTS = { show: "new" };
+const CHIPS = { param: "show", label: "אילו שגיאות", options: [{ value: "new", label: "חדשות" }, { value: "all", label: "הכל" }] };
+const HELP = {
+  see: ["שגיאות שקרו ללקוחות באתר, מקובצות: אותה שגיאה באותו מקום היא שורה אחת", "כמה פעמים, לכמה משתמשים, באיזה דפדפן, ומתי בפעם האחרונה"],
+  change: ["סימון קבוצה שלמה כנקראה (אפשר לבטל מיד)"],
+  code: ["תיקון השגיאה עצמה — בקוד"],
 };
+const times = (n) => (Number(n) === 1 ? "פעם אחת" : `${formatCount(n)} פעמים`);
+const people = (n) => (Number(n) === 0 ? "בלי משתמש מחובר" : Number(n) === 1 ? "משתמש אחד" : `${formatCount(n)} משתמשים`);
 
-// A work queue, loaded so nothing unread hides outside the window — see
-// admin/lib/workQueue.js (WORKPLAN 58).
-function loadErrors() {
-  return loadQueue(supabase, "error_reports", "id, created_at, message, stack, route, user_agent, kind, seen");
+/**
+ * שגיאות (spec §4.10) — admin_error_groups: grouped by fingerprint (kind +
+ * the message's first line + the route with ids replaced), so a crash that
+ * every phone reported is one row with a count, not three hundred.
+ * "חדשות" = groups with at least one unread report, however old.
+ */
+export default function AdminErrorsScreen() {
+  const [params, set, filtered] = useListParams(DEFAULTS);
+  const list = useAdminList("admin_error_groups", { p_seen: params.show === "all" ? null : false });
+  const card = (g) => <ErrorGroup g={g} onChanged={list.reload} />;
+  return (
+    <>
+      <AdminPageHeader title="שגיאות" modes={["view", "control"]}
+        explainer="שגיאות שקרו ללקוחות, מקובצות. מסמנים קבוצה כנקראה אחרי שהבנתם אותה."
+        updatedAt={list.updatedAt} onRefresh={list.reload} refreshing={list.refreshing} help={HELP} />
+      <AdminTable list={list} params={params} setParams={set} filtered={filtered} onClearFilters={() => set({ show: "new" })}
+        chips={CHIPS} columns={[]} renderCard={card} layout="cards" caption="שגיאות"
+        emptyText="אין שגיאות חדשות — הכל נקרא." filteredEmptyText="עוד לא דווחו שגיאות." />
+    </>
+  );
 }
 
-export default function AdminErrorsScreen() {
-  const [rows,  setRows]  = useState([]);
-  // The table's own count of unread rows; null when it could not be read.
-  const [unseenTotal, setUnseenTotal] = useState(null);
-  const [state, setState] = useState("loading");   // loading | ready | error
-  const [err,   setErr]   = useState("");
-  const [open,  setOpen]  = useState(null);
-  const [onlyUnseen, setOnlyUnseen] = useState(true);
-
-  const load = useCallback(async () => {
-    setState("loading");
-    setErr("");   // a retry that works must not leave the old failure up
-    try { const q = await loadErrors(); setRows(q.rows); setUnseenTotal(q.unseenTotal); setState("ready"); }
-    catch (e) { setErr(e.message || String(e)); setState("error"); }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  const markSeen = async (id) => {
-    // Optimistic: the list is a work queue, and waiting for a round-trip to
-    // cross something off is the wrong feel.
-    const was = rows.find(r => r.id === id);
-    if (!was || was.seen) return;
-    setRows(prev => prev.map(r => (r.id === id ? { ...r, seen: true } : r)));
-    setUnseenTotal(n => (n == null ? n : Math.max(0, n - 1)));
-    const { error } = await supabase.from("error_reports").update({ seen: true }).eq("id", id);
-    if (error) {
-      setRows(prev => prev.map(r => (r.id === id ? { ...r, seen: false } : r)));
-      setUnseenTotal(n => (n == null ? n : n + 1));
-      setErr(`סימון הדיווח נכשל: ${error.message}`);
+function ErrorGroup({ g, onChanged }) {
+  const showUndo = useUndo();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const unseen = Number(g.unseen) || 0;
+  async function mark(seen) {
+    setBusy(true); setErr(null);
+    try {
+      const res = await rpc("admin_mark_errors", { p_fingerprint: g.fingerprint, p_seen: seen });
+      setBusy(false);
+      onChanged();
+      if (res?.audit_id) {
+        showUndo({ message: seen ? `${times(res.count)} סומנו כנקראו` : "הקבוצה סומנה כלא נקראה", ms: UNDO_MS.tier0,
+          undo: () => rpc("admin_undo", { p_audit_id: res.audit_id }), onUndone: onChanged });
+      }
+    } catch (e) {
+      setBusy(false);
+      setErr(rpcErrorMessage(e));
     }
-  };
-
-  const shown  = onlyUnseen ? rows.filter(r => !r.seen) : rows;
-  const unseen = rows.filter(r => !r.seen).length;
-
+  }
   return (
-    <main className={styles.page}>
-      <header className={styles.head}>
-        <Link to="/admin/dashboard" className={styles.back} aria-label="חזרה לדשבורד">
-          <Icon name="arrowRight" size={16} />
-        </Link>
-        <SectionMark name="alert" size={26} tone="admin" tile />
-        <div>
-          <h1 className={styles.title}>שגיאות</h1>
-          <p className={styles.sub}>מה נשבר אצל מישהו, איפה ומתי. הכתובות מנוקות מטוקנים לפני השמירה.</p>
-        </div>
-        <button className={styles.refresh} onClick={load}>
-          <Icon name="refresh" size={15} /> רענון
-        </button>
-      </header>
-
-      {err && (
-        <div className={styles.error} role="alert">
-          <span>{err}</span>
-          <button onClick={load}>נסו שוב</button>
-        </div>
-      )}
-
-      <div className={styles.toolbar}>
-        <span className={styles.count}>
-          {state !== "error" && unseenSummary(unseen, unseenTotal, { one: "שגיאה אחת שלא נקראה", many: "שגיאות שלא נקראו", none: "אין שגיאות חדשות" })}
-        </span>
-        <label className={styles.filter}>
-          <input
-            type="checkbox"
-            checked={onlyUnseen}
-            onChange={e => setOnlyUnseen(e.target.checked)}
-          />
-          רק מה שלא נקרא
-        </label>
+    <div className={styles.item} data-testid="error-group">
+      <span className={s.cardLine1}>
+        <span className={styles.message} dir="auto">{g.message || "שגיאה בלי הודעה"}</span>
+        {unseen > 0 && <span className={`${s.tag} ${s.tagRed}`}>{unseen === 1 ? "חדשה" : `${formatCount(unseen)} חדשות`}</span>}
+      </span>
+      <span className={s.cardLine2}>
+        {errorKindLabel(g.kind)} · {times(g.count)} · {people(g.users)} · <bdi dir="ltr">{browserLabel(g.sample_agent)}</bdi>
+      </span>
+      <span className={s.cardLine2}>
+        ראשונה <bdi dir="ltr">{formatDateTime(g.first_at)}</bdi> · אחרונה <bdi dir="ltr">{formatDateTime(g.last_at)}</bdi>
+        {g.route_norm ? <> · בדף <bdi dir="ltr">{g.route_norm}</bdi></> : null}
+      </span>
+      <details className={styles.details}>
+        <summary className={styles.summary}>פרטים טכניים</summary>
+        {g.sample_stack && <pre className={styles.stack} dir="ltr">{g.sample_stack}</pre>}
+        {(g.routes ?? []).length > 0 && (
+          <ul className={styles.routes}>{g.routes.map((r) => <li key={r}><bdi dir="ltr">{r || "/"}</bdi></li>)}</ul>
+        )}
+      </details>
+      <div className={styles.actions}>
+        {unseen > 0
+          ? <button type="button" className={s.btn} onClick={() => mark(true)} disabled={busy}>{busy ? "מסמנים…" : "סמנו את כל הקבוצה כנקראה"}</button>
+          : <button type="button" className={s.btn} onClick={() => mark(false)} disabled={busy}>{busy ? "מסמנים…" : "סמנו כלא נקראה"}</button>}
+        {err && <span className={styles.bad} role="alert">{err}</span>}
       </div>
-
-      {state === "loading" ? (
-        <Loading rows={5} label="טוענים שגיאות…" />
-      ) : state === "error" ? null : shown.length === 0 ? (
-        /* Not on a failed load: it said "הכל נקרא" under the error, which is
-           the one thing a failed read cannot know (second review, סב19). */
-        <div className={styles.empty}>
-          <SectionMark name="alert" size={30} tone="admin" tile />
-          <p className={styles.emptyTitle}>{onlyUnseen ? (unseenTotal > 0 ? "יש עוד שלא נטענו" : "הכל נקרא") : "לא נרשמה אף שגיאה"}</p>
-          <p className={styles.emptyHint}>
-            {onlyUnseen
-              ? (unseenTotal > 0
-                  ? `עוד ${unseenTotal} שלא נקראו מחכות בטבלה — רעננו כדי לטעון אותם.`
-                  : "אין שגיאות חדשות מאז הפעם האחרונה שבדקת.")
-              : "כשמשהו ייפול אצל מישהו — הוא יופיע כאן."}
-          </p>
-        </div>
-      ) : (
-        <ul className={styles.list}>
-          {shown.map(r => (
-            <li key={r.id} className={[styles.row, r.seen ? styles.rowSeen : ""].filter(Boolean).join(" ")}>
-              <div className={styles.rowTop}>
-                <span className={styles.msg}>{r.message}</span>
-                {!r.seen && <span className={styles.badgeNew}>חדש</span>}
-              </div>
-              <div className={styles.meta}>
-                <span className={styles.route} dir="ltr">{r.route || "—"}</span>
-                <span className={styles.dot} aria-hidden="true">·</span>
-                <span>{KIND_LABEL[r.kind] || r.kind}</span>
-                <span className={styles.dot} aria-hidden="true">·</span>
-                <span title={r.user_agent || ""}>{shortAgent(r.user_agent)}</span>
-                <span className={styles.dot} aria-hidden="true">·</span>
-                {/* dir="ltr": with only digits and neutrals, bidi N1 painted
-                    "29.07.2026, 14:32" as "14:32 ,29.07.2026" (measured with
-                    Range rects, סב39). Same fix as AdminActivityScreen. */}
-                <span dir="ltr">{formatDateTime(r.created_at)}</span>
-              </div>
-              <div className={styles.rowActions}>
-                {r.stack && (
-                  <button className={styles.linkBtn} onClick={() => setOpen(open === r.id ? null : r.id)}>
-                    {open === r.id ? "הסתרת הפירוט" : "פירוט טכני"}
-                  </button>
-                )}
-                {!r.seen && (
-                  <button className={styles.linkBtn} onClick={() => markSeen(r.id)}>סימון כנקרא</button>
-                )}
-              </div>
-              {open === r.id && <pre className={styles.stack} dir="ltr">{r.stack}</pre>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </main>
+    </div>
   );
 }

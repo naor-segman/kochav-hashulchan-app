@@ -1,0 +1,20 @@
+/* Spec §6.4: three tags, square, each measured on its own ground.
+   control  --accent-text on --accent-bg   (6.0:1)
+   view     --text2 on --bg, 1px --border2 (7.9:1)
+   code     --warn on --warn-bg, 700       (4.9:1, bold) */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  font-size: var(--step--3);
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  letter-spacing: 0;
+}
+.control { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent-border); }
+.view    { background: var(--bg); color: var(--text2); border-color: var(--border2); }
+.code    { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-border); }
