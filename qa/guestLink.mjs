@@ -287,6 +287,8 @@ try {
       { id: 'g6', name: 'עדי פרץ', count: 1, side: 'bride', group: 'חברים', phone: '0501234566', rsvp: 'pending', linkToken: TK('F') },
     ],
     tables: [], seating: {}, constraints: [], tasks: [], vendors: [],
+    // g1's invitation went out from the messages screen (its "כן").
+    messagesSent: { invitation: { g1: 1 } },
     tokens: { rsvp: 'rsvp-tok-1', invite: 'inv-tok-1', gift: 'gift-tok-1', album: 'alb-tok-1', hostess: 'hos-tok-1', collab: 'col-tok-1' },
     createdAt: 1700000000000, updatedAt: 1700000000000, version: 1, syncedVersion: 1,
   });
@@ -312,6 +314,7 @@ try {
     console.log(`\n── host screens signed in @ ${vp}`);
     const ctx = await browser.newContext({ ...VIEWPORTS[vp], serviceWorkers: 'block', locale: 'he-IL', timezoneId: 'Asia/Jerusalem' });
     const ev = mkEv();
+    VIEWS[0].last_viewed_at = '2026-12-11T10:00:00Z';   // the old link's open, again for each viewport
     // The guest list as the host last PUSHED it — what the server resolves a
     // guest token against (personal_link_guest: linkToken, or an alias).
     let pushed = null;
@@ -396,6 +399,14 @@ try {
     for (let i = 0; i < 20 && !(pushed || []).some(x => x.id === 'g1' && x.linkToken === g1r.linkToken); i++) await p.waitForTimeout(250);
     ok((pushed || []).some(x => x.id === 'g1' && x.linkToken === g1r.linkToken), 'replace: the cloud push carries the new token');
     const newTok = g1r.linkToken;
+    // g1 opened the OLD link (VIEWS, 11.12). After the replace that open
+    // describes a dead link: no "צפה בהזמנה", and the invitation is offered
+    // again (138, replacePersonalLink / linkViewOf).
+    await p.goto(`${server.base}/events/e1/messages`, { waitUntil: 'networkidle' });
+    await p.locator('[data-view]').first().waitFor({ timeout: 8000 });
+    const preRow = await p.evaluate(() => [...document.querySelectorAll('[class*="guestRow"]')].find(r => /רונית/.test(r.innerText))?.innerText || '');
+    ok(preRow && !/צפה בהזמנה/.test(preRow), 'replace: the old link\'s open no longer reads "צפה בהזמנה"', preRow.replace(/\s+/g, ' '));
+    ok(await p.getByRole('button', { name: 'שלחו בוואטסאפ לרונית אברהם' }).count() === 1, 'replace: the invitation is offered to send again');
     // The guest's side: the old link greets nobody, the new one greets g1.
     await p.goto(`${server.base}/rsvp/${ev.tokens.rsvp}?p=${oldTok}`, { waitUntil: 'networkidle' });
     await p.getByText(EV.name).first().waitFor({ timeout: 5000 });
@@ -406,6 +417,9 @@ try {
     ok(await p.getByText('רונית אברהם').count() === 0, 'replace: the OLD link opens the general invitation, no name');
     await p.goto(`${server.base}/invitation/${ev.tokens.invite}?p=${newTok}`, { waitUntil: 'networkidle' });
     await p.getByText('רונית אברהם').first().waitFor({ timeout: 5000 });
+    // The server stamps this open on g1's view row (mark_personal_link_viewed):
+    // from here the checks below see the NEW link opened.
+    VIEWS[0].last_viewed_at = new Date().toISOString();
     ok(await p.getByText('רונית אברהם').first().isVisible(), 'replace: the NEW link greets the guest on the invitation');
     await p.goto(`${server.base}/rsvp/${ev.tokens.rsvp}?p=${newTok}`, { waitUntil: 'networkidle' });
     await p.getByText('רונית אברהם').first().waitFor({ timeout: 5000 });
