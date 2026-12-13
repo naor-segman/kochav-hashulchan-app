@@ -51,6 +51,12 @@
 .cardLine2 { font-size: var(--step--1); color: var(--text2); line-height: 1.5; overflow-wrap: anywhere; min-width: 0; }
 /* An address inside a line of other words, outside a card: same reason. */
 .email { overflow-wrap: anywhere; }
+/* A link alone on its line in a card (a purchase's customer, a feedback's
+   sender, the audit row's target). Inline, it was the height of its text —
+   112×18 on a phone — and the visual harness exempted it as a link "inside a
+   sentence" (review 13.12). A finger gets the 44px row (spec §6.4). */
+.lineLink { display: inline-flex; align-items: center; justify-self: start; max-inline-size: 100%; min-height: 32px; }
+@media (pointer: coarse) { .lineLink { min-height: 44px; min-inline-size: 44px; } }
 
 .errorBox { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; background: var(--red-bg); border: 1px solid var(--red-border); }
 .errorText { margin: 0; flex: 1; min-width: 12em; font-size: var(--step--1); color: var(--red-text); font-weight: 600; }

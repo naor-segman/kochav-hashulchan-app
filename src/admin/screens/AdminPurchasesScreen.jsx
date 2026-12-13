@@ -60,7 +60,7 @@ export default function AdminPurchasesScreen() {
         <span className={`${s.tag} ${TAG[p.display_status] ?? ""}`}>{getStatusLabel(p.display_status)}</span>
       </span>
       <span className={s.cardLine2}>{getPlanLabel(p.plan)} · {p.is_manually_managed ? "ניתן ידנית" : "תשלום"} · נוצר <bdi dir="ltr">{formatDate(p.created_at)}</bdi></span>
-      <span className={s.cardLine2}><Link to={`/admin/customers/${p.user_id}`} className={styles.link}><bdi dir="ltr">{p.email || "לקוח"}</bdi></Link></span>
+      <span className={s.cardLine2}><Link to={`/admin/customers/${p.user_id}`} className={`${styles.link} ${s.lineLink}`}><bdi dir="ltr">{p.email || "לקוח"}</bdi></Link></span>
       <RowAction p={p} onDone={list.reload} />
     </>
   );

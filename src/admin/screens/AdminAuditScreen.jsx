@@ -60,9 +60,11 @@ export default function AdminAuditScreen() {
         {change && <span className={styles.body}>{change}</span>}
         <span className={s.cardLine2}>
           <bdi dir="ltr">{r.actor_email || "מנהל"}</bdi>
-          {to ? <> · <Link to={to} className={styles.link}>למה שהשתנה</Link></> : null}
           {r.note ? ` · ${r.note}` : ""}
         </span>
+        {/* Its own line, a full row for a finger: it is the row's one action,
+            and 77×18 inside the meta line (review 13.12). */}
+        {to ? <Link to={to} className={`${styles.link} ${s.lineLink}`}>למה שהשתנה</Link> : null}
       </div>
     );
   };

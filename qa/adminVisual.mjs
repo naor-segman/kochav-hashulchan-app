@@ -191,7 +191,17 @@ function measure(touch) {
     for (const el of document.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="switch"]')) {
       if (!visible(el) || el.closest('[aria-hidden="true"]')) continue;
       const s = getComputedStyle(el);
-      if (el.tagName === 'A' && s.display === 'inline') continue;      // a link inside a sentence
+      // A link inside a sentence is exempt (WCAG 2.5.8's inline exception) —
+      // but only INSIDE one. A link alone on its line (the customer's email
+      // on a purchase card, 112×18) was exempted just for being display:inline
+      // (review 13.12). "Alone" = its nearest non-inline box holds no other
+      // text than the link's own.
+      if (el.tagName === 'A' && s.display === 'inline') {
+        let box = el.parentElement;
+        while (box && getComputedStyle(box).display === 'inline') box = box.parentElement;
+        const rest = (box?.textContent ?? '').replace(el.textContent, '').replace(/[\s·•|,–—-]/g, '');
+        if (rest) continue;
+      }
       if (el.matches('input[type="checkbox"], input[type="radio"]') && el.closest('label') && el.closest('label').getBoundingClientRect().height >= 44) continue;
       const r = el.getBoundingClientRect();
       if (r.top < -50) continue;                                         // the skip link, parked off screen

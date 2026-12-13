@@ -97,7 +97,7 @@ function FeedbackItem({ f, onChanged }) {
       </span>
       {f.user_id && (
         <span className={s.cardLine2}>
-          <Link to={`/admin/customers/${f.user_id}`} className={styles.link}><bdi dir="ltr">{f.user_email || "הלקוח"}</bdi></Link>
+          <Link to={`/admin/customers/${f.user_id}`} className={`${styles.link} ${s.lineLink}`}><bdi dir="ltr">{f.user_email || "הלקוח"}</bdi></Link>
         </span>
       )}
       <div className={styles.actions}>
