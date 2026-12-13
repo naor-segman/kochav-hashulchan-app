@@ -550,8 +550,21 @@ if (ONLY.includes('lists')) {
   }
   const dated = walk('date').seen;
   const firstNull = dated.findIndex(r => r.days === null);
-  pass('date sort: ascending, the undated (null and garbage) last', firstNull > 0 && dated.slice(firstNull).every(r => r.days === null)
-    && dated.slice(0, firstNull).every((r, i, xs) => i === 0 || xs[i - 1].date <= r.date), `first null at ${firstNull}`);
+  // "לפי תאריך האירוע" in "הכל" (spec §4.4: upcoming first) — the dashboard's
+  // "לכל האירועים" lands here. Three runs: upcoming ascending from today, then
+  // past most-recent first, then undated. It was ONE ascending run, so the
+  // first rows were the oldest past events (review 13.12); this check said only
+  // "ascending, undated last" and passed on it.
+  const firstPast = dated.findIndex(r => r.days !== null && r.days < 0);
+  const upcoming = dated.slice(0, firstPast), pastRun = dated.slice(firstPast, firstNull);
+  pass('date sort in "all": upcoming first, from today, ascending', firstPast > 0 && upcoming.every(r => r.days >= 0)
+    && upcoming.every((r, i, xs) => i === 0 || xs[i - 1].date <= r.date) && upcoming[0].days === Math.min(...upcoming.map(r => r.days)),
+    `first rows ${dated.slice(0, 3).map(r => r.days).join(',')} · first past at ${firstPast}`);
+  pass('— then the past, most recent first', pastRun.length > 0 && pastRun.every(r => r.days < 0)
+    && pastRun.every((r, i, xs) => i === 0 || xs[i - 1].date >= r.date), `past run ${pastRun.length}, starts ${pastRun[0]?.days}`);
+  pass('— then the undated (null and garbage), last', firstNull > firstPast && dated.slice(firstNull).every(r => r.days === null), `first null at ${firstNull}`);
+  const badB = call(A, 'admin_list_events', `null, 'all', null, null, null, 'date', '{"b":7,"k":"2026-12-01","id":"${EA}"}', 5`);
+  pass('— a cursor with an unknown bucket is a 22023 "bad cursor"', !badB.ok && /bad cursor/.test(badB.err), badB.err);
   const past = walk('date', 'past', 50).seen;
   pass('date sort in the past view: most recent first, no dup', past.length > 0 && new Set(past.map(r => r.id)).size === past.length
     && past.every((r, i, xs) => i === 0 || xs[i - 1].date >= r.date));

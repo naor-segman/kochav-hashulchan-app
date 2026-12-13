@@ -59,6 +59,18 @@ describe("qa/fixtures/adminRpc.js", () => {
     expect(answerRpc("admin_revoke_package", { p_subscription: paid.id }, s)).toMatchObject({ status: 403, body: { message: "paid purchases are refunded through the provider" } });
   });
 
+  it("'by event date' in 'all' orders like the server: upcoming from today, then the past most recent first, then undated (review 13.12)", () => {
+    const rows = FIXTURES.admin_list_events({ p_when: "all", p_sort: "date" }, makeAdminState()).rows;
+    const days = rows.map((r) => r.days);
+    const firstPast = days.findIndex((d) => d !== null && d < 0);
+    const firstNull = days.indexOf(null);
+    expect(firstPast).toBeGreaterThan(0);
+    expect(days.slice(0, firstPast)).toEqual([...days.slice(0, firstPast)].sort((a, b) => a - b));
+    expect(days.slice(0, firstPast).every((d) => d >= 0)).toBe(true);
+    expect(days.slice(firstPast, firstNull).every((d) => d < 0)).toBe(true);
+    expect(days.slice(firstNull).every((d) => d === null)).toBe(true);
+  });
+
   it("no fixture invents a revenue figure (there is no price column to sum)", () => {
     const s = makeAdminState();
     const text = JSON.stringify(Object.keys(FIXTURES).filter(n => !/^admin_(set|grant|revoke|mark|record|undo|event_guests)/.test(n))

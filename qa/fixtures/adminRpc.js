@@ -201,7 +201,11 @@ export const FIXTURES = {
     if (a.p_flag === "has_override") rows = rows.filter((r) => r.has_override);
     if (a.p_flag === "ai_capped") rows = rows.filter((r) => r.id === E(1));
     if (a.p_owner) rows = rows.filter((r) => r.owner_id === a.p_owner);
-    if (a.p_sort === "date") rows = rows.slice().sort((x, y) => (x.date ?? "9999").localeCompare(y.date ?? "9999"));
+    // As the server orders it: upcoming from today ascending, then the past most
+    // recent first, then undated (in "past" the server runs most recent first).
+    const bucket = (r) => (r.days === null ? 2 : r.days >= 0 ? 0 : 1);
+    if (a.p_sort === "date") rows = rows.slice().sort((x, y) => bucket(x) - bucket(y)
+      || (bucket(x) === 1 || w === "past" ? (y.date ?? "").localeCompare(x.date ?? "") : (x.date ?? "").localeCompare(y.date ?? "")));
     if (a.p_sort === "created") rows = rows.slice().sort((x, y) => y.created_at.localeCompare(x.created_at));
     return page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor });
   },

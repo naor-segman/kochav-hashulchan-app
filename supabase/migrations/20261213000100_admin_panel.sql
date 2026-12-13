@@ -641,6 +641,11 @@ declare
   v_cur   text := 'true';
   v_ord   text;
   v_k     date;
+  v_b     integer;
+  v_c0    text;
+  v_c1    text;
+  v_c2    text;
+  v_page  text;
   v_cid   text;
   v_rows  jsonb;
   v_last  jsonb;
@@ -679,9 +684,59 @@ begin
   end if;
   v_where := array_to_string(w, ' and ');
 
-  -- Sort and keyset. `date` is upcoming first (ascending, undated last); in
-  -- the `past` view it runs most-recent first.
-  if v_sort = 'date' then
+  -- Sort and keyset. `date` is upcoming first (spec §4.4); in the `past` view
+  -- it runs most-recent first. In `all` it is three runs: upcoming ascending
+  -- from today, then the past most-recent first, then undated. It used to be
+  -- one ascending run, so the dashboard's "לכל האירועים" beside "אירועים
+  -- קרובים" opened on events from years ago (review 13.12).
+  -- Each run is its own index-backed slice of events (safe_iso_date(date), id)
+  -- — one ORDER BY over a bucket expression read all 100,000 rows (Seq Scan,
+  -- 1.7 s in qa/adminRpcSql.mjs scale). The cursor carries the run: {b, k, id};
+  -- runs before it are skipped, runs after it start from their beginning.
+  if v_sort = 'date' and coalesce(p_when, 'all') = 'all' then
+    v_ord := format('case when %%1$ssd >= %1$L::date then 0 when %%1$ssd < %1$L::date then 1 else 2 end, '
+                 || 'case when %%1$ssd >= %1$L::date then %%1$ssd end asc, '
+                 || 'case when %%1$ssd < %1$L::date then %%1$ssd end desc, '
+                 || 'case when %%1$ssd < %1$L::date then null else %%1$sid end asc, '
+                 || 'case when %%1$ssd < %1$L::date then %%1$sid end desc', v_today);
+    v_c0 := 'true'; v_c1 := 'true'; v_c2 := 'true';
+    if p_cursor is not null then
+      v_cid := public.admin_cursor_id(p_cursor);
+      begin
+        v_b := (p_cursor ->> 'b')::integer;
+        v_k := (p_cursor ->> 'k')::date;
+      exception when others then
+        raise exception 'bad cursor' using errcode = '22023';
+      end;
+      if v_b is null or v_b not in (0, 1, 2) or (v_b < 2 and v_k is null) then
+        raise exception 'bad cursor' using errcode = '22023';
+      end if;
+      if v_b = 0 then
+        v_c0 := format('(public.safe_iso_date(e.date) > %1$L::date or (public.safe_iso_date(e.date) = %1$L::date and e.id > %2$L::uuid))', v_k, v_cid);
+      elsif v_b = 1 then
+        v_c0 := 'false';
+        v_c1 := format('(public.safe_iso_date(e.date) < %1$L::date or (public.safe_iso_date(e.date) = %1$L::date and e.id < %2$L::uuid))', v_k, v_cid);
+      else
+        v_c0 := 'false'; v_c1 := 'false';
+        v_c2 := format('e.id > %L::uuid', v_cid);
+      end if;
+    end if;
+    v_page := format($p$
+      select x.* from (
+        (select e.id, e.updated_at, e.created_at, public.safe_iso_date(e.date) as sd from public.events e
+          where %1$s and public.safe_iso_date(e.date) >= %2$L::date and %3$s
+          order by public.safe_iso_date(e.date) asc, e.id asc limit %6$s)
+        union all
+        (select e.id, e.updated_at, e.created_at, public.safe_iso_date(e.date) as sd from public.events e
+          where %1$s and public.safe_iso_date(e.date) < %2$L::date and %4$s
+          order by public.safe_iso_date(e.date) desc, e.id desc limit %6$s)
+        union all
+        (select e.id, e.updated_at, e.created_at, public.safe_iso_date(e.date) as sd from public.events e
+          where %1$s and public.safe_iso_date(e.date) is null and %5$s
+          order by e.id asc limit %6$s)) x
+      order by %7$s
+      limit %6$s$p$, v_where, v_today, v_c0, v_c1, v_c2, v_lim + 1, format(v_ord, 'x.'));
+  elsif v_sort = 'date' then
     v_desc := coalesce(p_when, 'all') = 'past';
     v_ord := case when v_desc then '%1$ssd desc nulls first, %1$sid desc'
                   else '%1$ssd asc nulls last, %1$sid asc' end;
@@ -708,13 +763,14 @@ begin
     end if;
   end if;
 
+  if v_page is null then
+    v_page := format('select e.id, e.updated_at, e.created_at, public.safe_iso_date(e.date) as sd
+                        from public.events e where %s and %s order by %s limit %s',
+                     v_where, v_cur, format(v_ord, ''), v_lim + 1);
+  end if;
+
   execute format($q$
-    with page as (
-      select e.id, e.updated_at, e.created_at, public.safe_iso_date(e.date) as sd
-        from public.events e
-       where %1$s and %2$s
-       order by %3$s
-       limit %4$s)
+    with page as (%1$s)
     select coalesce(jsonb_agg(jsonb_build_object(
              'id', e.id, 'name', e.name, 'type', e.type, 'date', e.date,
              'days', pg.sd - %6$L::date,
@@ -729,7 +785,7 @@ begin
       from page pg
       join public.events e on e.id = pg.id
       left join public.profiles o on o.id = e.user_id
-  $q$, v_where, v_cur, format(v_ord, ''), v_lim + 1, format(v_ord, 'pg.'), v_today) into v_rows;
+  $q$, v_page, null, null, null, format(v_ord, 'pg.'), v_today) into v_rows;
 
   if jsonb_array_length(v_rows) > v_lim then
     v_last := v_rows -> (v_lim - 1);
@@ -739,6 +795,11 @@ begin
                        when 'created' then v_last -> 'created_at'
                        else v_last -> 'updated_at' end,
       'id', v_last -> 'id');
+    if v_sort = 'date' and coalesce(p_when, 'all') = 'all' then
+      v_next := v_next || jsonb_build_object('b',
+        case when public.safe_iso_date(v_last ->> 'date') is null then 2
+             when public.safe_iso_date(v_last ->> 'date') >= v_today then 0 else 1 end);
+    end if;
   end if;
 
   if p_cursor is null then
