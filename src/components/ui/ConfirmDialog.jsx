@@ -26,6 +26,7 @@ export default function ConfirmDialog({
   placeholder = "",
   defaultValue = "",
   maxLength,
+  requireText,
   onClose,
   ...unknown
 }) {
@@ -80,7 +81,13 @@ export default function ConfirmDialog({
     return () => document.removeEventListener("keydown", onKey);
   }, [mode, onClose]);
 
-  const submit = () => onClose(mode === "prompt" ? value : true);
+  // Typed confirmation (the admin panel's tier 2, WORKPLAN 176): a confirm
+  // whose button stays disabled until `requireText` is typed exactly. For the
+  // actions that are hard to take back — lowering a limit below what customers
+  // already use, adding or removing an admin.
+  const typed = mode === "confirm" && typeof requireText === "string" && requireText !== "";
+  const typedOk = !typed || value.trim() === requireText;
+  const submit = () => { if (typedOk) onClose(mode === "prompt" ? value : true); };
   const cancel = () => onClose(mode === "prompt" ? null : false);
 
   // The message keeps its original line breaks — several of them are a
@@ -114,6 +121,21 @@ export default function ConfirmDialog({
           </div>
         )}
 
+        {typed && (
+          <label className={styles.typedLabel}>
+            כדי לאשר, הקלידו: <strong>{requireText}</strong>
+            <input
+              ref={firstRef}
+              className={[base.input, styles.field].join(" ")}
+              value={value}
+              onChange={e => setValue(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") submit(); }}
+              autoComplete="off"
+              dir="auto"
+            />
+          </label>
+        )}
+
         {mode === "prompt" && (
           <input
             ref={firstRef}
@@ -132,14 +154,14 @@ export default function ConfirmDialog({
               focus on "כן, המשיכו", one stray Enter (or a screen-reader user's
               first activation) went through with it (סב89). */}
           <button
-            ref={mode !== "prompt" && !danger ? firstRef : undefined}
+            ref={mode !== "prompt" && !danger && !typed ? firstRef : undefined}
             className={[base.btnPrimary, danger ? styles.confirmDanger : ""].filter(Boolean).join(" ")}
             onClick={submit}
-            disabled={mode === "prompt" && !value.trim()}
+            disabled={(mode === "prompt" && !value.trim()) || !typedOk}
           >
             {confirmLabel || (mode === "prompt" ? "הוסיפו" : danger ? "כן, המשיכו" : "אישור")}
           </button>
-          <button ref={mode !== "prompt" && danger ? firstRef : undefined} className={[base.btnSecondary].join(" ")} onClick={cancel}>{cancelLabel}</button>
+          <button ref={mode !== "prompt" && danger && !typed ? firstRef : undefined} className={[base.btnSecondary].join(" ")} onClick={cancel}>{cancelLabel}</button>
         </div>
       </div>
     </div>
