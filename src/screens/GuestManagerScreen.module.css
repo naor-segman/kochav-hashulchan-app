@@ -398,6 +398,21 @@
   .inlineEditor { scroll-margin-top: 70px; }
 }
 
+/* 138 — the guest's personal link, under their edit form. */
+.personalLink {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-block-start: 14px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border);
+}
+.personalLinkTitle {
+  font-weight: var(--font-weight-bold);
+  color: var(--text);
+}
+
 /* The row being edited was deleted elsewhere while its form was open. */
 .editGone {
   display: flex;

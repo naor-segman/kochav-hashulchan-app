@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { render, screen, fireEvent, waitFor, within } from "../test/dom.js";
+
+/* 138 — the guest list's per-guest WhatsApp button sends the guest's
+ * PERSONAL link (minted at the send), each unanswered guest's row says whether
+ * they opened it, and the guest's edit form holds "קישור אישי": copy / send. */
+
+let user = { id: "u1" };
+vi.mock("../hooks/useAuth.js", () => ({ useAuth: () => ({ user, loading: false }), AuthProvider: ({ children }) => children }));
+let VIEWS = null;
+vi.mock("../utils/publicTokens.js", async (orig) => ({ ...(await orig()), fetchGuestLinkViews: async () => VIEWS }));
+const { default: GuestManagerScreen } = await import("./GuestManagerScreen.jsx");
+
+const T = "pT1b2C3d4E5f6G7h8I9j0K";
+const EV = {
+  id: "e1", cloudId: "c1", name: "החתונה של דנה ויוסי", type: "חתונה", date: "2027-06-01",
+  tables: [], seating: {}, constraints: [],
+  tokens: { rsvp: "rsvptok1", invite: "invtok1", gift: "g", album: "a", hostess: "h", collab: "c" },
+  eventSite: { enabled: false },
+  guests: [
+    { id: "g1", name: "טל שוורץ", phone: "0501234567", side: "bride", group: "משפחה", count: 2, rsvp: "pending" },
+    { id: "g2", name: "רון לוי", phone: "0521234567", side: "groom", group: "חברים", count: 1, rsvp: "pending", linkToken: T },
+    { id: "g3", name: "נועה גל", phone: "0531234567", side: "groom", group: "חברים", count: 1, rsvp: "confirmed", linkToken: "pN1b2C3d4E5f6G7h8I9j0K" },
+  ],
+};
+
+let patched, opened;
+beforeEach(() => { patched = []; opened = []; user = { id: "u1" }; VIEWS = null; window.open = (u) => { opened.push(u); }; });
+const mount = (ev = EV) => {
+  const patchEvent = vi.fn(fn => patched.push(fn(ev)));
+  const r = render(<MemoryRouter><GuestManagerScreen activeEvent={ev} patchEvent={patchEvent} go={() => {}} showToast={() => {}} /></MemoryRouter>);
+  return { patchEvent, ...r };
+};
+
+describe("the row's WhatsApp button sends the personal link", () => {
+  it("a guest without a token gets one, and it is the one in the message", () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "וואטסאפ: טל שוורץ" }));
+    const token = patched.find(e => e.guests.find(g => g.id === "g1").linkToken)?.guests.find(g => g.id === "g1").linkToken;
+    expect(token).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(decodeURIComponent(opened[0])).toContain(`/rsvp/rsvptok1?p=${token}`);
+    expect(patched.at(-1).messagesSent.invitation.g1).toEqual(expect.any(Number));
+  });
+  it("a guest with one keeps it", () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "וואטסאפ: רון לוי" }));
+    expect(decodeURIComponent(opened[0])).toContain(`/rsvp/rsvptok1?p=${T}`);
+    expect(patched.every(e => e.guests.find(g => g.id === "g2").linkToken === T)).toBe(true);
+  });
+  it("with no account nothing is minted and nothing is sent", () => {
+    user = null;
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "וואטסאפ: טל שוורץ" }));
+    expect(opened).toEqual([]);
+    expect(patched).toEqual([]);
+  });
+});
+
+describe("who opened", () => {
+  it("unanswered rows say צפה בהזמנה / לא פתח; an answered row and a never-sent row say nothing", async () => {
+    VIEWS = new Map([["g9", { views: 1 }]]);
+    const { container } = mount();
+    await waitFor(() => expect(container.querySelector('[data-gid="g2"] [data-view]')).not.toBeNull());
+    expect(container.querySelector('[data-gid="g2"] [data-view]').textContent).toBe("לא פתח");
+    expect(container.querySelector('[data-gid="g1"] [data-view]')).toBeNull();   // never sent
+    expect(container.querySelector('[data-gid="g3"] [data-view]')).toBeNull();   // answered
+  });
+  it("opened", async () => {
+    VIEWS = new Map([["g2", { lastViewedAt: "2027-05-01T10:00:00Z", views: 2 }]]);
+    const { container } = mount();
+    await waitFor(() => expect(container.querySelector('[data-gid="g2"] [data-view]')?.textContent).toBe("צפה בהזמנה"));
+  });
+});
+
+describe("the edit form's personal-link block", () => {
+  it("copies the guest's personal address", async () => {
+    const writeText = vi.fn().mockResolvedValue();
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { container } = mount();
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: רון לוי" }));
+    const block = container.querySelector('[data-tour="guests.personal"]');
+    expect(block.textContent).toContain("קישור אישי");
+    fireEvent.click(within(block).getByRole("button", { name: "העתיקו קישור אישי: רון לוי" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/rsvp/rsvptok1?p=${T}`));
+  });
+});

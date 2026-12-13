@@ -6,6 +6,9 @@ import {
 } from "../data/messageSequence.js";
 import { fmtDate } from "../utils/dateFormat.js";
 import { buildGuestCardUrl } from "../utils/guestCard.js";
+import { personalize, ensureGuestLinkToken, linkViewStatus, PERSONAL_LINK_KEYS } from "../utils/guestLink.js";
+import { useGuestLinkViews } from "../hooks/useGuestLinkViews.js";
+import { ViewChip } from "../components/guests/PersonalLink.jsx";
 import Field from "../components/ui/Field.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
@@ -41,6 +44,8 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
   // that did not apply to it (192 DP-12).
   const { guard, gate } = useShareGate();
   const { confirm, dialog } = useConfirm();
+  // Who opened their personal link (138).
+  const [linkViews] = useGuestLinkViews(ev.cloudId);
   const [openStage, setOpenStage] = useState("invitation");
   const [editing, setEditing]     = useState(null);
 
@@ -232,10 +237,17 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
+  // Does this stage's {{קישור}} go out personal (138)? Its page has to take a
+  // guest token — the RSVP form, the invitation, the save-the-date, the site.
+  const personalLink = stage => !!stage.link && PERSONAL_LINK_KEYS.has(stage.link.key) && LINK_SLOT.test(stage.body || "");
+
   const textFor = (stage, g) =>
     renderTemplate(stage.body, {
       event: { ...ev, date: fmtDate(ev.date) },
-      guest: g, table: tableOf(g), link: stage.link?.url || "",
+      // Each guest's own address (138): the page greets them by name, and the
+      // host sees here who opened it. A guest with no token yet gets the
+      // general link in the PREVIEW only — the send mints one first.
+      guest: g, table: tableOf(g), link: personalize(stage.link, g.linkToken),
       // The guest's own entry card (צ). A sample guest in the preview has no id
       // and gets none.
       card: g.id ? buildGuestCardUrl(window.location.origin, ev.tokens?.invite, g, tableOf(g)) : null,
@@ -366,8 +378,10 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                           ? <>הקישור בהודעה הזאת: <b>{stage.link.label}</b>.</>
                           : slot ? "הקישור לא ייכלל בהודעה — הדף שמתאים לה עוד לא פורסם." : null;
                         const cardPart = card ? "כל אורח מקבל בהודעה את כרטיס הכניסה האישי שלו." : null;
+                        const ownPart = personalLink(stage)
+                          ? "הקישור אישי לכל אורח — הדף נפתח אצלו עם השם שלו, ותראו כאן מי פתח." : null;
                         if (!linkPart && !cardPart) return "ההודעה הזאת יוצאת בלי קישור.";
-                        return <>{linkPart}{linkPart && cardPart ? " " : null}{cardPart}</>;
+                        return <>{linkPart}{ownPart ? <> {ownPart}</> : null}{linkPart && cardPart ? " " : null}{cardPart}</>;
                       })()}
                     </p>
                     <div className={styles.stageActions}>
@@ -419,7 +433,10 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                         return (
                           <div key={g.id} className={[styles.guestRow, already && !asking ? styles.guestDone : ""].filter(Boolean).join(" ")}>
                             <span className={styles.guestWho}>
-                              <span className={styles.guestName}>{g.name}</span>
+                              <span className={styles.guestName}>
+                                {g.name}
+                                {personalLink(stage) && <ViewChip status={linkViewStatus(g, linkViews)} view={linkViews?.get(g.id)} />}
+                              </span>
                               {/* The number the message goes to. */}
                               <span className={styles.guestPhone} dir="ltr">{g.phone}</span>
                             </span>
@@ -448,9 +465,15 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                                 /* Which guest (192 G4-04): the list held 126 buttons all
                                    named "שלחו בוואטסאפ". The visible words come first. */
                                 aria-label={`${already ? "שלחו שוב" : "שלחו בוואטסאפ"} ל${g.name}`}
-                                onClick={() => (carriesLink(stage)
-                                  ? guard("ההודעה לאורחים", () => { sendTo(stage, g, url); })
-                                  : sendTo(stage, g, url))}
+                                onClick={() => {
+                                  // The guest's token is minted at the send, never
+                                  // in the background (138): "has a token" is what
+                                  // lets the list say "לא פתח" honestly.
+                                  const send = () => sendTo(stage, g, personalLink(stage)
+                                    ? whatsappLink(g.phone, textFor(stage, { ...g, linkToken: ensureGuestLinkToken(g, patchEvent) }))
+                                    : url);
+                                  return carriesLink(stage) ? guard("ההודעה לאורחים", send) : send();
+                                }}
                               >
                                 {already ? "שלחו שוב" : "שלחו בוואטסאפ"}
                               </button>

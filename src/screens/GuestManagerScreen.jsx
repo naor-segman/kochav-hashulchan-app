@@ -1,6 +1,9 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useDeferredValue, memo, Fragment } from "react";
-import { messageSignature } from "../data/company.js";
-import { renderTemplate, whatsappLink, linkForStage } from "../data/messageSequence.js";
+import { whatsappLink } from "../data/messageSequence.js";
+import { ensureGuestLinkToken, linkViewStatus } from "../utils/guestLink.js";
+import { personalInviteMessage, markInvitationSent } from "../utils/personalInvite.js";
+import { useGuestLinkViews } from "../hooks/useGuestLinkViews.js";
+import { ViewChip, PersonalLinkActions } from "../components/guests/PersonalLink.jsx";
 import { useShareGate } from "../components/share/useShareGate.jsx";
 import Icon from "../components/ui/Icon.jsx";
 import { GROUP_OPTIONS, BUSINESS_GROUP_OPTIONS, MEAL_OPTIONS, MEAL_DEFAULT, GROUP_NAME_MAX } from "../data/constants.js";
@@ -47,7 +50,7 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
  * every row whose guest, table and labels did not change, which on a keystroke
  * is all of them. The props are plain values (the labels are computed by the
  * screen as strings) so the memo comparison holds. */
-const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideText, mealText, rsvpText, onWa, onEdit, onDelete }) {
+const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideText, mealText, rsvpText, viewStatus, onWa, onEdit, onDelete }) {
   const companions = guestCompanionNames(g);
   const canWa = !!whatsappLink(g.phone, "");
   return (
@@ -73,6 +76,9 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideTex
               {rsvpText}
             </span>
           )}
+          {/* Did they open their personal link (138)? Said only while they
+              have not answered — an answer says more than a view. */}
+          <ViewChip status={viewStatus} />
         </span>
         {/* The details under the name. At a desk: the companions on their
             line, the meta on its own (display: contents). On a phone they run
@@ -130,7 +136,7 @@ const GuestRow = memo(function GuestRow({ g, table: t, isEditing, flash, sideTex
           <button
             type="button"
             className={[base.btnSm, styles.waBtn].join(" ")}
-            title="שלחו הזמנה בוואטסאפ"
+            title="שלחו הזמנה אישית בוואטסאפ"
             aria-label={`וואטסאפ: ${g.name}`}
             onClick={() => onWa(g)}
           >
@@ -194,6 +200,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
 
   const { confirm, prompt, dialog } = useConfirm();
   const { guard, gate } = useShareGate();
+  // Who opened their personal link (138). null until known — then no chip.
+  const [linkViews] = useGuestLinkViews(ev.cloudId);
   // Corporate events use a business group set + default; everyone else the
   // family-oriented one. Custom groups (below) work regardless of type.
   const isBusiness   = ev.type === "אירוע עסקי";
@@ -612,22 +620,15 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   // minimum length, so "050" produced wa.me/97250) and a raw `ל${ev.name}`,
   // which reads "להחתונה של דנה" — in Hebrew the attached ל absorbs the
   // definite article. renderTemplate + whatsappLink already handle both, and
-  // they are the versions that have tests.
+  // they are the versions that have tests (via utils/personalInvite.js).
+  // Since 138 the link is the guest's PERSONAL one: the page greets them by
+  // name, their answer lands on this row, and the row says when they opened it.
   const waGuest = (guest) => guard("ההזמנה לאורח", () => {
-    const link = linkForStage("invitation", ev, window.location.origin)?.url || "";
-    const msg = renderTemplate(
-      "היי {{שם}}! 💛\nאתם מוזמנים ל{{אירוע}}.\nכל הפרטים ואישור הגעה כאן:\n{{קישור}}",
-      { event: ev, guest, link }
-    ) + messageSignature();
+    const linkToken = ensureGuestLinkToken(guest, patchEvent);
+    const msg = personalInviteMessage(ev, { ...guest, linkToken }, window.location.origin);
     const url = whatsappLink(guest.phone, msg);
     window.open(url || ("https://wa.me/?text=" + encodeURIComponent(msg)), "_blank", "noopener");
-    patchEvent(e => ({
-      ...e,
-      messagesSent: {
-        ...(e.messagesSent || {}),
-        invitation: { ...((e.messagesSent || {}).invitation || {}), [guest.id]: Date.now() },
-      },
-    }));
+    markInvitationSent(patchEvent, guest.id);
   });
 
   /* The filtered, sorted list — computed once per change, not on every
@@ -863,6 +864,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         sideText={sideLabel(g.side)}
         mealText={g.meal && g.meal !== MEAL_DEFAULT ? mealLabel(g.meal) : ""}
         rsvpText={rsvpLabel(g.rsvp)}
+        viewStatus={(g.rsvp || "pending") === "pending" ? linkViewStatus(g, linkViews) : ""}
         onWa={onRowWa}
         onEdit={onRowEdit}
         onDelete={onRowDelete}
@@ -883,6 +885,18 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
             onDelete={() => onRowDelete(g.id, g.name)}
             focusOnMount
           />
+          {/* 138 — this guest's own link: their name on the invitation, the
+              form filled in, the answer on this row. */}
+          <div className={styles.personalLink} data-tour="guests.personal">
+            <span className={styles.personalLinkTitle}>
+              קישור אישי
+              <ViewChip status={linkViewStatus(g, linkViews)} view={linkViews?.get(g.id)} />
+            </span>
+            <span className={base.fieldHint}>
+              ההזמנה תיפתח אצל {g.name} עם השם שלו, הטופס כבר ממולא, והתשובה תיכנס לשורה הזאת.
+            </span>
+            <PersonalLinkActions ev={ev} guest={g} patchEvent={patchEvent} showToast={showToast} guard={guard} />
+          </div>
         </div>
       )}
     </Fragment>
