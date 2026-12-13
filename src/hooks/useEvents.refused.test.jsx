@@ -100,6 +100,24 @@ describe("a save the server always refuses (WORKPLAN 192 leftover)", () => {
     vi.useRealTimers();
   });
 
+  it("is tried again after signing out and in again — the advice the sentence gives", async () => {
+    server = [{ ...ev("A"), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    let user = { id: "u1" };
+    const h = renderHook(() => useEvents(user));
+    await settle();
+    act(() => { h.result.current.patchEventById("A", { venue: "אולם" }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+    expect(cloud.updateCloudEvent).toHaveBeenCalledTimes(1);
+    expect(h.result.current.syncNote).toMatch(/צאו מהחשבון והיכנסו שוב/);
+    user = null; h.rerender(); await settle();          // "צאו מהחשבון"
+    // The edit is still owed in the account's own bucket (it is not cloud-backed).
+    server = [{ ...ev("A"), cloudId: "c-A", version: 1, syncedVersion: 1 }];
+    user = { id: "u1" }; h.rerender(); await settle(); await settle();   // "והיכנסו שוב"
+    expect(cloud.updateCloudEvent, "the event stayed refused after signing in again").toHaveBeenCalledTimes(2);
+    h.unmount();
+    vi.useRealTimers();
+  });
+
   it("an ordinary failure is still retried on its own", async () => {
     server = [{ ...ev("A"), cloudId: "c-A", version: 1, syncedVersion: 1 }];
     const h = renderHook(() => useEvents({ id: "u1" }));
