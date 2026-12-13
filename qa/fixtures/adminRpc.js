@@ -208,7 +208,7 @@ export const FIXTURES = {
       site_enabled: true,
       counts: { rsvp_yes: 98, rsvp_yes_guests: 140, rsvp_no: 21, rsvp_total: e.rsvp_count, submissions: 7, gifts: 0, album_photos: 23, collab_rows: 0 },
       ai: { by_kind: [{ kind: "detect-floor-plan", used: usedFor(e.id) }, { kind: "excel-import", used: 2 }], cap: s.caps.ai_per_event_cap, bonus: bonus?.extra ?? 0, bonus_note: bonus?.note ?? null },
-      tables: Array.from({ length: Math.min(e.table_count, 12) }, (_, i) => ({ id: "t" + (i + 1), name: "שולחן " + (i + 1), capacity: 10, seated: i < 8 ? 10 : i === 8 ? 6 : 0 })),
+      tables: Array.from({ length: Math.min(e.table_count, 12) }, (_, i) => ({ id: "t" + (i + 1), name: "שולחן " + (i + 1), capacity: i === 11 ? 12 : 10, shape: i % 4 === 3 ? "rect" : "round", seated: i < 8 ? 10 : i === 8 ? 6 : i === 10 ? 11 : 0 })),
       payload_bytes: 412345,
       payload_cap: s.caps.max_event_payload_bytes,
       flags: [],
@@ -221,10 +221,11 @@ export const FIXTURES = {
     if (!EVENTS.some((e) => e.id === a.p_id)) notFound();
     const id = audit(s, "guests.view", "event", a.p_id, null, { guests: 3 }, a.p_reason ?? null);
     return { guests: [
-      { name: "טל שוורץ", count: 2, side: "כלה", group: "משפחה", phone: "0501234567", table: "שולחן 1" },
-      { name: "רון לוי", count: 1, side: "חתן", group: "חברים", phone: "0529876543", table: "שולחן 1" },
-      { name: "נועה גל", count: 3, side: "כלה", group: "עבודה", phone: null, table: null },
-    ], audit_id: id };
+      { name: "טל שוורץ", count: 2, side: "bride", group: "משפחה", phone: "0501234567", table: "שולחן 1" },
+      { name: "רון לוי", count: 1, side: "groom", group: "חברים", phone: "0529876543", table: "שולחן 1" },
+      { name: "נועה גל", count: 3, side: "bride", group: "עבודה", phone: null, table: null },
+    ], audit_id: id,
+    labels: { type: EVENTS.find((e) => e.id === a.p_id).type, sideLabels: null, coupleType: "bride-groom", parentsType: null, brideName: "דנה", groomName: "יוסי" } };
   },
 
   admin_list_purchases: (a = {}, s) => {

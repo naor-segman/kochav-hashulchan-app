@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { newDb, applyAll, allMigs, runScript, mig, psql, par, MIGDIR, HOST, PORT } from './migrationFlight/lib.mjs';
 import { planForEvent, bestPlanOnAccount } from '../src/utils/entitlement.js';
+import { countGranting } from '../src/admin/lib/purchaseCounts.js';
 import { FIXTURES, makeAdminState } from './fixtures/adminRpc.js';
 
 const NEW = '20261213000100_admin_panel.sql';
@@ -115,7 +116,8 @@ q(`update public.profiles set role = 'admin' where id = '${A}'`);
 q(`insert into public.events (id, user_id, name, type, date, venue, payload) values
    ('${EA}', '${B}', 'החתונה של דנה', 'חתונה', to_char((now() at time zone 'Asia/Jerusalem')::date + 10, 'YYYY-MM-DD'), 'אולם הגן',
     '{"localId":"loc-1","albumToken":"alb-1","eventSite":{"enabled":true},
-      "tables":[{"id":"t1","name":"שולחן 1","capacity":10},{"id":"t2","name":"שולחן 2","capacity":"8"},"junk"],
+      "tables":[{"id":"t1","name":"שולחן 1","capacity":10,"shape":"rect"},{"id":"t2","name":"שולחן 2","capacity":"8","shape":"<svg>"},"junk"],
+      "coupleType":"bride-bride","brideName":"דנה","groomName":"מיה","sideLabels":{"bride":"משפחת דנה"},
       "guests":[{"id":"g1","name":"ישראל ישראלי","count":3,"phone":"0501234567","side":"כלה","group":"משפחה"},
                 {"id":"g2","name":"רותי כהן","count":"abc","phone":"0529876543"},
                 {"id":"g3","name":"אבי לוי","count":2}],
@@ -253,6 +255,9 @@ if (ONLY.includes('behave')) {
   const t1 = det.tables.find(t => t.id === 't1'), t2 = det.tables.find(t => t.id === 't2');
   pass('tables and seated counts computed in SQL (3 + 1 on t1, 2 on t2; a junk table skipped)',
     det.tables.length === 2 && t1.seated === 4 && t1.capacity === 10 && t2.seated === 2 && t2.capacity === 8, JSON.stringify(det.tables));
+  pass('each table carries its shape for the glyph; an unknown shape is dropped, not passed through',
+    t1.shape === 'rect' && t2.shape === null, `${t1.shape} ${t2.shape}`);
+  pass('the event screen still carries no couple names (they come with the logged guest reveal)', !/מיה|משפחת דנה/.test(detText));
   pass('the guest links: which exist, and the guest-facing tokens only',
     det.tokens.rsvp && det.tokens.invite && det.tokens.hostess && !det.tokens.gift && det.tokens.album
     && det.guest_tokens.invite === 'inv-tok' && !detText.includes('host-tok'), JSON.stringify(det.tokens));
@@ -262,6 +267,9 @@ if (ONLY.includes('behave')) {
   const guests = callJ(A, 'admin_event_guests', `'${EA}', 'בקשת הלקוח'`);
   pass('admin_event_guests returns the guests with their tables', guests.guests.length === 3
     && guests.guests[0].name === 'ישראל ישראלי' && guests.guests[0].table === 'שולחן 1' && guests.guests[1].count === 1, JSON.stringify(guests.guests[1]));
+  pass('— with what getSideLabels() needs to name the sides in the event\'s own words',
+    guests.labels?.type === 'חתונה' && guests.labels.coupleType === 'bride-bride' && guests.labels.groomName === 'מיה'
+    && guests.labels.sideLabels?.bride === 'משפחת דנה' && guests.labels.parentsType === null, JSON.stringify(guests.labels));
   const gv = J(sh(`select row_to_json(a) from public.admin_audit_log a order by id desc limit 1`));
   pass('— and leaves exactly one guests.view audit row with the reason',
     +q(`select count(*) from public.admin_audit_log`) === before + 1 && gv.action === 'guests.view' && gv.target_id === EA && gv.note === 'בקשת הלקוח' && gv.actor === A);
@@ -607,6 +615,7 @@ if (ONLY.includes('parity')) {
   });
   qi(`insert into auth.users (id, email) values ${users.join(',')}`);
   qi(`insert into public.events (id, user_id, name, payload) values ${events.join(',')}`);
+  const summary0 = callJ(A, 'admin_list_purchases', `'all', null, 1`).summary;   // rows other sections left behind
   qi(`insert into public.subscriptions (user_id, event_id, plan, status, expires_at, is_manually_managed, payment_past_due) values ${sqlRows.join(',')}`);
   const sqlOut = JSON.parse(q(`select json_agg(json_build_object('u', u.i, 'e1', public.event_entitlement_plan(u.e1), 'e2', public.event_entitlement_plan(u.e2), 'acc', public.account_best_plan(u.uid)) order by u.i)
      from (select i, ('${'x'}')::text from generate_series(0, ${scenarios.length - 1}) i) g(i, _)
@@ -623,6 +632,16 @@ if (ONLY.includes('parity')) {
   pass(`${scenarios.length} scenarios (expired, cancelled, past-due, manual account-wide, orphaned, mixes): JS and SQL agree on every answer`,
     diffs.length === 0, diffs.length ? JSON.stringify(diffs[0]) : `${nonFree} of them grant something`);
   pass('— the matrix is not trivially "free" (both outcomes exercised)', nonFree > 50 && nonFree < scenarios.length);
+  // The purchases screen's header ("חבילות פעילות: X אירוע, Y הכל עלינו") is
+  // admin_list_purchases' summary — it must count what entitlement.js counts:
+  // a refund (expired) and an orphan (event deleted, not a comp) grant nothing.
+  const s1 = callJ(A, 'admin_list_purchases', `'all', null, 1`).summary;
+  const summary = { pro_live: s1.pro_live - summary0.pro_live, enterprise_live: s1.enterprise_live - summary0.enterprise_live };
+  const flat = jsSubs.flat();
+  const jsCount = { pro_live: countGranting(flat, 'pro'), enterprise_live: countGranting(flat, 'enterprise') };
+  pass('the purchases summary counts live packages by the entitlement rule (orphans and refunds excluded)',
+    summary.pro_live === jsCount.pro_live && summary.enterprise_live === jsCount.enterprise_live,
+    `sql ${JSON.stringify(summary)} js ${JSON.stringify(jsCount)} orphans-live ${flat.filter(r => !r.event_id && !r.is_manually_managed && ['active', 'trialing'].includes(r.status)).length}`);
   const unknown = sh(`insert into public.subscriptions (user_id, plan) values ('${uid(0)}', 'gold')`);
   pass('an unknown plan cannot be stored at all (CHECK) — the JS skip is belt and braces', !unknown.ok && /check/.test(unknown.err));
 }

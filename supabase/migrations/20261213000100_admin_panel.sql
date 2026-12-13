@@ -786,7 +786,7 @@ begin
   v_guests  := case when jsonb_typeof(e.payload -> 'guests') = 'array' then e.payload -> 'guests' else '[]'::jsonb end;
   v_seating := case when jsonb_typeof(e.payload -> 'seating') = 'object' then e.payload -> 'seating' else '{}'::jsonb end;
   select coalesce(jsonb_agg(jsonb_build_object(
-           'id', t.tid, 'name', t.tname, 'capacity', t.cap,
+           'id', t.tid, 'name', t.tname, 'capacity', t.cap, 'shape', t.shape,
            'seated', coalesce((
              select sum(case when (g ->> 'count') ~ '^\d{1,3}$' then greatest((g ->> 'count')::int, 1) else 1 end)
                from jsonb_array_elements(v_guests) g
@@ -795,6 +795,7 @@ begin
          order by t.ord), '[]'::jsonb)
     into v_tables
     from (select x ->> 'id' as tid, x ->> 'name' as tname, o as ord,
+                 case when x ->> 'shape' in ('round', 'square', 'rect', 'oval') then x ->> 'shape' end as shape,
                  case when (x ->> 'capacity') ~ '^\d{1,3}$' then (x ->> 'capacity')::int else 0 end as cap
             from jsonb_array_elements(case when jsonb_typeof(e.payload -> 'tables') = 'array'
                                            then e.payload -> 'tables' else '[]'::jsonb end)
@@ -905,7 +906,15 @@ begin
 
   v_audit := public.admin_log('guests.view', 'event', p_id::text, null,
                jsonb_build_object('guests', jsonb_array_length(v_guests)), p_reason);
-  return jsonb_build_object('guests', v_guests, 'audit_id', v_audit);
+  -- What getSideLabels() (src/utils/eventHelpers.js) needs to name the two
+  -- sides in the event's own words: "משפחת האם", "צד דנה", a host's own
+  -- labels. Without it the panel could only print "bride" / "groom".
+  return jsonb_build_object('guests', v_guests, 'audit_id', v_audit,
+    'labels', jsonb_build_object(
+      'type', e.type,
+      'sideLabels', case when jsonb_typeof(e.payload -> 'sideLabels') = 'object' then e.payload -> 'sideLabels' end,
+      'coupleType', e.payload ->> 'coupleType', 'parentsType', e.payload ->> 'parentsType',
+      'brideName', e.payload ->> 'brideName', 'groomName', e.payload ->> 'groomName'));
 end;
 $$;
 revoke all on function public.admin_event_guests(uuid, text) from public, anon;
@@ -972,10 +981,14 @@ begin
   if p_cursor is null then
     execute format('select count(*) from (select 1 from public.subscriptions s where %s limit 10001) t', v_where)
        into v_total;
+    -- Counted by the entitlement rule (entitlement.js): a row whose event was
+    -- deleted (event_id null, not an admin comp) grants nothing, so it is not
+    -- a live package (20260928000200).
     execute format($q$select jsonb_build_object(
         'pro_live', count(*) filter (where s.plan = 'pro'),
         'enterprise_live', count(*) filter (where s.plan = 'enterprise'))
-        from public.subscriptions s where %s$q$, v_live) into v_sum;
+        from public.subscriptions s
+       where %s and (s.event_id is not null or s.is_manually_managed)$q$, v_live) into v_sum;
   end if;
 
   return jsonb_build_object('rows', v_rows, 'next_cursor', v_next,
