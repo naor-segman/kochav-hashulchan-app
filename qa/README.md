@@ -58,3 +58,19 @@ Measured on a 2000px-wide RTL page: `scrollTo(9999,0)` → 0, the form above →
 sync debounce, then reads `kochav_hashulchan_v1` back out and asserts on the
 stored value. A screen can paint a guest perfectly and still not have saved
 them; only the storage read catches that.
+
+## The admin panel (WORKPLAN 176)
+
+```bash
+bash qa/migrationFlight/pgstart.sh          # a throwaway PostgreSQL 16
+node qa/adminRpcSql.mjs                     # the admin migration: gate, MFA, audit/undo, paging, parity, 100k scale
+node qa/adminRpcSql.mjs --prove-fail        # four mutations of the migration, each must turn it red
+bash qa/migrationFlight/pgstart.sh stop
+node qa/adminRpcMock.mjs                    # the admin SITE in Chromium against qa/fixtures/adminRpc.js
+node qa/adminRpcMock.mjs --not-migrated     # every RPC answers PGRST202, as before the migration runs
+node qa/adminRpcMock.mjs --strict           # fail on any direct table request (red until tracks 2–3 replace today's screens)
+```
+
+`qa/fixtures/adminRpc.js` answers every `admin_*` function in the browser.
+`adminRpcSql.mjs` compares its keys with the real functions' output, so the
+mock cannot drift from the server unnoticed.

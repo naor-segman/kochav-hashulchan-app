@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { newDb, applyAll, allMigs, runScript, mig, psql, par, MIGDIR, HOST, PORT } from './migrationFlight/lib.mjs';
 import { planForEvent, bestPlanOnAccount } from '../src/utils/entitlement.js';
+import { FIXTURES, makeAdminState } from './fixtures/adminRpc.js';
 
 const NEW = '20261213000100_admin_panel.sql';
 const DB = 'adminrpc';
@@ -460,6 +461,58 @@ if (ONLY.includes('behave')) {
      insert into cron.job values (1, 'purge-event-photos'); insert into cron.job_run_details values (1, 1, now() - interval '3 hours', 'succeeded')`);
   pass('— and reads its last run once pg_cron is there', callJ(A, 'admin_overview').photo_purge?.last_status === 'succeeded');
   q(`drop schema cron cascade`);
+
+  console.log('\n— 8b. the browser fixtures have the real shapes');
+  // qa/fixtures/adminRpc.js answers the panel in the browser harness. A key
+  // there that the server does not send (or the reverse) is a screen that
+  // passes on the mock and breaks on the real thing.
+  const OPAQUE = new Set(['before', 'after', 'changed', 'impact', 'value', 'default', 'effective']);
+  const shape = (v, depth = 0) => {
+    if (Array.isArray(v)) return v.length && depth < 3 ? [shape(v[0], depth + 1)] : [];
+    // Free-form jsonb whose keys depend on the action or the key: compared as present, not by content.
+    if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map(k => [k, depth < 3 && !OPAQUE.has(k) ? shape(v[k], depth + 1) : null]));
+    return null;
+  };
+  const diff = (a, b, path = '') => {
+    if (Array.isArray(a) && Array.isArray(b)) return a.length && b.length ? diff(a[0], b[0], path + '[0]') : [];
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+      const out = [];
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        if (!(k in a)) out.push(`${path}.${k} only on the server`);
+        else if (!(k in b)) out.push(`${path}.${k} only in the fixture`);
+        else out.push(...diff(a[k], b[k], `${path}.${k}`));
+      }
+      return out;
+    }
+    return [];
+  };
+  // Give the server something in every list, then compare like with like.
+  q(`insert into public.ai_event_bonus (event_id, extra, note) values ('${EA}', 5, 'x') on conflict do nothing`);
+  q(`insert into public.subscriptions (user_id, event_id, plan, status, is_manually_managed) values ('${B}', '${EA}', 'pro', 'active', true)`);
+  const fx = makeAdminState();
+  const shapes = [
+    ['admin_whoami', '', {}], ['admin_overview', '', {}], ['admin_list_users', '', {}],
+    ['admin_user_detail', lit(B), { p_id: fx.purchases[0].user_id }],
+    ['admin_list_events', '', {}], ['admin_event_detail', lit(EA), { p_id: fx.purchases[0].event_id }],
+    ['admin_event_guests', `'${EA}', null`, { p_id: fx.purchases[0].event_id }],
+    ['admin_list_purchases', '', {}], ['admin_caps', `'{"ai_per_event_cap": 5}'`, { p_probe: { ai_per_event_cap: 5 } }],
+    ['admin_list_overrides', '', {}], ['admin_error_groups', 'null', { p_seen: null }], ['admin_list_feedback', 'null', { p_seen: null }],
+    ['admin_ai_usage', '', {}], ['admin_list_audit', '', {}], ['admin_list_admins', '', {}], ['admin_search', `'דנה'`, { p_q: 'דנה' }],
+    ['admin_set_ai_bonus', `'${EA}', 7, null`, { p_event: fx.purchases[0].event_id, p_extra: 7 }],
+    ['admin_set_note', `'event', '${EA}', 'n'`, { p_type: 'event', p_id: fx.purchases[0].event_id, p_body: 'n' }],
+    ['admin_mark_feedback', `array(select id from public.feedback limit 1), true`, { p_ids: Object.keys(fx.feedbackSeen).slice(0, 1), p_seen: true }],
+    ['admin_record_action', `'user.reset_email', 'user', '${B}', null`, { p_action: 'user.reset_email', p_target_type: 'user', p_target_id: fx.purchases[0].user_id }],
+  ];
+  const caps0 = callJ(A, 'admin_caps');
+  shapes.push(['admin_set_caps', `'{"ai_per_event_cap": 31}', ${lit(caps0.updated_at)}`, { p_values: { ai_per_event_cap: 31 }, p_expected_updated_at: fx.capsUpdatedAt }]);
+  const drift = [];
+  for (const [fn, sqlArgs, fxArgs] of shapes) {
+    const real = call(A, fn, sqlArgs);
+    if (!real.ok) { drift.push(`${fn}: server error ${real.err}`); continue; }
+    const fake = FIXTURES[fn](fxArgs, fx);
+    drift.push(...diff(shape(fake), shape(JSON.parse(real.out || 'null'))).map(d => `${fn}${d}`));
+  }
+  pass(`${shapes.length} fixtures have exactly the keys the real functions return (3 levels deep)`, drift.length === 0, drift.slice(0, 8).join(' | '));
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
