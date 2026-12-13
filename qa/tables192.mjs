@@ -70,6 +70,13 @@ async function open(b, base, view, { path = "/events/e1/tables", mutate } = {}) 
   p.errs = [];
   p.on("pageerror", e => p.errs.push(e.message.slice(0, 200)));
   await p.goto(base + "/app");
+  // Seed after the app has mounted: it writes its own empty store on mount,
+  // and since App.jsx left the entry chunk (192 P-11) that write can land
+  // after the seed. Then the section opened an empty event and its first
+  // click timed out — a different section each run ("marker", "tray",
+  // "taps"), passing alone, failing in a sweep (13.12; qa/announceNames.mjs).
+  await p.waitForFunction(() => !document.querySelector("[data-boot]"));
+  await p.waitForTimeout(300);
   const s = seed(); if (mutate) mutate(s);
   await p.evaluate((s) => {
     localStorage.setItem("kochav_hashulchan_v1", JSON.stringify(s));
