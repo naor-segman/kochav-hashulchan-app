@@ -674,12 +674,18 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     await exportToExcel(ev, sideLabel, violations, declared);
   };
 
+  // Leaving the screen inside those 200ms cancels the print: it would have
+  // printed whatever screen came next (and, in the test run, fired after the
+  // environment was gone — a random red gate, review 13.12).
+  const printTimer = useRef(null);
+  useEffect(() => () => clearTimeout(printTimer.current), []);
   const handlePrint = (mode) => {
     setPrintMode(mode);
     setPrinting(true);
     // 200ms gives React time to re-render the chosen print layout before the
     // print dialog snapshots the page (60ms was too tight on slow devices).
-    setTimeout(() => { window.print(); setPrintMode("full"); setPrinting(false); }, 200);
+    clearTimeout(printTimer.current);
+    printTimer.current = setTimeout(() => { window.print(); setPrintMode("full"); setPrinting(false); }, 200);
   };
 
   // The three print layouts were mounted at ALL times behind display:none —

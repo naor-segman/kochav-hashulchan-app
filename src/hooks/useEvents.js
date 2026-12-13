@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { loadState, persist, userStorageKey } from "../utils/storage.js";
+import { loadState, persist, userStorageKey, cloudHoldsEventData } from "../utils/storage.js";
 import { normalizeEvent, normalizeDeletedRows, normalizeRotations, updateEventTimestamp, TOKEN_KEYS, TOMBSTONED_COLLECTIONS, RSVP_APPLIED_MAX } from "../utils/eventHelpers.js";
 import { isSupabaseConfigured } from "../lib/supabase.js";
 import { mergeArrivals } from "../utils/arrival.js";
@@ -17,6 +17,8 @@ import {
   deleteCloudEvent,
   CloudConflictError,
   cloudQuotaNote,
+  cloudRefusalNote,
+  storedSessionUserId,
 } from "../utils/cloudSync.js";
 
 // Tokens are merged PER KEY, never as a whole object.
@@ -951,10 +953,28 @@ export function mergeCloudWithLocal(
   return merged;
 }
 
-/** Rejects when `p` has not settled within `ms`. */
-function withTimeout(p, ms) {
+/* Why a write failed, as the sentence the host is shown — a server ceiling or
+ * a permission refusal — or null for anything a retry may fix. A refused
+ * event is noted in `refused`, and is not sent again until the account is
+ * entered again (WORKPLAN 192 leftover: it went out every two minutes, and
+ * toasted each time). */
+function writeFailureNote(err, id, refused) {
+  const refusal = cloudRefusalNote(err);
+  if (refusal && id) refused.add(id);
+  return cloudQuotaNote(err) || refusal;
+}
+
+/* The account's events, or a rejection when they have not come within `ms` —
+ * and then the request is ABORTED (WORKPLAN 192 leftover). It used to be only
+ * counted as failed: the read stayed open up to the client's own 60 s deadline
+ * (lib/supabase.js) while the retry 5 s later opened another beside it. */
+function fetchEventsWithin(userId, ms) {
+  const ctrl = new AbortController();
   let t;
-  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error("timeout")), ms); })])
+  const deadline = new Promise((_, rej) => {
+    t = setTimeout(() => { ctrl.abort(); rej(new Error("timeout")); }, ms);
+  });
+  return Promise.race([fetchCloudEvents(userId, { signal: ctrl.signal }), deadline])
     .finally(() => clearTimeout(t));
 }
 
@@ -985,6 +1005,24 @@ export function lostRowsNotice(sent, merged) {
     ? `${lost[0].name || "אורח"} נמחק/ה מהרשימה במכשיר אחר, אחרי שעדכנתם אותו/ה כאן.`
     : `${lost.length} אורחים שעדכנתם כאן נמחקו מהרשימה במכשיר אחר.`;
 }
+
+/* Account A had edits not yet in the cloud when account B signed in on this
+ * device — over A's lost session, or by an emailed link (WORKPLAN 192
+ * leftover). A's edits stay in A's bucket here and go out when A signs in on
+ * this device again; until now nobody was told. The account is NOT named: on
+ * a shared or borrowed device (33d) that showed the next person A's email and
+ * that A has unsent events here (review 13.12; the owner may decide
+ * otherwise). Whoever owns both accounts knows which one came before. */
+export function leftBehindNotice(count) {
+  if (!count) return null;
+  const what = count === 1 ? "אירוע אחד" : `${count} אירועים`;
+  return `בחשבון הקודם שהיה מחובר במכשיר הזה יש ${what} עם שינויים שעוד לא נשמרו בענן. הם לא נמחקו — כדי לשמור אותם בענן, היכנסו שוב לחשבון ההוא במכשיר הזה.`;
+}
+
+/* Another tab of this browser signed a different account in while this tab
+ * still shows this one (review 13.12). Said once; see otherTabAccount. */
+export const OTHER_TAB_NOTE =
+  "בלשונית אחרת בדפדפן הזה נכנסו לחשבון אחר. השינויים כאן שמורים במכשיר הזה ועוד לא נשלחו לענן — רעננו את הדף.";
 
 export function droppedNotice(dropped) {
   if (!dropped.length) return null;
@@ -1137,11 +1175,51 @@ export function useEvents(user, { paused = false } = {}) {
   // it lands (71b, see pushUpdate).
   const inFlightRef    = useRef(new Set());
   const lastFetchRef   = useRef(0);   // when the account's events were last read (refreshFromCloud)
+  // A re-read on the wire. The return to the app, the two-minute read and the
+  // retries each started one, and on wifi that hangs they piled up (WORKPLAN
+  // 192 leftover) — the next waits until this one is back or has failed.
+  const readingRef     = useRef(false);
   const owedRef        = useRef(new Set());
+  // Events whose last write the server refused on permission (cloudRefusalNote):
+  // not sent again — by the retries, the re-reads or an edit — until the
+  // account is entered again or the page reloads. The edits stay on the device.
+  const refusedRef     = useRef(new Set());
+
+  // Another tab of this browser signed a different account in (review 13.12).
+  // supabase-js sends THAT account's token from the moment it is in storage,
+  // while this tab shows this account until it hears — the cross-tab message,
+  // or the tab being shown again. In that state a write went out under the
+  // other account and was refused (row-level security), and the next account
+  // was told the server refuses this event; a re-read came back empty and
+  // looked like every event deleted on another device. Now nothing is sent,
+  // nothing read is merged, and the true sentence is said once. The edits
+  // stay on this device, in this account's own bucket.
+  const saidOtherTabRef = useRef(false);
+  const otherTabAccount = useCallback((uid) => {
+    const holder = storedSessionUserId();
+    if (!holder || holder === uid) return false;
+    if (!saidOtherTabRef.current) { saidOtherTabRef.current = true; notify(OTHER_TAB_NOTE); }
+    return true;
+  }, [notify]);
+  // A write that failed, said to the account it belongs to — and blamed on
+  // the server only when it went out with that account's own session.
+  const writeFailed = useCallback((err, id, uid) => {
+    if (ownerRef.current !== uid) return;   // another account is on screen now: not theirs to hear
+    if (otherTabAccount(uid)) { setSyncStatus(SYNC_STATUS.LOCAL_ONLY); return; }
+    setSyncNote(writeFailureNote(err, id, refusedRef.current));
+    setSyncStatus(SYNC_STATUS.ERROR);
+  }, [otherTabAccount]);
 
   useEffect(() => () => { Object.values(syncTimers.current).forEach(clearTimeout); }, []);
 
-  useEffect(() => { eventsRef.current = events; });
+  // Whose events those are: set in the same render as the events themselves
+  // (the hydration sets both at once). Between an account switch's commit and
+  // the render that swaps the lists in — a later task in a browser — a push
+  // read the PREVIOUS account's events with the new account signed in, and
+  // created them in the new account (WORKPLAN 192 leftover; measured in
+  // useEvents.switchOrder.test.jsx). pushNow sends nothing until they match.
+  const eventsForRef = useRef(undefined);
+  useEffect(() => { eventsRef.current = events; eventsForRef.current = hydratedFor; });
   useEffect(() => { userRef.current = user; }, [user]);
   const userId = user?.id ?? null;
 
@@ -1200,9 +1278,25 @@ export function useEvents(user, { paused = false } = {}) {
     }
 
     if (loadedForRef.current === userId) return;
+    // Another account straight over this one (no sign-out between): what the
+    // previous one still owes the cloud stays in its own bucket, and the host
+    // is told once; the next sign-in as that account sends it. Its debounces
+    // are dropped as housekeeping (left running they hold off the new
+    // account's re-reads, and find nothing of theirs when they fire). They
+    // are NOT what keeps its events out of the new account — eventsForRef in
+    // pushNow is (useEvents.switchOrder.test.jsx, second test).
+    const before = ownerRef.current;
+    if (before && before !== userId) {
+      Object.values(syncTimers.current).forEach(clearTimeout);
+      syncTimers.current = {};
+      owedRef.current.clear();
+      notify(leftBehindNotice(eventsRef.current.filter(e => !cloudHoldsEventData(e)).length));
+    }
     loadedForRef.current = userId;
     ownerRef.current = userId;
     carriedRef.current.clear();
+    refusedRef.current.clear();
+    saidOtherTabRef.current = false;
 
     // Start from THIS user's own bucket. Drafts made logged out on this browser
     // (cloudId === null) are NOT pulled in by signing in (33d, owner 2.10): on
@@ -1252,7 +1346,7 @@ export function useEvents(user, { paused = false } = {}) {
         // A read that never answers (resync check: over 200 s of "loading" on
         // a phone with nothing local) counts as failed after 20 s — the
         // dashboard then says so and offers to try again.
-        const fetched = await withTimeout(fetchCloudEvents(userId), 20000);
+        const fetched = await fetchEventsWithin(userId, 20000);
         if (cancelled || ownerRef.current !== userId) return;
         // The fetch resolved, so it did not error, and it came back short of
         // the page limit, so nothing was cut off the end. Both have to hold
@@ -1357,12 +1451,11 @@ export function useEvents(user, { paused = false } = {}) {
               }
               setSyncStatus(SYNC_STATUS.SYNCED);
             } catch (err2) {
-              setSyncNote(cloudQuotaNote(err2));
               // A second conflict is NOT retried — two devices writing in a
               // tight loop would recurse. The event stays unpushed, which is
               // the honest state: the prune will leave it alone and the next
               // ordinary edit sends it.
-              setSyncStatus(SYNC_STATUS.ERROR);
+              writeFailed(err2, ev.id, uid);
             }
             return;
           }
@@ -1373,10 +1466,9 @@ export function useEvents(user, { paused = false } = {}) {
         }
         return;
       }
-      setSyncNote(cloudQuotaNote(err));
-      setSyncStatus(SYNC_STATUS.ERROR);
+      writeFailed(err, ev.id, uid);
     }
-  }, [notify]);
+  }, [notify, writeFailed]);
 
   /* One push per event on the wire (71b). The debounce fires 1.5 s after the
    * last edit; a push that takes longer than that (venue wifi) was joined by a
@@ -1421,6 +1513,7 @@ export function useEvents(user, { paused = false } = {}) {
     const currentUser = userRef.current;
     // Paused: kept here, uploaded by pushUnpushed once the account is back.
     if (!currentUser || !isSupabaseConfigured || pausedRef.current) return;
+    if (otherTabAccount(currentUser.id)) return;
 
     setSyncStatus(SYNC_STATUS.SYNCING);
     creatingRef.current.add(normalized.id);
@@ -1451,10 +1544,9 @@ export function useEvents(user, { paused = false } = {}) {
       .catch((err) => {
         creatingRef.current.delete(normalized.id);
         pendingDeletes.current.delete(normalized.id); // create failed → no orphan to clean
-        setSyncNote(cloudQuotaNote(err));
-        setSyncStatus(SYNC_STATUS.ERROR);
+        writeFailed(err, normalized.id, currentUser.id);
       });
-  }, [pushUpdate, adoptRow]);
+  }, [pushUpdate, adoptRow, otherTabAccount, writeFailed]);
 
   const removeEvent = useCallback((id) => {
     // Capture cloudId before removing from state.
@@ -1487,6 +1579,10 @@ export function useEvents(user, { paused = false } = {}) {
     const ev          = eventsRef.current.find(e => e.id === id);
     const currentUser = userRef.current;
     if (!ev || !currentUser || !isSupabaseConfigured || pausedRef.current) return;
+    if (eventsForRef.current !== currentUser.id) return;
+    // Refused on permission already: the same request cannot pass (said once).
+    if (refusedRef.current.has(id)) return;
+    if (otherTabAccount(currentUser.id)) return;
 
     // No cloudId means the initial create failed — offline on the train, say.
     // Without a retry the event stayed local-only for good: every later edit
@@ -1534,8 +1630,7 @@ export function useEvents(user, { paused = false } = {}) {
         .catch((err) => {
           creatingRef.current.delete(id);
           pendingDeletes.current.delete(id); // create failed → no orphan to clean
-          setSyncNote(cloudQuotaNote(err));
-          setSyncStatus(SYNC_STATUS.ERROR);
+          writeFailed(err, id, currentUser.id);
         });
       return;
     }
@@ -1546,7 +1641,7 @@ export function useEvents(user, { paused = false } = {}) {
     if (ev.version === ev.syncedVersion) return;
     setSyncStatus(SYNC_STATUS.SYNCING);
     pushUpdate(ev, currentUser.id);
-  }, [pushUpdate, adoptRow]);
+  }, [pushUpdate, adoptRow, otherTabAccount, writeFailed]);
   const pushNowRef = useRef(pushNow);
   useEffect(() => { pushNowRef.current = pushNow; }, [pushNow]);
 
@@ -1585,11 +1680,17 @@ export function useEvents(user, { paused = false } = {}) {
     if (!uid || !isSupabaseConfigured || loadedForRef.current !== uid || pausedRef.current) return false;
     if (!force && Date.now() - lastFetchRef.current < 20000) return false;
     if (inFlightRef.current.size || creatingRef.current.size || Object.keys(syncTimers.current).length) return false;
+    if (readingRef.current) return false;
     lastFetchRef.current = Date.now();
+    readingRef.current = true;
     try {
       const fetchedAt = Date.now();
-      const fetched = await fetchCloudEvents(uid);
+      let fetched;
+      try { fetched = await fetchCloudEvents(uid); } finally { readingRef.current = false; }
       if (ownerRef.current !== uid) return true;
+      // Read with another tab's account: it sees none of these rows, and an
+      // empty answer is not a deletion.
+      if (otherTabAccount(uid)) return true;
       const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
       setCloudCapped(!authoritative);
       const cloudEvents = withoutPendingDeletes(uid, fetched,
@@ -1600,7 +1701,7 @@ export function useEvents(user, { paused = false } = {}) {
       setLoadedTick(t => t + 1);
     } catch { /* offline — the retry below, or the next return to the foreground, tries again */ }
     return true;
-  }, [notify]);
+  }, [notify, otherTabAccount]);
   useEffect(() => {
     // Back in front: read the cloud, and send what is owed. When the read is
     // throttled or skipped, still send (audit PWA-02: a push that failed on
@@ -1654,6 +1755,8 @@ export function useEvents(user, { paused = false } = {}) {
   const wasPaused = useRef(paused);
   useEffect(() => {
     if (wasPaused.current && !paused) {
+      // A new session — what was refused under the old one may pass now.
+      refusedRef.current.clear();
       refreshFromCloud(true).then(read => { if (!read) pushUnpushed(); });
     }
     wasPaused.current = paused;
