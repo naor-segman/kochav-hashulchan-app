@@ -9,6 +9,8 @@ node_modules
 # Build output
 dist/
 dist-ssr/
+# The admin site's build (npm run build:admin, WORKPLAN 176).
+admin-site/dist/
 # qa/marketingShotsGift.mjs builds here, with a DUMMY Supabase url/key, so the
 # two public gift screens believe cloud sync is configured and issue their RPCs
 # (which the harness then answers from its own seed). Never a real credential,

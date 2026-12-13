@@ -9,7 +9,8 @@ export default defineConfig([
   // Unlisted, one screenshot run turned `npm run lint` from 10 errors into 739.
   // .claude/worktrees/ holds review agents' copies of the whole repo while they
   // run; `eslint .` linted every one of them (29.9 review).
-  globalIgnores(['dist', 'dist-shots', '.claude']),
+  // admin-site/dist is `npm run build:admin`'s output (176).
+  globalIgnores(['dist', 'dist-shots', '.claude', 'admin-site/dist']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
