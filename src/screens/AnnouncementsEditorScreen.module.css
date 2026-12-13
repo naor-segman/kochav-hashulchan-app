@@ -223,6 +223,15 @@
 /* "אתר האירוע" inside the show-site hint (192 SI-14): text, so --accent-text. */
 .inlineLink { color: var(--accent-text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .inlineLink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* "אתר האירוע" inside the hint is one line of text, 18px — a thumb misses it
+   (qa/hitAreaFull.mjs, qa/mobile.mjs, sweep 13.12). Vertical padding on an
+   INLINE box grows what a tap can hit without moving a line of the hint —
+   as ServicePage's .inlineLink (177). All of it BELOW the text: the hint
+   starts flush under the "קישור לאתר האירוע" toggle, and 13px above took the
+   bottom of that row's tap at the link's end (44 → 30, measured). */
+@media (pointer: coarse) {
+  .inlineLink { padding-block: 0 26px; }
+}
 
 /* ── 151: design here, or upload a finished invitation ──────────────────── */
 /* Two equal halves that own the card's width: it is one choice between two
