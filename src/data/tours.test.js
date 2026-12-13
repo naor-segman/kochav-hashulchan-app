@@ -222,3 +222,14 @@ describe("tours — the personal guest link (138)", () => {
     for (const word of ["קישור אישי", "צפה בהזמנה", "לא פתח", "בשם אחר", "הקישור הכללי ממשיך לעבוד"]) expect(help).toContain(word);
   });
 });
+
+// Owner 13.12: one guest's link can be replaced — said where it is explained.
+describe("tours — replacing one guest's personal link (138)", () => {
+  it("the guest list step and the help page say it, and what the old link does after", () => {
+    const t = TOURS.guests.find(s => s.target === "guests.list").text;
+    expect(t).toContain("\"החליפו קישור\"");
+    expect(t).toContain("בלי השם");
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain("ב\\\"החליפו קישור\\\": הקודם נפתח מאז כמו ההזמנה הכללית, בלי השם");
+  });
+});

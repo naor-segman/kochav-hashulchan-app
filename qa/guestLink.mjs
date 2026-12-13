@@ -16,7 +16,9 @@
 //           "צפה בהזמנה" / "לא פתח" only for a pending guest whose link was
 //           SENT; a personal answer applied with no phone; a forwarded one
 //           waits; "לא" / "כן" on the messages screen, read back from
-//           localStorage; a party of 25 sent as 25
+//           localStorage; a party of 25 sent as 25; "החליפו קישור" (13.12):
+//           a new token in localStorage and on the wire, the send forgotten,
+//           the OLD link greets nobody and the NEW one greets the guest
 //
 //   node qa/guestLink.mjs            (GL_OUT=<dir> reuses a build)
 import { createRequire } from 'module';
@@ -253,6 +255,13 @@ try {
     console.log(`\n── host screens signed in @ ${vp}`);
     const ctx = await browser.newContext({ ...VIEWPORTS[vp], serviceWorkers: 'block', locale: 'he-IL', timezoneId: 'Asia/Jerusalem' });
     const ev = mkEv();
+    // The guest list as the host last PUSHED it — what the server resolves a
+    // guest token against (personal_link_guest: linkToken, or an alias).
+    let pushed = null;
+    const resolveGuest = (tok) => {
+      const hit = (pushed || ev.guests).find(x => x.linkToken === tok || (x.linkTokenAliases || []).includes(tok));
+      return hit ? { name: hit.name, count: hit.count || 1, status: null, meal: null, companions: [] } : null;
+    };
     await ctx.route(SUPA + '/**', r => {
       const req = r.request(); const u = new URL(req.url());
       const j = (b) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
@@ -260,8 +269,20 @@ try {
       if (u.pathname === '/rest/v1/guest_link_views') return j(VIEWS);
       if (u.pathname === '/rest/v1/rsvp_responses') return j(RESP);
       if (u.pathname === '/rest/v1/events') {
-        if (req.method() !== 'GET') { try { const b = JSON.parse(req.postData()); return j([{ ...row(ev), ...b, version: (b.version || 1) }]); } catch { return j([row(ev)]); } }
+        if (req.method() !== 'GET') {
+          try {
+            const b = JSON.parse(req.postData());
+            if (Array.isArray(b?.payload?.guests)) pushed = b.payload.guests;
+            return j([{ ...row(ev), ...b, version: (b.version || 1) }]);
+          } catch { return j([row(ev)]); }
+        }
         return (req.headers()['accept'] || '').includes('vnd.pgrst.object') ? j(row(ev)) : j([row(ev)]);
+      }
+      const rpcName = (u.pathname.match(/\/rest\/v1\/rpc\/([a-z_]+)/) || [])[1];
+      if (rpcName === 'public_event_by_token') return j({ ...EV, rsvp_token: ev.tokens.rsvp, invite_token: ev.tokens.invite });
+      if (rpcName === 'personal_guest_by_token') {
+        let a = {}; try { a = JSON.parse(req.postData() || '{}'); } catch { /* none */ }
+        return j(resolveGuest(a.guest_token));
       }
       return j(req.method() === 'GET' ? [] : (u.pathname.startsWith('/rest/v1/rpc/') ? null : {}));
     });
@@ -292,6 +313,44 @@ try {
     const sentUrl = decodeURIComponent(await p.evaluate(() => window.__opened.at(-1) || ''));
     ok(!!g3.linkToken && sentUrl.includes(`?p=${g3.linkToken}`), 'guest list: WhatsApp sends g3 a fresh personal link', sentUrl.slice(0, 120));
     ok(typeof g3.linkSentAt === 'number', 'guest list: and records it as sent (localStorage)');
+
+    // Owner 13.12 — "החליפו קישור" on g1 (sent and opened). Asked first; then a
+    // new token, the send forgotten, one line on what the old link does now.
+    const oldTok = TK('A');
+    await p.getByRole('button', { name: 'עריכה: רונית אברהם' }).click();
+    const pblock = p.locator('[data-tour="guests.personal"]');
+    await pblock.waitFor({ timeout: 5000 });
+    const badRep = await tappable(p, '[data-tour="guests.personal"]');
+    ok(badRep.length === 0, 'replace: every button in the block (with "החליפו קישור") is hit at its centre', badRep.join(' | '));
+    await pblock.getByRole('button', { name: 'החליפו קישור אישי: רונית אברהם' }).click();
+    const dlg = p.getByRole('alertdialog');
+    await dlg.waitFor({ timeout: 3000 });
+    ok((await dlg.innerText()).includes('ברגע שהשינוי יישמר'), 'replace: asks first, in the shared-table wording');
+    await dlg.getByRole('button', { name: 'החליפו את הקישור' }).click();
+    await pblock.getByRole('status').waitFor({ timeout: 3000 });
+    ok((await pblock.getByRole('status').innerText()).includes('הקישור הקודם פותח עכשיו את ההזמנה הכללית, בלי השם'), 'replace: one line says what the old link does now');
+    ok(await hscroll(p) === 0, 'replace: no sideways scroll with the line');
+    const g1r = (await local()).guests.find(x => x.id === 'g1');
+    ok(/^[A-Za-z0-9_-]{22}$/.test(g1r.linkToken || '') && g1r.linkToken !== oldTok, 'replace: a new token (localStorage)', g1r.linkToken);
+    ok(g1r.linkSentAt === undefined && !(g1r.linkTokenAliases || []).includes(oldTok), 'replace: send forgotten, old token not kept as an alias', JSON.stringify(g1r));
+    // The push carries it — read off the wire, not from the code that wrote it.
+    for (let i = 0; i < 20 && !(pushed || []).some(x => x.id === 'g1' && x.linkToken === g1r.linkToken); i++) await p.waitForTimeout(250);
+    ok((pushed || []).some(x => x.id === 'g1' && x.linkToken === g1r.linkToken), 'replace: the cloud push carries the new token');
+    const newTok = g1r.linkToken;
+    // The guest's side: the old link greets nobody, the new one greets g1.
+    await p.goto(`${server.base}/rsvp/${ev.tokens.rsvp}?p=${oldTok}`, { waitUntil: 'networkidle' });
+    await p.getByText(EV.name).first().waitFor({ timeout: 5000 });
+    await p.waitForTimeout(400);
+    ok(await p.getByText('רונית אברהם').count() === 0, 'replace: the OLD link opens the general form, no name');
+    await p.goto(`${server.base}/invitation/${ev.tokens.invite}?p=${oldTok}`, { waitUntil: 'networkidle' });
+    await p.waitForTimeout(600);
+    ok(await p.getByText('רונית אברהם').count() === 0, 'replace: the OLD link opens the general invitation, no name');
+    await p.goto(`${server.base}/invitation/${ev.tokens.invite}?p=${newTok}`, { waitUntil: 'networkidle' });
+    await p.getByText('רונית אברהם').first().waitFor({ timeout: 5000 });
+    ok(await p.getByText('רונית אברהם').first().isVisible(), 'replace: the NEW link greets the guest on the invitation');
+    await p.goto(`${server.base}/rsvp/${ev.tokens.rsvp}?p=${newTok}`, { waitUntil: 'networkidle' });
+    await p.getByText('רונית אברהם').first().waitFor({ timeout: 5000 });
+    ok(await p.getByText('רונית אברהם').first().isVisible(), 'replace: …and on the RSVP form');
 
     await p.goto(`${server.base}/events/e1/rsvps`, { waitUntil: 'networkidle' });
     await p.waitForTimeout(2000);

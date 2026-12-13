@@ -3,7 +3,7 @@ import { whatsappLink } from "../data/messageSequence.js";
 import { ensureGuestLinkToken, linkViewStatus, linkViewOf } from "../utils/guestLink.js";
 import { personalInviteMessage, markInvitationSent } from "../utils/personalInvite.js";
 import { useGuestLinkViews } from "../hooks/useGuestLinkViews.js";
-import { ViewChip, PersonalLinkActions } from "../components/guests/PersonalLink.jsx";
+import { ViewChip, PersonalLinkActions, ReplacePersonalLink } from "../components/guests/PersonalLink.jsx";
 import { useShareGate } from "../components/share/useShareGate.jsx";
 import Icon from "../components/ui/Icon.jsx";
 import { GROUP_OPTIONS, BUSINESS_GROUP_OPTIONS, MEAL_OPTIONS, MEAL_DEFAULT, GROUP_NAME_MAX } from "../data/constants.js";
@@ -896,6 +896,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               הקישור פותח את ההזמנה עם השם „<bdi>{g.name}</bdi>”, הטופס כבר ממולא, והתשובה נכנסת לשורה הזאת.
             </span>
             <PersonalLinkActions ev={ev} guest={g} patchEvent={patchEvent} showToast={showToast} guard={guard} />
+            <ReplacePersonalLink key={g.id} guest={g} patchEvent={patchEvent} confirm={confirm} showToast={showToast} />
           </div>
         </div>
       )}

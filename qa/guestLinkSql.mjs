@@ -11,6 +11,7 @@
 //   5. submit_rsvp_by_token: guest_token → guest_id from the server's lookup;
 //      the generic call (no guest_token) unchanged; one function, no overload
 //   6. no existing public RPC hands out a guest's linkToken
+//   9. a replaced token (החליפו קישור) stops resolving; aliases do not
 //
 //   node qa/guestLinkSql.mjs      (starts and stops its own cluster)
 import { execFileSync, spawnSync } from 'child_process';
@@ -207,6 +208,27 @@ try {
   psql(`update public.events set payload = jsonb_set(payload, '{guests,1,linkTokenAliases}', '{"not":"an array"}'::jsonb) where id = '${EV}'`);
   ok(tryAs(anon(`select public.personal_guest_by_token('rsvp', 'rsvp-tok-00001', '${TOK_OLD}')`)) === null
     && personal('rsvp', 'rsvp-tok-00001', TOK_OLD) === '', 'aliases that are not an array: no error, no match');
+
+  // Owner 13.12: "החליפו קישור" on one guest (replaceGuestLinkToken,
+  // src/utils/guestLink.js). The old token is DROPPED, not aliased — so it
+  // must stop resolving, while a merged row's alias on the same guest keeps
+  // working.
+  console.log('\n── 9. a replaced token (החליפו קישור)');
+  const TOK_NEW = 'pN3w2C3d4E5f6G7h8I9j0K';
+  psql(`delete from public.guest_write_throttle;
+    update public.events set payload = jsonb_set(jsonb_set(payload, '{guests,1,linkToken}', '"${TOK_NEW}"'),
+      '{guests,1,linkTokenAliases}', '["${TOK_OLD}"]'::jsonb) where id = '${EV}'`);
+  ok(personal('rsvp', 'rsvp-tok-00001', TOK_B) === '', 'the replaced token greets nobody', personal('rsvp', 'rsvp-tok-00001', TOK_B));
+  ok(personal('invite', 'invite-tok-0001', TOK_B) === '', '…on the invitation either');
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_NEW) || 'null')?.name === 'יוסי לוי', 'the new token greets the guest');
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_OLD) || 'null')?.name === 'יוסי לוי', 'a merged row\'s alias on the same guest still does');
+  const before9 = Number(views('g-2'));
+  psql(`update public.guest_link_views set last_viewed_at = now() - interval '2 minutes' where guest_id = 'g-2'`);
+  view('rsvp-tok-00001', TOK_B, '8.8.8.8');
+  ok(Number(views('g-2')) === before9, 'an open of the replaced link is not stamped', `${before9} → ${views('g-2')}`);
+  ok(submit(`, guest_token => '${TOK_B}'`) === null
+    && psql(`select coalesce(guest_id, 'null') from public.rsvp_responses order by created_at desc, ctid desc limit 1`) === 'null',
+    'an answer through the replaced link is an ordinary one (no guest id)');
 } finally {
   spawnSync('su', ['postgres', '-c', `${PGBIN}/pg_ctl -D ${DIR} -m immediate stop`]);
   rmSync(DIR, { recursive: true, force: true });
