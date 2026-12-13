@@ -57,8 +57,9 @@ async function sweep(browser, headers) {
     const wire = res.headers();
     const asset = await page.evaluate(() => document.querySelector('script[src]')?.getAttribute('src'));
     const assetRes = asset ? await context.request.get(`${server.base}${asset}`) : null;
+    const root = await context.request.get(`${server.base}/`, { maxRedirects: 0 });
     await context.close();
-    return { seen, wire, assetCache: assetRes?.headers()['cache-control'] };
+    return { seen, wire, assetCache: assetRes?.headers()['cache-control'], root: { status: root.status(), location: root.headers().location } };
   } finally {
     server.close();
   }
@@ -79,7 +80,16 @@ try {
   const missing = [...new Set(declared)].filter((k) => !(k in good.wire));
   pass('every header the toml declares arrives on the page response', missing.length === 0 && good.wire['x-frame-options'] === 'DENY'
     && /noindex/.test(good.wire['x-robots-tag'] ?? '') && good.wire['cache-control'] === 'no-store', missing.join(',') || JSON.stringify(good.wire));
-  pass('hashed assets are served immutable (the /assets/* block wins over /*)', /immutable/.test(good.assetCache ?? ''), good.assetCache);
+  // Two blocks setting one header on one path are MERGED by the mock server,
+  // as Netlify may merge them (review 13.12): "no-store" on /* used to reach
+  // the assets too, and this check passed only because the mock let the last
+  // block win.
+  pass('hashed assets are served immutable, and nothing else in Cache-Control', good.assetCache === 'public, max-age=31536000, immutable', good.assetCache);
+
+  // The site's `/` is the toml's 302, not index.html: the mock server shadows a
+  // non-forced rule with the file at the path, as Netlify does (review 13.12).
+  pass('`/` answers 302 → /admin/dashboard on the wire (forced; dist/index.html would shadow it)',
+    good.root.status === 302 && good.root.location === '/admin/dashboard', JSON.stringify(good.root));
 
   // The prove-fail: the Supabase host removed from connect-src.
   const broken = siteHeaders({ mutate: (v) => {

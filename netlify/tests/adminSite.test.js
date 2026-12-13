@@ -29,8 +29,8 @@ function parseToml(text) {
       if (sub && lastArrayItem && Array.isArray(out[head])) cur = (lastArrayItem[sub] ||= {});
       else if (sub) cur = ((out[head] ||= {})[sub] ||= {});
       else { cur = (out[head] ||= {}); lastArrayItem = null; }
-    } else if ((m = line.match(/^([\w-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|(\d+))$/))) {
-      cur[m[1]] = m[2] !== undefined ? m[2] : Number(m[3]);
+    } else if ((m = line.match(/^([\w-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|(\d+)|(true|false))$/))) {
+      cur[m[1]] = m[2] !== undefined ? m[2] : m[3] !== undefined ? Number(m[3]) : m[4] === "true";
     } else {
       throw new Error(`unparsed TOML line: ${line}`);
     }
@@ -50,7 +50,9 @@ describe("admin-site/netlify.toml", () => {
 
   it("redirects / to the dashboard first, and the SPA fallback is the LAST rule", () => {
     const r = toml.redirects;
-    expect(r[0]).toEqual({ from: "/", to: "/admin/dashboard", status: 302 });
+    // forced: Netlify skips a non-forced rule for a path a file answers, and
+    // dist/index.html answers `/` (review 13.12).
+    expect(r[0]).toEqual({ from: "/", to: "/admin/dashboard", status: 302, force: true });
     expect(r.at(-1)).toEqual({ from: "/*", to: "/index.html", status: 200 });
     expect(r).toHaveLength(2);
   });
@@ -65,8 +67,30 @@ describe("admin-site/netlify.toml", () => {
       "X-Robots-Tag": "noindex, nofollow, noarchive",
       "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
       "Strict-Transport-Security": "max-age=31536000",
-      "Cache-Control": "no-store",
     });
+  });
+
+  it("pages are no-store: the SPA's routes and index.html", () => {
+    expect(toml.headers.find(h => h.for === "/admin/*").values).toEqual({ "Cache-Control": "no-store" });
+    expect(toml.headers.find(h => h.for === "/index.html").values).toEqual({ "Cache-Control": "no-store" });
+  });
+
+  it("no path gets the same header from two blocks — Netlify may merge them (review 13.12)", () => {
+    // "/*" and "/assets/*" both setting Cache-Control gave an asset
+    // "no-store" AND "immutable"; which one wins on Netlify was never verified.
+    const glob = (p) => new RegExp("^" + p.replace(/[.]/g, "\\.").replace(/\*/g, ".*") + "$");
+    const paths = ["/", "/index.html", "/admin/dashboard", "/admin/events/x", "/assets/index-AbC123.js", "/assets/x.css", "/fonts/os-hebrew-400.woff2", "/robots.txt", "/favicon.svg"];
+    const clashes = [];
+    for (const path of paths) {
+      const seen = {};
+      for (const h of toml.headers.filter(b => glob(b.for).test(path))) {
+        for (const k of Object.keys(h.values)) {
+          if (seen[k]) clashes.push(`${path}: ${k} from ${seen[k]} and ${h.for}`);
+          seen[k] = h.for;
+        }
+      }
+    }
+    expect(clashes).toEqual([]);
   });
 
   it("the CSP allows scripts from the site only — no inline, no eval, no third party", () => {

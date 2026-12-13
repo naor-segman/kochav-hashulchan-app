@@ -9,8 +9,13 @@
  *   buildAdmin({ out, reuse })      the admin build with a DUMMY server address
  *   siteHeaders({ mutate })         the [[headers]] of admin-site/netlify.toml,
  *                                   production Supabase host → the mock host
- *   serveAdmin(out, headers)        a static server that applies those headers,
- *                                   the toml's `/` 302 and the SPA fallback
+ *   siteRedirects()                 the toml's [[redirects]], in order
+ *   serveAdmin(out, headers)        a static server that applies those headers
+ *                                   and redirects the way Netlify does: a
+ *                                   non-forced rule is shadowed by a file at
+ *                                   the path; two blocks giving one path the
+ *                                   same header are MERGED, as Netlify may
+ *                                   do — never "the last one wins"
  *   makeOpenPage(base)              a Playwright page wired to the mock
  *   hScroll(page)                   horizontal overflow, the RTL way
  *   ALLOWED_TABLE(t)                the only direct table reads the spec allows
@@ -56,19 +61,46 @@ export function siteHeaders({ mutate } = {}) {
   });
 }
 
+/** The toml's [[redirects]] as [{ from, to, status, force }], in file order. */
+export function siteRedirects() {
+  const toml = readFileSync(join(REPO, 'admin-site', 'netlify.toml'), 'utf8');
+  return [...toml.matchAll(/\[\[redirects\]\]([\s\S]*?)(?=\n\[|\n#|$)/g)].map(([, body]) => {
+    const v = Object.fromEntries([...body.matchAll(/^\s*(\w+) = "?([^"\n]*)"?\s*$/gm)].map(([, k, x]) => [k, x]));
+    return { from: v.from, to: v.to, status: Number(v.status), force: v.force === 'true' };
+  });
+}
+
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 
 /** Serve `out` with `headers`; resolves to { base, close }. */
-export async function serveAdmin(out, headers) {
+export async function serveAdmin(out, headers, redirects = siteRedirects()) {
+  const glob = (p) => new RegExp('^' + p.replace(/[.]/g, '\\.').replace(/\*/g, '.*') + '$');
+  // The file a path names on Netlify: `/` and a folder answer with index.html.
+  const fileAt = (url) => {
+    const f = join(out, url.endsWith('/') ? url + 'index.html' : url);
+    return f.startsWith(out) && existsSync(f) && !statSync(f).isDirectory() ? f : null;
+  };
   const server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url.split('?')[0]);
-    if (url === '/') { res.writeHead(302, { Location: '/admin/dashboard' }); return res.end(); }
-    let file = join(out, url);
-    if (!file.startsWith(out) || !existsSync(file) || statSync(file).isDirectory()) file = join(out, 'index.html');
-    for (const h of headers) {
-      const re = new RegExp('^' + h.path.replace(/[.]/g, '\\.').replace(/\*/g, '.*') + '$');
-      if (re.test(url)) for (const [k, v] of Object.entries(h.values)) res.setHeader(k, v);
+    let file = null;
+    for (const r of redirects) {
+      if (!glob(r.from).test(url)) continue;
+      if (!r.force && fileAt(url)) break;          // shadowed: the file answers
+      if (r.status >= 300 && r.status < 400) { res.writeHead(r.status, { Location: r.to }); return res.end(); }
+      file = fileAt(r.to);
+      break;
     }
+    file ??= fileAt(url);
+    if (!file) { res.writeHead(404); return res.end('not found'); }
+    const merged = {};
+    for (const h of headers) {
+      if (!glob(h.path).test(url)) continue;
+      for (const [k, v] of Object.entries(h.values)) {
+        const key = k.toLowerCase();
+        merged[key] = merged[key] && merged[key].v !== v ? { k, v: `${merged[key].v}, ${v}` } : { k, v };
+      }
+    }
+    for (const { k, v } of Object.values(merged)) res.setHeader(k, v);
     res.setHeader('Content-Type', TYPES[extname(file)] || 'application/octet-stream');
     res.end(readFileSync(file));
   });
