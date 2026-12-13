@@ -63,6 +63,12 @@ async function open(browser, kind, base, n = 220) {
   p._errs = [];
   p.on('pageerror', e => p._errs.push(e.message));
   await p.goto(base + '/app', { waitUntil: 'domcontentloaded' });
+  // Seed after the app has mounted: on mount it writes its own empty store,
+  // and since App.jsx left the entry chunk (192 P-11) that can land after
+  // this seed and wipe it — the guests screen then waited 30 s for rows on an
+  // empty event (seen twice on 13.12, the third of 21 contexts).
+  await p.waitForFunction(() => !document.querySelector('[data-boot]'));
+  await p.waitForTimeout(300);
   await p.evaluate(({ s, SCREENS }) => {
     localStorage.setItem('kochav_hashulchan_v1', s);
     localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, at: new Date().toISOString() }));
