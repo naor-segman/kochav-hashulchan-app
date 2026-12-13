@@ -20,6 +20,7 @@ import { track, EVENTS } from "../lib/analytics.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
 import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
+import { withPersonalToken } from "../utils/guestLink.js";
 
 // DEV-only preview fallback — used only when import.meta.env.DEV and Supabase
 // returns no event, so the page can be designed without a live token.
@@ -338,7 +339,7 @@ export default function RSVPScreen() {
             </div>
             {(inviteUrl || giftUrl) && (
               <div className={styles.successActions}>
-                {inviteUrl && <Link to={inviteUrl} className={styles.successBtnPrimary}>לאתר האירוע ←</Link>}
+                {inviteUrl && <Link to={withPersonalToken(inviteUrl, guestToken)} className={styles.successBtnPrimary}>לאתר האירוע ←</Link>}
                 {giftUrl && <Link to={giftUrl} className={styles.successBtnGhost}>שליחת מתנה</Link>}
               </div>
             )}
@@ -771,8 +772,10 @@ export default function RSVPScreen() {
 
             {(inviteUrl || giftUrl) && (
               <div className={styles.successActions}>
+                {/* The guest's token rides on, so the site greets them too
+                    (138); the calendar file above stays without it. */}
                 {inviteUrl && (
-                  <Link to={inviteUrl} className={styles.successBtnPrimary}>לאתר האירוע ←</Link>
+                  <Link to={withPersonalToken(inviteUrl, guestToken)} className={styles.successBtnPrimary}>לאתר האירוע ←</Link>
                 )}
                 {giftUrl && answer !== "no" && (
                   <Link to={giftUrl} className={styles.successBtnGhost}>שליחת מתנה</Link>

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useId, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
-import { withPersonalToken } from "../utils/guestLink.js";
+import { withPersonalToken, withoutPersonalToken } from "../utils/guestLink.js";
 import { fetchEventByToken, fetchGiftWall, UNREACHABLE_TEXT, INVALID_LINK_TEXT } from "../utils/publicTokens.js";
 import { guestEventType, guestHosts } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
@@ -396,7 +396,8 @@ export default function EventSiteScreen({ localEvent }) {
                     date:      ev.date,
                     venue:     siteLocation(site, ev),
                     startTime: ev.receptionTime || knownStartTime(site.schedule),
-                    url:       window.location.href,
+                    // Without the guest's own token (138): calendar entries get forwarded.
+                    url:       withoutPersonalToken(window.location.href),
                   });
                   if (ics) downloadIcs(ics, icsFileName(ev.name));
                 }}

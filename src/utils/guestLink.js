@@ -60,6 +60,23 @@ export function withPersonalToken(url, token) {
 }
 
 /**
+ * `url` with the guest token taken off — for anything the guest may pass on,
+ * such as the calendar file's link (review 13.12): a forwarded calendar entry
+ * would carry their token, and every open of it would stamp their view.
+ */
+export function withoutPersonalToken(url) {
+  if (!url) return url;
+  try {
+    const u = new URL(url);
+    if (!u.searchParams.has(PERSONAL_PARAM)) return url;
+    u.searchParams.delete(PERSONAL_PARAM);
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
+/**
  * The links a personal token can ride: the pages that resolve one (the RSVP
  * form, and the invite-token pages — save-the-date, invitation, site). The
  * entry card has its own personal scheme (?g=), the gift and album pages have

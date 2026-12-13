@@ -16,7 +16,7 @@ import { useGuestRetry } from "../hooks/useGuestRetry.js";
 import GuestRetry from "../components/guest/GuestRetry.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
 import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
-import { withPersonalToken } from "../utils/guestLink.js";
+import { withPersonalToken, withoutPersonalToken } from "../utils/guestLink.js";
 
 /**
  * Public Save-the-Date / designed invitation.
@@ -228,7 +228,8 @@ export default function AnnouncementScreen({ kind, localEvent }) {
     const ics = buildEventIcs({
       name: event.name, date: event.date, venue: event.venue,
       startTime: event.receptionTime || knownStartTime(event.site?.schedule),
-      url: window.location.href,
+      // Without the guest's own token (138): calendar entries get forwarded.
+      url: withoutPersonalToken(window.location.href),
     });
     if (ics) downloadIcs(ics, icsFileName(event.name));
   };

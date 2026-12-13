@@ -29,6 +29,13 @@ vi.mock("../utils/publicTokens.js", async (orig) => ({
   markPersonalLinkViewed: (...a) => markPersonalLinkViewed(...a),
   fetchGiftWall: async () => [],
 }));
+// What the "הוסיפו ליומן" files carry (review 13.12): the page's address, but
+// never the guest's own token — a calendar entry gets forwarded.
+const ics = vi.hoisted(() => ({ args: [] }));
+vi.mock("../utils/calendarFile.js", async (orig) => {
+  const m = await orig();
+  return { ...m, buildEventIcs: (a) => { ics.args.push(a); return m.buildEventIcs(a); }, downloadIcs: () => {} };
+});
 const { default: RSVPScreen } = await import("./RSVPScreen.jsx");
 const { default: AnnouncementScreen } = await import("./AnnouncementScreen.jsx");
 const { default: EventSiteScreen } = await import("./EventSiteScreen.jsx");
@@ -157,6 +164,18 @@ describe("the invitation and the site", () => {
     expect(screen.getByRole("link", { name: /אישור הגעה/ }).getAttribute("href")).toBe(`/rsvp/rsvptok1?p=${T}`);
     expect(screen.getByRole("link", { name: /לאתר האירוע/ }).getAttribute("href")).toBe(`/invite/invtok01?p=${T}`);
   });
+  it("its calendar file links the invitation without the guest's token", async () => {
+    window.history.replaceState({}, "", `/invitation/invtok01?p=${T}&utm=wa#top`);
+    ics.args.length = 0;
+    at(`/invitation/invtok01?p=${T}`, <AnnouncementScreen kind="invitation" />, "/invitation/:token");
+    await screen.findByText("משפחת לוי");
+    fireEvent.click(screen.getByRole("button", { name: /הוסיפו ליומן/ }));
+    expect(ics.args).toHaveLength(1);
+    expect(ics.args[0].url).toContain("/invitation/invtok01");
+    expect(ics.args[0].url).toContain("utm=wa");
+    expect(ics.args[0].url).not.toContain(T);
+    window.history.replaceState({}, "", "/");
+  });
   it("the general invitation: no addressee, plain buttons", async () => {
     at("/invitation/invtok01", <AnnouncementScreen kind="invitation" />, "/invitation/:token");
     await screen.findByText("מתחתנים!");
@@ -174,5 +193,43 @@ describe("the invitation and the site", () => {
     expect(await screen.findByText("משפחת לוי")).toBeInTheDocument();
     const links = screen.getAllByRole("link", { name: /אישור הגעה/ });
     expect(links.every(a => a.getAttribute("href") === `/rsvp/rsvptok1?p=${T}`)).toBe(true);
+  });
+  it("the site's calendar file carries no guest token", async () => {
+    window.history.replaceState({}, "", `/invite/invtok01?p=${T}`);
+    ics.args.length = 0;
+    const site = EVENT.site;
+    EVENT.site = { ...site, sections: { location: true } };
+    try {
+      at(`/invite/invtok01?p=${T}`, <EventSiteScreen />, "/invite/:token");
+      await screen.findByText("משפחת לוי");
+      fireEvent.click(screen.getAllByRole("button", { name: /הוסיפו ליומן/ })[0]);
+      expect(ics.args).toHaveLength(1);
+      expect(ics.args[0].url).toMatch(/\/invite\/invtok01$/);
+    } finally {
+      EVENT.site = site;
+      window.history.replaceState({}, "", "/");
+    }
+  });
+});
+
+describe("after answering from a personal link", () => {
+  beforeEach(() => { PERSONAL = { name: "משפחת לוי", count: 2, status: null, meal: "", companions: [] }; });
+  it("'לאתר האירוע' carries the token on (the site greets them); the calendar file does not", async () => {
+    ics.args.length = 0;
+    rsvp(`?p=${T}`);
+    await screen.findByText(/משפחת לוי/);
+    fireEvent.click(screen.getByRole("button", { name: /כן, אגיע בשמחה/ }));
+    fireEvent.click(screen.getByRole("button", { name: /שליחה|אישור|שלחו/ }));
+    const site = await screen.findByRole("link", { name: /לאתר האירוע/ });
+    expect(site.getAttribute("href")).toBe(`/invite/invtok01?p=${T}`);
+    fireEvent.click(screen.getByRole("button", { name: /הוסיפו את התאריך ליומן/ }));
+    expect(ics.args.at(-1).url).toBe(`${window.location.origin}/invite/invtok01`);
+  });
+  it("the general link: the plain site address", async () => {
+    rsvp();
+    fireEvent.click(await screen.findByRole("button", { name: /כן, אגיע בשמחה/ }));
+    fireEvent.change(screen.getByLabelText(/שם מלא/), { target: { value: "מישהו" } });
+    fireEvent.click(screen.getByRole("button", { name: /שליחה|אישור|שלחו/ }));
+    expect((await screen.findByRole("link", { name: /לאתר האירוע/ })).getAttribute("href")).toBe("/invite/invtok01");
   });
 });
