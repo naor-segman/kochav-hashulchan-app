@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import Logo from "../../components/brand/Logo.jsx";
 import Icon from "../../components/ui/Icon.jsx";
 import ModeLegend from "../components/ModeLegend.jsx";
+import AdminSearch from "./AdminSearch.jsx";
 import { UndoProvider } from "../components/UndoToast.jsx";
 import { NAV_GROUPS, navCounter } from "../lib/adminNav.js";
 import { OverviewContext, useAdminSession } from "../lib/adminSession.js";
@@ -25,6 +26,7 @@ export default function AdminLayout() {
   const session = useAdminSession();
   const overview = useAdminQuery("admin_overview", {}, { pollMs: 60_000 });
   const wide = useMinWidth(1024);
+  const tablet = useMinWidth(768);
   const [drawer, setDrawer] = useState(false);
   const menuBtn = useRef(null);
   const location = useLocation();
@@ -55,7 +57,9 @@ export default function AdminLayout() {
               <Logo tone="dark" className={styles.logo} decorative />
               <span className={styles.brandSub}>ניהול</span>
             </Link>
-            <span className={styles.spacer} />
+            {tablet ? <AdminSearch /> : <span className={styles.spacer} />}
+            {tablet && <span className={styles.spacer} />}
+            {!tablet && <AdminSearch compact />}
             {session.email && <bdi dir="ltr" className={styles.who} title={session.email}>{session.email}</bdi>}
             <button type="button" className={styles.signOut} onClick={session.signOut}>יציאה</button>
           </header>

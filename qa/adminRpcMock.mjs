@@ -31,135 +31,30 @@
  * Chromium at /opt/pw-browsers/chromium with --no-proxy-server; Playwright
  * resolved from the main checkout (CLAUDE.md, environment traps).
  */
-import { createRequire } from 'module';
-import http from 'http';
-import { spawnSync } from 'child_process';
-import { existsSync, mkdirSync, readFileSync, statSync } from 'fs';
-import { dirname, extname, join } from 'path';
-import { fileURLToPath } from 'url';
-import { answerRpc, makeAdminState, ADMIN_ID, ADMIN_EMAIL } from './fixtures/adminRpc.js';
+import { existsSync, mkdirSync, readFileSync } from 'fs';
+import { join } from 'path';
+import { REPO, MOCK, DEFAULT_OUT, buildAdmin, siteHeaders, serveAdmin, makeOpenPage, hScroll, ALLOWED_TABLE, launch, checklist } from './lib/adminMock.mjs';
 
-const require = createRequire('/home/user/kochav-hashulchan-app/');
-const { chromium, devices } = require('playwright');
-
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = '/tmp/unica-admin-mock-dist';
+const OUT = DEFAULT_OUT;
 const SHOTS = join(REPO, 'qa', 'shots', 'admin-mock');
-const MOCK = 'https://mock.supabase.test';
-const PROD_HOST = 'dtvumvfeeldhwrsnebsh.supabase.co';
 const flag = (f) => process.argv.includes(f);
-const NOT_MIGRATED = false;
-
-const checks = [];
-const pass = (name, good, detail = '') => { checks.push(!!good); console.log(`${good ? '✓' : '✗'} ${name}${detail !== '' ? '  — ' + String(detail).slice(0, 400) : ''}`); };
+const { pass, done } = checklist();
 
 // ── 1. build ─────────────────────────────────────────────────────────────────
-if (!flag('--no-build') || !existsSync(join(OUT, 'index.html'))) {
-  const r = spawnSync('npx', ['vite', 'build', '--config', 'vite.admin.config.js', '--outDir', OUT, '--emptyOutDir'], {
-    cwd: REPO, encoding: 'utf8', env: { ...process.env, VITE_SUPABASE_URL: MOCK, VITE_SUPABASE_ANON_KEY: 'dummy-anon-key' } });
-  if (r.status !== 0) { console.log(r.stdout, r.stderr); process.exit(1); }
-}
+buildAdmin({ out: OUT, reuse: flag('--no-build') && existsSync(join(OUT, 'index.html')) });
 pass('the admin site builds with the mock server address', readFileSync(join(OUT, 'index.html'), 'utf8').includes('ניהול · Unica Plan'));
 
 // ── 2. serve with the site's own headers ─────────────────────────────────────
-function siteHeaders() {
-  const toml = readFileSync(join(REPO, 'admin-site', 'netlify.toml'), 'utf8');
-  const blocks = [...toml.matchAll(/\[\[headers\]\]\s*for = "([^"]+)"\s*\[headers\.values\]([\s\S]*?)(?=\n\[\[|$)/g)];
-  return blocks.map(([, path, body]) => ({
-    path,
-    values: Object.fromEntries([...body.matchAll(/^\s*([\w-]+) = "(.*)"\s*$/gm)].map(([, k, v]) => [k, v.split(PROD_HOST).join(MOCK.replace('https://', ''))])),
-  }));
-}
 const HEADERS = siteHeaders();
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain' };
-const server = http.createServer((req, res) => {
-  const url = decodeURIComponent(req.url.split('?')[0]);
-  if (url === '/') { res.writeHead(302, { Location: '/admin/dashboard' }); return res.end(); }
-  let file = join(OUT, url);
-  if (!file.startsWith(OUT) || !existsSync(file) || statSync(file).isDirectory()) file = join(OUT, 'index.html');
-  for (const h of HEADERS) {
-    const re = new RegExp('^' + h.path.replace(/[.]/g, '\\.').replace(/\*/g, '.*') + '$');
-    if (re.test(url)) for (const [k, v] of Object.entries(h.values)) res.setHeader(k, v);
-  }
-  res.setHeader('Content-Type', TYPES[extname(file)] || 'application/octet-stream');
-  res.end(readFileSync(file));
-});
-await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const BASE = `http://127.0.0.1:${server.address().port}`;
+const server = await serveAdmin(OUT, HEADERS);
+const BASE = server.base;
 pass('served with the CSP of admin-site/netlify.toml (mock host swapped in)', HEADERS[0].values['Content-Security-Policy']?.includes("script-src 'self'")
   && HEADERS[0].values['Content-Security-Policy'].includes('mock.supabase.test'));
 
-// ── 3–5. the mocked server ───────────────────────────────────────────────────
-const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-const EXP = Math.floor(Date.now() / 1000) + 3600;
-const USER = { id: ADMIN_ID, aud: 'authenticated', role: 'authenticated', email: ADMIN_EMAIL, email_confirmed_at: '2026-08-01T00:00:00Z',
-  app_metadata: { provider: 'email' }, user_metadata: {}, created_at: '2026-08-01T00:00:00Z' };
-const TOKEN = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: ADMIN_ID, role: 'authenticated', aal: 'aal1', exp: EXP, email: ADMIN_EMAIL })}.c2ln`;
-const SESSION = { access_token: TOKEN, token_type: 'bearer', expires_in: 3600, expires_at: EXP, refresh_token: 'fake-refresh', user: USER };
+// ── 3–5. the mocked server (qa/lib/adminMock.mjs) ────────────────────────────
+const openPage = makeOpenPage(BASE);
 
-/** A page wired to the mock. Returns the page and the request log. */
-async function openPage(browser, { session = true, viewport, device, notMigrated = NOT_MIGRATED, whoami = 'admin', stateOpts = {}, profileRole = 'admin' } = {}) {
-  const context = await browser.newContext(device ? { ...devices[device] } : { viewport });
-  if (session) await context.addInitScript((s) => { try { localStorage.setItem('unica-admin-auth', JSON.stringify(s)); } catch { /* private mode */ } }, SESSION);
-  await context.addInitScript(() => {
-    window.__csp = [];
-    document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
-  });
-  const log = { rpc: [], tables: [], auth: [], unmocked: [], outside: [], console: [] };
-  const state = makeAdminState(stateOpts);
-  await context.route('**/*', async (route) => {
-    const u = new URL(route.request().url());
-    if (u.origin === BASE) return route.continue();
-    if (u.origin !== MOCK) { log.outside.push(u.href); return route.abort(); }
-    const json = (status, body, headers = {}) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', ...headers }, body: body === undefined ? '' : JSON.stringify(body) });
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
-    if (u.pathname.startsWith('/auth/v1/')) {
-      log.auth.push(u.pathname);
-      if (u.pathname === '/auth/v1/user') return json(200, USER);
-      if (u.pathname === '/auth/v1/token') return json(200, SESSION);
-      if (u.pathname === '/auth/v1/logout') return json(204);
-      return json(200, {});
-    }
-    const rpcName = u.pathname.match(/^\/rest\/v1\/rpc\/([\w]+)$/)?.[1];
-    if (rpcName) {
-      let args = {};
-      try { args = JSON.parse(route.request().postData() || '{}'); } catch { /* GET rpc */ }
-      // Guard states (spec §4.17): admin_whoami answers as a non-admin, an
-      // MFA-protected account, or a failing server, on request.
-      const WHOAMI = { notAdmin: [403, { code: '42501', message: 'admin only' }], mfa: [403, { code: '42501', message: 'mfa required' }], fail: [500, { code: 'XX000', message: 'boom' }] };
-      if (rpcName === 'admin_whoami' && WHOAMI[whoami] && !notMigrated) {
-        log.rpc.push({ name: rpcName, args, status: WHOAMI[whoami][0] });
-        return json(WHOAMI[whoami][0], { ...WHOAMI[whoami][1], details: null, hint: null });
-      }
-      const a = answerRpc(rpcName, args, state, { notMigrated });
-      log.rpc.push({ name: rpcName, args, status: a.status });
-      if (a.unmocked) log.unmocked.push(rpcName);
-      return json(a.status, a.body);
-    }
-    const table = u.pathname.match(/^\/rest\/v1\/([\w]+)$/)?.[1];
-    if (table) {
-      log.tables.push({ table, method: route.request().method(), select: u.searchParams.get('select') });
-      // Enough for today's screens to render: the guard's role read, empty lists, zero counts.
-      if (table === 'profiles' && /role/.test(u.searchParams.get('select') || '')) return json(200, profileRole ? { role: profileRole } : null);
-      return json(200, [], { 'Content-Range': '*/0' });
-    }
-    log.outside.push(u.href);
-    return route.abort();
-  });
-  const page = await context.newPage();
-  page.on('console', (m) => { if (m.type() === 'error') log.console.push(m.text()); });
-  page.on('pageerror', (e) => log.console.push(String(e)));
-  return { page, context, log, state };
-}
-
-/* Horizontal overflow, the RTL way (CLAUDE.md): try to scroll far left and see
-   whether the page moved. scrollWidth lies; scrollTo(9999) is blind in RTL. */
-const hScroll = (page) => page.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); const x = window.scrollX; window.scrollTo({ left: 0, behavior: 'instant' }); return x; });
-
-/** The spec's rule: no direct table request except these. */
-const ALLOWED_TABLE = (t) => t.table === 'templates' || (t.table === 'profiles' && t.method === 'GET' && t.select === 'role');
-
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
+const browser = await launch();
 mkdirSync(SHOTS, { recursive: true });
 try {
   // a. signed out: the login screen, at both sizes.
@@ -207,7 +102,7 @@ try {
   };
 
   // `--t3` runs only the track-3 flows below (faster while iterating).
-  if (!flag('--t3')) {
+  if (!flag('--t3') && !flag('--t4')) {
   // c. סקירה at four widths: values from the DOM, the frame, no h-scroll.
   for (const [label, opts, w] of WIDTHS) {
     const { page, context, log } = await openPage(browser, { ...opts, notMigrated: false });
@@ -274,14 +169,14 @@ try {
     const count = () => page.locator('[data-testid="list-count"]').innerText();
     pass('לקוחות: "מציגים 50 מתוך 125" on the first page', (await count()) === 'מציגים 50 מתוך 125', await count());
     const before = log.rpc.filter((r) => r.name === 'admin_list_users').length;
-    await page.locator('input[type="search"]').fill('b');
+    await page.locator('main input[type="search"]').fill('b');
     await page.waitForTimeout(500);
     pass('one character: a hint, no request', (await page.locator('body').innerText()).includes('לפחות 2 תווים') && log.rpc.filter((r) => r.name === 'admin_list_users').length === before);
-    await page.locator('input[type="search"]').fill('bulk11');
+    await page.locator('main input[type="search"]').fill('bulk11');
     await page.waitForTimeout(700);
     const q = log.rpc.filter((r) => r.name === 'admin_list_users').at(-1);
     pass('search "bulk11" goes to the server and into the URL; 11 matches', q?.args?.p_q === 'bulk11' && new URL(page.url()).searchParams.get('q') === 'bulk11' && (await count()) === 'מציגים 11 מתוך 11', `${JSON.stringify(q?.args)} ${page.url()} ${await count()}`);
-    await page.locator('input[type="search"]').fill('');
+    await page.locator('main input[type="search"]').fill('');
     await page.waitForTimeout(700);
     await page.getByRole('button', { name: 'הצגת עוד 50' }).click();
     await page.waitForTimeout(400);
@@ -400,7 +295,71 @@ try {
   } // end of the track-2 flows
 
   // ── Track 3 flows (176, spec §12 track 3 step 3) ──────────────────────────
-  await track3();
+  if (!flag('--t4')) await track3();
+
+  // ── Track 4 flows (176, spec §12 track 4 step 1): the top-bar search ──────
+  if (!flag('--t3')) await track4();
+
+  async function track4() {
+    const DANA = 'c0000000-0000-4000-8000-000000000001';
+    // q. desktop: "/" from the page focuses the box; the answer comes from admin_search; Enter opens the first.
+    for (const [label, opts] of [['1440', { viewport: { width: 1440, height: 900 } }], ['768', { viewport: { width: 768, height: 1024 } }]]) {
+      const { page, context, log } = await openPage(browser, { ...opts });
+      await ready(page, '/admin/events');
+      await page.locator('main').click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press('/');
+      const focused = await page.evaluate(() => document.activeElement?.getAttribute('type'));
+      await page.keyboard.type('דנה');
+      await page.locator('[aria-label="תוצאות חיפוש"]').getByRole('link', { name: /^dana\.cohen@example\.com/ }).waitFor({ timeout: 4000 });
+      const calls = log.rpc.filter((r) => r.name === 'admin_search');
+      const drop = await page.evaluate(() => {
+        const r = document.querySelector('[aria-label="תוצאות חיפוש"]');
+        const b = r?.closest('div[class]')?.getBoundingClientRect();
+        return { links: [...(r?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href')), right: b?.right, left: b?.left, vw: innerWidth };
+      });
+      pass(`${label}: "/" focuses the search box; one admin_search call with the typed words`, focused === 'search' && calls.length === 1 && calls[0].args.p_q === 'דנה', JSON.stringify({ focused, calls }));
+      pass(`${label}: the dropdown lists a customer, an event and both "all matching" links, inside the window`,
+        drop.links.includes(`/admin/customers/${DANA}`) && drop.links.some((h) => h.startsWith('/admin/events/e0')) && drop.links.some((h) => h.startsWith('/admin/customers?q='))
+        && drop.left >= 0 && drop.right <= drop.vw, JSON.stringify(drop));
+      pass(`${label}: no horizontal scroll with the dropdown open`, (await hScroll(page)) === 0);
+      await page.screenshot({ path: join(SHOTS, `t4-search-${label}.png`) });
+      await page.keyboard.press('Enter');
+      await page.waitForURL(`**/admin/customers/${DANA}`);
+      pass(`${label}: Enter opens the first result and clears the box`, await page.waitForFunction(() => document.querySelector('header input[type=search]')?.value === '', null, { timeout: 3000 }).then(() => true, () => false));
+      await clean(`${label} search`, page, log);
+      await context.close();
+    }
+    // r. phone: a 44px button, a full-screen sheet, the result closes it.
+    {
+      const { page, context, log } = await openPage(browser, { device: 'iPhone 13' });
+      await ready(page, '/admin/dashboard');
+      const btn = page.getByRole('button', { name: 'חיפוש לקוח או אירוע' });
+      const bb = await btn.boundingBox();
+      const bar = await page.evaluate(() => { const h = document.querySelector('header'); const kids = [...h.children].map((c) => c.getBoundingClientRect()); return { overflow: kids.some((r) => r.left < 0 || r.right > innerWidth), h: h.getBoundingClientRect().height }; });
+      pass('390: the search button is at least 44×44 and the top bar still fits', bb.width >= 44 && bb.height >= 44 && !bar.overflow, JSON.stringify({ bb, bar }));
+      await btn.click();
+      const sheet = await page.evaluate(() => { const d = document.querySelector('[role="dialog"][aria-label="חיפוש"]'); const r = d?.getBoundingClientRect(); return { r: r && [r.top, r.left, r.width, r.height], vw: innerWidth, vh: innerHeight, focus: document.activeElement?.getAttribute('type') }; });
+      pass('390: the sheet covers the whole screen with the box focused', sheet.r && sheet.r[0] === 0 && sheet.r[1] === 0 && sheet.r[2] === sheet.vw && sheet.r[3] === sheet.vh && sheet.focus === 'search', JSON.stringify(sheet));
+      await page.keyboard.type('איתי');
+      await page.locator('[aria-label="תוצאות חיפוש"]').getByRole('link', { name: /בר המצווה של איתי/ }).waitFor({ timeout: 4000 });
+      await page.screenshot({ path: join(SHOTS, 't4-search-390.png') });
+      pass('390: no horizontal scroll with the sheet open', (await hScroll(page)) === 0);
+      await page.locator('[aria-label="תוצאות חיפוש"]').getByRole('link', { name: /בר המצווה של איתי/ }).click();
+      await page.waitForURL('**/admin/events/e0*');
+      pass('390: choosing a result opens it and closes the sheet', await page.waitForFunction(() => !document.querySelector('[role="dialog"]') && getComputedStyle(document.documentElement).overflow !== 'hidden', null, { timeout: 3000 }).then(() => true, () => false));
+      await clean('390 search', page, log);
+      await context.close();
+    }
+    // s. not migrated: the box answers with the calm sentence.
+    {
+      const { page, context } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: true });
+      await ready(page, '/admin/dashboard');
+      await page.locator('header').getByRole('searchbox').fill('דנה');
+      await page.getByRole('alert').filter({ hasText: 'החלק הזה יעבוד אחרי עדכון השרת' }).waitFor({ timeout: 4000 });
+      pass('not migrated: the search says it will work after the server update', true);
+      await context.close();
+    }
+  }
 
   async function track3() {
     const WEDDING = 'e0000000-0000-4000-8000-000000000001';
@@ -626,7 +585,4 @@ try {
   server.close();
 }
 
-const failed = checks.filter((c) => !c).length;
-console.log(`\nscreenshots: ${SHOTS}`);
-console.log(failed ? `\n${failed} FAILED of ${checks.length}` : `\nall ${checks.length} passed`);
-process.exit(failed ? 1 : 0);
+done(`\nscreenshots: ${SHOTS}`);

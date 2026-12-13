@@ -1,0 +1,163 @@
+/* The admin site against a mocked server — the machinery shared by
+ * qa/adminRpcMock.mjs (the flows), qa/adminCsp.mjs (the served CSP) and
+ * qa/adminVisual.mjs (the visual pass). WORKPLAN 176, spec §10.3 / §10.4.
+ *
+ * Moved here out of adminRpcMock.mjs in track 4 so three harnesses build,
+ * serve and mock the panel the same way instead of drifting apart (bug
+ * class 6: a duplicate maintained by hand drifts).
+ *
+ *   buildAdmin({ out, reuse })      the admin build with a DUMMY server address
+ *   siteHeaders({ mutate })         the [[headers]] of admin-site/netlify.toml,
+ *                                   production Supabase host → the mock host
+ *   serveAdmin(out, headers)        a static server that applies those headers,
+ *                                   the toml's `/` 302 and the SPA fallback
+ *   makeOpenPage(base)              a Playwright page wired to the mock
+ *   hScroll(page)                   horizontal overflow, the RTL way
+ *   ALLOWED_TABLE(t)                the only direct table reads the spec allows
+ */
+import { createRequire } from 'module';
+import http from 'http';
+import { spawnSync } from 'child_process';
+import { existsSync, readFileSync, statSync } from 'fs';
+import { dirname, extname, join } from 'path';
+import { fileURLToPath } from 'url';
+import { answerRpc, makeAdminState, ADMIN_ID, ADMIN_EMAIL } from '../fixtures/adminRpc.js';
+
+const require = createRequire('/home/user/kochav-hashulchan-app/');
+export const { chromium, devices } = require('playwright');
+
+export const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const MOCK = 'https://mock.supabase.test';
+export const PROD_HOST = 'dtvumvfeeldhwrsnebsh.supabase.co';
+export const DEFAULT_OUT = '/tmp/unica-admin-mock-dist';
+
+/** Build the admin site into `out` with the mock server address (never a real credential). */
+export function buildAdmin({ out = DEFAULT_OUT, reuse = false } = {}) {
+  if (reuse && existsSync(join(out, 'index.html'))) return;
+  const r = spawnSync('npx', ['vite', 'build', '--config', 'vite.admin.config.js', '--outDir', out, '--emptyOutDir'], {
+    cwd: REPO, encoding: 'utf8', env: { ...process.env, VITE_SUPABASE_URL: MOCK, VITE_SUPABASE_ANON_KEY: 'dummy-anon-key' } });
+  if (r.status !== 0) { console.log(r.stdout, r.stderr); process.exit(1); }
+}
+
+/**
+ * The toml's [[headers]] blocks as [{ path, values }]. The production Supabase
+ * host is swapped for the mock host, so a request the CSP would block in
+ * production is blocked here too. `mutate(values, path)` may edit a block
+ * (the prove-fail of qa/adminCsp.mjs uses it).
+ */
+export function siteHeaders({ mutate } = {}) {
+  const toml = readFileSync(join(REPO, 'admin-site', 'netlify.toml'), 'utf8');
+  const blocks = [...toml.matchAll(/\[\[headers\]\]\s*for = "([^"]+)"\s*\[headers\.values\]([\s\S]*?)(?=\n\[\[|$)/g)];
+  return blocks.map(([, path, body]) => {
+    const values = Object.fromEntries([...body.matchAll(/^\s*([\w-]+) = "(.*)"\s*$/gm)]
+      .map(([, k, v]) => [k, v.split(PROD_HOST).join(MOCK.replace('https://', ''))]));
+    if (mutate) mutate(values, path);
+    return { path, values };
+  });
+}
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain' };
+
+/** Serve `out` with `headers`; resolves to { base, close }. */
+export async function serveAdmin(out, headers) {
+  const server = http.createServer((req, res) => {
+    const url = decodeURIComponent(req.url.split('?')[0]);
+    if (url === '/') { res.writeHead(302, { Location: '/admin/dashboard' }); return res.end(); }
+    let file = join(out, url);
+    if (!file.startsWith(out) || !existsSync(file) || statSync(file).isDirectory()) file = join(out, 'index.html');
+    for (const h of headers) {
+      const re = new RegExp('^' + h.path.replace(/[.]/g, '\\.').replace(/\*/g, '.*') + '$');
+      if (re.test(url)) for (const [k, v] of Object.entries(h.values)) res.setHeader(k, v);
+    }
+    res.setHeader('Content-Type', TYPES[extname(file)] || 'application/octet-stream');
+    res.end(readFileSync(file));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+}
+
+const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const EXP = Math.floor(Date.now() / 1000) + 3600;
+export const USER = { id: ADMIN_ID, aud: 'authenticated', role: 'authenticated', email: ADMIN_EMAIL, email_confirmed_at: '2026-08-01T00:00:00Z',
+  app_metadata: { provider: 'email' }, user_metadata: {}, created_at: '2026-08-01T00:00:00Z' };
+const TOKEN = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: ADMIN_ID, role: 'authenticated', aal: 'aal1', exp: EXP, email: ADMIN_EMAIL })}.c2ln`;
+export const SESSION = { access_token: TOKEN, token_type: 'bearer', expires_in: 3600, expires_at: EXP, refresh_token: 'fake-refresh', user: USER };
+
+/** Returns openPage(browser, opts) → { page, context, log, state } for a site served at `base`. */
+export function makeOpenPage(base) {
+  return async function openPage(browser, { session = true, viewport, device, notMigrated = false, whoami = 'admin', stateOpts = {}, profileRole = 'admin' } = {}) {
+    const context = await browser.newContext(device ? { ...devices[device] } : { viewport });
+    if (session) await context.addInitScript((s) => { try { localStorage.setItem('unica-admin-auth', JSON.stringify(s)); } catch { /* private mode */ } }, SESSION);
+    await context.addInitScript(() => {
+      window.__csp = [];
+      document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+    });
+    const log = { rpc: [], tables: [], auth: [], unmocked: [], outside: [], console: [] };
+    const state = makeAdminState(stateOpts);
+    await context.route('**/*', async (route) => {
+      const u = new URL(route.request().url());
+      if (u.origin === base) return route.continue();
+      if (u.origin !== MOCK) { log.outside.push(u.href); return route.abort(); }
+      const json = (status, body, headers = {}) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', ...headers }, body: body === undefined ? '' : JSON.stringify(body) });
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
+      if (u.pathname.startsWith('/auth/v1/')) {
+        log.auth.push(u.pathname);
+        if (u.pathname === '/auth/v1/user') return json(200, USER);
+        if (u.pathname === '/auth/v1/token') return json(200, SESSION);
+        if (u.pathname === '/auth/v1/logout') return json(204);
+        return json(200, {});
+      }
+      const rpcName = u.pathname.match(/^\/rest\/v1\/rpc\/([\w]+)$/)?.[1];
+      if (rpcName) {
+        let args = {};
+        try { args = JSON.parse(route.request().postData() || '{}'); } catch { /* GET rpc */ }
+        // Guard states (spec §4.17): admin_whoami answers as a non-admin, an
+        // MFA-protected account, or a failing server, on request.
+        const WHOAMI = { notAdmin: [403, { code: '42501', message: 'admin only' }], mfa: [403, { code: '42501', message: 'mfa required' }], fail: [500, { code: 'XX000', message: 'boom' }] };
+        if (rpcName === 'admin_whoami' && WHOAMI[whoami] && !notMigrated) {
+          log.rpc.push({ name: rpcName, args, status: WHOAMI[whoami][0] });
+          return json(WHOAMI[whoami][0], { ...WHOAMI[whoami][1], details: null, hint: null });
+        }
+        const a = answerRpc(rpcName, args, state, { notMigrated });
+        log.rpc.push({ name: rpcName, args, status: a.status });
+        if (a.unmocked) log.unmocked.push(rpcName);
+        return json(a.status, a.body);
+      }
+      const table = u.pathname.match(/^\/rest\/v1\/([\w]+)$/)?.[1];
+      if (table) {
+        log.tables.push({ table, method: route.request().method(), select: u.searchParams.get('select') });
+        // Enough for today's screens to render: the guard's role read, empty lists, zero counts.
+        if (table === 'profiles' && /role/.test(u.searchParams.get('select') || '')) return json(200, profileRole ? { role: profileRole } : null);
+        return json(200, [], { 'Content-Range': '*/0' });
+      }
+      log.outside.push(u.href);
+      return route.abort();
+    });
+    const page = await context.newPage();
+    page.on('console', (m) => { if (m.type() === 'error') log.console.push(m.text()); });
+    page.on('pageerror', (e) => log.console.push(String(e)));
+    return { page, context, log, state };
+  };
+}
+
+/* Horizontal overflow, the RTL way (CLAUDE.md): try to scroll far left and see
+   whether the page moved. scrollWidth lies; scrollTo(9999) is blind in RTL. */
+export const hScroll = (page) => page.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); const x = window.scrollX; window.scrollTo({ left: 0, behavior: 'instant' }); return x; });
+
+/** The spec's rule: no direct table request except these. */
+export const ALLOWED_TABLE = (t) => t.table === 'templates' || (t.table === 'profiles' && t.method === 'GET' && t.select === 'role');
+
+export const launch = () => chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
+
+/** A check list that prints as it goes; `done()` prints the total and exits. */
+export function checklist() {
+  const checks = [];
+  const pass = (name, good, detail = '') => { checks.push(!!good); console.log(`${good ? '✓' : '✗'} ${name}${detail !== '' ? '  — ' + String(detail).slice(0, 400) : ''}`); };
+  const done = (extra = '') => {
+    const failed = checks.filter((c) => !c).length;
+    if (extra) console.log(extra);
+    console.log(failed ? `\n${failed} FAILED of ${checks.length}` : `\nall ${checks.length} passed`);
+    process.exit(failed ? 1 : 0);
+  };
+  return { pass, done, checks };
+}
