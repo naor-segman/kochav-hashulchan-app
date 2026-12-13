@@ -186,6 +186,27 @@ try {
   ok(bare === '', 'no definer function in public without pg_temp', bare);
   const rsvpCfg = psql(`select string_agg(array_to_string(proconfig, ';'), ' | ' order by pronargs) from pg_proc where proname = 'submit_rsvp_by_token'`);
   ok(/^search_path=public, pg_temp \| search_path=public, pg_temp$/.test(rsvpCfg), 'both submit_rsvp_by_token functions', rsvpCfg);
+
+  // Review 13.12: two rows merged in the duplicates panel (guestDuplicates.js).
+  // The dropped row's token is already in a guest's WhatsApp; the kept row
+  // lists it in linkTokenAliases, and it resolves to the KEPT guest.
+  console.log('\n── 8. a merged guest\'s old token (linkTokenAliases)');
+  const TOK_OLD = 'pO1b2C3d4E5f6G7h8I9j0K';
+  psql(`delete from public.guest_write_throttle;
+    update public.events set payload = jsonb_set(payload, '{guests,1,linkTokenAliases}', '["${TOK_OLD}", 42, null]'::jsonb) where id = '${EV}'`);
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_OLD) || 'null')?.name === 'יוסי לוי', 'the old token greets the kept guest');
+  ok(JSON.parse(personal('invite', 'invite-tok-0001', TOK_OLD) || 'null')?.name === 'יוסי לוי', '…through the invitation token too');
+  ok(personal('rsvp', 'rsvp-tok-00002', TOK_OLD) === '', 'not on another event');
+  const before = Number(views('g-2'));
+  psql(`update public.guest_link_views set last_viewed_at = now() - interval '2 minutes' where guest_id = 'g-2'`);
+  view('rsvp-tok-00001', TOK_OLD, '7.7.7.7');
+  ok(Number(views('g-2')) === before + 1, 'its open is stamped on the kept guest', `${before} → ${views('g-2')}`);
+  ok(submit(`, guest_token => '${TOK_OLD}'`) === null
+    && psql(`select guest_id from public.rsvp_responses order by created_at desc, ctid desc limit 1`) === 'g-2',
+    'its answer carries the kept guest\'s id');
+  psql(`update public.events set payload = jsonb_set(payload, '{guests,1,linkTokenAliases}', '{"not":"an array"}'::jsonb) where id = '${EV}'`);
+  ok(tryAs(anon(`select public.personal_guest_by_token('rsvp', 'rsvp-tok-00001', '${TOK_OLD}')`)) === null
+    && personal('rsvp', 'rsvp-tok-00001', TOK_OLD) === '', 'aliases that are not an array: no error, no match');
 } finally {
   spawnSync('su', ['postgres', '-c', `${PGBIN}/pg_ctl -D ${DIR} -m immediate stop`]);
   rmSync(DIR, { recursive: true, force: true });

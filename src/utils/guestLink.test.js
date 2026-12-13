@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   newGuestLinkToken, isLinkToken, readPersonalToken, withPersonalToken,
-  withLinkTokens, ensureGuestLinkToken, personalLinkUrl, linkViewStatus, stampLinkSent,
+  withLinkTokens, ensureGuestLinkToken, personalLinkUrl, linkViewStatus, linkViewOf, stampLinkSent,
 } from "./guestLink.js";
 
 // 138 — a personal link for every guest.
@@ -108,6 +108,11 @@ describe("what the host sees", () => {
   });
   it("opened wins even without a recorded send (a copied link that was pasted)", () => {
     expect(linkViewStatus({ id: "a", linkToken: "pA1b2C3d4E5f6G7h8I9j0K" }, views)).toBe("viewed");
+  });
+  it("a merged row counts the views its former id collected (review 13.12)", () => {
+    expect(linkViewStatus({ id: "k", formerIds: ["a"], linkToken: "pK1b2C3d4E5f6G7h8I9j0K", linkSentAt: 1 }, views)).toBe("viewed");
+    expect(linkViewOf({ id: "k", formerIds: ["a"] }, views)).toEqual({ views: 1 });
+    expect(linkViewOf({ id: "k" }, views)).toBeUndefined();
   });
   describe("stampLinkSent", () => {
     const guests = [{ id: "a", linkToken: "pA1b2C3d4E5f6G7h8I9j0K" }, { id: "b" }];

@@ -58,6 +58,14 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
     const byId = new Map(), byPhone = new Map(), byName = new Map(), nameCount = new Map();
     (ev.guests || []).forEach(g => {
       if (g?.id) byId.set(g.id, g);
+    });
+    // A row merged into another (guestDuplicates.js) lives on in the kept
+    // row's formerIds: an answer from its personal link lands on the kept
+    // guest (review 13.12). Never over a live guest's own id.
+    (ev.guests || []).forEach(g => {
+      for (const id of Array.isArray(g?.formerIds) ? g.formerIds : []) if (id && !byId.has(id)) byId.set(id, g);
+    });
+    (ev.guests || []).forEach(g => {
       const p = normPhone(g.phone); if (p) byPhone.set(p, g);
       const n = normName(g.name);
       byName.set(n, g);

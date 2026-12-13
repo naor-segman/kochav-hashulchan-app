@@ -13,7 +13,8 @@
 --   /rsvp/<rsvp token>?p=<guest token>
 --   /invitation/<invite token>?p=…   /save-the-date/…?p=…   /invite/…?p=…
 --
--- The guest token is `linkToken` on the guest's row in events.payload.guests —
+-- The guest token is `linkToken` on the guest's row in events.payload.guests
+-- (or one of its `linkTokenAliases`, after two rows were merged) —
 -- 128 random bits from the host's browser (src/utils/guestLink.js), NOT the
 -- guest id: ids travel in the entry-card link (?g=) and are no secret. A
 -- personal link is only valid together with the event's own public token, so
@@ -30,9 +31,13 @@
 --
 -- VIEWS (mark_personal_link_viewed → guest_link_views)
 --
--- One row per guest, written only by the definer function and only for a token
--- that resolves to a real guest — so the table can never hold more rows than
--- the guest list has guests. A row is touched at most once a minute; the
+-- One row per guest id, written only by the definer function and only for a
+-- token that resolves to a real guest at that moment. Rows are NOT removed
+-- when a guest is deleted or merged away — they stay until the event is
+-- deleted (on delete cascade), and there is no other retention on them. The
+-- app reads a merged guest's old rows through `formerIds` on the kept row
+-- (src/utils/guestLink.js). (The earlier "never more rows than the guest
+-- list has guests" was wrong — review 13.12.) A row is touched at most once a minute; the
 -- guest_throttle (20260930000000) bounds the calls per sender and per event,
 -- and a throttled call is dropped silently — a view stamp is never worth an
 -- error on the guest's screen. The host opening their own guest's link (signed
@@ -73,8 +78,13 @@ language sql stable security definer set search_path = public, pg_temp as $$
            when 'invite' then e.invite_token = token_value
            else false end
      and jsonb_typeof(x.g) = 'object'
-     and x.g->>'linkToken' = guest_token
+     -- linkTokenAliases: the tokens of rows merged into this one in the
+     -- duplicates panel (src/utils/guestDuplicates.js) — links already sent
+     -- under them keep resolving, to the guest that was kept.
+     and (x.g->>'linkToken' = guest_token
+          or (jsonb_typeof(x.g->'linkTokenAliases') = 'array' and (x.g->'linkTokenAliases') ? guest_token))
      and coalesce(x.g->>'id', '') <> ''
+   order by (x.g->>'linkToken' = guest_token) desc nulls last
    limit 1;
 $$;
 -- Called only from the definer functions below.

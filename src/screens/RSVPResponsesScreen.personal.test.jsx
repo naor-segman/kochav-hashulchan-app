@@ -51,6 +51,19 @@ describe("an answer from a personal link", () => {
     expect(screen.queryByText("+ הוסיפו לרשימה")).toBeNull();
   });
 
+  // Review 13.12: the answer came from a row merged away since — its id now
+  // lives on in the kept row's formerIds.
+  it("an answer carrying the id of a row merged into this one lands on this one", async () => {
+    ROWS = [{ id: "r1", guest_id: "gone", guest_name: "דנה", phone: null, status: "yes", guests_count: 2,
+              created_at: "2026-09-20T10:00:00Z" }];
+    const e = { ...ev, guests: ev.guests.map(g => (g.id === "g1" ? { ...g, formerIds: ["gone"] } : g)) };
+    const { results } = await run(e);
+    await waitFor(() => expect(results().length).toBeGreaterThan(0));
+    const last = results().at(-1);
+    expect(last.guests.find(g => g.id === "g1")).toMatchObject({ rsvp: "confirmed", count: 2 });
+    expect(last.guests).toHaveLength(3);
+  });
+
   it("a forwarded link (another name) waits for the host, and can be added as someone new", async () => {
     ROWS = [{ id: "r1", guest_id: "g1", guest_name: "משה רוזן", phone: null, status: "yes", guests_count: 2,
               created_at: "2026-09-20T10:00:00Z" }];

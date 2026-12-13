@@ -6,7 +6,7 @@ import {
 } from "../data/messageSequence.js";
 import { fmtDate } from "../utils/dateFormat.js";
 import { buildGuestCardUrl } from "../utils/guestCard.js";
-import { personalize, ensureGuestLinkToken, linkViewStatus, stampLinkSent, PERSONAL_LINK_KEYS } from "../utils/guestLink.js";
+import { personalize, ensureGuestLinkToken, linkViewStatus, linkViewOf, stampLinkSent, PERSONAL_LINK_KEYS } from "../utils/guestLink.js";
 import { useGuestLinkViews } from "../hooks/useGuestLinkViews.js";
 import { ViewChip } from "../components/guests/PersonalLink.jsx";
 import Field from "../components/ui/Field.jsx";
@@ -448,7 +448,7 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                                 {/* Only while the guest has not answered — an answer
                                     says more than a view, as in the guest list. */}
                                 {personalLink(stage) && (g.rsvp || "pending") === "pending"
-                                  && <ViewChip status={linkViewStatus(g, linkViews)} view={linkViews?.get(g.id)} />}
+                                  && <ViewChip status={linkViewStatus(g, linkViews)} view={linkViewOf(g, linkViews)} />}
                               </span>
                               {/* The number the message goes to. */}
                               <span className={styles.guestPhone} dir="ltr">{g.phone}</span>

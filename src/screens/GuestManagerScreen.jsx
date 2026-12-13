@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useDeferredValue, memo, Fragment } from "react";
 import { whatsappLink } from "../data/messageSequence.js";
-import { ensureGuestLinkToken, linkViewStatus } from "../utils/guestLink.js";
+import { ensureGuestLinkToken, linkViewStatus, linkViewOf } from "../utils/guestLink.js";
 import { personalInviteMessage, markInvitationSent } from "../utils/personalInvite.js";
 import { useGuestLinkViews } from "../hooks/useGuestLinkViews.js";
 import { ViewChip, PersonalLinkActions } from "../components/guests/PersonalLink.jsx";
@@ -890,7 +890,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           <div className={styles.personalLink} data-tour="guests.personal">
             <span className={styles.personalLinkTitle}>
               קישור אישי
-              <ViewChip status={linkViewStatus(g, linkViews)} view={linkViews?.get(g.id)} />
+              <ViewChip status={linkViewStatus(g, linkViews)} view={linkViewOf(g, linkViews)} />
             </span>
             <span className={base.fieldHint}>
               הקישור פותח את ההזמנה עם השם „<bdi>{g.name}</bdi>”, הטופס כבר ממולא, והתשובה נכנסת לשורה הזאת.

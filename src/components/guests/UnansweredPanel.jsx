@@ -9,7 +9,7 @@
  * Short by default (a phone screen of 300 names helps nobody): the first rows
  * and a button for the rest. */
 import { useMemo, useState } from "react";
-import { linkViewStatus } from "../../utils/guestLink.js";
+import { linkViewStatus, linkViewOf } from "../../utils/guestLink.js";
 import SectionLabel from "../ui/SectionLabel.jsx";
 import { ViewChip, PersonalLinkActions } from "./PersonalLink.jsx";
 import base from "../../styles/screenBase.module.css";
@@ -51,7 +51,7 @@ export default function UnansweredPanel({ ev, views, patchEvent, showToast, guar
             <span className={base.gInfo}>
               <span className={base.gName}>
                 <bdi>{g.name}</bdi>
-                <ViewChip status={status} view={views?.get(g.id)} />
+                <ViewChip status={status} view={linkViewOf(g, views)} />
               </span>
             </span>
             <PersonalLinkActions ev={ev} guest={g} patchEvent={patchEvent} showToast={showToast} guard={guard} compact />

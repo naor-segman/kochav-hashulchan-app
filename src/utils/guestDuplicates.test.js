@@ -72,3 +72,40 @@ describe("mergeGuests", () => {
     expect(mergeGuests(e, "a", "nope")).toBe(e);
   });
 });
+
+// Review 13.12: merging two rows that each had a personal link. The dropped
+// row's token is already in a guest's WhatsApp; it must keep resolving (to the
+// kept row), and what the dropped id collected — views, answers — must count
+// for the kept row.
+describe("mergeGuests — personal links (138)", () => {
+  const TK = "pK1b2C3d4E5f6G7h8I9j0K", TD = "pD1b2C3d4E5f6G7h8I9j0K";
+  const ev = (k, d) => ({ guests: [{ id: "k", name: "דנה כהן", count: 1, ...k }, { id: "d", name: "דנה כהן", count: 1, ...d }], seating: {} });
+  const keptOf = (e) => e.guests.find(g => g.id === "k");
+
+  it("both had a token: the kept one stays, the dropped one becomes an alias, and its id is remembered", () => {
+    const m = keptOf(mergeGuests(ev({ linkToken: TK }, { linkToken: TD, linkSentAt: 5 }), "k", "d"));
+    expect(m.linkToken).toBe(TK);
+    expect(m.linkTokenAliases).toEqual([TD]);
+    expect(m.formerIds).toEqual(["d"]);
+    expect(m.linkSentAt).toBe(5);
+  });
+  it("only the dropped row had one: it carries over as the token, no alias", () => {
+    const m = keptOf(mergeGuests(ev({}, { linkToken: TD }), "k", "d"));
+    expect(m.linkToken).toBe(TD);
+    expect(m.linkTokenAliases).toBeUndefined();
+    expect(m.formerIds).toEqual(["d"]);
+  });
+  it("only the kept row had one: nothing to remember", () => {
+    const m = keptOf(mergeGuests(ev({ linkToken: TK, linkSentAt: 3 }, {}), "k", "d"));
+    expect(m.linkToken).toBe(TK);
+    expect(m.linkTokenAliases).toBeUndefined();
+    expect(m.formerIds).toBeUndefined();
+    expect(m.linkSentAt).toBe(3);
+  });
+  it("merging again keeps the earlier aliases and ids", () => {
+    const m = keptOf(mergeGuests(ev({ linkToken: TK, linkTokenAliases: ["pO1b2C3d4E5f6G7h8I9j0K"], formerIds: ["o"] },
+      { linkToken: TD, formerIds: ["o2"] }), "k", "d"));
+    expect(m.linkTokenAliases).toEqual(["pO1b2C3d4E5f6G7h8I9j0K", TD]);
+    expect(m.formerIds).toEqual(["o", "d", "o2"]);
+  });
+});

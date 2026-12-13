@@ -145,7 +145,7 @@ export function personalLinkUrl(ev, guest, origin, key = "rsvp") {
  * @param {Map<string, object>|null} views  guest id → view row (null: not loaded)
  */
 export function linkViewStatus(guest, views) {
-  if (views?.has?.(guest?.id)) return "viewed";
+  if (linkViewOf(guest, views)) return "viewed";
   if (!isLinkToken(guest?.linkToken) || !guest?.linkSentAt || !views) return "";
   return "notOpened";
 }
@@ -162,6 +162,19 @@ export function stampLinkSent(guests, guestId, at) {
   const list = Array.isArray(guests) ? guests : [];
   if (!list.some(g => g?.id === guestId)) return list;
   return list.map(g => (g?.id === guestId ? { ...g, linkSentAt: at } : g));
+}
+
+/**
+ * This guest's view row, if any — under their own id, or under an id of a row
+ * merged into theirs (`formerIds`, src/utils/guestDuplicates.js).
+ */
+export function linkViewOf(guest, views) {
+  if (!views?.get || !guest) return undefined;
+  for (const id of [guest.id, ...(Array.isArray(guest.formerIds) ? guest.formerIds : [])]) {
+    const v = views.get(id);
+    if (v) return v;
+  }
+  return undefined;
 }
 
 export const VIEW_LABEL = { viewed: "צפה בהזמנה", notOpened: "לא פתח" };
