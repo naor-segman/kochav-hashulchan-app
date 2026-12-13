@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { loadState, persist, userStorageKey } from "../utils/storage.js";
+import { loadState, persist, userStorageKey, cloudHoldsEventData } from "../utils/storage.js";
 import { normalizeEvent, normalizeDeletedRows, normalizeRotations, updateEventTimestamp, TOKEN_KEYS, TOMBSTONED_COLLECTIONS, RSVP_APPLIED_MAX } from "../utils/eventHelpers.js";
 import { isSupabaseConfigured } from "../lib/supabase.js";
 import { mergeArrivals } from "../utils/arrival.js";
@@ -1005,6 +1005,17 @@ export function lostRowsNotice(sent, merged) {
     : `${lost.length} אורחים שעדכנתם כאן נמחקו מהרשימה במכשיר אחר.`;
 }
 
+/* Account A had edits not yet in the cloud when account B signed in on this
+ * device — over A's lost session, or by an emailed link (WORKPLAN 192
+ * leftover). A's edits stay in A's bucket here and go out when A signs in on
+ * this device again; until now nobody was told. */
+export function leftBehindNotice(email, count) {
+  if (!count) return null;
+  const what = count === 1 ? "אירוע אחד" : `${count} אירועים`;
+  const who = email ? `בחשבון ${email}` : "בחשבון הקודם";
+  return `${who} יש במכשיר הזה ${what} עם שינויים שעוד לא נשמרו בענן. הם לא נמחקו — כדי לשמור אותם בענן, היכנסו שוב לחשבון הזה במכשיר הזה.`;
+}
+
 export function droppedNotice(dropped) {
   if (!dropped.length) return null;
   const lostEdits = dropped.some(e => e.version !== e.syncedVersion);
@@ -1142,6 +1153,8 @@ export function useEvents(user, { paused = false } = {}) {
   // persist under. null = guest. Prevents writing one user's events under
   // another's key (and vice-versa) as `user` changes.
   const ownerRef     = useRef(null);
+  // Its email, for the one sentence when another account signs in over it.
+  const ownerEmailRef = useRef("");
   const syncTimers   = useRef({});  // debounce timers keyed by event id
   // Event ids removed before their initial cloud-create resolved, so the create
   // handler can delete the orphaned cloud row instead of letting it resurrect.
@@ -1168,7 +1181,14 @@ export function useEvents(user, { paused = false } = {}) {
 
   useEffect(() => () => { Object.values(syncTimers.current).forEach(clearTimeout); }, []);
 
-  useEffect(() => { eventsRef.current = events; });
+  // Whose events those are: set in the same render as the events themselves
+  // (the hydration sets both at once). Between an account switch's commit and
+  // the render that swaps the lists in — a later task in a browser — a push
+  // read the PREVIOUS account's events with the new account signed in, and
+  // created them in the new account (WORKPLAN 192 leftover; measured in
+  // useEvents.switchOrder.test.jsx). pushNow sends nothing until they match.
+  const eventsForRef = useRef(undefined);
+  useEffect(() => { eventsRef.current = events; eventsForRef.current = hydratedFor; });
   useEffect(() => { userRef.current = user; }, [user]);
   const userId = user?.id ?? null;
 
@@ -1227,8 +1247,21 @@ export function useEvents(user, { paused = false } = {}) {
     }
 
     if (loadedForRef.current === userId) return;
+    // Another account straight over this one (no sign-out between): what the
+    // previous one still owes the cloud stays in its own bucket, and the host
+    // is told once. Its debounced pushes are dropped — they would run against
+    // the new account's session; the next sign-in as that account sends them.
+    const before = ownerRef.current;
+    if (before && before !== userId) {
+      Object.values(syncTimers.current).forEach(clearTimeout);
+      syncTimers.current = {};
+      owedRef.current.clear();
+      notify(leftBehindNotice(ownerEmailRef.current,
+        eventsRef.current.filter(e => !cloudHoldsEventData(e)).length));
+    }
     loadedForRef.current = userId;
     ownerRef.current = userId;
+    ownerEmailRef.current = userRef.current?.email || "";
     carriedRef.current.clear();
     refusedRef.current.clear();
 
@@ -1515,6 +1548,7 @@ export function useEvents(user, { paused = false } = {}) {
     const ev          = eventsRef.current.find(e => e.id === id);
     const currentUser = userRef.current;
     if (!ev || !currentUser || !isSupabaseConfigured || pausedRef.current) return;
+    if (eventsForRef.current !== currentUser.id) return;
     // Refused on permission already: the same request cannot pass (said once).
     if (refusedRef.current.has(id)) return;
 
