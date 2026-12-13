@@ -18,6 +18,7 @@ import {
   CloudConflictError,
   cloudQuotaNote,
   cloudRefusalNote,
+  storedSessionUserId,
 } from "../utils/cloudSync.js";
 
 // Tokens are merged PER KEY, never as a whole object.
@@ -1018,6 +1019,11 @@ export function leftBehindNotice(count) {
   return `בחשבון הקודם שהיה מחובר במכשיר הזה יש ${what} עם שינויים שעוד לא נשמרו בענן. הם לא נמחקו — כדי לשמור אותם בענן, היכנסו שוב לחשבון ההוא במכשיר הזה.`;
 }
 
+/* Another tab of this browser signed a different account in while this tab
+ * still shows this one (review 13.12). Said once; see otherTabAccount. */
+export const OTHER_TAB_NOTE =
+  "בלשונית אחרת בדפדפן הזה נכנסו לחשבון אחר. השינויים כאן שמורים במכשיר הזה ועוד לא נשלחו לענן — רעננו את הדף.";
+
 export function droppedNotice(dropped) {
   if (!dropped.length) return null;
   const lostEdits = dropped.some(e => e.version !== e.syncedVersion);
@@ -1179,6 +1185,31 @@ export function useEvents(user, { paused = false } = {}) {
   // account is entered again or the page reloads. The edits stay on the device.
   const refusedRef     = useRef(new Set());
 
+  // Another tab of this browser signed a different account in (review 13.12).
+  // supabase-js sends THAT account's token from the moment it is in storage,
+  // while this tab shows this account until it hears — the cross-tab message,
+  // or the tab being shown again. In that state a write went out under the
+  // other account and was refused (row-level security), and the next account
+  // was told the server refuses this event; a re-read came back empty and
+  // looked like every event deleted on another device. Now nothing is sent,
+  // nothing read is merged, and the true sentence is said once. The edits
+  // stay on this device, in this account's own bucket.
+  const saidOtherTabRef = useRef(false);
+  const otherTabAccount = useCallback((uid) => {
+    const holder = storedSessionUserId();
+    if (!holder || holder === uid) return false;
+    if (!saidOtherTabRef.current) { saidOtherTabRef.current = true; notify(OTHER_TAB_NOTE); }
+    return true;
+  }, [notify]);
+  // A write that failed, said to the account it belongs to — and blamed on
+  // the server only when it went out with that account's own session.
+  const writeFailed = useCallback((err, id, uid) => {
+    if (ownerRef.current !== uid) return;   // another account is on screen now: not theirs to hear
+    if (otherTabAccount(uid)) { setSyncStatus(SYNC_STATUS.LOCAL_ONLY); return; }
+    setSyncNote(writeFailureNote(err, id, refusedRef.current));
+    setSyncStatus(SYNC_STATUS.ERROR);
+  }, [otherTabAccount]);
+
   useEffect(() => () => { Object.values(syncTimers.current).forEach(clearTimeout); }, []);
 
   // Whose events those are: set in the same render as the events themselves
@@ -1265,6 +1296,7 @@ export function useEvents(user, { paused = false } = {}) {
     ownerRef.current = userId;
     carriedRef.current.clear();
     refusedRef.current.clear();
+    saidOtherTabRef.current = false;
 
     // Start from THIS user's own bucket. Drafts made logged out on this browser
     // (cloudId === null) are NOT pulled in by signing in (33d, owner 2.10): on
@@ -1419,12 +1451,11 @@ export function useEvents(user, { paused = false } = {}) {
               }
               setSyncStatus(SYNC_STATUS.SYNCED);
             } catch (err2) {
-              setSyncNote(writeFailureNote(err2, ev.id, refusedRef.current));
               // A second conflict is NOT retried — two devices writing in a
               // tight loop would recurse. The event stays unpushed, which is
               // the honest state: the prune will leave it alone and the next
               // ordinary edit sends it.
-              setSyncStatus(SYNC_STATUS.ERROR);
+              writeFailed(err2, ev.id, uid);
             }
             return;
           }
@@ -1435,10 +1466,9 @@ export function useEvents(user, { paused = false } = {}) {
         }
         return;
       }
-      setSyncNote(writeFailureNote(err, ev.id, refusedRef.current));
-      setSyncStatus(SYNC_STATUS.ERROR);
+      writeFailed(err, ev.id, uid);
     }
-  }, [notify]);
+  }, [notify, writeFailed]);
 
   /* One push per event on the wire (71b). The debounce fires 1.5 s after the
    * last edit; a push that takes longer than that (venue wifi) was joined by a
@@ -1483,6 +1513,7 @@ export function useEvents(user, { paused = false } = {}) {
     const currentUser = userRef.current;
     // Paused: kept here, uploaded by pushUnpushed once the account is back.
     if (!currentUser || !isSupabaseConfigured || pausedRef.current) return;
+    if (otherTabAccount(currentUser.id)) return;
 
     setSyncStatus(SYNC_STATUS.SYNCING);
     creatingRef.current.add(normalized.id);
@@ -1513,10 +1544,9 @@ export function useEvents(user, { paused = false } = {}) {
       .catch((err) => {
         creatingRef.current.delete(normalized.id);
         pendingDeletes.current.delete(normalized.id); // create failed → no orphan to clean
-        setSyncNote(writeFailureNote(err, normalized.id, refusedRef.current));
-        setSyncStatus(SYNC_STATUS.ERROR);
+        writeFailed(err, normalized.id, currentUser.id);
       });
-  }, [pushUpdate, adoptRow]);
+  }, [pushUpdate, adoptRow, otherTabAccount, writeFailed]);
 
   const removeEvent = useCallback((id) => {
     // Capture cloudId before removing from state.
@@ -1552,6 +1582,7 @@ export function useEvents(user, { paused = false } = {}) {
     if (eventsForRef.current !== currentUser.id) return;
     // Refused on permission already: the same request cannot pass (said once).
     if (refusedRef.current.has(id)) return;
+    if (otherTabAccount(currentUser.id)) return;
 
     // No cloudId means the initial create failed — offline on the train, say.
     // Without a retry the event stayed local-only for good: every later edit
@@ -1599,8 +1630,7 @@ export function useEvents(user, { paused = false } = {}) {
         .catch((err) => {
           creatingRef.current.delete(id);
           pendingDeletes.current.delete(id); // create failed → no orphan to clean
-          setSyncNote(writeFailureNote(err, id, refusedRef.current));
-          setSyncStatus(SYNC_STATUS.ERROR);
+          writeFailed(err, id, currentUser.id);
         });
       return;
     }
@@ -1611,7 +1641,7 @@ export function useEvents(user, { paused = false } = {}) {
     if (ev.version === ev.syncedVersion) return;
     setSyncStatus(SYNC_STATUS.SYNCING);
     pushUpdate(ev, currentUser.id);
-  }, [pushUpdate, adoptRow]);
+  }, [pushUpdate, adoptRow, otherTabAccount, writeFailed]);
   const pushNowRef = useRef(pushNow);
   useEffect(() => { pushNowRef.current = pushNow; }, [pushNow]);
 
@@ -1658,6 +1688,9 @@ export function useEvents(user, { paused = false } = {}) {
       let fetched;
       try { fetched = await fetchCloudEvents(uid); } finally { readingRef.current = false; }
       if (ownerRef.current !== uid) return true;
+      // Read with another tab's account: it sees none of these rows, and an
+      // empty answer is not a deletion.
+      if (otherTabAccount(uid)) return true;
       const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
       setCloudCapped(!authoritative);
       const cloudEvents = withoutPendingDeletes(uid, fetched,
@@ -1668,7 +1701,7 @@ export function useEvents(user, { paused = false } = {}) {
       setLoadedTick(t => t + 1);
     } catch { /* offline — the retry below, or the next return to the foreground, tries again */ }
     return true;
-  }, [notify]);
+  }, [notify, otherTabAccount]);
   useEffect(() => {
     // Back in front: read the cloud, and send what is owed. When the read is
     // throttled or skipped, still send (audit PWA-02: a push that failed on

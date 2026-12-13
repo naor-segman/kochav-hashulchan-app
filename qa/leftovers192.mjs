@@ -11,7 +11,7 @@
  *   VITE_SUPABASE_URL=https://stub.supabase.co VITE_SUPABASE_ANON_KEY=stub-anon-key \
  *     npx vite build --outDir <dir>
  *
- * Sections: boot · landing · saving · undo · contacts · cities.
+ * Sections: boot · landing · saving · undo · contacts · cities · othertab.
  * Exit code = number of failures. Phone = iPhone 13, desktop = 1440×900.
  * Chromium from the /opt/pw-browsers/chromium symlink, --no-proxy-server.
  */
@@ -427,6 +427,63 @@ if (want("cities")) await section("[desk] cities", async () => {
   const missing = expect.filter(([n, t]) => !has(n, t));
   check(`[desk] cities: the comma rule reads every line as intended (${expect.length} guests)`, missing.length === 0 && got.length === expect.length, { label, missing, got });
   check(`[desk] cities: no guest named after a place`, !got.some(([n]) => /^(אילת|שוהם|גבעת עדה|חיפה הדר|מגדל העמק)$/.test(n)), got.map(g => g[0]));
+  await ctx.close();
+});
+
+/* ── othertab: another tab signs a different account in (review 13.12) ─────
+ * The window between the other tab writing its session to storage and this
+ * tab hearing about it — opened here by writing B's session ourselves, with no
+ * cross-tab message. supabase-js takes the token from storage on every
+ * request, so before the fix A's edit went out with B's token, the stub
+ * (emulating row-level security) refused it, and the toast said the server
+ * refuses to save the event. */
+if (want("othertab")) await section("[desk] othertab", async () => {
+  const mk = (id, email) => ({ id, aud: "authenticated", role: "authenticated", email, app_metadata: {}, user_metadata: {}, created_at: "2026-01-01T00:00:00Z" });
+  const UA = mk("uA", "dana@example.com"), UB = mk("uB", "yossi@example.com");
+  const y = Math.floor(Date.now() / 1000) + 31_536_000;
+  const session = (u, tok) => ({ access_token: tok, refresh_token: "r-" + tok, token_type: "bearer", expires_in: 31_536_000, expires_at: y, user: u });
+  const CLOUD = "22222222-2222-4222-8222-222222222222";
+  const ev = baseEvent({ cloudId: CLOUD, version: 1, syncedVersion: 1 });
+  const writes = [];
+  const api = async (r, u) => {
+    const path = u.pathname, auth = r.headers()["authorization"] || "";
+    if (path.endsWith("/auth/v1/user")) return { body: auth.endsWith(" tok-b") ? UB : UA };
+    if (path.includes("/rest/v1/events") && r.method() === "GET" && u.search.includes("user_id")) {
+      if (!auth.endsWith(" tok-a")) return { body: [] };           // B sees none of A's rows
+      return { body: [{ id: CLOUD, user_id: "uA", name: ev.name, type: ev.type, date: ev.date, version: 1,
+        created_at: new Date(ev.createdAt).toISOString(), updated_at: new Date(ev.updatedAt).toISOString(),
+        payload: { ...ev, localId: "e1" }, rsvp_token: "tok-r", album_token: "tok-a", invite_token: "tok-i", gift_token: "tok-g", hostess_token: "tok-h", collab_token: "tok-c" }] };
+    }
+    if (path.includes("/rest/v1/events") && (r.method() === "PATCH" || r.method() === "POST")) {
+      writes.push({ method: r.method(), token: auth.split(" ")[1] });
+      if (!auth.endsWith(" tok-a")) return { status: 403, body: { code: "42501", message: "new row violates row-level security policy for table \"events\"", details: null, hint: null } };
+      let v = 2; try { v = JSON.parse(r.postData()).version ?? 2; } catch { /* default */ }
+      return { body: [{ version: v }] };
+    }
+    return undefined;
+  };
+  const { ctx, p } = await open("desk", { api, path: "/events/e1/guests", seed: {
+    "sb-stub-auth-token": session(UA, "tok-a"),
+    "kochav_hashulchan_v1::u_uA": { events: [ev], activeEventId: "e1" },
+  } });
+  await p.waitForTimeout(2000);
+  // The other tab signs B in: its session lands in storage; this tab is not told.
+  await p.evaluate((s) => localStorage.setItem("sb-stub-auth-token", JSON.stringify(s)), session(UB, "tok-b"));
+  const name = p.getByPlaceholder("שם ושם משפחה").first();
+  await name.fill("יוסי כהן");
+  await name.press("Enter");
+  await p.waitForTimeout(2600);           // past the 1.5 s debounce
+  const text = await p.evaluate(() => document.body.innerText);
+  check("[desk] othertab: nothing of A's is sent with B's session", !writes.some(w => w.token === "tok-b"), writes);
+  check("[desk] othertab: the host is not told the server refuses the event", !/השרת לא מאשר/.test(text), text.match(/השרת[^\n]*/)?.[0]);
+  check("[desk] othertab: what is said is that another account came in, in another tab", /בלשונית אחרת בדפדפן הזה נכנסו לחשבון אחר/.test(text), {});
+  const kept = await p.evaluate(() => JSON.parse(localStorage.getItem("kochav_hashulchan_v1::u_uA")).events[0]);
+  check("[desk] othertab: the edit is kept in A's bucket, still owed to the cloud", kept.guests.some(g => g.name === "יוסי כהן") && kept.version !== kept.syncedVersion, { version: kept.version, synced: kept.syncedVersion });
+  // The other tab signs out again and A's session is back: it is sent, as A.
+  await p.evaluate((s) => localStorage.setItem("sb-stub-auth-token", JSON.stringify(s)), session(UA, "tok-a"));
+  await p.evaluate(() => window.dispatchEvent(new Event("online")));
+  await p.waitForTimeout(1500);
+  check("[desk] othertab: once A's session is back the edit goes, with A's token", writes.some(w => w.token === "tok-a"), writes);
   await ctx.close();
 });
 

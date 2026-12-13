@@ -243,6 +243,25 @@ export function cloudRefusalNote(err) {
   if (!err) return null;
   return err.code === "42501" || err.status === 403 ? CLOUD_REFUSED_NOTE : null;
 }
+/* Whose session supabase-js will send with the next request — the id of the
+ * user in the session it keeps in storage, or null when that cannot be told
+ * (no client, nothing stored, storage blocked or garbled). supabase-js reads
+ * the token from storage on EVERY request, so once another tab of this
+ * browser signs a different account in, this tab's requests carry that
+ * account's token while the screen here still shows the first one, until the
+ * cross-tab message (or the tab being shown again) arrives (review 13.12).
+ * useEvents asks before a write, and after a refusal or a read. */
+export function storedSessionUserId() {
+  try {
+    const key = supabase?.auth?.storageKey;
+    if (!key || typeof localStorage === "undefined") return null;
+    const read = (k) => { const raw = localStorage.getItem(k); return raw ? JSON.parse(raw) : null; };
+    const id = read(key)?.user?.id || read(key + "-user")?.user?.id;
+    return typeof id === "string" && id ? id : null;
+  } catch {
+    return null;
+  }
+}
 /* supabase-js puts the HTTP status beside the error, not on it. */
 function withStatus(error, status) {
   if (error && typeof error === "object" && Number.isFinite(status) && error.status === undefined) {
