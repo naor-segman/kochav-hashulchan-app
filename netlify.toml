@@ -179,6 +179,21 @@
   [headers.values]
     X-Robots-Tag = "noindex"
 
+# ── The admin panel stays out of search indexes (WORKPLAN 176) ──────────────
+# Until the panel moves to its own site, /admin is served by this app. A login
+# page for the operator is not something a search engine should list. Both the
+# bare path and everything under it: a `/admin/*` splat is not relied on to
+# match `/admin` itself. netlify/tests/noindexRoutes.test.js pins both.
+[[headers]]
+  for = "/admin"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+
 # ── Long cache for the hashed build output (סב58) ───────────────────────────
 # Everything Vite writes to /assets/ carries a content hash in its name, so a
 # given URL never changes content — a new build means a new name. Netlify's
