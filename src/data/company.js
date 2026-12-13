@@ -178,7 +178,12 @@ export function supportMailto(subject, body) {
 /** A `mailto:` to someone else — the admin panel's reply to a customer's
  *  feedback (176). The same one builder, so the encoding cannot drift. */
 export function mailtoAddress(address, subject, body) {
-  return mailto(String(address ?? "").trim(), subject, body);
+  // The address comes from someone else (a feedback form). Whatever passed the
+  // caller's check, the characters that would open the URL's query or add a
+  // header (?cc=…, &bcc=…, #) are percent-encoded here, so they stay part of
+  // one — undeliverable — address instead of becoming a second recipient.
+  const safe = String(address ?? "").trim().replace(/[?&#%,;\s]/g, (c) => encodeURIComponent(c));
+  return mailto(safe, subject, body);
 }
 
 /** The same, for the sales mailbox behind the Enterprise plan's CTA. */

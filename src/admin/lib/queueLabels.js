@@ -19,9 +19,16 @@ const own = (map, k) => (Object.prototype.hasOwnProperty.call(map, k) ? map[k] :
 export const errorKindLabel = (k) => own(ERROR_KINDS, k) ?? "שגיאה";
 export const feedbackKindLabel = (k) => own(FEEDBACK_KINDS, k) ?? "פנייה";
 
-/** True for something a mailto: can be sent to. */
+/** True for something a mailto: can be sent to.
+ *
+ *  An allow-list, not a deny-list. `feedback.contact` is typed by anyone,
+ *  signed in or not, and the old pattern only refused a few characters — so
+ *  "a@b.co?cc=x%40evil.com" passed, and "השיבו במייל" opened with a second
+ *  recipient the writer of the feedback chose (review, 13.12). `?`, `&`, `=`,
+ *  `%` and `#` mean something inside a mailto: URL; none of them belongs in an
+ *  address a person replies to. */
 export function looksLikeEmail(s) {
-  return /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/.test(String(s ?? "").trim());
+  return /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(String(s ?? "").trim());
 }
 
 /** "Chrome 79 · Windows" — the browser with its major version, and the device. */
