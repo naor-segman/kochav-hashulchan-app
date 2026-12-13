@@ -8,7 +8,7 @@ import { STORAGE_KEY } from "../data/constants.js";
  * paused — ACC-01), and account B signs in on the same device. A's edits stay
  * in A's bucket on this device — nothing is lost — but they are sent only when
  * A signs in here again, and nobody was told. Now B's sign-in says so once,
- * naming A, and A's bucket is left exactly as it was. Nothing of A's goes to
+ * without naming A, and A's bucket is left exactly as it was. Nothing of A's goes to
  * B's account. */
 vi.mock("../lib/supabase.js", () => ({ isSupabaseConfigured: true, supabase: {} }));
 let server = [];
@@ -35,7 +35,7 @@ const B = { id: "uB", email: "yossi@example.com" };
 beforeEach(() => { localStorage.clear(); server = []; vi.clearAllMocks(); vi.useFakeTimers(); });
 
 describe("another account signs in over one with unsent edits (WORKPLAN 192 leftover)", () => {
-  it("says so once, naming the account, and leaves its edits on the device", async () => {
+  it("says so once, without naming the account, and leaves its edits on the device", async () => {
     localStorage.setItem(userKey("uA"), JSON.stringify({ events: [
       ev("synced", { cloudId: "c-synced", version: 3, syncedVersion: 3 }),
       ev("edited", { cloudId: "c-edited", version: 4, syncedVersion: 3, venue: "אולם חדש" }),
@@ -47,7 +47,10 @@ describe("another account signs in over one with unsent edits (WORKPLAN 192 left
     user = B; paused = false;             // B signs in on this device
     h.rerender(); await settle(); await settle();
     const text = h.result.current.syncNotice?.text || "";
-    expect(text, "no word to anyone").toMatch(/dana@example\.com/);
+    expect(text, "no word to anyone").toMatch(/בחשבון הקודם/);
+    // Not WHICH account: on a shared or borrowed device (33d) that would show
+    // the next person A's email and that A has unsent events here.
+    expect(text, "showed the previous account's email to the next one").not.toMatch(/dana|@/);
     expect(text).toMatch(/אירוע אחד/);
     expect(text).toMatch(/היכנסו שוב/);
     // A's unsent edit is still in A's bucket, untouched.
@@ -76,7 +79,7 @@ describe("another account signs in over one with unsent edits (WORKPLAN 192 left
     h.rerender(); await settle();
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(cloud.updateCloudEvent.mock.calls.filter(c => c[1] === "uB")).toEqual([]);
-    expect(h.result.current.syncNotice?.text || "").toMatch(/dana@example\.com/);
+    expect(h.result.current.syncNotice?.text || "").toMatch(/בחשבון הקודם/);
     h.unmount();
     vi.useRealTimers();
   });

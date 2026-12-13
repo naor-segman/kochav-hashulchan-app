@@ -1008,12 +1008,14 @@ export function lostRowsNotice(sent, merged) {
 /* Account A had edits not yet in the cloud when account B signed in on this
  * device — over A's lost session, or by an emailed link (WORKPLAN 192
  * leftover). A's edits stay in A's bucket here and go out when A signs in on
- * this device again; until now nobody was told. */
-export function leftBehindNotice(email, count) {
+ * this device again; until now nobody was told. The account is NOT named: on
+ * a shared or borrowed device (33d) that showed the next person A's email and
+ * that A has unsent events here (review 13.12; the owner may decide
+ * otherwise). Whoever owns both accounts knows which one came before. */
+export function leftBehindNotice(count) {
   if (!count) return null;
   const what = count === 1 ? "אירוע אחד" : `${count} אירועים`;
-  const who = email ? `בחשבון ${email}` : "בחשבון הקודם";
-  return `${who} יש במכשיר הזה ${what} עם שינויים שעוד לא נשמרו בענן. הם לא נמחקו — כדי לשמור אותם בענן, היכנסו שוב לחשבון הזה במכשיר הזה.`;
+  return `בחשבון הקודם שהיה מחובר במכשיר הזה יש ${what} עם שינויים שעוד לא נשמרו בענן. הם לא נמחקו — כדי לשמור אותם בענן, היכנסו שוב לחשבון ההוא במכשיר הזה.`;
 }
 
 export function droppedNotice(dropped) {
@@ -1153,8 +1155,6 @@ export function useEvents(user, { paused = false } = {}) {
   // persist under. null = guest. Prevents writing one user's events under
   // another's key (and vice-versa) as `user` changes.
   const ownerRef     = useRef(null);
-  // Its email, for the one sentence when another account signs in over it.
-  const ownerEmailRef = useRef("");
   const syncTimers   = useRef({});  // debounce timers keyed by event id
   // Event ids removed before their initial cloud-create resolved, so the create
   // handler can delete the orphaned cloud row instead of letting it resurrect.
@@ -1259,12 +1259,10 @@ export function useEvents(user, { paused = false } = {}) {
       Object.values(syncTimers.current).forEach(clearTimeout);
       syncTimers.current = {};
       owedRef.current.clear();
-      notify(leftBehindNotice(ownerEmailRef.current,
-        eventsRef.current.filter(e => !cloudHoldsEventData(e)).length));
+      notify(leftBehindNotice(eventsRef.current.filter(e => !cloudHoldsEventData(e)).length));
     }
     loadedForRef.current = userId;
     ownerRef.current = userId;
-    ownerEmailRef.current = userRef.current?.email || "";
     carriedRef.current.clear();
     refusedRef.current.clear();
 
