@@ -15,13 +15,14 @@ vi.mock("../lib/supabase.js", () => ({ isSupabaseConfigured: true, supabase: {} 
 vi.mock("../utils/cloudSync.js", async (orig) => {
   const actual = await orig();
   return { ...actual,
-    fetchCloudEvents: vi.fn(async () => []),
+    fetchCloudEvents: vi.fn(async (uid) => (cloudOf[uid] || []).map(e => ({ ...e }))),
     fetchCloudEvent: vi.fn(async () => null),
     createCloudEvent: vi.fn(async (ev) => ({ cloudId: "c-" + ev.id, version: 1 })),
     updateCloudEvent: vi.fn(async (ev) => ev.syncedVersion + 1),
     deleteCloudEvent: vi.fn(async () => {}),
   };
 });
+let cloudOf = {};
 const cloud = await import("../utils/cloudSync.js");
 const { useEvents } = await import("./useEvents.js");
 const userKey = (id) => `${STORAGE_KEY}::u_${id}`;
@@ -31,7 +32,7 @@ const ev = (id, over = {}) => ({ id, name: "אירוע " + id, type: "חתונה
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 let prevAct;
-beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT; globalThis.IS_REACT_ACT_ENVIRONMENT = false; });
+beforeEach(() => { localStorage.clear(); cloudOf = {}; vi.clearAllMocks(); prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT; globalThis.IS_REACT_ACT_ENVIRONMENT = false; });
 afterEach(() => { globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct; });
 
 describe("another account over a lost session, in browser order", () => {
@@ -55,6 +56,45 @@ describe("another account over a lost session, in browser order", () => {
     await wait(50);
     setWho({ user: { id: "uB", email: "yossi@example.com" }, paused: false });
     await wait(2500);
+    const toB = [...cloud.createCloudEvent.mock.calls, ...cloud.updateCloudEvent.mock.calls]
+      .filter(c => c[1] === "uB").map(c => c[0].id);
+    expect(toB, "the previous account's events went to the new one").toEqual([]);
+    root.unmount();
+  });
+
+  /* The same switch with no debounce of A's to drop — the guard that does the
+   * work is "pushNow sends nothing while the events in memory are another
+   * account's" (eventsForRef). Here the "signed back in" read is skipped
+   * (refreshFromCloud returns false: a create of A's is still out), so the
+   * commit runs pushUnpushed() over A's events with B signed in. The test
+   * above passes on the dropped timers alone; this one pins the guard itself
+   * (the independent review: deleting it alone left every test green). */
+  it("nor when the re-read is skipped and the commit pushes what is unsent", async () => {
+    localStorage.setItem(userKey("uA"), JSON.stringify({ events: [
+      ev("a-draft"),                                                        // its create will hang
+      ev("a-edited", { cloudId: "c-a-edited", version: 1, syncedVersion: 1 }),
+    ] }));
+    cloudOf = { uA: [{ ...ev("a-edited"), cloudId: "c-a-edited", version: 1, syncedVersion: 1 }] };
+    cloud.createCloudEvent.mockImplementationOnce(() => new Promise(() => {}));   // A's create never comes back
+    let api, setWho;
+    function Probe() {
+      const [who, set] = useState({ user: { id: "uA", email: "dana@example.com" }, paused: false });
+      const r = useEvents(who.user, { paused: who.paused });
+      useEffect(() => { api = r; setWho = set; }, [r, set]);
+      return null;
+    }
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    root.render(createElement(Probe));
+    await wait(150);
+    expect(cloud.createCloudEvent.mock.calls.map(c => [c[0].id, c[1]])).toEqual([["a-draft", "uA"]]);
+    setWho(w => ({ ...w, paused: true }));                // A's session is lost
+    await wait(50);
+    api.patchEventById("a-edited", { venue: "אולם" });   // made while paused
+    await wait(1700);                                     // its debounce fired and sent nothing (paused)
+    expect(cloud.updateCloudEvent).not.toHaveBeenCalled();
+    setWho({ user: { id: "uB", email: "yossi@example.com" }, paused: false });
+    await wait(500);
     const toB = [...cloud.createCloudEvent.mock.calls, ...cloud.updateCloudEvent.mock.calls]
       .filter(c => c[1] === "uB").map(c => c[0].id);
     expect(toB, "the previous account's events went to the new one").toEqual([]);

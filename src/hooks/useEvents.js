@@ -1249,8 +1249,11 @@ export function useEvents(user, { paused = false } = {}) {
     if (loadedForRef.current === userId) return;
     // Another account straight over this one (no sign-out between): what the
     // previous one still owes the cloud stays in its own bucket, and the host
-    // is told once. Its debounced pushes are dropped — they would run against
-    // the new account's session; the next sign-in as that account sends them.
+    // is told once; the next sign-in as that account sends it. Its debounces
+    // are dropped as housekeeping (left running they hold off the new
+    // account's re-reads, and find nothing of theirs when they fire). They
+    // are NOT what keeps its events out of the new account — eventsForRef in
+    // pushNow is (useEvents.switchOrder.test.jsx, second test).
     const before = ownerRef.current;
     if (before && before !== userId) {
       Object.values(syncTimers.current).forEach(clearTimeout);
