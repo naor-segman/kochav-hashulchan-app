@@ -75,9 +75,11 @@ export default function AdminEventDetailScreen() {
 
       <ul className={styles.strip} aria-label="מצב האירוע">
         <li>אורחים: {formatCount(ev.guest_count ?? 0)}</li>
-        <li>אישרו הגעה: {formatCount(ev.counts?.rsvp_yes_guests ?? 0)} מתוך {formatCount(ev.guest_count ?? 0)}</li>
+        {/* "N מתוך M" never breaks between its numbers: on a phone the strip
+            wrapped "312" onto its own line, under the 140 (measured, 390px). */}
+        <li>אישרו הגעה: <span className={styles.nowrap}>{formatCount(ev.counts?.rsvp_yes_guests ?? 0)} מתוך {formatCount(ev.guest_count ?? 0)}</span></li>
         <li>הושבו: {formatCount(Math.round(Number(ev.seated_pct) || 0))}%</li>
-        <li>זיהויי AI: {formatCount(ai.used)} מתוך {formatCount(ai.cap)}</li>
+        <li>זיהויי AI: <span className={styles.nowrap}>{formatCount(ai.used)} מתוך {formatCount(ai.cap)}</span></li>
       </ul>
 
       <div className={styles.columns}>

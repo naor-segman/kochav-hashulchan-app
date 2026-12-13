@@ -24,7 +24,9 @@ function Amount({ cap, raw }) {
   if (raw === null || raw === undefined) return "—";
   return cap.unit === "mb" ? <bdi dir="ltr">{formatBytes(raw)}</bdi> : formatCount(raw);
 }
-const words = (cap, raw) => (cap.unit === "mb" ? formatBytes(raw) : formatCount(raw));
+/* Inside a Hebrew sentence ("נשמר: …", the dialog) the unit is a Hebrew word:
+   "8 MB" there paints its unit on the wrong side (the 187.7 MB defect, 176). */
+const words = (cap, raw) => (cap.unit === "mb" ? `${formatCount(toShown(cap, raw))} מגה־בייט` : formatCount(raw));
 
 /**
  * מגבלות שימוש (spec §4.8) — admin_caps / admin_set_caps.
@@ -154,7 +156,7 @@ function CapRow({ cap, value, usage, updatedAt, onChanged, confirm }) {
       <dl className={styles.nums}>
         <div><dt>המגבלה</dt><dd data-testid={`${id}-value`}><Amount cap={cap} raw={value} /></dd></div>
         <div><dt>{cap.usageLabel}</dt><dd data-testid={`${id}-usage`}><Amount cap={cap} raw={usage} /></dd></div>
-        <div><dt>טווח מותר</dt><dd>{formatCount(cap.min)} עד {formatCount(cap.max)}{cap.unit === "mb" ? " MB" : ""}</dd></div>
+        <div><dt>טווח מותר</dt><dd>{formatCount(cap.min)} עד {cap.unit === "mb" ? <bdi dir="ltr">{formatCount(cap.max)} MB</bdi> : formatCount(cap.max)}</dd></div>
       </dl>
       {done && !editing && <p className={c.ok} role="status">{done}</p>}
       {!editing && <button type="button" className={s.btn} onClick={() => { setDone(""); setTyped(String(toShown(cap, value) ?? "")); setEditing(true); }}>שינוי</button>}
