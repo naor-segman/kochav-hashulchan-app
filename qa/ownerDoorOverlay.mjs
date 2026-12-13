@@ -120,6 +120,10 @@ try {
   await p.waitForTimeout(600);
   const seats = await local();
   ok(JSON.stringify(seats) === '[0,1]', 'the local copy holds BOTH seats — the greeter\'s is kept', JSON.stringify(seats));
+  // The counter steps aside while a name is in the search box (EntranceScreen,
+  // 192 M-07 / DP-03), so it is read with the search cleared.
+  await p.fill('input[type="search"]', '');
+  await p.waitForTimeout(300);
   ok(await counter() === '3/3', 'three of three', await counter());
   ok(errs.length === 0, 'no page error', errs[0] || '');
 } finally {

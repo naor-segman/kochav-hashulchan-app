@@ -94,6 +94,19 @@ const tapFamily = async (p, q) => {
   await p.locator('button', { hasText: /כולם הגיעו|הגיע\/ה/ }).first().click();
   await p.waitForTimeout(400);
 };
+// The counter steps aside while a name is in the search box, so the results
+// sit right under it above a phone keyboard (EntranceScreen, 192 M-07 /
+// DP-03). Every check below types a name first, so "N מתוך 3" was simply not
+// on the page and four checks read `undefined` against a door that was right.
+// The count is read with the search cleared — not an action on any data —
+// and the search is put back for whatever the check taps next.
+const countNow = async p => {
+  const q = await p.inputValue('input[type="search"]').catch(() => '');
+  if (q) { await p.fill('input[type="search"]', ''); await p.waitForTimeout(150); }
+  const n = (await text(p)).match(/(\d+) מתוך 3/)?.[1];
+  if (q) await p.fill('input[type="search"]', q);
+  return n;
+};
 const refresh = async p => { await p.clock.runFor(26000); await p.waitForTimeout(600); };
 
 try {
@@ -105,7 +118,12 @@ try {
     await tapFamily(p, 'יעל');
     let t = await text(p);
     ok(/לא נשמר: .*יעל כהן/.test(t), 'the failure names the family', t.match(/לא נשמר[^—]*/)?.[0] || t.slice(0, 120));
-    ok(/0 מתוך 3/.test(t), 'the count went back — not shown as checked in');
+    // 192 DP-11: a failed save that is not the LINK refusing it is queued and
+    // re-sent, and the family stays checked in on screen with a "ממתין לשליחה"
+    // tag (EntranceScreen, greeter192 test) — it used to spring back while the
+    // line promised a retry. This check expected the old spring-back.
+    const held = await countNow(p);
+    ok(held === '2' && /ממתין לשליחה/.test(t), 'the family stays checked in, marked as waiting to be sent', `${held} מתוך 3`);
     st.markMode = 'ok';
     await refresh(p);
     t = await text(p);
@@ -113,7 +131,8 @@ try {
     ok(resent.length === 1 && JSON.stringify(resent[0].seats) === '[0,1]', 'the check-in was re-sent once, with the seats asked for', JSON.stringify(st.marks));
     ok(JSON.stringify(st.seats.g1) === '[0,1]', 'the server has the family in', JSON.stringify(st.seats.g1));
     ok(!/לא נשמר/.test(t), 'the failure line is gone');
-    ok(/2 מתוך 3/.test(t), 'and the count shows them', t.match(/\d+ מתוך \d+/)?.[0]);
+    const shown = await countNow(p);
+    ok(shown === '2', 'and the count shows them', `${shown} מתוך 3`);
     await ctx.close();
   }
 
@@ -167,7 +186,7 @@ try {
     await p.waitForTimeout(1500);       // the first write is back, the second is not
     await p.clock.runFor(26000);        // …and the refresh lands now, reading [0]
     await p.waitForTimeout(400);
-    const mid = (await text(p)).match(/(\d+) מתוך 3/)?.[1];
+    const mid = await countNow(p);
     ok(mid === '2', 'the second tap is still on screen while it is being saved', `shows ${mid} of 3; server has ${JSON.stringify(st.seats.g1)}`);
     await p.waitForTimeout(2500);
     ok(JSON.stringify(st.seats.g1) === '[0,1]', 'and the server ends with both', JSON.stringify(st.seats.g1));
@@ -205,7 +224,7 @@ try {
     await p.waitForTimeout(100);
     await p.locator('button', { hasText: /כולם הגיעו/ }).first().click();   // the tap saves at once
     await p.waitForTimeout(2200);       // the stale answer has landed
-    const n = (await text(p)).match(/(\d+) מתוך 3/)?.[1];
+    const n = await countNow(p);
     ok(JSON.stringify(st.seats.g1) === '[0,1]' && n === '2', 'the family stays checked in on screen', `shows ${n} of 3; server ${JSON.stringify(st.seats.g1)}`);
     await ctx.close();
   }
