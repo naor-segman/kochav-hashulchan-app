@@ -435,7 +435,10 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                             <span className={styles.guestWho}>
                               <span className={styles.guestName}>
                                 {g.name}
-                                {personalLink(stage) && <ViewChip status={linkViewStatus(g, linkViews)} view={linkViews?.get(g.id)} />}
+                                {/* Only while the guest has not answered — an answer
+                                    says more than a view, as in the guest list. */}
+                                {personalLink(stage) && (g.rsvp || "pending") === "pending"
+                                  && <ViewChip status={linkViewStatus(g, linkViews)} view={linkViews?.get(g.id)} />}
                               </span>
                               {/* The number the message goes to. */}
                               <span className={styles.guestPhone} dir="ltr">{g.phone}</span>

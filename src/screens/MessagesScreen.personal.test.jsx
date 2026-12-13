@@ -72,6 +72,18 @@ describe("personal links in the messages", () => {
     expect(container.querySelectorAll("[data-view]").length).toBe(2);   // g1 has no token
   });
 
+  it("a guest who already answered shows no chip — an answer says more than a view (review 13.12)", async () => {
+    VIEWS = new Map();
+    const { container } = mount({ ...EV, guests: [
+      ...EV.guests,
+      { id: "g4", name: "אור", rsvp: "confirmed", phone: "0541113333", linkToken: "pY1b2C3d4E5f6G7h8I9j0K" },
+      { id: "g5", name: "שי", rsvp: "declined", phone: "0541114444", linkToken: "pW1b2C3d4E5f6G7h8I9j0K" },
+    ] });
+    await waitFor(() => expect(container.querySelector('[data-view]')).not.toBeNull());
+    // Only g2: pending with a link. g4 / g5 answered through theirs.
+    expect([...container.querySelectorAll("[data-view]")].map(n => n.textContent)).toEqual(["לא פתח"]);
+  });
+
   it("the save-the-date with no published page has no link to personalise", () => {
     mount();
     fireEvent.click(screen.getByRole("button", { name: /שמרו את התאריך/ }));
