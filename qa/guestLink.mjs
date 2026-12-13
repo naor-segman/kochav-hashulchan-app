@@ -10,6 +10,13 @@
 //   host    the guest list's "קישור אישי" block and the RSVP screen's "מי עוד
 //           לא ענה" card (seed-rich): no sideways scroll, every button tappable
 //           at its centre (elementFromPoint — hit areas grow with ::after)
+//   signed  the host SIGNED IN (a stored session; guest_link_views and
+//           rsvp_responses answered here) — added after the 13.12 review,
+//           which found the chips and the auto-apply never ran in a browser:
+//           "צפה בהזמנה" / "לא פתח" only for a pending guest whose link was
+//           SENT; a personal answer applied with no phone; a forwarded one
+//           waits; "לא" / "כן" on the messages screen, read back from
+//           localStorage; a party of 25 sent as 25
 //
 //   node qa/guestLink.mjs            (GL_OUT=<dir> reuses a build)
 import { createRequire } from 'module';
@@ -41,12 +48,15 @@ const EV = {
 };
 // A long family name: the greeting must wrap, never widen the page.
 const GUEST = { name: 'משפחת אלכסנדרוביץ׳-רוזנבלום-בן־שושן', count: 4, status: null, meal: null, companions: ['רותי', 'נועם', 'אורי'] };
+// Invited for more than the general form's 20 (review 13.12).
+const T25 = 'p25b2C3d4E5f6G7h8I9j0K';
+const GUEST25 = { name: 'משפחת גדולה', count: 25, status: null, meal: null, companions: [] };
 const calls = [];
 function rpc(name, args) {
   calls.push({ name, args });
   switch (name) {
     case 'public_event_by_token':     return EV;
-    case 'personal_guest_by_token':   return args.guest_token === T ? GUEST : null;
+    case 'personal_guest_by_token':   return args.guest_token === T ? GUEST : args.guest_token === T25 ? GUEST25 : null;
     case 'mark_personal_link_viewed': return null;
     case 'submit_rsvp_by_token':      return null;
     default: return null;
@@ -148,6 +158,16 @@ try {
     await p.goto(`${server.base}/invite/inv-ok-1?p=${T}`, { waitUntil: 'networkidle' });
     await p.getByText(GUEST.name).first().waitFor({ timeout: 5000 });
     ok(await hscroll(p) === 0, 'site: greeted, no sideways scroll');
+
+    calls.length = 0;
+    await p.goto(`${server.base}/rsvp/rsvp-ok-1?p=${T25}`, { waitUntil: 'networkidle' });
+    await p.getByText(GUEST25.name).first().waitFor({ timeout: 5000 });
+    await p.getByRole('button', { name: /כן, אגיע בשמחה/ }).click();
+    ok(await p.locator('#rsvp-count').inputValue() === '25', 'RSVP, party of 25: prefilled 25');
+    await p.locator('form button[type=submit]').click();
+    await p.waitForTimeout(500);
+    const big = calls.find(c => c.name === 'submit_rsvp_by_token');
+    ok(big?.args.guests_count === 25, 'RSVP, party of 25: sent as 25, not cut to 20', String(big?.args.guests_count));
     await ctx.close();
   }
 
@@ -190,6 +210,124 @@ try {
     } else {
       ok(false, 'RSVP screen: the seed has unanswered guests, so the card should be there');
     }
+    await ctx.close();
+  }
+
+  // ── host screens SIGNED IN (review 13.12) ──────────────────────────────────
+  const TK = (c) => `tok${c}`.padEnd(22, c);
+  const mkEv = () => ({
+    id: 'e1', cloudId: 'CLOUD-1', name: 'החתונה של דנה ויוסי', type: 'חתונה', date: '2099-06-01',
+    brideName: 'דנה', groomName: 'יוסי',
+    guests: [
+      // sent and opened · sent, not opened · no link · answered · sent (long name) · minted, never sent
+      { id: 'g1', name: 'רונית אברהם', count: 2, side: 'bride', group: 'חברים', phone: '0501234561', rsvp: 'pending', linkToken: TK('A'), linkSentAt: 1 },
+      { id: 'g2', name: 'משה כהן', count: 1, side: 'groom', group: 'חברים', phone: '0501234562', rsvp: 'pending', linkToken: TK('B'), linkSentAt: 1 },
+      { id: 'g3', name: 'שרה לוי', count: 1, side: 'bride', group: 'משפחה', phone: '0501234563', rsvp: 'pending' },
+      { id: 'g4', name: 'דוד ישראלי', count: 3, side: 'groom', group: 'משפחה', phone: '0501234564', rsvp: 'confirmed', linkToken: TK('D'), linkSentAt: 1 },
+      { id: 'g5', name: 'משפחת אלכסנדרוביץ׳-רוזנבלום-בן־שושן', count: 4, side: 'bride', group: 'משפחה', phone: '0501234565', rsvp: 'pending', linkToken: TK('E'), linkSentAt: 1 },
+      { id: 'g6', name: 'עדי פרץ', count: 1, side: 'bride', group: 'חברים', phone: '0501234566', rsvp: 'pending', linkToken: TK('F') },
+    ],
+    tables: [], seating: {}, constraints: [], tasks: [], vendors: [],
+    tokens: { rsvp: 'rsvp-tok-1', invite: 'inv-tok-1', gift: 'gift-tok-1', album: 'alb-tok-1', hostess: 'hos-tok-1', collab: 'col-tok-1' },
+    createdAt: 1700000000000, updatedAt: 1700000000000, version: 1, syncedVersion: 1,
+  });
+  const row = (ev) => ({
+    id: 'CLOUD-1', user_id: 'u-host', name: ev.name, type: ev.type, date: ev.date, version: 1,
+    rsvp_token: ev.tokens.rsvp, invite_token: ev.tokens.invite, gift_token: ev.tokens.gift, hostess_token: ev.tokens.hostess, collab_token: ev.tokens.collab,
+    created_at: new Date(1700000000000).toISOString(), updated_at: new Date(1700000000000).toISOString(),
+    payload: { ...ev, localId: 'e1' },
+  });
+  const VIEWS = [{ guest_id: 'g1', first_viewed_at: '2026-12-10T10:00:00Z', last_viewed_at: '2026-12-11T10:00:00Z', views: 3 }];
+  const RESP = [
+    // g2's own answer, no phone, shortened name → applied by itself
+    { id: 'r1', guest_name: 'משה', phone: null, attending: true, guests_count: 2, status: 'yes', companions: ['רות'], shuttle_id: null, meal: null, created_at: '2026-12-12T10:00:00Z', guest_id: 'g2' },
+    // g5's link forwarded to a friend → waits for the host
+    { id: 'r2', guest_name: 'אבי מזרחי', phone: '0529999999', attending: true, guests_count: 1, status: 'yes', companions: [], shuttle_id: null, meal: null, created_at: '2026-12-12T11:00:00Z', guest_id: 'g5' },
+  ];
+  const chipsOf = (p) => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-view]')].map(c => {
+    const host = c.closest('[data-gid]');
+    const who = host?.getAttribute('data-gid') || c.closest('div')?.innerText?.split('\n')[0] || '?';
+    return [who, c.textContent];
+  })));
+  for (const vp of Object.keys(VIEWPORTS)) {
+    console.log(`\n── host screens signed in @ ${vp}`);
+    const ctx = await browser.newContext({ ...VIEWPORTS[vp], serviceWorkers: 'block', locale: 'he-IL', timezoneId: 'Asia/Jerusalem' });
+    const ev = mkEv();
+    await ctx.route(SUPA + '/**', r => {
+      const req = r.request(); const u = new URL(req.url());
+      const j = (b) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
+      if (u.pathname.startsWith('/auth/v1/user')) return j({ id: 'u-host', aud: 'authenticated', role: 'authenticated', email: 'h@example.com', app_metadata: {}, user_metadata: {} });
+      if (u.pathname === '/rest/v1/guest_link_views') return j(VIEWS);
+      if (u.pathname === '/rest/v1/rsvp_responses') return j(RESP);
+      if (u.pathname === '/rest/v1/events') {
+        if (req.method() !== 'GET') { try { const b = JSON.parse(req.postData()); return j([{ ...row(ev), ...b, version: (b.version || 1) }]); } catch { return j([row(ev)]); } }
+        return (req.headers()['accept'] || '').includes('vnd.pgrst.object') ? j(row(ev)) : j([row(ev)]);
+      }
+      return j(req.method() === 'GET' ? [] : (u.pathname.startsWith('/rest/v1/rpc/') ? null : {}));
+    });
+    await ctx.route(u => !/^(127\.0\.0\.1|localhost)$/.test(new URL(u).hostname), r => r.fulfill({ status: 204, body: '' }));
+    await ctx.addInitScript(() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; }; });
+    const p = await ctx.newPage();
+    const errs = []; p.on('pageerror', e => errs.push(e.message));
+    const local = () => p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1::u_u-host')).events[0]);
+    await p.goto(server.base + '/app');
+    await p.evaluate((ev) => {
+      const year = Math.floor(Date.now() / 1000) + 31536000;
+      localStorage.setItem('sb-127-auth-token', JSON.stringify({ access_token: 'a', refresh_token: 'r', token_type: 'bearer', expires_in: 31536000, expires_at: year,
+        user: { id: 'u-host', aud: 'authenticated', role: 'authenticated', email: 'h@example.com', app_metadata: {}, user_metadata: {} } }));
+      localStorage.setItem('kochav_hashulchan_v1::u_u-host', JSON.stringify({ events: [ev], activeEventId: 'e1' }));
+    }, ev);
+
+    await p.goto(`${server.base}/events/e1/guests`, { waitUntil: 'networkidle' });
+    await p.locator('[data-view]').first().waitFor({ timeout: 8000 });
+    const g = await chipsOf(p);
+    ok(g.g1 === 'צפה בהזמנה' && g.g2 === 'לא פתח' && g.g5 === 'לא פתח', 'guest list: opened / sent-not-opened', JSON.stringify(g));
+    ok(!g.g3 && !g.g4 && !g.g6, 'guest list: nothing for no link, an answer, or a token never sent', JSON.stringify(g));
+    ok(await hscroll(p) === 0, 'guest list: no sideways scroll with the chips');
+
+    // The row's WhatsApp on g3: mints a token, sends it, and records the send.
+    await p.getByRole('button', { name: 'וואטסאפ: שרה לוי' }).click();
+    await p.waitForTimeout(400);
+    const g3 = (await local()).guests.find(x => x.id === 'g3');
+    const sentUrl = decodeURIComponent(await p.evaluate(() => window.__opened.at(-1) || ''));
+    ok(!!g3.linkToken && sentUrl.includes(`?p=${g3.linkToken}`), 'guest list: WhatsApp sends g3 a fresh personal link', sentUrl.slice(0, 120));
+    ok(typeof g3.linkSentAt === 'number', 'guest list: and records it as sent (localStorage)');
+
+    await p.goto(`${server.base}/events/e1/rsvps`, { waitUntil: 'networkidle' });
+    await p.waitForTimeout(2000);
+    const after = await local();
+    const a2 = after.guests.find(x => x.id === 'g2'), a5 = after.guests.find(x => x.id === 'g5');
+    ok(a2.rsvp === 'confirmed' && a2.count === 2, 'RSVP: g2\'s own answer applied with no phone', JSON.stringify({ rsvp: a2.rsvp, count: a2.count }));
+    ok(after.guests.length === 6 && a5.rsvp === 'pending', 'RSVP: the forwarded answer touched nobody and added nobody', `${after.guests.length} guests, g5 ${a5.rsvp}`);
+    ok(await p.getByRole('button', { name: /הוסיפו כאורח חדש/ }).count() === 1, 'RSVP: the forwarded answer offers "הוסיפו כאורח חדש"');
+    const order = await p.locator('[data-tour="rsvps.unanswered"] [data-gid]').evaluateAll(els => els.map(e => e.getAttribute('data-gid')));
+    ok(order[0] === 'g1' && !order.includes('g2'), 'RSVP: "מי עוד לא ענה" — the one who opened first, the one who answered gone', order.join(','));
+    ok(await hscroll(p) === 0, 'RSVP: no sideways scroll');
+
+    await p.goto(`${server.base}/events/e1/messages`, { waitUntil: 'networkidle' });
+    await p.locator('[data-view]').first().waitFor({ timeout: 8000 });
+    const m = await p.evaluate(() => [...document.querySelectorAll('[data-view]')].map(c => [c.closest('[class*="guestRow"]')?.innerText.split('\n')[0], c.textContent]));
+    const mm = Object.fromEntries(m);
+    ok(!Object.keys(mm).some(k => /משה|דוד/.test(k)), 'messages: no chip beside a guest who answered (g2 just did, g4 before)', JSON.stringify(m));
+    ok(!Object.keys(mm).some(k => /עדי/.test(k)), 'messages: no "לא פתח" for a token that was never sent (g6)', JSON.stringify(m));
+    ok(Object.entries(mm).some(([k, v]) => /רונית/.test(k) && v === 'צפה בהזמנה'), 'messages: "צפה בהזמנה" beside the one who opened');
+    // "לא" leaves g6 unsent; "כן" records the send and the link in one write.
+    const send = p.getByRole('button', { name: 'שלחו בוואטסאפ לעדי פרץ' });
+    await send.click();
+    await p.getByRole('button', { name: 'לא נשלחה לעדי פרץ' }).click();
+    await p.waitForTimeout(300);
+    ok((await local()).guests.find(x => x.id === 'g6').linkSentAt === undefined, 'messages: "לא" records nothing (localStorage)');
+    await send.click();
+    await p.getByRole('button', { name: 'כן, נשלחה לעדי פרץ' }).click();
+    await p.waitForTimeout(300);
+    const l6 = await local();
+    const g6 = l6.guests.find(x => x.id === 'g6');
+    const stamp = Object.values(l6.messagesSent || {}).map(s => s?.g6).find(Boolean);
+    ok(typeof g6.linkSentAt === 'number' && g6.linkSentAt === stamp, '"כן": the send and the link recorded together', JSON.stringify({ linkSentAt: g6.linkSentAt, stamp }));
+    const m2 = await p.evaluate(() => [...document.querySelectorAll('[data-view]')].map(c => [c.closest('[class*="guestRow"]')?.innerText.split('\n')[0], c.textContent]));
+    ok(m2.some(([k, v]) => /עדי/.test(k || '') && v === 'לא פתח'), 'messages: now g6 reads "לא פתח"', JSON.stringify(m2));
+    ok(await hscroll(p) === 0, 'messages: no sideways scroll');
+    ok(errs.length === 0, 'no page errors', errs.join(' | '));
     await ctx.close();
   }
 } finally {
