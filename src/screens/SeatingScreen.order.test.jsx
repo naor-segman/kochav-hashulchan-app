@@ -55,3 +55,23 @@ describe("a table card names the sides in words (192 AV-11)", () => {
     for (const c of chips) expect(c).toMatch(/[א-ת]+ \d/);
   });
 });
+
+/* The print button opens the dialog 200 ms later, so the chosen layout has
+ * rendered. Leaving the screen inside those 200 ms printed the NEXT screen —
+ * and in the full test run that late window.print() fired after this file's
+ * environment was torn down ("window is not defined"), turning the whole run
+ * red at random (independent review, 13.12). */
+describe("print after leaving the screen", () => {
+  it("leaving within the 200 ms cancels the print", () => {
+    vi.useFakeTimers();
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    const { container, unmount } = mount();
+    const btn = [...container.querySelectorAll("button")].find(b => /כרטיסי שולחן/.test(b.textContent));
+    act(() => { btn.click(); });
+    unmount();
+    vi.advanceTimersByTime(500);
+    expect(print, "printed a screen the host had already left").not.toHaveBeenCalled();
+    print.mockRestore();
+    vi.useRealTimers();
+  });
+});
