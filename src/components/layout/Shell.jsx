@@ -64,7 +64,7 @@ function accountName(email, max = 28) {
   return e.slice(0, keep) + "…" + domain;
 }
 
-export default function Shell({ screen, tourKey = screen, activeEvent, go, children, syncStatus, showToast }) {
+export default function Shell({ screen, tourKey = screen, activeEvent, go, children, syncStatus, saveRefused = false, showToast }) {
   const { user, loading: authLoading, sessionLost, dismissSessionLost, cloudPaused } = useAuth();
   const { pathname } = useLocation();
   const isHub   = screen === "hub";
@@ -94,7 +94,7 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
   // left out, and which are where a host checks that the event is there. The
   // state is THIS event's (saveState.js), not the account's (audit 192 SY-05).
   const save = inEvent && !authLoading
-    ? eventSaveState({ signedIn: !!user, cloudPaused, syncStatus, event: activeEvent })
+    ? eventSaveState({ signedIn: !!user, cloudPaused, syncStatus, refused: saveRefused, event: activeEvent })
     : null;
 
   // ── The guided tour (124) ── see useScreenTour for when it opens.

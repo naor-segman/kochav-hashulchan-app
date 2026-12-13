@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, Suspense } from "react";
+import { useCallback, useEffect, Suspense } from "react";
 // Every lazy() below is React.lazy plus .ready() (192 r3): main.jsx loads the
 // first screen before the first render, so it commits without a fallback that
 // React would hold up for 300 ms. See utils/lazyReady.js and screenReady at the
@@ -24,6 +24,7 @@ import { useToast }         from "./hooks/useToast.js";
 import { usePlan }          from "./hooks/usePlan.js";
 import { useActiveEvent }   from "./hooks/useActiveEvent.js";
 import { useCollabSync }    from "./hooks/useCollabSync.js";
+import { useSyncErrorToast } from "./hooks/useSyncErrorToast.js";
 import { useMigration, MIGRATION_STATUS } from "./hooks/useMigration.js";
 import { SYNC_STATUS } from "./utils/cloudSync.js";
 import { canCreateEvent } from "./utils/featureGates.js";
@@ -112,7 +113,7 @@ const AccessibilityScreen = lazy(() => import("./screens/AccessibilityScreen.jsx
 // Reads eventId from the URL, validates it, provides patchEvent/go/showToast
 // to child screens using the same prop API they already use.
 
-function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, ready }) {
+function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, refusedIds, ready }) {
   const { eventId } = useParams();
   const navigate    = useNavigate();
   const location    = useLocation();
@@ -180,7 +181,7 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, rea
 
   return (
     <Suspense fallback={<Loading label="טוענים את האירוע…" />}>
-    <Shell screen={screen} activeEvent={activeEvent} go={go} syncStatus={syncStatus} showToast={showToast}>
+    <Shell screen={screen} activeEvent={activeEvent} go={go} syncStatus={syncStatus} saveRefused={!!activeEvent && !!refusedIds?.includes(activeEvent.id)} showToast={showToast}>
       {/* Photos still inside the event as base64 go to Storage once it has a
           cloud row (192 SI-07) — after signing up, or after a failed upload. */}
       <EmbeddedPhotoSweep ev={activeEvent} patchEvent={patchEvent} />
@@ -264,7 +265,7 @@ export default function App() {
 
 function AppRoutes() {
   const { user, loading: authLoading, cloudPaused }                     = useAuth();
-  const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncNotice, eventsReady, cloudCapped,
+  const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncErrorSaid, refusedIds, syncNotice, eventsReady, cloudCapped,
           loadFailed, retryLoad,
           guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user, { paused: cloudPaused });
   // A signed-in device whose session is still being restored, or whose list
@@ -304,16 +305,9 @@ function AppRoutes() {
   }, [guestDrafts.length, pathname, showToast]);
 
 
-  // Show a one-time toast whenever a cloud sync error occurs. A server ceiling
-  // (syncNote — too many events, too large) says which, because retrying it
-  // cannot help and "failed" alone reads as a network blip.
-  const prevSyncRef = useRef(null);
-  useEffect(() => {
-    if (syncStatus === SYNC_STATUS.ERROR && prevSyncRef.current !== SYNC_STATUS.ERROR) {
-      showToast(syncNote || "סנכרון ענן נכשל — הנתונים שמורים מקומית", "err");
-    }
-    prevSyncRef.current = syncStatus;
-  }, [syncStatus, syncNote, showToast]);
+  // A toast when a cloud write fails — a server ceiling said once, not on
+  // every retry (useSyncErrorToast).
+  useSyncErrorToast(syncStatus, syncNote, syncErrorSaid, showToast);
 
   // What the merge did that the host would not otherwise see — an event or a
   // guest deleted on another device (audit SY-09, G1-08).
@@ -596,6 +590,7 @@ function AppRoutes() {
             showToast={showToast}
             toast={toast}
             syncStatus={syncStatus}
+            refusedIds={refusedIds}
             ready={!authLoading && eventsReady}
           />
         }
