@@ -11,6 +11,7 @@ import PageHeader from "../components/ui/PageHeader.jsx";
 import LivePreview from "../components/preview/LivePreview.jsx";
 import lp from "../components/preview/LivePreview.module.css";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
+import PersonalGreetingField from "../components/guests/PersonalGreetingField.jsx";
 import QrCode from "../components/ui/QrCode.jsx";
 import base from "../styles/screenBase.module.css";
 import Icon from "../components/ui/Icon.jsx";
@@ -352,6 +353,9 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
         <p className={base.fieldHint}>
           השמות, התאריך והמיקום נלקחים אוטומטית מפרטי האירוע — אין צורך להקליד אותם כאן.
         </p>
+        {/* 138 — the line a personal link opens with. One per event: the
+            same field in the site editor. */}
+        <PersonalGreetingField ev={ev} patchEvent={patchEvent} />
       </div>
 
       {/* Design */}

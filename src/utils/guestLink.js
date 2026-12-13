@@ -122,6 +122,36 @@ export function ensureGuestLinkToken(guest, patchEvent) {
 }
 
 /**
+ * The guest list with this guest's personal link REPLACED (owner 13.12: "כפתור
+ * החלפת קישור") — for a link that went to the wrong person or was forwarded.
+ *
+ * The old token is dropped outright. It does NOT go into `linkTokenAliases`:
+ * those are the tokens of rows merged into this one (guestDuplicates.js), and
+ * the server keeps resolving them on purpose. A replaced token must stop
+ * resolving — after the change syncs, the old link opens the general page,
+ * with no name, no prefilled form and no answer filed under this row
+ * (personal_link_guest, migration 20261213000300). Aliases already on the row
+ * stay: those links were the guest's own and nobody asked to revoke them.
+ *
+ * `linkSentAt` goes too: the new link has not been sent, so "לא פתח" must not
+ * be said about it. Returns the same array for an unknown id.
+ *
+ * @param {object[]} guests
+ * @param {string} guestId
+ * @param {string} [token]  the new token — minted by the caller once, so a
+ *                          functional patch run twice writes the same one
+ */
+export function replaceGuestLinkToken(guests, guestId, token = newGuestLinkToken()) {
+  const list = Array.isArray(guests) ? guests : [];
+  if (!list.some(g => g?.id === guestId)) return list;
+  return list.map(g => {
+    if (g?.id !== guestId) return g;
+    const { linkSentAt, ...rest } = g;   // eslint-disable-line no-unused-vars
+    return { ...rest, linkToken: token };
+  });
+}
+
+/**
  * One guest's personal address for a link key ("rsvp" by default).
  * null when the event has no token for that page or the guest has no token.
  */

@@ -20,6 +20,7 @@ import { track, EVENTS } from "../lib/analytics.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
 import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
+import PersonalGreeting from "../components/guest/PersonalGreeting.jsx";
 import { withPersonalToken } from "../utils/guestLink.js";
 
 // DEV-only preview fallback — used only when import.meta.env.DEV and Supabase
@@ -381,7 +382,7 @@ export default function RSVPScreen() {
             <div className={styles.questionBlock}>
               {guest?.name && (
                 <p className={styles.personalHello}>
-                  היי <bdi>{guest.name}</bdi> 👋
+                  <PersonalGreeting template={guest.greeting} name={guest.name} />
                   {guest.status && <span className={styles.personalPrev}>{PREVIOUS_ANSWER[guest.status]}</span>}
                 </p>
               )}

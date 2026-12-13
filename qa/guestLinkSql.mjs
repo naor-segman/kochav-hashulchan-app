@@ -2,8 +2,9 @@
 // (supabase/setup_full.sql) on the Supabase stand-in (qa/lib/supabaseShim.sql).
 // Migration 20261213000300_guest_personal_link.sql.
 //
-//   1. personal_guest_by_token serves that guest's name / party / answer —
-//      and nothing else: no phone, no id, no token, no other guest
+//   1. personal_guest_by_token serves that guest's name / party / answer and
+//      the host's greeting line — and nothing else: no phone, no id, no
+//      token, no other guest
 //   2. it only resolves together with the event's own rsvp / invite token
 //   3. mark_personal_link_viewed: one row per guest, at most once a minute,
 //      never for a made-up token, never for the host, throttled silently
@@ -11,6 +12,7 @@
 //   5. submit_rsvp_by_token: guest_token → guest_id from the server's lookup;
 //      the generic call (no guest_token) unchanged; one function, no overload
 //   6. no existing public RPC hands out a guest's linkToken
+//   9. a replaced token (החליפו קישור) stops resolving; aliases do not
 //
 //   node qa/guestLinkSql.mjs      (starts and stops its own cluster)
 import { execFileSync, spawnSync } from 'child_process';
@@ -75,9 +77,22 @@ try {
   ok(a?.name === 'דנה כהן', 'the guest\'s own name', a?.name);
   ok(a?.count === 3 && a?.status === 'yes' && a?.meal === 'צמחוני', 'party size, answer and meal prefill', JSON.stringify(a));
   ok(JSON.stringify(a?.companions) === '["אבי","רוני"]', 'companion names, blanks dropped', JSON.stringify(a?.companions));
-  ok(a && Object.keys(a).sort().join() === 'companions,count,meal,name,status', 'exactly those five keys', a && Object.keys(a).join());
+  ok(a && Object.keys(a).sort().join() === 'companions,count,greeting,meal,name,status', 'exactly those six keys', a && Object.keys(a).join());
+  ok(a?.greeting === null, 'no greeting written: null (the page uses its default)', JSON.stringify(a?.greeting));
   const raw = personal('rsvp', 'rsvp-tok-00001', TOK_A);
   ok(!/0521234567|g-1|סוד|linkToken|יוסי|pA1b/.test(raw), 'no phone, id, notes, token or other guest anywhere in it', raw);
+  // The host's greeting line (owner 13.12): trimmed, capped at 120, blank → null.
+  psql(`update public.events set payload = payload || '{"personalGreeting":"  היי {שם}, איזה כיף! 💛  "}' where id = '${EV}'`);
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_A) || 'null')?.greeting === 'היי {שם}, איזה כיף! 💛', 'the host\'s greeting, trimmed');
+  ok(JSON.parse(personal('invite', 'invite-tok-0001', TOK_A) || 'null')?.greeting === 'היי {שם}, איזה כיף! 💛', '…through the invitation token too');
+  psql(`update public.events set payload = payload || jsonb_build_object('personalGreeting', repeat('א', 300)) where id = '${EV}'`);
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_A) || 'null')?.greeting?.length === 120, 'capped at 120 characters');
+  psql(`update public.events set payload = payload || '{"personalGreeting":"   "}' where id = '${EV}'`);
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_A) || 'null')?.greeting === null, 'a blank greeting: null');
+  psql(`update public.events set payload = payload || '{"personalGreeting":{"not":"a string"}}' where id = '${EV}'`);
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_A) || 'null')?.greeting === null, 'not a string: null, no error');
+  ok(personal('rsvp', 'rsvp-tok-00001', 'xxxxxxxxxxxxxxxxxxxxxx') === '', 'and no greeting at all without a guest');
+  psql(`update public.events set payload = payload - 'personalGreeting' where id = '${EV}'`);
   const b = JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_B) || 'null');
   ok(b?.name === 'יוסי לוי' && b?.status === null && b?.count === 1, 'an unanswered guest: no status', JSON.stringify(b));
 
@@ -207,6 +222,27 @@ try {
   psql(`update public.events set payload = jsonb_set(payload, '{guests,1,linkTokenAliases}', '{"not":"an array"}'::jsonb) where id = '${EV}'`);
   ok(tryAs(anon(`select public.personal_guest_by_token('rsvp', 'rsvp-tok-00001', '${TOK_OLD}')`)) === null
     && personal('rsvp', 'rsvp-tok-00001', TOK_OLD) === '', 'aliases that are not an array: no error, no match');
+
+  // Owner 13.12: "החליפו קישור" on one guest (replaceGuestLinkToken,
+  // src/utils/guestLink.js). The old token is DROPPED, not aliased — so it
+  // must stop resolving, while a merged row's alias on the same guest keeps
+  // working.
+  console.log('\n── 9. a replaced token (החליפו קישור)');
+  const TOK_NEW = 'pN3w2C3d4E5f6G7h8I9j0K';
+  psql(`delete from public.guest_write_throttle;
+    update public.events set payload = jsonb_set(jsonb_set(payload, '{guests,1,linkToken}', '"${TOK_NEW}"'),
+      '{guests,1,linkTokenAliases}', '["${TOK_OLD}"]'::jsonb) where id = '${EV}'`);
+  ok(personal('rsvp', 'rsvp-tok-00001', TOK_B) === '', 'the replaced token greets nobody', personal('rsvp', 'rsvp-tok-00001', TOK_B));
+  ok(personal('invite', 'invite-tok-0001', TOK_B) === '', '…on the invitation either');
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_NEW) || 'null')?.name === 'יוסי לוי', 'the new token greets the guest');
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_OLD) || 'null')?.name === 'יוסי לוי', 'a merged row\'s alias on the same guest still does');
+  const before9 = Number(views('g-2'));
+  psql(`update public.guest_link_views set last_viewed_at = now() - interval '2 minutes' where guest_id = 'g-2'`);
+  view('rsvp-tok-00001', TOK_B, '8.8.8.8');
+  ok(Number(views('g-2')) === before9, 'an open of the replaced link is not stamped', `${before9} → ${views('g-2')}`);
+  ok(submit(`, guest_token => '${TOK_B}'`) === null
+    && psql(`select coalesce(guest_id, 'null') from public.rsvp_responses order by created_at desc, ctid desc limit 1`) === 'null',
+    'an answer through the replaced link is an ordinary one (no guest id)');
 } finally {
   spawnSync('su', ['postgres', '-c', `${PGBIN}/pg_ctl -D ${DIR} -m immediate stop`]);
   rmSync(DIR, { recursive: true, force: true });

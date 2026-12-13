@@ -254,6 +254,8 @@ export async function fetchPersonalGuest(tokenType, token, guestToken) {
       status: ["yes", "no", "maybe"].includes(data.status) ? data.status : null,
       meal:   typeof data.meal === "string" ? data.meal : "",
       companions: Array.isArray(data.companions) ? data.companions.filter(c => typeof c === "string") : [],
+      // The host's greeting line (owner 13.12); null → the page's default.
+      greeting: typeof data.greeting === "string" && data.greeting.trim() ? data.greeting : null,
     };
   } catch {
     return null;

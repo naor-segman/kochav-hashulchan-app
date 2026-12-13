@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useId, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
+import PersonalGreeting from "../components/guest/PersonalGreeting.jsx";
 import { withPersonalToken, withoutPersonalToken } from "../utils/guestLink.js";
 import { fetchEventByToken, fetchGiftWall, UNREACHABLE_TEXT, INVALID_LINK_TEXT } from "../utils/publicTokens.js";
 import { guestEventType, guestHosts } from "../utils/guestRoutes.js";
@@ -290,7 +291,7 @@ export default function EventSiteScreen({ localEvent }) {
           )}
           <div className={styles.heroInner}>
             {guestEventType(ev.type) && <span className={styles.heroTag}>{guestEventType(ev.type)}</span>}
-            {guest?.name && <p className={styles.heroTo}>לכבוד <bdi>{guest.name}</bdi></p>}
+            {guest?.name && <p className={styles.heroTo}><PersonalGreeting template={guest.greeting} name={guest.name} /></p>}
             <h1 className={styles.heroNames}>{hosts}</h1>
             {/* The English line, marked as English (108): in a he/rtl page a
                 screen reader read "OUR WEDDING DAY" with Hebrew phonetics, and

@@ -2,6 +2,7 @@
  *
  *   <ViewChip status="viewed" />          "צפה בהזמנה" / "לא פתח"
  *   <PersonalLinkActions … />             copy the link · send it in WhatsApp
+ *   <ReplacePersonalLink … />             "החליפו קישור" — a new link, the old one dead
  *
  * The token is minted on the first copy or send (src/utils/guestLink.js).
  * "לא פתח" needs more: a recorded send (linkSentAt — the WhatsApp button here
@@ -10,10 +11,12 @@
  *
  * Both actions go through the caller's share gate: a guest-mode host has no
  * cloud copy, and a link to it resolves to nothing. */
-import { ensureGuestLinkToken, VIEW_LABEL } from "../../utils/guestLink.js";
+import { useState } from "react";
+import { ensureGuestLinkToken, replaceGuestLinkToken, newGuestLinkToken, isLinkToken, VIEW_LABEL } from "../../utils/guestLink.js";
 import { personalInviteUrl, personalInviteMessage, markInvitationSent } from "../../utils/personalInvite.js";
 import { whatsappLink } from "../../data/messageSequence.js";
 import { fmtDateTime } from "../../utils/dateFormat.js";
+import Icon from "../ui/Icon.jsx";
 import base from "../../styles/screenBase.module.css";
 import styles from "./PersonalLink.module.css";
 
@@ -68,5 +71,50 @@ export function PersonalLinkActions({ ev, guest, patchEvent, showToast, guard, c
         </button>
       )}
     </span>
+  );
+}
+
+/**
+ * "החליפו קישור" for one guest (owner 13.12) — the link went to the wrong
+ * person, or was forwarded. Same confirm as the shared table's and the door's
+ * "החליפו קישור" (CollabReviewScreen, EntranceScreen), same "ברגע שהשינוי
+ * יישמר": the old link stops greeting when the new token reaches the server.
+ *
+ * Only for a guest who HAS a link — there is nothing to replace before the
+ * first copy or send mints one. The old token is dropped, not aliased
+ * (replaceGuestLinkToken), and the send is forgotten: the new link has not
+ * been sent. After it, one line says what the old link does now — it stays
+ * until the editor is closed, since a toast is gone before it is read.
+ */
+export function ReplacePersonalLink({ guest, patchEvent, confirm, showToast }) {
+  const [replaced, setReplaced] = useState(false);
+  if (!isLinkToken(guest?.linkToken)) return null;
+
+  const replace = async () => {
+    const ok = await confirm(
+      `להחליף את הקישור האישי של "${guest.name}"?\n\n`
+      + "הקישור הקודם יפסיק לפנות בשם ברגע שהשינוי יישמר: הוא ייפתח כמו ההזמנה הכללית, בלי השם ובלי טופס ממולא, "
+      + "ותשובה דרכו לא תיכנס לבד לשורה הזאת. תצטרכו לשלוח את הקישור החדש.",
+      { danger: true, confirmLabel: "החליפו את הקישור" },
+    );
+    if (!ok) return;
+    const token = newGuestLinkToken();
+    patchEvent(e => ({ ...e, guests: replaceGuestLinkToken(e.guests, guest.id, token) }));
+    setReplaced(true);
+    showToast("נוצר קישור אישי חדש ✓");
+  };
+
+  return (
+    <>
+      <button type="button" className={[base.btnSm, base.btnGhost].join(" ")}
+        aria-label={`החליפו קישור אישי: ${guest.name}`} onClick={replace}>
+        <Icon name="refresh" size={15} /> החליפו קישור
+      </button>
+      {replaced && (
+        <span className={base.fieldHint} role="status" data-replaced="">
+          הקישור הקודם פותח עכשיו את ההזמנה הכללית, בלי השם. שלחו את הקישור החדש.
+        </span>
+      )}
+    </>
   );
 }

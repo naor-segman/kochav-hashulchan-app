@@ -33,6 +33,8 @@ export const SCALAR_FIELDS = [
   // 137 (6.10): without it the time followed "newer updatedAt wins whole" —
   // a stale laptop's unrelated edit put 17:00 back over the phone's 19:30.
   "receptionTime",
+  // 138 — the personal link's greeting, the same argument as receptionTime.
+  "personalGreeting",
   "collabActive", "hostessWriteActive", "giftBitPhone", "giftPayboxLink",
   "eventSite", "announcements", "noShowPct", "costs",
   // 171 — the printed cards' design and logo. Missing, a stale laptop's

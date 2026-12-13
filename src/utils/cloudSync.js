@@ -64,6 +64,9 @@ export function mapLocalEventToCloudPayload(localEvent, userId) {
       ownerName:        localEvent.ownerName        ?? "",
       // Read by public_event_by_token for the guest pages' Hebrew date (137).
       receptionTime:    localEvent.receptionTime    ?? "",
+      // 138 — the personal link's greeting; read by personal_guest_by_token.
+      // In BOTH mappers (bug class 3).
+      personalGreeting: typeof localEvent.personalGreeting === "string" ? localEvent.personalGreeting : null,
       customGroups:     Array.isArray(localEvent.customGroups) ? localEvent.customGroups : [],
       customTableTypes: Array.isArray(localEvent.customTableTypes) ? localEvent.customTableTypes : [],
       // 160 — group pairs and near/far wishes. In BOTH mappers (bug class 3).
@@ -139,6 +142,7 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     contactName:      p.contactName      ?? "",
     ownerName:        p.ownerName        ?? "",
     receptionTime:    p.receptionTime    ?? "",
+    personalGreeting: typeof p.personalGreeting === "string" ? p.personalGreeting : null,
     customGroups:     Array.isArray(p.customGroups) ? p.customGroups : [],
     customTableTypes: Array.isArray(p.customTableTypes) ? p.customTableTypes : [],
     groupPrefs:       p.groupPrefs ?? null,

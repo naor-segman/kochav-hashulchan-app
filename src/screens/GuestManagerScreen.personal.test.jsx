@@ -102,3 +102,44 @@ describe("the edit form's personal-link block", () => {
     expect(patched.every(e => !e.messagesSent)).toBe(true);
   });
 });
+
+// Owner 13.12: "כפתור החלפת קישור" — one guest's link replaced, the old one
+// no longer greets (it is dropped, not aliased), and the send is forgotten.
+describe("replacing one guest's personal link", () => {
+  it("asks first, then gives the guest a new token and forgets the send", async () => {
+    const ev = { ...EV, guests: EV.guests.map(g => (g.id === "g2" ? { ...g, linkTokenAliases: ["pO1b2C3d4E5f6G7h8I9j0K"] } : g)) };
+    const { container } = mount(ev);
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: רון לוי" }));
+    const block = container.querySelector('[data-tour="guests.personal"]');
+    fireEvent.click(within(block).getByRole("button", { name: "החליפו קישור אישי: רון לוי" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("להחליף את הקישור האישי של \"רון לוי\"?");
+    expect(dialog.textContent).toContain("ברגע שהשינוי יישמר");
+    expect(patched).toEqual([]);   // nothing before the answer
+    fireEvent.click(within(dialog).getByRole("button", { name: "החליפו את הקישור" }));
+    await waitFor(() => expect(patched.length).toBe(1));
+    const g = patched[0].guests.find(x => x.id === "g2");
+    expect(g.linkToken).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(g.linkToken).not.toBe(T);
+    expect(g.linkTokenAliases).toEqual(["pO1b2C3d4E5f6G7h8I9j0K"]);   // the old token NOT added
+    expect("linkSentAt" in g).toBe(false);
+    expect(patched[0].guests.find(x => x.id === "g3").linkToken).toBe("pN1b2C3d4E5f6G7h8I9j0K");
+    expect(await within(block).findByRole("status")).toHaveTextContent("הקישור הקודם פותח עכשיו את ההזמנה הכללית, בלי השם.");
+  });
+  it("cancelled: nothing changes", async () => {
+    const { container } = mount();
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: רון לוי" }));
+    const block = container.querySelector('[data-tour="guests.personal"]');
+    fireEvent.click(within(block).getByRole("button", { name: "החליפו קישור אישי: רון לוי" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "ביטול" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(patched).toEqual([]);
+  });
+  it("a guest with no link yet has nothing to replace", () => {
+    const { container } = mount();
+    fireEvent.click(screen.getByRole("button", { name: "עריכה: טל שוורץ" }));
+    const block = container.querySelector('[data-tour="guests.personal"]');
+    expect(within(block).queryByRole("button", { name: /החליפו קישור/ })).toBeNull();
+  });
+});

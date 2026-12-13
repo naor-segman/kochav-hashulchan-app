@@ -38,6 +38,7 @@ const MAXIMAL = {
   venue: "אולמי הגן",
   startTime: "19:00",
   receptionTime: "19:30",
+  personalGreeting: "היי {שם}, איזה כיף שבאתם 💛",
   brideName: "דנה",
   groomName: "יוסי",
   coupleType: "bride-bride",
@@ -290,7 +291,7 @@ describe("full cloud round-trip", () => {
     const { row } = pipeline(MAXIMAL);
     for (const k of ["localId", "coupleType", "parentsType", "celebrantName",
                      "organizationName", "contactName", "ownerName", "albumToken",
-                     "receptionTime"]) {
+                     "receptionTime", "personalGreeting"]) {
       expect(row.payload[k], k).toBeTruthy();
     }
   });
@@ -304,6 +305,7 @@ describe("full cloud round-trip", () => {
     expect(n2.eventSite.gallery).toEqual(MAXIMAL.eventSite.gallery);
     expect(n2.eventSite.story).toBe("אחרי שבע שנים");
     expect(n2.receptionTime).toBe("19:30");   // 137: the Hebrew date reads it
+    expect(n2.personalGreeting).toBe("היי {שם}, איזה כיף שבאתם 💛");   // 138: the personal link reads it
     expect(n2.eventSite.coverPhoto).toBe("data:image/png;base64,COVER");
     expect(n2.eventSite.shuttles).toEqual(MAXIMAL.eventSite.shuttles);
     expect(n2.eventSite.schedule).toEqual(MAXIMAL.eventSite.schedule);
