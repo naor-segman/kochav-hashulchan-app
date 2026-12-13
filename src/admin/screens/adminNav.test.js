@@ -1,65 +1,70 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync } from "fs";
-import { NAV_ITEMS } from "../lib/adminNav.js";
+import { readFileSync, readdirSync, existsSync } from "fs";
+import { NAV_ITEMS, NAV_GROUPS, navCounter } from "../lib/adminNav.js";
 
 // THE DEFECT: "יומן פעילות" sat in the admin nav as a live link for as long as
-// the panel has existed. Its screen queries `activity_logs` — a table with no
-// migration anywhere in supabase/ and no code that writes a row to it. So the
-// link always landed on a setup box which then told the operator to "run the
-// activity log migration", a file nobody ever wrote. One person runs this
-// panel; that is an afternoon spent hunting for something that does not exist.
+// the panel existed. Its screen queried `activity_logs` — a table with no
+// migration anywhere in supabase/ and no code that writes a row to it — so the
+// link always landed on a setup box telling the operator to run a migration
+// nobody ever wrote.
 //
-// The narrow fix is one word in one array. What this test pins is the CLASS:
-// a nav item is a promise that the screen behind it has data. Every live entry
-// is resolved to its screen through AdminApp's route table, every `.from("…")`
-// in that screen is collected, and every table named must actually be created
-// somewhere in supabase/. That check would have caught this on the day the nav
-// item was added, and it un-fails on its own the day the migration lands.
+// What this test pins is the CLASS: a live nav item is a promise that the
+// screen behind it has data. Every live entry is resolved to its screen through
+// AdminApp's own route table; every `.from("…")` in that screen must be a table
+// some migration creates, and (since 176) every `admin_*` function it calls —
+// through rpc(), useAdminQuery() or useAdminList() — must be one a migration
+// defines. Planned screens are in the nav as unclickable rows with a badge.
 
 const here = (p) => new URL(p, import.meta.url);
 const SRC = (p) => readFileSync(here(p), "utf8");
 
 const APP = SRC("../AdminApp.jsx");
-const DASH = SRC("./AdminDashboardScreen.jsx");
+const LAYOUT = SRC("../layout/AdminLayout.jsx");
 
 /** component name → screen file, from AdminApp's own imports. */
 const IMPORTS = new Map(
-  [...APP.matchAll(/import\s+(Admin\w+Screen)\s+from\s+"\.\/screens\/([\w.]+)"/g)]
-    .map((m) => [m[1], m[2]]),
+  [...APP.matchAll(/import\s+(Admin\w+Screen)\s+from\s+"\.\/screens\/([\w.]+)"/g)].map((m) => [m[1], m[2]]),
 );
 
 /** route segment → component name, from AdminApp's own <Route> tree. */
 const ROUTES = new Map(
-  [...APP.matchAll(/path="([\w:/]+)"[\s\S]{0,180}?<(Admin\w+Screen)\s*\/>/g)]
-    .map((m) => [m[1], m[2]]),
+  [...APP.matchAll(/path="([\w:/]+)"\s+element=\{<(Admin\w+Screen)\b/g)].map((m) => [m[1], m[2]]),
 );
+/** route segment → redirect target (`<Moved to=…>`). */
+const MOVED = new Map([...APP.matchAll(/path="([\w/]+)" element=\{<Moved to="([^"]+)" \/>\}/g)].map((m) => [m[1], m[2]]));
 
-/** Every table created anywhere in supabase/ — migrations and setup_full alike. */
-function createdTables() {
-  const found = new Set();
+function walkSql(fn) {
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const full = `${dir}/${e.name}`;
       if (e.isDirectory()) walk(full);
-      else if (e.name.endsWith(".sql")) {
-        for (const m of readFileSync(full, "utf8")
-          .matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?(\w+)"?/gi)) {
-          found.add(m[1]);
-        }
-      }
+      else if (e.name.endsWith(".sql")) fn(readFileSync(full, "utf8"));
     }
   };
   walk(new URL("../../../supabase", import.meta.url).pathname);
+}
+function createdTables() {
+  const found = new Set();
+  walkSql((sql) => { for (const m of sql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?(\w+)"?/gi)) found.add(m[1]); });
   return found;
+}
+function definedFunctions() {
+  const found = new Set();
+  walkSql((sql) => { for (const m of sql.matchAll(/create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?"?(\w+)"?\s*\(/gi)) found.add(m[1]); });
+  return found;
+}
+/** The file a screen import names — `./X.jsx` — plus the files it imports from ./ (one level). */
+function screenSources(file) {
+  const src = SRC(`./${file}`);
+  const local = [...src.matchAll(/from\s+"\.\/([\w.]+\.jsx?)"/g)].map((m) => m[1]).filter((f) => existsSync(here(`./${f}`)));
+  return [src, ...local.map((f) => SRC(`./${f}`))].join("\n");
 }
 
 describe("the admin nav's route table is intact", () => {
   it("parsed AdminApp — if this is empty every assertion below is vacuous", () => {
-    // The regexes above read a file this test does not own. If AdminApp is
-    // reformatted and they stop matching, the suite must fail loudly here
-    // rather than quietly pass with nothing to check.
-    expect(ROUTES.size).toBeGreaterThanOrEqual(9);
-    expect(IMPORTS.size).toBeGreaterThanOrEqual(9);
+    expect(ROUTES.size).toBeGreaterThanOrEqual(15);
+    expect(IMPORTS.size).toBeGreaterThanOrEqual(10);
+    expect(NAV_ITEMS.length).toBe(14);
   });
 
   it("every nav item points at a route that exists", () => {
@@ -68,50 +73,82 @@ describe("the admin nav's route table is intact", () => {
       expect(ROUTES.has(seg), `${item.path} has no <Route> in AdminApp`).toBe(true);
     }
   });
+
+  it("follows the spec's groups and order (§3)", () => {
+    expect(NAV_GROUPS.map((g) => g.label)).toEqual([null, "לקוחות", "כסף", "שליטה", "מה קורה במערכת", "עוד"]);
+    expect(NAV_ITEMS.map((i) => i.key)).toEqual([
+      "dashboard", "customers", "events", "purchases", "plans", "limits", "overrides",
+      "errors", "feedback", "ai", "audit", "admins", "templates", "settings",
+    ]);
+  });
+
+  it("the legacy addresses redirect, keeping their query", () => {
+    expect(Object.fromEntries(MOVED)).toEqual({ users: "/admin/customers", subscriptions: "/admin/purchases", activity: "/admin/audit" });
+    expect(APP).toMatch(/<Navigate to=\{to \+ search\} replace \/>/);
+  });
+
+  it("the guard is mounted ONCE, around the layout — not per route", () => {
+    expect(APP.match(/<AdminGuard\b/g)).toHaveLength(1);
+    expect(APP).toMatch(/<Route element=\{<AdminGuard \/>\}>\s*<Route element=\{<AdminLayout \/>\}>/);
+  });
 });
 
 describe("a live nav item has data behind it", () => {
   const TABLES = createdTables();
+  const FUNCS = definedFunctions();
 
   it("read the migrations — an empty set would pass everything", () => {
     expect(TABLES.size).toBeGreaterThanOrEqual(10);
     expect(TABLES.has("events")).toBe(true);
+    expect(FUNCS.has("admin_overview")).toBe(true);
   });
 
   it("every table a live screen queries is created in supabase/", () => {
     const missing = [];
-    for (const item of NAV_ITEMS) {
-      if (!item.live) continue;
+    for (const item of NAV_ITEMS.filter((i) => i.live)) {
       const file = IMPORTS.get(ROUTES.get(item.path.replace(/^\/admin\//, "")));
-      const screen = SRC(`./${file}`);
-      for (const m of screen.matchAll(/\.from\("(\w+)"\)/g)) {
+      for (const m of screenSources(file).matchAll(/\.from\("(\w+)"\)/g)) {
         if (!TABLES.has(m[1])) missing.push(`${item.label} (${file}) → ${m[1]}`);
       }
     }
     expect(missing, "live nav item whose screen queries a table with no migration").toEqual([]);
   });
 
-  it("keeps יומן פעילות out of the nav until activity_logs exists", () => {
-    // Deliberately two-sided. The row must not be deleted — the operator should
-    // still see that the screen is planned — and it must not be clickable.
-    const activity = NAV_ITEMS.find((i) => i.path === "/admin/activity");
-    expect(activity, "the row was removed instead of being marked").toBeTruthy();
-    expect(activity.live).toBeFalsy();
-    expect(activity.badge).toBeTruthy();
-    expect(TABLES.has("activity_logs"), "activity_logs now exists — make it live again").toBe(false);
+  it("every admin_* function any routed screen calls is defined in supabase/", () => {
+    // All screens AdminApp routes to, not only the nav's: the customer screen
+    // is reached from a row, and its controls write through admin_* calls.
+    const missing = [];
+    let seen = 0;
+    for (const file of new Set(IMPORTS.values())) {
+      for (const m of screenSources(file).matchAll(/(?:rpc|useAdminQuery|useAdminList)\(\s*"(admin_\w+)"/g)) {
+        seen++;
+        if (!FUNCS.has(m[1])) missing.push(`${file} → ${m[1]}`);
+      }
+    }
+    expect(seen, "found too few admin_* calls — the regex went blind").toBeGreaterThanOrEqual(6);
+    expect(missing).toEqual([]);
   });
 
-  it("stops the screen itself sending the operator after a missing migration", () => {
-    // The nav no longer points here, but a bookmark still does, and the route
-    // is deliberately kept so it lands somewhere honest rather than 404-ing.
-    // This is asserted at source level on purpose: qa/supabaseMock.js serves
-    // seven fake `activity_logs` rows, so no browser pass can ever reach the
-    // branch this text lives in.
+  it("the layout's own poll is a defined function too", () => {
+    const fn = LAYOUT.match(/useAdminQuery\(\s*"(admin_\w+)"/)?.[1];
+    expect(fn).toBe("admin_overview");
+    expect(FUNCS.has(fn)).toBe(true);
+  });
+
+  it("keeps יומן פעילות out of the nav until activity_logs exists", () => {
+    // The dead screen's address now redirects to the audit log (spec §3); no
+    // nav row may point at it, and the table it wanted still does not exist.
+    expect(NAV_ITEMS.find((i) => i.path === "/admin/activity")).toBeUndefined();
+    expect(TABLES.has("activity_logs"), "activity_logs now exists — revisit the redirect").toBe(false);
+  });
+
+  it("stops the old activity screen sending the operator after a missing migration", () => {
+    // Unreachable since the redirect, and deleted in track 4; until then its
+    // text must stay honest. Comments stripped: the comment left in place of
+    // the old sentence QUOTES it.
+    const file = here("./AdminActivityScreen.jsx");
+    if (!existsSync(file)) return;
     const screen = SRC("./AdminActivityScreen.jsx");
-    // Comments stripped first, and that is not tidiness: the comment left in
-    // place of the old sentence QUOTES it, so the raw slice matched and this
-    // assertion failed on the very edit that fixed the bug. A source-level
-    // string check has to read what renders, not what is written about it.
     const box = screen
       .slice(screen.indexOf("styles.setupBox"), screen.indexOf("actionTypeGrid"))
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
@@ -119,11 +156,20 @@ describe("a live nav item has data behind it", () => {
     expect(box).toContain("טרם נבנה");
   });
 
-  it("renders the badge the item carries, not an invented phase number", () => {
-    // The dead branch this revives used to print `Phase {item.phase}`. No row
-    // ever set `phase`, and there is no phase 5 to name — the checklist
-    // replaced phases as the planning surface months ago.
-    expect(DASH).toContain("{item.badge}");
-    expect(DASH).not.toContain("Phase {item.phase}");
+  it("a planned item renders the badge it carries and is not a link", () => {
+    expect(LAYOUT).toContain("{item.badge}");
+    expect(LAYOUT).toMatch(/item\.live \?/);
+    for (const item of NAV_ITEMS.filter((i) => !i.live)) expect(item.badge, item.key).toBeTruthy();
+  });
+});
+
+describe("navCounter", () => {
+  const ov = { queue: { errors_unseen_groups: 3, feedback_unseen: 2 } };
+  it("errors and feedback carry the overview's unseen counts; others none", () => {
+    const by = Object.fromEntries(NAV_ITEMS.map((i) => [i.key, navCounter(i, ov)]));
+    expect(by.errors).toBe(3);
+    expect(by.feedback).toBe(2);
+    expect(by.customers).toBe(0);
+    expect(navCounter(NAV_ITEMS.find((i) => i.key === "errors"), null)).toBe(0);
   });
 });

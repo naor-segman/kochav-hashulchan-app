@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import { render, screen, within } from "../../test/dom.js";
+import { render, screen } from "../../test/dom.js";
 
 /* סב39: "active purchases" on the dashboard and on the purchases screen's plan
  * cards are counted by the customer app's entitlement rule (entitlement.js),
@@ -44,28 +44,16 @@ vi.mock("../../lib/supabase.js", () => ({
   isSupabaseConfigured: true,
   supabase: { from: (t) => builder(t), auth: { getUser: async () => ({ data: { user: { email: "admin@x.test" } } }), signOut: async () => ({}) } },
 }));
-const { default: AdminDashboardScreen } = await import("./AdminDashboardScreen.jsx");
 const { default: AdminSubscriptionsScreen } = await import("./AdminSubscriptionsScreen.jsx");
 
 beforeEach(() => { REFUSE_EMBED = false; SUBS_COUNT = null; });
 
-describe("admin dashboard — active purchases by the entitlement rule", () => {
-  it("counts the two rows that grant something, not the five that say active", async () => {
-    const { container } = render(<MemoryRouter><AdminDashboardScreen /></MemoryRouter>);
-    const label = await screen.findByText(/^רכישות פעילות/);
-    const card = label.parentElement;
-    await within(card).findByText("2");
-    expect(within(card).queryByText("5")).toBeNull();
-    expect(container.textContent).not.toMatch(/לפחות/);
-  });
-
-  it("says 'at least' when PostgREST returned fewer rows than it counted", async () => {
-    SUBS_COUNT = 1500;
-    render(<MemoryRouter><AdminDashboardScreen /></MemoryRouter>);
-    expect(await screen.findByText(/רכישות פעילות · לפחות/)).toBeTruthy();
-  });
-});
-
+/* The dashboard half of this file moved (176): the overview no longer reads
+ * subscription rows and counts them itself — admin_overview() counts live
+ * purchases in SQL with the same rule (status active/trialing, not expired),
+ * and the SQL entitlement port is compared with entitlement.js by
+ * qa/adminRpcSql.mjs. AdminDashboardScreen.test.jsx pins that the tile shows
+ * the server's number and that the screen reads no table. */
 describe("admin purchases — plan cards by the entitlement rule", () => {
   it("pro: one (the refund and the orphan do not count); enterprise: the comp counts", async () => {
     render(<MemoryRouter><AdminSubscriptionsScreen /></MemoryRouter>);

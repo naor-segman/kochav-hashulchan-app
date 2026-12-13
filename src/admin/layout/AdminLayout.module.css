@@ -1,0 +1,137 @@
+/* The panel frame (spec §6.4). The top bar copies the customer Shell's
+   .topbar values (Shell.module.css): --nav-bg, --shell-topbar-h, 0 24px,
+   the --nav-border rule, sticky at z 200. Everything on the dark bars is
+   measured against --nav-bg / --nav-bg2, not white (bug class 5). */
+.root { min-height: 100vh; min-height: 100dvh; background: var(--bg); display: flex; flex-direction: column; }
+
+.skip {
+  position: absolute; inset-inline-start: 8px; inset-block-start: -60px; z-index: 300;
+  padding: 10px 14px; background: var(--surface); color: var(--text); font-weight: 700;
+}
+.skip:focus { inset-block-start: 8px; outline: 2px solid var(--focus-ring); }
+
+.topbar {
+  display: flex; align-items: center; gap: 12px;
+  block-size: var(--shell-topbar-h);
+  padding: 0 24px;
+  background: var(--nav-bg);
+  border-block-end: 1px solid var(--nav-border);
+  position: sticky; inset-block-start: 0; z-index: 200;
+  --focus-ring: var(--nav-text);
+  min-width: 0;
+}
+.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; flex-shrink: 0; min-height: 44px; }
+.brand:focus-visible { outline: 2px solid var(--nav-text); outline-offset: 2px; }
+.logo { display: block; block-size: 34px; inline-size: auto; }
+/* --nav-text on --nav-bg 16.6:1. */
+.brandSub {
+  font-size: var(--step--1); font-weight: 700; color: var(--nav-text);
+  padding-inline-start: 10px; border-inline-start: 1px solid var(--nav-border);
+}
+.spacer { flex: 1; min-width: 0; }
+/* --nav-muted on --nav-bg 7.0:1. */
+.who {
+  font-size: var(--step--1); color: var(--nav-muted);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 28ch;
+  unicode-bidi: isolate;
+}
+.signOut, .menuBtn {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  min-height: 44px; padding: 0 12px;
+  font: inherit; font-size: var(--step--1); font-weight: 700; color: var(--nav-text);
+  background: transparent; border: 1px solid var(--nav-border); border-radius: 0; cursor: pointer;
+}
+.signOut:hover, .menuBtn:hover { background: var(--nav-bg2); }
+.signOut:focus-visible, .menuBtn:focus-visible { outline: 2px solid var(--nav-text); outline-offset: 2px; }
+
+@media (max-width: 767px) {
+  .topbar { padding: 0 14px; gap: 8px; block-size: var(--shell-topbar-h-phone); }
+  .logo { block-size: 28px; }
+  .who { display: none; }
+}
+@media (max-width: 380px) {
+  .brandSub { display: none; }
+}
+
+/* --warn-bg with --text: 15.6:1. A thin line, not an alarm. */
+.banner {
+  margin: 0; padding: 8px 24px;
+  font-size: var(--step--1); color: var(--text); line-height: 1.45;
+  background: var(--warn-bg); border-block-end: 1px solid var(--warn-border);
+}
+@media (max-width: 767px) { .banner { padding: 8px 16px; } }
+
+.body { flex: 1; display: flex; min-width: 0; align-items: stretch; }
+
+.sidebar {
+  flex: 0 0 248px; inline-size: 248px;
+  background: var(--nav-bg2);
+  border-inline-end: 1px solid var(--nav-border);
+  position: sticky; inset-block-start: var(--shell-topbar-h);
+  block-size: calc(100vh - var(--shell-topbar-h));
+  overflow-y: auto;
+  display: flex; flex-direction: column; justify-content: space-between;
+  --focus-ring: var(--nav-text);
+}
+.main { flex: 1; min-width: 0; padding-block: 24px 64px; padding-inline: 28px; }
+.main:focus { outline: none; }
+@media (max-width: 1023px) { .main { padding-block: 18px 72px; padding-inline: 16px; } }
+
+.nav { padding: 12px 0; }
+.group + .group { margin-block-start: 10px; }
+/* --nav-muted on --nav-bg2: 6.2:1. */
+.groupLabel {
+  margin: 0; padding-block: 6px 4px; padding-inline: 20px;
+  font-size: var(--step--2); font-weight: 700; color: var(--nav-muted); letter-spacing: 0;
+}
+.items { list-style: none; margin: 0; padding: 0; }
+.item {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 40px; padding-block: 6px; padding-inline: 17px 20px;
+  border-inline-start: 3px solid transparent;
+  color: var(--nav-muted); text-decoration: none; font-size: var(--step-0);
+}
+@media (pointer: coarse) { .item { min-height: 44px; } }
+a.item:hover { color: var(--nav-text); background: rgba(var(--nav-text-rgb), .05); }
+a.item:focus-visible { outline: 2px solid var(--nav-text); outline-offset: -2px; }
+.active { color: var(--nav-text); border-inline-start-color: var(--accent); background: rgba(var(--nav-text-rgb), .07); font-weight: 700; }
+.itemLabel { flex: 1; min-width: 0; }
+/* Fill, not text: white on --red 6.5:1. */
+.counter {
+  min-inline-size: 22px; padding: 0 6px; block-size: 20px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--red); color: var(--white); border-radius: 10px;
+  font-size: var(--step--3); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.pending { cursor: default; }
+.badge {
+  font-size: var(--step--3); font-weight: 700; color: var(--nav-muted);
+  border: 1px solid var(--nav-border); padding: 0 6px; line-height: 1.6; white-space: nowrap;
+}
+.legend { padding-block: 14px 20px; padding-inline: 20px; border-block-start: 1px solid var(--nav-border); }
+
+/* ── drawer (below 1024px) ─────────────────────────────────────────────── */
+.scrim {
+  position: fixed; inset: 0; z-index: 300;
+  background: rgba(var(--text-rgb), .5);
+  display: flex; justify-content: flex-start;
+}
+.drawer {
+  inline-size: min(320px, 86vw); block-size: 100%;
+  overflow-y: auto; overscroll-behavior: contain;
+  background: var(--nav-bg2);
+  display: flex; flex-direction: column; justify-content: space-between;
+  box-shadow: var(--shadow-lg);
+  --focus-ring: var(--nav-text);
+}
+.drawerHead {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-block: 6px; padding-inline: 20px 8px;
+  border-block-end: 1px solid var(--nav-border);
+}
+.drawerTitle { font-size: var(--step-1); font-weight: 700; color: var(--nav-text); }
+.drawerClose {
+  min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 0; color: var(--nav-text); cursor: pointer;
+}
+.drawerClose:focus-visible { outline: 2px solid var(--nav-text); outline-offset: -2px; }

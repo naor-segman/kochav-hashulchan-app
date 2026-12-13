@@ -1,0 +1,55 @@
+/* Shared shapes of the new panel screens (176): sections, key/value rows,
+   tags. Square, V1 tokens, logical properties. */
+.section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  padding: 14px 16px;
+  min-width: 0;
+}
+.sectionHead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-block-end: 8px; }
+.sectionTitle { margin: 0; font-size: var(--step-1); font-weight: 700; color: var(--text); }
+.sectionMore { font-size: var(--step--1); font-weight: 600; color: var(--accent-text); text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; }
+.sectionMore:hover { text-decoration: underline; }
+.muted { margin: 0; font-size: var(--step--1); color: var(--text2); }
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li + li { border-block-start: 1px solid var(--border); }
+.rowLink {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 44px; padding: 8px 2px;
+  color: var(--text); text-decoration: none; min-width: 0;
+}
+.rowLink:hover .rowMain { text-decoration: underline; }
+.rowLink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.rowMain { font-size: var(--step-0); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.rowMeta { font-size: var(--step--1); color: var(--text2); flex-shrink: 0; text-align: end; }
+.stack { display: grid; gap: 2px; min-width: 0; }
+.ltr { unicode-bidi: isolate; direction: ltr; }
+
+/* Tags: square, on their own ground. */
+.tag {
+  display: inline-flex; align-items: center; padding: 0 7px; line-height: 1.7;
+  font-size: var(--step--3); font-weight: 700; border: 1px solid var(--border2);
+  background: var(--bg); color: var(--text2); white-space: nowrap; border-radius: 0;
+}
+.tagAdmin { background: var(--accent-bg); color: var(--accent-text); border-color: var(--accent-border); }
+.tagWarn  { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-border); }
+.tagOk    { background: var(--green-bg); color: var(--green); border-color: var(--green-border); }
+.tagRed   { background: var(--red-bg); color: var(--red-text); border-color: var(--red-border); }
+
+.cardLine1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.cardTitle { font-size: var(--step-0); font-weight: 700; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+.cardLine2 { font-size: var(--step--1); color: var(--text2); line-height: 1.5; }
+
+.errorBox { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; background: var(--red-bg); border: 1px solid var(--red-border); }
+.errorText { margin: 0; flex: 1; min-width: 12em; font-size: var(--step--1); color: var(--red-text); font-weight: 600; }
+.btn {
+  min-height: 44px; padding: 0 16px;
+  font: inherit; font-size: var(--step--1); font-weight: 700; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border2); border-radius: 0; cursor: pointer;
+}
+.btn:hover:not(:disabled) { border-color: var(--text2); }
+.btn:disabled { opacity: .6; cursor: default; }
+.btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.loading { margin: 0; padding: 18px 0; font-size: var(--step-0); color: var(--text2); }
+.num { font-variant-numeric: tabular-nums; }

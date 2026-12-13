@@ -14,8 +14,8 @@
   pointer-events: auto;
   display: flex; align-items: center; gap: 12px;
   max-inline-size: 560px; inline-size: 100%;
-  padding: 8px 8px 8px 16px;
-  padding-inline-start: 16px;
+  padding-block: 8px;
+  padding-inline: 16px 8px;
   background: var(--nav-bg);
   color: var(--nav-text);
   border-radius: 0;

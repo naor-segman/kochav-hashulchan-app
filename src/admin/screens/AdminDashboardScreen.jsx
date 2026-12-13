@@ -1,211 +1,119 @@
-import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { supabase } from "../../lib/supabase.js";
+import AdminPageHeader from "../components/AdminPageHeader.jsx";
+import AttentionQueue from "../components/AttentionQueue.jsx";
+import StatTile from "../components/StatTile.jsx";
+import NotMigrated from "../components/NotMigrated.jsx";
+import ModeLegend from "../components/ModeLegend.jsx";
+import { useOverview } from "../lib/adminSession.js";
+import { buildAttentionItems } from "../lib/attention.js";
+import { rpcErrorMessage } from "../lib/adminRpc.js";
+import { daysPhrase, formatAgo, formatBytes, formatCount, formatDate, formatDateTime } from "../lib/adminFormat.js";
+import s from "./adminScreen.module.css";
 import styles from "./AdminDashboardScreen.module.css";
-import SectionMark from "../../components/ui/SectionMark.jsx";
-import Icon from "../../components/ui/Icon.jsx";
-import { useAdminLogout } from "../lib/useAdminLogout.js";
-import { NAV_ITEMS } from "../lib/adminNav.js";
-import { COMPANY } from "../../data/company.js";
-import { countAnyGranting } from "../lib/purchaseCounts.js";
 
-// Stat tile definitions — key maps to the stats object returned by fetchStats().
-// `mark` is a key into components/ui/SectionMark — the same drawings the
-// customer app uses, rendered in the panel's neutral tone. Six identical
-// magenta outlines used to sit in a column here; the panel is an internal tool
-// and does not get to spend the brand accent six times on one screen.
-const STAT_DEFS = [
-  { mark: "adminUsers",         label: "משתמשים",       key: "users" },
-  { mark: "adminEvents",        label: "אירועים",       key: "events" },
-  { mark: "adminTemplates",     label: "תבניות",        key: "templates" },
-  { mark: "adminSubscriptions", label: "רכישות פעילות", key: "subscriptions" },
-];
+const HELP = {
+  see: ["מה מחכה לכם — רק דברים שקורים באמת עכשיו", "כמה לקוחות, אירועים ורכישות יש, ומה חדש השבוע", "האירועים הקרובים ומי נרשם לאחרונה"],
+  change: ["מכאן לא משנים כלום — כל שורה מובילה למסך שבו מטפלים בזה"],
+  code: ["הכנסות בשקלים — יופיעו אחרי שספק התשלומים יחובר"],
+};
 
-// Run all four count queries in parallel.
-// Returns { users, events, templates, subscriptions } — null means query failed.
-async function fetchStats() {
-  const [usersRes, eventsRes, templatesRes, subsRes] = await Promise.all([
-    supabase.from("profiles")
-      .select("*", { count: "exact", head: true }),
-    supabase.from("events")
-      .select("*", { count: "exact", head: true }),
-    supabase.from("templates")
-      .select("*", { count: "exact", head: true }),
-    // The rows, not a head count: whether a purchase is live depends on
-    // expires_at and on what it is attached to, and that rule is
-    // entitlement.js's — see admin/lib/purchaseCounts.js (סב39). The status
-    // filter only narrows what is read; it is not the rule.
-    supabase.from("subscriptions")
-      .select("plan, status, expires_at, event_id, is_manually_managed", { count: "exact" })
-      .in("status", ["active", "trialing"]),
-  ]);
+const weekPhrase = (n) => (n === 1 ? "אחד חדש השבוע" : n > 1 ? `${formatCount(n)} חדשים השבוע` : "אין חדשים השבוע");
 
-  const subsRows = subsRes.data || [];
-  return {
-    users:         usersRes.error     ? null : (usersRes.count     ?? 0),
-    events:        eventsRes.error    ? null : (eventsRes.count    ?? 0),
-    templates:     templatesRes.error ? null : (templatesRes.count ?? 0),
-    subscriptions: subsRes.error      ? null : countAnyGranting(subsRows),
-    // More candidate rows than one read returns (PostgREST max-rows): the
-    // number is then a floor, and the tile says so.
-    subscriptionsPartial: !subsRes.error
-      && typeof subsRes.count === "number" && subsRes.count > subsRows.length,
-  };
-}
-
+/**
+ * סקירה (spec §4.1) — the home screen, from admin_overview() alone, polled
+ * once a minute by the layout. Order is the order of the question the owner
+ * asks: does anything need me (the queue) → how big is it (four tiles) →
+ * what is coming (next events, newest signups) → the quiet system facts.
+ * No ₪ figure: there is no price column to sum, and none may be invented.
+ */
 export default function AdminDashboardScreen() {
-  const handleLogout = useAdminLogout();
+  const q = useOverview() ?? { loading: true };
+  const d = q.data;
+  const head = (
+    <AdminPageHeader title="סקירה" modes="view" explainer="מה קורה במערכת עכשיו, ומה מחכה לכם."
+      updatedAt={q.updatedAt} onRefresh={q.reload} refreshing={q.refreshing} help={HELP} />
+  );
 
-  const [adminEmail,    setAdminEmail]    = useState(null);
-  const [stats,         setStats]         = useState(null);   // null = loading
-  const [statsError,    setStatsError]    = useState(null);
-  const [lastRefreshed, setLastRefreshed] = useState(null);
-
-  // Fetch logged-in user email for the top bar.
-  useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user?.email) setAdminEmail(user.email);
-    });
-  }, []);
-
-  // Load stats — re-callable for manual refresh.
-  const loadStats = useCallback(async () => {
-    if (!supabase) return;
-    setStats(null);       // back to loading
-    setStatsError(null);
-
-    try {
-      const result = await fetchStats();
-      setStats(result);
-      setLastRefreshed(new Date());
-      // If every value is null all queries failed — show a global error.
-      const allFailed = STAT_DEFS.every(({ key }) => result[key] === null);
-      if (allFailed) setStatsError("לא ניתן לטעון נתונים. בדוק את חיבור Supabase שלך.");
-    } catch {
-      setStatsError("שגיאה בלתי צפויה בטעינת הנתונים.");
-      setStats({ users: null, events: null, templates: null, subscriptions: null });
-    }
-  }, []);
-
-  useEffect(() => { loadStats(); }, [loadStats]);
-
-
-  const loading = stats === null;
-
-  return (
-    <div className={styles.page}>
-
-      {/* ── Top bar ── */}
-      <header className={styles.topbar}>
-        <div className={styles.brand}>
-          <SectionMark name="adminOverview" tone="admin" size={20} className={styles.brandMark} />
-          <h1 className={styles.brandName}>לוח בקרה</h1>
-          <span className={styles.brandSep}>·</span>
-          <span className={styles.brandSub}>{COMPANY.name}</span>
-          {/* Was green and unconditional — it stayed green with a red error
-              banner underneath and every tile showing "—". */}
-          {!loading && !statsError && (
-            <span className={styles.liveBadge}>
-              <span className={styles.liveDot} />
-              נתונים חיים
-            </span>
-          )}
-          {loading && (
-            <span className={styles.loadBadge}>
-              <span className={styles.loadDot} />
-              טוען נתונים
-            </span>
-          )}
-          {!loading && statsError && (
-            <span className={styles.staleBadge}>
-              <span className={styles.staleDot} />
-              הנתונים לא נטענו
-            </span>
-          )}
-        </div>
-        <div className={styles.topbarRight}>
-          {adminEmail && <span className={styles.adminEmail}>{adminEmail}</span>}
-          <button className={styles.logoutBtn} onClick={handleLogout}>
-            יציאה
-          </button>
-        </div>
-      </header>
-
-      <main className={styles.main}>
-
-        {/* ── Stats error banner ── */}
-        {statsError && (
-          <div className={styles.statsError}>
-            {statsError}
-            {/* The banner had no action on it at all, which is why .retryBtn
-                sat unused in the stylesheet. */}
-            <button className={styles.retryBtn} onClick={loadStats}>נסה שוב</button>
+  if (q.loading) return <>{head}<p className={s.loading} role="status">טוענים…</p></>;
+  if (!d) {
+    return (
+      <>
+        {head}
+        {q.error?.kind === "notMigrated" ? <NotMigrated /> : (
+          <div className={s.errorBox} role="alert">
+            <p className={s.errorText}>{rpcErrorMessage(q.error)}</p>
+            <button type="button" className={s.btn} onClick={q.reload}>נסו שוב</button>
           </div>
         )}
+        <div className={styles.legendBox}><ModeLegend /></div>
+      </>
+    );
+  }
 
-        {/* ── Stats grid ── */}
-        <section>
-          <div className={styles.statsSectionRow}>
-            <h2 className={styles.sectionTitle} style={{ margin: 0 }}>סטטיסטיקות</h2>
-            {/* Was the literal U+21BB. In the Heebo stack it draws as a shape
-                indistinguishable from the Hebrew letter ט, so the button read
-                "ט רענן". It was also a fourth icon vocabulary alongside
-                SectionMark, Icon and TableGlyph. */}
-            <button className={styles.refreshBtn} onClick={loadStats} disabled={loading}>
-              <Icon name="refresh" size={14} />
-              {loading ? "טוען…" : "רענן"}
-            </button>
-            {lastRefreshed && (
-              <span className={styles.lastRefreshed}>
-                עודכן: {lastRefreshed.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
-              </span>
-            )}
-          </div>
-          <div className={styles.statsGrid}>
-            {STAT_DEFS.map(({ mark, label, key }) => {
-              const value = stats?.[key];
-              return (
-                <div key={key} className={styles.statCard}>
-                  <span className={styles.statIcon}><SectionMark name={mark} tone="admin" size={24} /></span>
-                  <span className={loading ? styles.statValueLoading : styles.statValue}>
-                    {loading ? "…" : (value === null ? "—" : value.toLocaleString())}
-                  </span>
-                  <span className={styles.statLabel}>
-                    {label}
-                    {key === "subscriptions" && stats?.subscriptionsPartial ? " · לפחות" : ""}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+  const items = buildAttentionItems(d);
+  const ai = d.queue ?? {};
+  return (
+    <>
+      {head}
+      {q.error && <p className={styles.stale} role="status">הרענון האחרון לא הצליח — מוצגים הנתונים מהטעינה הקודמת ({formatAgo(q.updatedAt)}).</p>}
+      <div className={styles.grid}>
+        <div className={styles.queue}><AttentionQueue items={items} /></div>
 
-        {/* ── Navigation links ── */}
-        <section>
-          <h2 className={styles.sectionTitle}>ניהול</h2>
-          <ul className={styles.navList}>
-            {NAV_ITEMS.map((item) =>
-              item.live ? (
-                <li key={item.path}>
-                  <Link to={item.path} className={styles.navItemLink}>
-                    <span className={styles.navIcon}><SectionMark name={item.mark} tone="admin" size={22} /></span>
-                    <span className={styles.navLabel}>{item.label}</span>
-                    <span className={styles.navArrow}>←</span>
+        <div className={styles.tiles}>
+          <StatTile label="לקוחות" value={d.users?.total} context={weekPhrase(d.users?.week ?? 0)} to="/admin/customers" />
+          <StatTile label="אירועים" value={d.events?.total} context={weekPhrase(d.events?.week_new ?? 0)} to="/admin/events" />
+          <StatTile label="אירועים בחודש הקרוב" value={d.events?.next30}
+            context={d.events?.this_week ? `${formatCount(d.events.this_week)} מהם השבוע` : "אין השבוע"} to="/admin/events?when=30d" />
+          <StatTile label="רכישות החודש" value={d.purchases?.month} context="התשלומים עוד לא מחוברים" to="/admin/purchases" />
+        </div>
+
+        <section className={s.section} aria-labelledby="upcoming-h">
+          <div className={s.sectionHead}>
+            <h2 id="upcoming-h" className={s.sectionTitle}>אירועים קרובים</h2>
+            <Link to="/admin/events?sort=date" className={s.sectionMore}>לכל האירועים</Link>
+          </div>
+          {d.upcoming?.length ? (
+            <ul className={s.list}>
+              {d.upcoming.map((e) => (
+                <li key={e.id}>
+                  <Link to={`/admin/events/${e.id}`} className={s.rowLink}>
+                    <span className={s.rowMain}>{e.name || "אירוע בלי שם"}</span>
+                    <span className={s.rowMeta}>{formatDate(e.date)} · {daysPhrase(e.days)}</span>
                   </Link>
                 </li>
-              ) : (
-                <li key={item.path} className={styles.navItem}>
-                  <span className={styles.navIcon}><SectionMark name={item.mark} tone="admin" size={22} /></span>
-                  <span className={styles.navLabel}>{item.label}</span>
-                  <span className={styles.navPhase}>{item.badge}</span>
-                </li>
-              )
-            )}
-          </ul>
+              ))}
+            </ul>
+          ) : <p className={s.muted}>אין אירועים עם תאריך קדימה.</p>}
         </section>
 
-      </main>
-    </div>
+        <section className={s.section} aria-labelledby="recent-h">
+          <div className={s.sectionHead}>
+            <h2 id="recent-h" className={s.sectionTitle}>נרשמו לאחרונה</h2>
+            <Link to="/admin/customers" className={s.sectionMore}>לכל הלקוחות</Link>
+          </div>
+          {d.recent_users?.length ? (
+            <ul className={s.list}>
+              {d.recent_users.map((u) => (
+                <li key={u.id}>
+                  <Link to={`/admin/customers/${u.id}`} className={s.rowLink}>
+                    <bdi dir="ltr" className={s.rowMain}>{u.email}</bdi>
+                    <span className={s.rowMeta}>{formatAgo(u.created_at)} · {u.events === 1 ? "אירוע אחד" : `${formatCount(u.events ?? 0)} אירועים`}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className={s.muted}>עוד אין לקוחות.</p>}
+        </section>
+      </div>
+
+      <ul className={styles.facts} aria-label="מצב המערכת">
+        <li>זיהויי AI היום: {formatCount(ai.ai_today)} מתוך {formatCount(ai.ai_cap)}</li>
+        <li>קבצים שהועלו: {d.storage ? `${formatCount(d.storage.objects)} קבצים · ${formatBytes(d.storage.bytes)}` : "לא ידוע"}</li>
+        <li>הניקוי הלילי של תמונות: {d.photo_purge?.last_run_at
+          ? <>רץ לאחרונה <bdi dir="ltr">{formatDateTime(d.photo_purge.last_run_at)}</bdi>{d.photo_purge.last_status && d.photo_purge.last_status !== "succeeded" ? " — לא הצליח" : ""}</>
+          : "לא ידוע"}</li>
+      </ul>
+      <div className={styles.legendBox}><ModeLegend /></div>
+    </>
   );
 }

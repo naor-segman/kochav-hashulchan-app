@@ -7,7 +7,9 @@
 
    Track 3 adds the guest-page URL builders here, reused from the customer
    helpers rather than re-invented. */
-export const CUSTOMER_ORIGIN = "https://plan.unica-events.co.il";
+import { COMPANY } from "../../data/company.js";
+
+export const CUSTOMER_ORIGIN = COMPANY.site;
 
 /** Where a password-reset email sends the customer: the customer site's own screen. */
 export const CUSTOMER_RESET_URL = `${CUSTOMER_ORIGIN}/reset-password`;
