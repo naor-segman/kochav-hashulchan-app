@@ -146,6 +146,24 @@
   text-align: center;
 }
 
+/* The one humorous line (owner 13.12), above the steps heading: the setup the
+   steps answer. The night's cut "recognition" lists, at one line. The tail is
+   --muted on the steps' --bg ground: 4.86:1, computed against that ground. */
+.quip {
+  margin: 0 auto 14px;
+  max-width: 560px;
+  font-size: var(--step-1);
+  line-height: 1.5;
+  text-align: center;
+}
+/* inline-block: a phrase breaks as a whole — at 320 the tail's first word was
+   left alone at the end of the line. A phrase wider than the line still wraps
+   inside its own box, so this cannot overflow. */
+.quipLine,
+.quipTail { display: inline-block; }
+.quipLine { font-weight: 700; color: var(--text); }
+.quipTail { color: var(--muted); }
+
 /* The "✦ AI" tag (164): where the product does the work with AI, it says so.
    --accent-text on --accent-bg, both light-ground tokens. */
 .aiTag {

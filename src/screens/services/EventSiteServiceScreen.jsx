@@ -45,6 +45,9 @@ export default function EventSiteServiceScreen({ user = null }) {
           alt: "ההזמנה הדיגיטלית בטלפון — שמות בני הזוג, תאריך, מקום, ספירה לאחור, וכפתורי הוספה ליומן ואישור הגעה",
         },
       }}
+      /* The one humorous line (owner 13.12) — from the recognition list the
+         night of 173 cut. */
+      quip={{ line: '"יש חניה שם?"', tail: "יש. כתוב בהזמנה." }}
       stepsTitle="ממלאים טופס. מקבלים אתר."
       steps={[
         {

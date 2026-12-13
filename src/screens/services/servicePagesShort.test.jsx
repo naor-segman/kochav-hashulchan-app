@@ -49,6 +49,21 @@ describe("service pages: short, and shown rather than told (173)", () => {
     });
   }
 
+  /* Owner 13.12: "להחזיר שורה הומוריסטית אחת לכל דף?" — yes. One per page,
+     the setup right above the steps heading; not zero (the night cut them
+     all), not the old four-line lists (the budget above). */
+  for (const [name, file] of Object.entries(PAGES)) {
+    it(`${name}: exactly one humorous line, right above the steps heading`, async () => {
+      const { default: Page } = await import(file);
+      const { container } = render(<MemoryRouter><Page /></MemoryRouter>);
+      const quips = [...container.querySelectorAll("main .quip")];   // CSS modules are non-scoped in tests
+      expect(quips, "quips").toHaveLength(1);
+      expect(quips[0].nextElementSibling?.tagName).toBe("H2");
+      expect(quips[0].closest("section").querySelector("ol"), "it leads the steps").not.toBeNull();
+      expect(words(quips[0].textContent)).toBeLessThanOrEqual(12);
+    });
+  }
+
   it("the AI tag sits where AI does the work (164): the map reading on the seating page", async () => {
     const { default: Page } = await import(PAGES.seating);
     const { container } = render(<MemoryRouter><Page /></MemoryRouter>);

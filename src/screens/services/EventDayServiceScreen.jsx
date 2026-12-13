@@ -44,6 +44,9 @@ export default function EventDayServiceScreen({ user = null }) {
         },
       }}
       stepsId="door"
+      /* The one humorous line (owner 13.12) — from the recognition list the
+         night of 173 cut. */
+      quip={{ line: "דודה שהגיעה בלי לאשר.", tail: "עם שניים." }}
       stepsTitle="שלושה דברים מוכנים מראש"
       steps={[
         {

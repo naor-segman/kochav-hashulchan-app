@@ -67,6 +67,9 @@ export default function GiftsServiceScreen({ user = null }) {
           alt: "דף המתנה בטלפון — שם האירוע, ארבעה סכומים לבחירה וסכום חופשי, תיבת ברכה אישית, שם השולח וכרטיס שמסביר מה קורה בלחיצה",
         },
       }}
+      /* The one humorous line (owner 13.12) — from the recognition list the
+         night of 173 cut. */
+      quip={{ line: "סבתא כתבה ברכה מהלב.", tail: "על מפית. שנזרקה." }}
       stepsTitle="מהטלפון של האורח, למסך באולם"
       steps={[
         {

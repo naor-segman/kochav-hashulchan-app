@@ -77,6 +77,9 @@ export default function RsvpServiceScreen({ user = null }) {
           alt: "ההזמנה כפי שהאורח רואה אותה בטלפון — שמות, תאריך, מקום וכפתור אישור הגעה",
         },
       }}
+      /* The one humorous line (owner 13.12) — from the recognition list the
+         night of 173 cut. */
+      quip={{ line: "רשימה באקסל, תשובות בוואטסאפ.", tail: "ואמא שסופרת בראש." }}
       stepsTitle="מהרשימה ועד המספר לאולם"
       steps={[
         {

@@ -73,6 +73,9 @@ export default function SeatingServiceScreen({ user = null }) {
         },
       }}
       extra={STATS}
+      /* The one humorous line (owner 13.12) — from the recognition list the
+         night of 173 cut. */
+      quip={{ line: "דודה שרה לא תשב ליד דוד משה.", tail: "לא היום, לא בחיים." }}
       stepsTitle="ארבעה צעדים, ורק אחד מהם עבודה שלכם"
       steps={[
         {

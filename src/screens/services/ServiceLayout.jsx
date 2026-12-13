@@ -13,6 +13,10 @@ import styles from "./ServicePage.module.css";
  *
  *   hero    — what it does, in one sentence, beside the product itself
  *   extra   — anything one page alone needs (the seating page's measured run)
+ *   quip    — ONE humorous line, the setup the steps answer: { line, tail }.
+ *             The night of 173 cut the old "recognition" lists whole; the
+ *             owner (13.12) asked for one line per page back. One, not four:
+ *             the budget below still holds.
  *   steps   — how it goes: a picture and one line per step
  *   facts   — short cards, a title and a line each
  *   notes   — "חשוב לדעת": the honest limits, said once, short
@@ -55,7 +59,7 @@ function Picture({ pic, eager = false }) {
 const AiTag = () => <span className={styles.aiTag}>✦ AI</span>;
 
 export default function ServiceLayout({
-  user, active, hero, extra = null, stepsTitle, stepsId = "how", steps = [],
+  user, active, hero, extra = null, quip = null, stepsTitle, stepsId = "how", steps = [],
   factsTitle, facts = [], notes = [], children = null, after = null, close,
 }) {
   useHashScroll();   // /services/…#how — links shared from outside (review 5.10)
@@ -94,6 +98,12 @@ export default function ServiceLayout({
         {steps.length > 0 && (
           <section className={styles.how} id={stepsId}>
             <div className={styles.sectionInner}>
+              {quip && (
+                <p className={styles.quip}>
+                  <span className={styles.quipLine}>{quip.line}</span>{" "}
+                  <span className={styles.quipTail}>{quip.tail}</span>
+                </p>
+              )}
               <h2 className={styles.h2}>{stepsTitle}</h2>
               <ol className={styles.steps}>
                 {steps.map((s, i) => (

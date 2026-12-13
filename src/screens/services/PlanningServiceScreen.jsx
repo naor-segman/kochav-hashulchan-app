@@ -40,6 +40,9 @@ export default function PlanningServiceScreen({ user = null }) {
           alt: "לוח המשימות — שלוש עמודות לביצוע, בתהליך והושלם, עם תאריכי יעד ותג עדיפות לכל משימה",
         },
       }}
+      /* The one humorous line (owner 13.12) — from the recognition list the
+         night of 173 cut. */
+      quip={{ line: "מה סוכם עם הקייטרינג?", tail: "מישהו זוכר. לא אתם." }}
       stepsTitle="במקום פתקים, צ׳אטים ואקסל"
       steps={[
         {
