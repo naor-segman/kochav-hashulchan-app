@@ -17,6 +17,7 @@ import {
   deleteCloudEvent,
   CloudConflictError,
   cloudQuotaNote,
+  cloudRefusalNote,
 } from "../utils/cloudSync.js";
 
 // Tokens are merged PER KEY, never as a whole object.
@@ -951,6 +952,17 @@ export function mergeCloudWithLocal(
   return merged;
 }
 
+/* Why a write failed, as the sentence the host is shown — a server ceiling or
+ * a permission refusal — or null for anything a retry may fix. A refused
+ * event is noted in `refused`, and is not sent again until the account is
+ * entered again (WORKPLAN 192 leftover: it went out every two minutes, and
+ * toasted each time). */
+function writeFailureNote(err, id, refused) {
+  const refusal = cloudRefusalNote(err);
+  if (refusal && id) refused.add(id);
+  return cloudQuotaNote(err) || refusal;
+}
+
 /** Rejects when `p` has not settled within `ms`. */
 function withTimeout(p, ms) {
   let t;
@@ -1138,6 +1150,10 @@ export function useEvents(user, { paused = false } = {}) {
   const inFlightRef    = useRef(new Set());
   const lastFetchRef   = useRef(0);   // when the account's events were last read (refreshFromCloud)
   const owedRef        = useRef(new Set());
+  // Events whose last write the server refused on permission (cloudRefusalNote):
+  // not sent again — by the retries, the re-reads or an edit — until the
+  // account is entered again or the page reloads. The edits stay on the device.
+  const refusedRef     = useRef(new Set());
 
   useEffect(() => () => { Object.values(syncTimers.current).forEach(clearTimeout); }, []);
 
@@ -1203,6 +1219,7 @@ export function useEvents(user, { paused = false } = {}) {
     loadedForRef.current = userId;
     ownerRef.current = userId;
     carriedRef.current.clear();
+    refusedRef.current.clear();
 
     // Start from THIS user's own bucket. Drafts made logged out on this browser
     // (cloudId === null) are NOT pulled in by signing in (33d, owner 2.10): on
@@ -1357,7 +1374,7 @@ export function useEvents(user, { paused = false } = {}) {
               }
               setSyncStatus(SYNC_STATUS.SYNCED);
             } catch (err2) {
-              setSyncNote(cloudQuotaNote(err2));
+              setSyncNote(writeFailureNote(err2, ev.id, refusedRef.current));
               // A second conflict is NOT retried — two devices writing in a
               // tight loop would recurse. The event stays unpushed, which is
               // the honest state: the prune will leave it alone and the next
@@ -1373,7 +1390,7 @@ export function useEvents(user, { paused = false } = {}) {
         }
         return;
       }
-      setSyncNote(cloudQuotaNote(err));
+      setSyncNote(writeFailureNote(err, ev.id, refusedRef.current));
       setSyncStatus(SYNC_STATUS.ERROR);
     }
   }, [notify]);
@@ -1451,7 +1468,7 @@ export function useEvents(user, { paused = false } = {}) {
       .catch((err) => {
         creatingRef.current.delete(normalized.id);
         pendingDeletes.current.delete(normalized.id); // create failed → no orphan to clean
-        setSyncNote(cloudQuotaNote(err));
+        setSyncNote(writeFailureNote(err, normalized.id, refusedRef.current));
         setSyncStatus(SYNC_STATUS.ERROR);
       });
   }, [pushUpdate, adoptRow]);
@@ -1487,6 +1504,8 @@ export function useEvents(user, { paused = false } = {}) {
     const ev          = eventsRef.current.find(e => e.id === id);
     const currentUser = userRef.current;
     if (!ev || !currentUser || !isSupabaseConfigured || pausedRef.current) return;
+    // Refused on permission already: the same request cannot pass (said once).
+    if (refusedRef.current.has(id)) return;
 
     // No cloudId means the initial create failed — offline on the train, say.
     // Without a retry the event stayed local-only for good: every later edit
@@ -1534,7 +1553,7 @@ export function useEvents(user, { paused = false } = {}) {
         .catch((err) => {
           creatingRef.current.delete(id);
           pendingDeletes.current.delete(id); // create failed → no orphan to clean
-          setSyncNote(cloudQuotaNote(err));
+          setSyncNote(writeFailureNote(err, id, refusedRef.current));
           setSyncStatus(SYNC_STATUS.ERROR);
         });
       return;
@@ -1654,6 +1673,8 @@ export function useEvents(user, { paused = false } = {}) {
   const wasPaused = useRef(paused);
   useEffect(() => {
     if (wasPaused.current && !paused) {
+      // A new session — what was refused under the old one may pass now.
+      refusedRef.current.clear();
       refreshFromCloud(true).then(read => { if (!read) pushUnpushed(); });
     }
     wasPaused.current = paused;

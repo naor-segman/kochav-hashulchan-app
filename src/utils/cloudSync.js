@@ -229,6 +229,28 @@ export function cloudQuotaNote(err) {
   return m ? CLOUD_QUOTA_NOTES[m[1]] : null;
 }
 
+/* A write refused on permission grounds (WORKPLAN 192 leftover): Postgres
+ * 42501 (row-level security, a missing grant — PostgREST answers 403), or a
+ * bare 403 from anything in between. Sending the same request again cannot
+ * pass, and it was sent again on every retry step and every two-minute
+ * re-read, each time toasting "sync failed" anew. useEvents now says this
+ * once and stops sending that event until the account is entered again.
+ * A 401 is not here: that is the session, which useAuth handles. */
+const CLOUD_REFUSED_NOTE =
+  "השרת לא מאשר לשמור את האירוע הזה בחשבון. הוא שמור במכשיר הזה בלבד — צאו מהחשבון והיכנסו שוב, ואם זה חוזר פנו אלינו.";
+/** The Hebrew sentence for a write refused on permission, or null. */
+export function cloudRefusalNote(err) {
+  if (!err) return null;
+  return err.code === "42501" || err.status === 403 ? CLOUD_REFUSED_NOTE : null;
+}
+/* supabase-js puts the HTTP status beside the error, not on it. */
+function withStatus(error, status) {
+  if (error && typeof error === "object" && Number.isFinite(status) && error.status === undefined) {
+    try { error.status = status; } catch { /* frozen — the code still says it */ }
+  }
+  return error;
+}
+
 /** An update with no version base that matched no row — see updateCloudEvent. */
 export class CloudRowMissingError extends Error {
   constructor() {
@@ -256,7 +278,7 @@ export async function createCloudEvent(localEvent, userId) {
   if (!isSupabaseConfigured || !supabase) return null;
 
   const row = mapLocalEventToCloudPayload(localEvent, userId);
-  const { data, error } = await supabase
+  const { data, error, status } = await supabase
     .from("events")
     .insert(row)
     .select("id, version")
@@ -275,7 +297,7 @@ export async function createCloudEvent(localEvent, userId) {
       const adopted = await findOwnRowByLocalId(localEvent.id, userId);
       if (adopted) return { cloudId: adopted.cloudId, version: adopted.syncedVersion, adopted };
     }
-    throw error;
+    throw withStatus(error, status);
   }
   return { cloudId: data.id, version: data.version ?? row.version };
 }
@@ -327,9 +349,9 @@ export async function updateCloudEvent(localEvent, userId) {
     .eq("user_id", userId);
   if (base !== null) q = q.eq("version", base);
 
-  const { data, error } = await q.select("version");
+  const { data, error, status } = await q.select("version");
 
-  if (error) throw error;
+  if (error) throw withStatus(error, status);
   if (!data || data.length === 0) {
     if (base !== null) throw new CloudConflictError();
     // No base and nothing matched (C6): the row is gone (deleted on another
