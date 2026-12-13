@@ -39,7 +39,7 @@ const open = ({ migrated = true, entry = "/admin/dashboard" } = {}) => render(
 const flush = async () => { await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); }); };
 
 describe("AdminLayout — 1024px and up", () => {
-  it("the sidebar: groups, the active item, red counters, planned rows unclickable, the legend", async () => {
+  it("the sidebar: groups, the active item, red counters, every screen a link, the legend", async () => {
     wide = true;
     open();
     await flush();
@@ -50,10 +50,11 @@ describe("AdminLayout — 1024px and up", () => {
     // fixture: one unseen error group, one unseen feedback
     expect(within(side).getByRole("link", { name: /שגיאות/ }).textContent).toMatch(/1$/);
     expect(within(side).getByRole("link", { name: /משוב/ }).textContent).toMatch(/1$/);
-    const planned = within(side).getByText("שימוש ב־AI").closest("[aria-disabled]");
-    expect(planned.textContent).toContain("בשלב הבא");
-    expect(planned.closest("a")).toBeNull();
+    // Every screen is built (track 3): every row is a link, none wears "בשלב הבא".
+    expect(side.querySelector("[aria-disabled]")).toBeNull();
+    expect(side.textContent).not.toContain("בשלב הבא");
     expect(within(side).getByRole("link", { name: /מגבלות שימוש/ }).getAttribute("href")).toBe("/admin/limits");
+    expect(within(side).getByRole("link", { name: /יומן פעולות/ }).getAttribute("href")).toBe("/admin/audit");
     expect(within(side).getByText("אפשר לשנות מכאן")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /תפריט/ })).toBeNull();
     expect(overviewCalls).toBe(1);

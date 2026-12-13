@@ -33,3 +33,16 @@ export function formatIls(n) {
   const v = Number(n);
   return `₪${v.toLocaleString("he-IL", v < 10 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 })}`;
 }
+
+/** The daily rows: one per Jerusalem day that had calls, newest first, a column per kind. */
+export function dailyRows(daily) {
+  const byDay = new Map();
+  for (const d of daily ?? []) {
+    const row = byDay.get(d.day) ?? { day: d.day, total: 0, ils: 0, kinds: {} };
+    row.kinds[d.kind] = (row.kinds[d.kind] ?? 0) + Number(d.calls || 0);
+    row.total += Number(d.calls || 0);
+    row.ils += estimateIls(d.kind, d.calls) ?? 0;
+    byDay.set(d.day, row);
+  }
+  return [...byDay.values()].sort((a, b) => String(b.day).localeCompare(String(a.day)));
+}

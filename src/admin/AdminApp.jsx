@@ -6,7 +6,6 @@ import AdminDashboardScreen   from "./screens/AdminDashboardScreen.jsx";
 import AdminCustomersScreen   from "./screens/AdminCustomersScreen.jsx";
 import AdminCustomerScreen    from "./screens/AdminCustomerScreen.jsx";
 import AdminEventsScreen      from "./screens/AdminEventsScreen.jsx";
-import AdminPendingScreen     from "./screens/AdminPendingScreen.jsx";
 import AdminEventDetailScreen from "./screens/AdminEventDetailScreen.jsx";
 import AdminTemplatesScreen   from "./screens/AdminTemplatesScreen.jsx";
 import AdminSettingsScreen    from "./screens/AdminSettingsScreen.jsx";
@@ -16,6 +15,9 @@ import AdminLimitsScreen      from "./screens/AdminLimitsScreen.jsx";
 import AdminOverridesScreen   from "./screens/AdminOverridesScreen.jsx";
 import AdminErrorsScreen      from "./screens/AdminErrorsScreen.jsx";
 import AdminFeedbackScreen    from "./screens/AdminFeedbackScreen.jsx";
+import AdminAiScreen          from "./screens/AdminAiScreen.jsx";
+import AdminAuditScreen       from "./screens/AdminAuditScreen.jsx";
+import AdminAdminsScreen      from "./screens/AdminAdminsScreen.jsx";
 
 // ── AdminApp ──────────────────────────────────────────────────────────────────
 //
@@ -26,12 +28,9 @@ import AdminFeedbackScreen    from "./screens/AdminFeedbackScreen.jsx";
 //   /admin/login                     public
 //   AdminGuard — ONCE, around everything else (spec §6.3)
 //     AdminLayout — top bar, sidebar / drawer, legend, counters
-//       dashboard · customers · customers/:userId · events
-//       plans · limits · overrides · ai · audit · admins   (track 3; "בשלב הבא" until then)
-//     Not yet in the layout — each still draws its own top bar until track 3
-//     rewrites it on the new components, so they render outside the frame
-//     rather than with two bars:
-//       events/:eventId · purchases · errors · feedback · templates · settings
+//       dashboard · customers · customers/:userId · events · events/:eventId
+//       purchases · plans · limits · overrides
+//       errors · feedback · ai · audit · admins · templates · settings
 //
 //   Old addresses keep working (bookmarks, links in old emails):
 //     users → customers · subscriptions → purchases · activity → audit
@@ -65,14 +64,14 @@ export default function AdminApp() {
           <Route path="plans" element={<AdminPlansScreen />} />
           <Route path="limits" element={<AdminLimitsScreen />} />
           <Route path="overrides" element={<AdminOverridesScreen />} />
-          <Route path="ai" element={<AdminPendingScreen title="שימוש ב־AI" modes="view" explainer="כמה זיהויי AI נעשו, באילו אירועים ובאיזה חשבון." />} />
-          <Route path="audit" element={<AdminPendingScreen title="יומן פעולות" modes="view" explainer="כל פעולה של מנהל: מי, מתי, מה היה ומה נהיה." />} />
-          <Route path="admins" element={<AdminPendingScreen title="מנהלים" modes="control" explainer="מי יכול להיכנס לפאנל." />} />
+          <Route path="errors" element={<AdminErrorsScreen />} />
+          <Route path="feedback" element={<AdminFeedbackScreen />} />
+          <Route path="ai" element={<AdminAiScreen />} />
+          <Route path="audit" element={<AdminAuditScreen />} />
+          <Route path="admins" element={<AdminAdminsScreen />} />
+          <Route path="templates" element={<AdminTemplatesScreen />} />
+          <Route path="settings" element={<AdminSettingsScreen />} />
         </Route>
-        <Route path="errors" element={<AdminErrorsScreen />} />
-        <Route path="feedback" element={<AdminFeedbackScreen />} />
-        <Route path="templates" element={<AdminTemplatesScreen />} />
-        <Route path="settings" element={<AdminSettingsScreen />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />

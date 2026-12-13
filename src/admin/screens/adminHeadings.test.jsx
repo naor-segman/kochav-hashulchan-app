@@ -19,7 +19,7 @@ function builder() {
   return b;
 }
 const rpcAnswer = (name) => {
-  if (name.startsWith("admin_list_")) return { rows: [], next_cursor: null, total: 0, total_capped: false };
+  if (name.startsWith("admin_list_") || name === "admin_error_groups") return { rows: [], next_cursor: null, total: 0, total_capped: false };
   return null;
 };
 vi.mock("../../lib/supabase.js", () => ({
@@ -32,9 +32,7 @@ vi.mock("../../lib/supabase.js", () => ({
 }));
 
 const LEGACY = {
-  Templates:     "ניהול תבניות",
   Activity:      "יומן פעילות",
-  Settings:      "הגדרות מערכת",
 };
 const NEW = {
   Dashboard: "סקירה",
@@ -44,6 +42,13 @@ const NEW = {
   Plans:     "חבילות ומחירים",
   Limits:    "מגבלות שימוש",
   Overrides: "חריגות לאירועים",
+  Errors:    "שגיאות",
+  Feedback:  "משוב מלקוחות",
+  Ai:        "שימוש ב־AI",
+  Audit:     "יומן פעולות",
+  Admins:    "מנהלים",
+  Templates: "תבניות פתיחה",
+  Settings:  "הגדרות",
 };
 const OVERVIEW = { loading: false, data: { users: { total: 1, week: 0 }, events: { total: 0, week_new: 0, next30: 0, this_week: 0 }, purchases: { month: 0, past_due: 0 }, queue: {}, upcoming: [], recent_users: [] }, error: null, updatedAt: new Date(), reload: () => {} };
 

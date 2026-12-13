@@ -32,11 +32,11 @@ export const NAV_GROUPS = [
   { label: "מה קורה במערכת", items: [
     { key: "errors",    label: "שגיאות",         path: "/admin/errors",    icon: "alert",     mode: "view",    live: true, counter: "errors" },
     { key: "feedback",  label: "משוב מלקוחות",   path: "/admin/feedback",  icon: "chat",      mode: "view",    live: true, counter: "feedback" },
-    { key: "ai",        label: "שימוש ב־AI",     path: "/admin/ai",        icon: "sparkle",   mode: "view",    live: false, badge: "בשלב הבא" },
-    { key: "audit",     label: "יומן פעולות",    path: "/admin/audit",     icon: "clipboard", mode: "view",    live: false, badge: "בשלב הבא" },
+    { key: "ai",        label: "שימוש ב־AI",     path: "/admin/ai",        icon: "sparkle",   mode: "view",    live: true },
+    { key: "audit",     label: "יומן פעולות",    path: "/admin/audit",     icon: "clipboard", mode: "view",    live: true },
   ] },
   { label: "עוד", items: [
-    { key: "admins",    label: "מנהלים",         path: "/admin/admins",    icon: "key",       mode: "control", live: false, badge: "בשלב הבא" },
+    { key: "admins",    label: "מנהלים",         path: "/admin/admins",    icon: "key",       mode: "control", live: true },
     { key: "templates", label: "תבניות פתיחה",   path: "/admin/templates", icon: "cards",     mode: "control", live: true },
     { key: "settings",  label: "הגדרות",         path: "/admin/settings",  icon: "settings",  mode: "control", live: true },
   ] },

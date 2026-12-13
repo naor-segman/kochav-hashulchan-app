@@ -23,6 +23,8 @@ import styles from "./AdminTable.module.css";
  *   columns   [{ key, label, render(row), ltr, num }]
  *   renderCard(row)   the card body below 768px
  *   rowLink(row)      where a row goes (the first cell and the whole card link there)
+ *   layout            "cards" — cards at every width (the work queues, whose rows
+ *                     hold a message, a stack and actions, read badly as a table row)
  *
  * The rows are the server's answer to the current URL and nothing else: the
  * table never filters or sorts what it was given (that was the old panel's
@@ -32,9 +34,9 @@ export default function AdminTable({
   list, params, setParams, filtered = false, onClearFilters,
   search, chips, sorts, selects = [], columns, renderCard, rowLink,
   emptyText = "אין כאן עדיין כלום.", filteredEmptyText = "אין תוצאות לחיפוש ולסינון האלה.",
-  caption,
+  caption, layout,
 }) {
-  const wide = useMinWidth(768);
+  const wide = useMinWidth(768) && layout !== "cards";
 
   return (
     <div className={styles.wrap}>
