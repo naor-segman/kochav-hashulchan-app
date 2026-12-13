@@ -29,6 +29,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium, devices } = createRequire(ROOT + '/')('playwright');
 const PORT = Number(process.env.GL_PORT || 5832);
@@ -206,8 +207,11 @@ try {
     const ctx = await context(vp);
     const p = await ctx.newPage();
     await p.goto(server.base + '/app');
+    // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+    await waitForMount(p);
     await p.evaluate((s) => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify(s)), seed);
 
+    await assertSeedHeld(p);
     await p.goto(`${server.base}/events/${id}/guests`, { waitUntil: 'networkidle' });
     const edit = p.getByRole('button', { name: /^עריכה:/ }).first();
     // 20s, not 8: the first app page after the build is cold, and under load
@@ -345,12 +349,14 @@ try {
     const errs = []; p.on('pageerror', e => errs.push(e.message));
     const local = () => p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1::u_u-host')).events[0]);
     await p.goto(server.base + '/app');
+    await waitForMount(p);
     await p.evaluate((ev) => {
       const year = Math.floor(Date.now() / 1000) + 31536000;
       localStorage.setItem('sb-127-auth-token', JSON.stringify({ access_token: 'a', refresh_token: 'r', token_type: 'bearer', expires_in: 31536000, expires_at: year,
         user: { id: 'u-host', aud: 'authenticated', role: 'authenticated', email: 'h@example.com', app_metadata: {}, user_metadata: {} } }));
       localStorage.setItem('kochav_hashulchan_v1::u_u-host', JSON.stringify({ events: [ev], activeEventId: 'e1' }));
     }, ev);
+    await assertSeedHeld(p, ['kochav_hashulchan_v1::u_u-host']);
 
     await p.goto(`${server.base}/events/e1/guests`, { waitUntil: 'networkidle' });
     await p.locator('[data-view]').first().waitFor({ timeout: 8000 });

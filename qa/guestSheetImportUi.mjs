@@ -14,6 +14,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 const XLSX = await import('/home/user/kochav-hashulchan-app/node_modules/xlsx/xlsx.mjs');
@@ -54,8 +55,11 @@ try {
   const errs = [];
   p.on('pageerror', e => errs.push(e.message.slice(0, 160)));
   await p.goto(`${base}/app`, { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   const seed = async () => {
     await p.evaluate((e) => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
+    await assertSeedHeld(p);
     await p.goto(`${base}/events/e1/guests`, { waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => /להדביק רשימה/.test(x.textContent)), null, { timeout: 30000 });
     await p.keyboard.press('Escape');

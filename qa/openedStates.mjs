@@ -7,6 +7,7 @@
 // names a real Israeli guest list actually contains. So: a 30-character table
 // name, a double-barrelled surname, and a group of nine.
 import { createRequire } from 'module';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -54,12 +55,15 @@ for (const vp of VPS) {
     addEventListener('DOMContentLoaded', () => { document.documentElement.style.scrollBehavior = 'auto'; });
   });
   await page.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(page);
   await page.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
     JSON.stringify({ events: [e], activeEventId: 'e1' })), EVENT);
 
   console.log(`\n══ ${vp.w}x${vp.h}`);
 
   // ── Seating: expand the table card ────────────────────────────────────────
+  await assertSeedHeld(page);
   await page.goto(BASE + '/events/e1/seating', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1200);
   const head = page.locator('[class*="tCardHead"]').first();

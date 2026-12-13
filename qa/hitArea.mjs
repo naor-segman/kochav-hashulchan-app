@@ -9,6 +9,7 @@
 // So this probes what the browser would actually dispatch to, with
 // elementFromPoint, walking outward from each control's centre.
 import { createRequire } from 'module';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -34,8 +35,11 @@ const page = await b.newPage({
   viewport:{ width:390, height:844 }, isMobile:true, hasTouch:true, deviceScaleFactor:3,
 });
 await page.goto(BASE + '/app', { waitUntil:'domcontentloaded' });
+// Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+await waitForMount(page);
 await page.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
   JSON.stringify({ events:[e], activeEventId:'e1' })), EVENT);
+await assertSeedHeld(page);
 
 let bad = 0;
 for (const [name, path, sel] of TARGETS) {

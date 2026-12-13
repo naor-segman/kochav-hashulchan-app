@@ -8,6 +8,7 @@
 import { createRequire } from 'module';
 import { startPreview } from './lib/preview.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const R = createRequire(ROOT + '/');
 const { chromium, devices } = R('playwright');
@@ -63,11 +64,14 @@ async function open(browser, kind, base, state = STATE) {
   p._errs = [];
   p.on('pageerror', e => p._errs.push(e.message));
   await p.goto(base + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(({ s, SCREENS }) => {
     localStorage.setItem('kochav_hashulchan_v1', s);
     localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, at: new Date().toISOString() }));
     localStorage.setItem('kochav_tour_v1', JSON.stringify(Object.fromEntries(SCREENS.map(x => [x, 1]))));
   }, { s: state, SCREENS });
+  await assertSeedHeld(p);
   await p.goto(base + '/events/e1/guests', { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('[data-tour="guests.list"] button[aria-label^="עריכה: "]');
   await sleep(400);

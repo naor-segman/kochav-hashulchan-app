@@ -13,6 +13,7 @@
 // checklist item 26, the first run against a real account. Saying so here
 // rather than pretending otherwise.
 import { createRequire } from 'module';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -46,8 +47,11 @@ const errs = [];
 p.on('pageerror', e => errs.push(e.message.slice(0, 160)));
 
 await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+// Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+await waitForMount(p);
 await p.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
   JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
+await assertSeedHeld(p);
 await p.goto(BASE + '/events/e1/costs', { waitUntil: 'domcontentloaded' });
 await p.waitForTimeout(1600);
 

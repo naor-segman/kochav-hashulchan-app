@@ -10,6 +10,7 @@
 //   npm run build && node qa/tableSheetSpeed.mjs
 import { createRequire } from 'module';
 import { startPreview } from './lib/preview.mjs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const { chromium, devices } = createRequire('/home/user/kochav-hashulchan-app/')('playwright');
 const N = +process.argv[2] || 150;
 const tables = Array.from({ length: N }, (_, i) => ({ id: 't' + i, name: 'שולחן ' + (i + 1), capacity: 10, shape: 'round' }));
@@ -25,7 +26,10 @@ try {
   const ctx = await b.newContext({ ...devices['iPhone 13'] });
   const p = await ctx.newPage();
   await p.goto(base + '/app');
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate((e) => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
+  await assertSeedHeld(p);
   await p.goto(base + '/events/e1/tables', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => document.querySelectorAll('[aria-label*="לחצו לעריכה"]').length > 10, null, { timeout: 30000 });
   await p.keyboard.press('Escape').catch(() => {});

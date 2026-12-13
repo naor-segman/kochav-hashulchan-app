@@ -7,6 +7,7 @@
 import { createRequire } from 'module';
 import { startPreview } from './lib/preview.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const R = createRequire(ROOT + '/');
 const { chromium, devices } = R('playwright');
@@ -74,6 +75,7 @@ async function open(browser, kind, base, n = 220) {
     localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, at: new Date().toISOString() }));
     localStorage.setItem('kochav_tour_v1', JSON.stringify(Object.fromEntries(SCREENS.map(x => [x, 1]))));
   }, { s: state(n), SCREENS });
+  await assertSeedHeld(p);
   await p.goto(base + '/events/e1/guests', { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('[data-tour="guests.list"] button[aria-label^="עריכה: "]');
   await sleep(500);
@@ -191,11 +193,13 @@ async function fold(browser, base) {
     const ctx = await browser.newContext({ ...dev, locale: 'he-IL', serviceWorkers: 'block' });
     const p = await ctx.newPage();
     await p.goto(base + '/app', { waitUntil: 'domcontentloaded' });
+    await waitForMount(p);
     await p.evaluate(({ s, SCREENS }) => {
       localStorage.setItem('kochav_hashulchan_v1', s);
       localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, at: new Date().toISOString() }));
       localStorage.setItem('kochav_tour_v1', JSON.stringify(Object.fromEntries(SCREENS.map(x => [x, 1]))));
     }, { s: state(220), SCREENS });
+    await assertSeedHeld(p);
     await p.goto(base + '/events/e1/guests', { waitUntil: 'domcontentloaded' });
     await sleep(1200);
     const later = p.getByRole('button', { name: 'לא עכשיו' });

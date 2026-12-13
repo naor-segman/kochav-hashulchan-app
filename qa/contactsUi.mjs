@@ -19,6 +19,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium } = createRequire(ROOT + '/')('playwright');
 
@@ -73,7 +74,10 @@ try {
     const stored = () => p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1')).events.find(e => e.id === 'e1'));
     const openContacts = async () => {
       await p.goto(`${base}/app`, { waitUntil: 'domcontentloaded' });
+      // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+      await waitForMount(p);
       await p.evaluate((e) => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
+      await assertSeedHeld(p);
       await p.goto(`${base}/events/e1/guests`, { waitUntil: 'domcontentloaded' });
       await p.waitForSelector(WAY_CONTACTS, { timeout: 30000 });
       await p.keyboard.press('Escape');

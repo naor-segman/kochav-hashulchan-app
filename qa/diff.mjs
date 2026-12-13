@@ -5,6 +5,7 @@
    usage: node qa/diff.mjs <route> [width] [beforePort] [afterPort] */
 import { createRequire } from 'module';
 import { mkdirSync } from 'fs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -50,8 +51,11 @@ async function shoot(port) {
   const p = await ctx.newPage();
   const base = `http://127.0.0.1:${port}`;
   await p.goto(base + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
     JSON.stringify({ events: [e], activeEventId: 'e1' })), EVENT);
+  await assertSeedHeld(p);
   await p.goto(base + route, { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(1100);
   const buf = await p.screenshot({ fullPage: true });

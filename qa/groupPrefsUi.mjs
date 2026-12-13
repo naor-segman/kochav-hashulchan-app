@@ -13,6 +13,7 @@ import { startPreview } from "./lib/preview.mjs";
 import { autoAssign, planWithoutGroups, computeViolations, unitOf } from "../src/logic/seating.js";
 import { seatingPrefsOf } from "../src/utils/groupPrefs.js";
 import { isReserve } from "../src/utils/tableOrder.js";
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const { chromium, devices } = createRequire("/home/user/kochav-hashulchan-app/")("playwright");
 
 const [seedPath, dist, port = "5740"] = process.argv.slice(2);
@@ -47,11 +48,14 @@ try {
     const errs = [];
     page.on("pageerror", e => errs.push(e.message.slice(0, 200)));
     await page.goto(base + "/app");
+    // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+    await waitForMount(page);
     await page.evaluate((s) => {
       localStorage.setItem("kochav_hashulchan_v1", JSON.stringify(s));
       // The guided tour opens itself on a first visit; it is not what is tested here.
       localStorage.setItem("kochav_tour_v1", JSON.stringify({ tables: 1, seating: 1, floorplan: 1, hub: 1 }));
     }, seed);
+    await assertSeedHeld(page);
     await page.goto(base + `/events/${EV_ID}/tables`, { waitUntil: "domcontentloaded" });
     const strip = page.getByRole("region", { name: /הקבוצות שלכם/ });
     await strip.waitFor({ timeout: 30000 });

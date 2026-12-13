@@ -10,6 +10,7 @@
 //   node qa/giftModerationUi.mjs      (starts and stops its own vite)
 import { createRequire } from 'module';
 import { startDev } from './lib/preview.mjs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -84,6 +85,8 @@ await p.route('**/stub.supabase.co/**', async (route) => {
 
 try {
   await p.goto(`${BASE}/app`, { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   // A session, because with Supabase configured the event routes are behind
   // auth and an anonymous visit lands on the marketing page instead — which is
   // what the first run of this harness measured. supabase-js reads its session
@@ -102,6 +105,7 @@ try {
     JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
   await p.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
     JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
+  await assertSeedHeld(p, ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1']);
   await p.goto(`${BASE}/events/e1/costs`, { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(2500);
 

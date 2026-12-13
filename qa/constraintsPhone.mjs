@@ -14,6 +14,7 @@ const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium, devices } = require('playwright');
 import { STORE_KEY } from './seatingFixtures.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const BASE = process.env.QA_BASE || 'http://127.0.0.1:5188';
 let fail = 0;
 const ok  = (m, x = '') => console.log(`  ✓ ${m}${x ? '  — ' + x : ''}`);
@@ -32,11 +33,14 @@ const open = async (ctxOpts) => {
   const p = await ctx.newPage();
   p.on('pageerror', e => bad('JS error', e.message));
   await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(([k, v, s]) => {
     localStorage.setItem(k, v);
     localStorage.setItem('kochav_tour_v1', s);
     localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, v: 1, at: Date.now(), necessary: true }));
   }, [STORE_KEY, JSON.stringify({ events: [ev], activeEventId: 'e1' }), JSON.stringify(seen)]);
+  await assertSeedHeld(p, [STORE_KEY]);
   await p.goto(BASE + '/events/e1/constraints', { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('[role=combobox]');
   await p.waitForTimeout(600);
