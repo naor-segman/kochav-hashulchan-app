@@ -9661,8 +9661,9 @@ create index if not exists ai_usage_user_created on public.ai_usage (user_id, cr
 -- WHAT A GUEST TOKEN SHOWS (personal_guest_by_token)
 --
 -- That guest's display name, party size, current answer, meal and companion
--- names — what the form is prefilled with. Never the phone, never the table,
--- never anything about another guest.
+-- names — what the form is prefilled with — and the host's greeting line for
+-- personal links (payload personalGreeting, owner 13.12). Never the phone,
+-- never the table, never anything about another guest.
 --
 -- VIEWS (mark_personal_link_viewed → guest_link_views)
 --
@@ -9744,7 +9745,14 @@ returns jsonb language sql stable security definer set search_path = public, pg_
                case when jsonb_typeof(r.guest->'companions') = 'array'
                     then r.guest->'companions' else '[]'::jsonb end
              ) with ordinality as c(v, ord)
-       where c.ord <= 49 and btrim(c.v) <> ''))
+       where c.ord <= 49 and btrim(c.v) <> ''),
+    -- The host's own greeting line (owner 13.12), with {שם} where the name
+    -- goes — event-level, so it only ever leaves with a resolved guest. null
+    -- (none written, or blank): the page uses its default.
+    'greeting', (
+      select nullif(left(btrim(case when jsonb_typeof(e.payload->'personalGreeting') = 'string'
+                                    then e.payload->>'personalGreeting' else '' end), 120), '')
+        from public.events e where e.id = r.event_id))
   from public.personal_link_guest(token_type, token_value, guest_token) r;
 $$;
 revoke all on function public.personal_guest_by_token(text, text, text) from public;

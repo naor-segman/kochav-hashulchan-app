@@ -233,3 +233,16 @@ describe("tours — replacing one guest's personal link (138)", () => {
     expect(help).toContain("ב\\\"החליפו קישור\\\": הקודם נפתח מאז כמו ההזמנה הכללית, בלי השם");
   });
 });
+
+// Owner 13.12: the greeting line is the host's to change — said where it is edited.
+describe("tours — the personal-link greeting (138)", () => {
+  it("the invitation and site editors' steps name the field and {שם}; the help page says where", () => {
+    for (const [screen, target] of [["announce", "announce.content"], ["site", "site.hero"]]) {
+      expect(TOURS[screen].find(s => s.target === target).text).toContain("\"פנייה אישית לאורח\"");
+    }
+    expect(TOURS.announce.find(s => s.target === "announce.content").text).toContain("{שם}");
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain("מחכים לכם! 🎉");
+    expect(help).toContain("ב\\\"פנייה אישית לאורח\\\", בעורך ההזמנה או האתר");
+  });
+});

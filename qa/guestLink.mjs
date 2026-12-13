@@ -4,7 +4,8 @@
 // fetchEventByToken, personal_guest_by_token, mark_personal_link_viewed and
 // submit_rsvp_by_token go over the wire and are read back here.
 //
-//   guest   /rsvp, /invitation, /invite opened with ?p=: greeted by name, the
+//   guest   /rsvp, /invitation, /invite opened with ?p=: greeted by name (the
+//           light default, or the host's own line — 13.12), the
 //           form prefilled, the answer carries guest_token, the open stamped;
 //           the same pages without p: no greeting, no stamp, no token
 //   host    the guest list's "קישור אישי" block and the RSVP screen's "מי עוד
@@ -53,12 +54,15 @@ const GUEST = { name: 'משפחת אלכסנדרוביץ׳-רוזנבלום-בן
 // Invited for more than the general form's 20 (review 13.12).
 const T25 = 'p25b2C3d4E5f6G7h8I9j0K';
 const GUEST25 = { name: 'משפחת גדולה', count: 25, status: null, meal: null, companions: [] };
+// A host who wrote their own greeting line (owner 13.12).
+const TG = 'pGrb2C3d4E5f6G7h8I9j0K';
+const GUESTG = { name: 'Dana & Yossi', count: 2, status: null, meal: null, companions: [], greeting: 'היי {שם}, איזה כיף שאתם באים 💛' };
 const calls = [];
 function rpc(name, args) {
   calls.push({ name, args });
   switch (name) {
     case 'public_event_by_token':     return EV;
-    case 'personal_guest_by_token':   return args.guest_token === T ? GUEST : args.guest_token === T25 ? GUEST25 : null;
+    case 'personal_guest_by_token':   return args.guest_token === T ? GUEST : args.guest_token === T25 ? GUEST25 : args.guest_token === TG ? GUESTG : null;
     case 'mark_personal_link_viewed': return null;
     case 'submit_rsvp_by_token':      return null;
     default: return null;
@@ -151,7 +155,10 @@ try {
     calls.length = 0;
     await p.goto(`${server.base}/invitation/inv-ok-1?p=${T}`, { waitUntil: 'networkidle' });
     await p.getByText(GUEST.name).first().waitFor({ timeout: 5000 });
-    ok(await p.getByText('לכבוד').first().isVisible(), 'invitation: addressed "לכבוד" the guest');
+    // Light, not the formal "לכבוד" (owner 13.12).
+    const greet = (await p.locator('p:has(> bdi)').first().innerText()).trim();
+    ok(greet === `${GUEST.name}, מחכים לכם! 🎉`, 'invitation: the default greeting, light', greet);
+    ok(await p.getByText('לכבוד').count() === 0, 'invitation: no "לכבוד"');
     ok(await hscroll(p) === 0, 'invitation: no sideways scroll');
     const rsvpHref = await p.getByRole('link', { name: /אישור הגעה/ }).getAttribute('href');
     ok(rsvpHref === `/rsvp/rsvp-ok-1?p=${T}`, 'invitation: the RSVP button carries the token on', rsvpHref);
@@ -160,6 +167,24 @@ try {
     await p.goto(`${server.base}/invite/inv-ok-1?p=${T}`, { waitUntil: 'networkidle' });
     await p.getByText(GUEST.name).first().waitFor({ timeout: 5000 });
     ok(await hscroll(p) === 0, 'site: greeted, no sideways scroll');
+
+    // The host's own line, on all three pages, the name where {שם} is — a
+    // Latin name in <bdi>, painted where the placeholder was (Range rects).
+    for (const [where, url] of [['RSVP', `/rsvp/rsvp-ok-1?p=${TG}`], ['invitation', `/invitation/inv-ok-1?p=${TG}`], ['site', `/invite/inv-ok-1?p=${TG}`]]) {
+      await p.goto(server.base + url, { waitUntil: 'networkidle' });
+      await p.getByText(GUESTG.name).first().waitFor({ timeout: 5000 });
+      const line = p.locator('p:has(> bdi)').first();
+      const text = (await line.innerText()).trim();
+      ok(text.startsWith('היי Dana & Yossi, איזה כיף שאתם באים 💛'), `${where}: the host's greeting`, text);
+      // RTL: "היי" paints to the RIGHT of the name, the rest to its LEFT.
+      const order = await line.evaluate((el) => {
+        const bdi = el.querySelector('bdi'); const spans = [...el.children].filter(c => c.tagName === 'SPAN');
+        const x = (n) => n.getBoundingClientRect();
+        return { hey: x(spans[0]).left, name: x(bdi).left, nameRight: x(bdi).right, rest: x(spans[1]).right };
+      });
+      ok(order.hey >= order.nameRight - 1 && order.rest <= order.name + 1, `${where}: "היי" right of the name, the rest left of it`, JSON.stringify(order));
+      ok(await hscroll(p) === 0, `${where}: no sideways scroll`);
+    }
 
     calls.length = 0;
     await p.goto(`${server.base}/rsvp/rsvp-ok-1?p=${T25}`, { waitUntil: 'networkidle' });
@@ -185,7 +210,12 @@ try {
 
     await p.goto(`${server.base}/events/${id}/guests`, { waitUntil: 'networkidle' });
     const edit = p.getByRole('button', { name: /^עריכה:/ }).first();
-    await edit.waitFor({ timeout: 8000 });
+    // 20s, not 8: the first app page after the build is cold, and under load
+    // it missed 8s twice in a row (13.12) with nothing wrong on the page.
+    try { await edit.waitFor({ timeout: 20000 }); } catch (e) {
+      console.log('  FAIL guest list did not load:', p.url(), (await p.evaluate(() => document.body.innerText)).slice(0, 300));
+      throw e;
+    }
     await edit.click();
     const block = p.locator('[data-tour="guests.personal"]');
     await block.waitFor({ timeout: 5000 });
@@ -199,6 +229,29 @@ try {
     ok(await p.getByRole('alertdialog', { name: 'נדרש חשבון לשיתוף' }).count() > 0, 'guest list: with no account, copy opens the explanation');
     const minted = await p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1')).events.some(e => e.guests.some(g => g.linkToken)));
     ok(!minted, 'guest list: and no token was minted (read back from localStorage)');
+
+    // The greeting field (owner 13.12), in both editors: prefilled with the
+    // default, typed into, read back from localStorage.
+    for (const [where, path] of [['invitation editor', 'announce'], ['site editor', 'site']]) {
+      await p.goto(`${server.base}/events/${id}/${path}`, { waitUntil: 'networkidle' });
+      const field = p.getByLabel(/^פנייה אישית לאורח/);
+      await field.waitFor({ timeout: 8000 });
+      await field.scrollIntoViewIfNeeded();
+      ok(await field.isVisible(), `${where}: the greeting field is there`);
+      const v0 = await field.inputValue();
+      // One value per event: the site editor shows what the invitation editor wrote.
+      const want0 = path === 'announce' ? '{שם}, מחכים לכם! 🎉' : 'היי {שם}, נתראה ברחבה! 💃';
+      ok(v0 === want0, `${where}: ${path === 'announce' ? 'prefilled with the default' : 'the same value the invitation editor wrote'}`, v0);
+      await field.fill('היי {שם}, נתראה ברחבה! 💃');
+      await field.blur();
+      await p.waitForTimeout(300);
+      const stored = await p.evaluate((id) => JSON.parse(localStorage.getItem('kochav_hashulchan_v1')).events.find(e => e.id === id).personalGreeting, id);
+      ok(stored === 'היי {שם}, נתראה ברחבה! 💃', `${where}: stored on the event (localStorage)`, stored);
+      ok((await p.locator('[data-greeting-field]').innerText()).includes('„היי משפחת כהן, נתראה ברחבה! 💃”'), `${where}: the preview follows`);
+      ok(await hscroll(p) === 0, `${where}: no sideways scroll`);
+      const fs2 = await field.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+      ok(vp !== 'iPhone 13' || fs2 >= 16, `${where}: field ≥16px on a phone`, `${fs2}px`);
+    }
 
     await p.goto(`${server.base}/events/${id}/rsvps`, { waitUntil: 'networkidle' });
     const card = p.locator('[data-tour="rsvps.unanswered"]');

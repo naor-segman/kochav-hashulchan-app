@@ -89,7 +89,16 @@ describe("fetchPersonalGuest", () => {
     rpc.mockResolvedValue({ data: { name: " דנה כהן ", count: 3, status: "yes", meal: "צמחוני", companions: ["אבי", 7] }, error: null });
     const g = await fetchPersonalGuest("rsvp", "rsvp-tok", T);
     expect(rpc).toHaveBeenCalledWith("personal_guest_by_token", { token_type: "rsvp", token_value: "rsvp-tok", guest_token: T });
-    expect(g).toEqual({ name: "דנה כהן", count: 3, status: "yes", meal: "צמחוני", companions: ["אבי"] });
+    expect(g).toEqual({ name: "דנה כהן", count: 3, status: "yes", meal: "צמחוני", companions: ["אבי"], greeting: null });
+  });
+  // Owner 13.12: the host's own greeting line rides with the guest.
+  it("passes the host's greeting on; blank or not a string is null (the page's default)", async () => {
+    rpc.mockResolvedValueOnce({ data: { name: "דנה", count: 1, greeting: "היי {שם}, איזה כיף! 💛" }, error: null });
+    expect((await fetchPersonalGuest("rsvp", "rsvp-tok", T)).greeting).toBe("היי {שם}, איזה כיף! 💛");
+    rpc.mockResolvedValueOnce({ data: { name: "דנה", count: 1, greeting: "  " }, error: null });
+    expect((await fetchPersonalGuest("rsvp", "rsvp-tok", T)).greeting).toBeNull();
+    rpc.mockResolvedValueOnce({ data: { name: "דנה", count: 1, greeting: { x: 1 } }, error: null });
+    expect((await fetchPersonalGuest("rsvp", "rsvp-tok", T)).greeting).toBeNull();
   });
   it("no guest, an error, or no function on the server: null — the page shows itself without a name", async () => {
     rpc.mockResolvedValueOnce({ data: null, error: null });

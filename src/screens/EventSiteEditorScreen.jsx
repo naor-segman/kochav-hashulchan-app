@@ -9,6 +9,7 @@ import PageHeader from "../components/ui/PageHeader.jsx";
 import LivePreview from "../components/preview/LivePreview.jsx";
 import lp from "../components/preview/LivePreview.module.css";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
+import PersonalGreetingField from "../components/guests/PersonalGreetingField.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./EventSiteEditorScreen.module.css";
 import { useShareGate } from "../components/share/useShareGate.jsx";
@@ -456,6 +457,7 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
             placeholder="ספרו לאורחים קצת על האירוע…"
             onCommit={v => set({ story: v })} />
         </Field>
+        <PersonalGreetingField ev={ev} patchEvent={patchEvent} />
       </div>
 
       {/* ── Gallery ── */}

@@ -148,7 +148,7 @@ describe("the RSVP form without a personal link is the general one", () => {
     rsvp(`?p=${T}`);
     await screen.findByText("החתונה של דנה ויוסי");
     await waitFor(() => expect(fetchPersonalGuest).toHaveBeenCalled());
-    expect(screen.queryByText(/^היי/)).toBeNull();
+    expect(screen.queryByText(/מחכים לכם/)).toBeNull();
   });
 });
 
@@ -158,7 +158,9 @@ describe("the invitation and the site", () => {
   it("the invitation is addressed to the guest, and its buttons carry the token on", async () => {
     at(`/invitation/invtok01?p=${T}`, <AnnouncementScreen kind="invitation" />, "/invitation/:token");
     expect(await screen.findByText("משפחת לוי")).toBeInTheDocument();
-    expect(screen.getByText(/לכבוד/)).toBeInTheDocument();
+    // Light, not the formal "לכבוד" (owner 13.12).
+    expect(screen.getByText("משפחת לוי").closest("p").textContent).toBe("משפחת לוי, מחכים לכם! 🎉");
+    expect(screen.queryByText(/לכבוד/)).toBeNull();
     expect(fetchPersonalGuest).toHaveBeenCalledWith("invite", "invtok01", T);
     expect(markPersonalLinkViewed).toHaveBeenCalledWith("invite", "invtok01", T);
     expect(screen.getByRole("link", { name: /אישור הגעה/ }).getAttribute("href")).toBe(`/rsvp/rsvptok1?p=${T}`);
@@ -179,7 +181,7 @@ describe("the invitation and the site", () => {
   it("the general invitation: no addressee, plain buttons", async () => {
     at("/invitation/invtok01", <AnnouncementScreen kind="invitation" />, "/invitation/:token");
     await screen.findByText("מתחתנים!");
-    expect(screen.queryByText(/לכבוד/)).toBeNull();
+    expect(screen.queryByText(/מחכים לכם/)).toBeNull();
     expect(screen.getByRole("link", { name: /אישור הגעה/ }).getAttribute("href")).toBe("/rsvp/rsvptok1");
   });
   it("the host's in-app preview never stamps a view", async () => {
@@ -232,4 +234,28 @@ describe("after answering from a personal link", () => {
     fireEvent.click(screen.getByRole("button", { name: /שליחה|אישור|שלחו/ }));
     expect((await screen.findByRole("link", { name: /לאתר האירוע/ })).getAttribute("href")).toBe("/invite/invtok01");
   });
+});
+
+// Owner 13.12: "הנוסח צריך להיות קצת יותר קליל … גם ככה הם יכולים לשנות אותו".
+describe("the greeting — light by default, the host's own when written", () => {
+  const nameEl = () => screen.getByText("משפחת לוי", { selector: "bdi" });
+  it("RSVP form: the default line, the name in <bdi>", async () => {
+    PERSONAL = { name: "משפחת לוי", count: 2, status: null, meal: "", companions: [] };
+    rsvp(`?p=${T}`);
+    await screen.findByText("משפחת לוי", { selector: "bdi" });
+    expect(nameEl().parentElement.textContent).toBe("משפחת לוי, מחכים לכם! 🎉");
+  });
+  for (const [page, open] of [
+    ["RSVP form", () => rsvp(`?p=${T}`)],
+    ["invitation", () => at(`/invitation/invtok01?p=${T}`, <AnnouncementScreen kind="invitation" />, "/invitation/:token")],
+    ["site", () => at(`/invite/invtok01?p=${T}`, <EventSiteScreen />, "/invite/:token")],
+  ]) {
+    it(`${page}: the host's line, the name where {שם} is`, async () => {
+      PERSONAL = { name: "משפחת לוי", count: 2, status: null, meal: "", companions: [], greeting: "היי {שם}, איזה כיף שאתם באים 💛" };
+      open();
+      await screen.findByText("משפחת לוי", { selector: "bdi" });
+      expect(nameEl().parentElement.textContent.startsWith("היי משפחת לוי, איזה כיף שאתם באים 💛")).toBe(true);
+      expect(screen.queryByText(/מחכים לכם/)).toBeNull();
+    });
+  }
 });

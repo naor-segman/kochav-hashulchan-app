@@ -16,6 +16,7 @@ import { useGuestRetry } from "../hooks/useGuestRetry.js";
 import GuestRetry from "../components/guest/GuestRetry.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
 import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
+import PersonalGreeting from "../components/guest/PersonalGreeting.jsx";
 import { withPersonalToken, withoutPersonalToken } from "../utils/guestLink.js";
 
 /**
@@ -243,9 +244,10 @@ export default function AnnouncementScreen({ kind, localEvent }) {
 
       <main className={styles.content}>
         <div className={styles.card}>
-          {/* "לכבוד" — how an invitation in Israel is addressed, to one
-              person or a family alike (138). */}
-          {guest?.name && !passed && <p className={styles.personalTo}>לכבוד <bdi>{guest.name}</bdi></p>}
+          {/* The guest's name, from their personal link (138). Light, not the
+              formal "לכבוד" (owner 13.12), and the host's own line if they
+              wrote one. */}
+          {guest?.name && !passed && <p className={styles.personalTo}><PersonalGreeting template={guest.greeting} name={guest.name} /></p>}
           {ann.subheadline && !passed && <p className={styles.eyebrow}>{ann.subheadline}</p>}
 
           {names && <h1 className={styles.names}>{names}</h1>}

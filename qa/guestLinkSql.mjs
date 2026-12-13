@@ -2,8 +2,9 @@
 // (supabase/setup_full.sql) on the Supabase stand-in (qa/lib/supabaseShim.sql).
 // Migration 20261213000300_guest_personal_link.sql.
 //
-//   1. personal_guest_by_token serves that guest's name / party / answer —
-//      and nothing else: no phone, no id, no token, no other guest
+//   1. personal_guest_by_token serves that guest's name / party / answer and
+//      the host's greeting line — and nothing else: no phone, no id, no
+//      token, no other guest
 //   2. it only resolves together with the event's own rsvp / invite token
 //   3. mark_personal_link_viewed: one row per guest, at most once a minute,
 //      never for a made-up token, never for the host, throttled silently
@@ -76,9 +77,22 @@ try {
   ok(a?.name === 'דנה כהן', 'the guest\'s own name', a?.name);
   ok(a?.count === 3 && a?.status === 'yes' && a?.meal === 'צמחוני', 'party size, answer and meal prefill', JSON.stringify(a));
   ok(JSON.stringify(a?.companions) === '["אבי","רוני"]', 'companion names, blanks dropped', JSON.stringify(a?.companions));
-  ok(a && Object.keys(a).sort().join() === 'companions,count,meal,name,status', 'exactly those five keys', a && Object.keys(a).join());
+  ok(a && Object.keys(a).sort().join() === 'companions,count,greeting,meal,name,status', 'exactly those six keys', a && Object.keys(a).join());
+  ok(a?.greeting === null, 'no greeting written: null (the page uses its default)', JSON.stringify(a?.greeting));
   const raw = personal('rsvp', 'rsvp-tok-00001', TOK_A);
   ok(!/0521234567|g-1|סוד|linkToken|יוסי|pA1b/.test(raw), 'no phone, id, notes, token or other guest anywhere in it', raw);
+  // The host's greeting line (owner 13.12): trimmed, capped at 120, blank → null.
+  psql(`update public.events set payload = payload || '{"personalGreeting":"  היי {שם}, איזה כיף! 💛  "}' where id = '${EV}'`);
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_A) || 'null')?.greeting === 'היי {שם}, איזה כיף! 💛', 'the host\'s greeting, trimmed');
+  ok(JSON.parse(personal('invite', 'invite-tok-0001', TOK_A) || 'null')?.greeting === 'היי {שם}, איזה כיף! 💛', '…through the invitation token too');
+  psql(`update public.events set payload = payload || jsonb_build_object('personalGreeting', repeat('א', 300)) where id = '${EV}'`);
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_A) || 'null')?.greeting?.length === 120, 'capped at 120 characters');
+  psql(`update public.events set payload = payload || '{"personalGreeting":"   "}' where id = '${EV}'`);
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_A) || 'null')?.greeting === null, 'a blank greeting: null');
+  psql(`update public.events set payload = payload || '{"personalGreeting":{"not":"a string"}}' where id = '${EV}'`);
+  ok(JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_A) || 'null')?.greeting === null, 'not a string: null, no error');
+  ok(personal('rsvp', 'rsvp-tok-00001', 'xxxxxxxxxxxxxxxxxxxxxx') === '', 'and no greeting at all without a guest');
+  psql(`update public.events set payload = payload - 'personalGreeting' where id = '${EV}'`);
   const b = JSON.parse(personal('rsvp', 'rsvp-tok-00001', TOK_B) || 'null');
   ok(b?.name === 'יוסי לוי' && b?.status === null && b?.count === 1, 'an unanswered guest: no status', JSON.stringify(b));
 
