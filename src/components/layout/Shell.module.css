@@ -843,8 +843,11 @@
    (stage D map). Same 44px rule as every other control on the bar. */
 @media (pointer: coarse) {
   .accountBtn { min-width: 44px; min-height: 44px; justify-content: center; }
-  /* The save chip keeps its small box; the finger gets 44px. */
-  .autoSave { position: relative; }
+  /* The save chip keeps its small box; the finger gets 44px. The chip is 29px
+     as an icon, so the 44px reaches 7.5px past each side — and the bar's gap
+     is 6: it took the last 1.5px of the "?" beside it, whose own 44px read
+     41 (qa/hitAreaFull.mjs, sweep 13.12). 2px each side makes the gap 8. */
+  .autoSave { position: relative; margin-inline: 2px; }
   .autoSave::after {
     content: "";
     position: absolute;
