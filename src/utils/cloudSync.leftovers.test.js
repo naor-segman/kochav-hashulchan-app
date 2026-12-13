@@ -18,7 +18,7 @@ const builder = {
 };
 vi.mock("../lib/supabase.js", () => ({ supabase: { from: (t) => builder.from(t) }, isSupabaseConfigured: true }));
 
-const { createCloudEvent, updateCloudEvent, cloudRefusalNote } = await import("./cloudSync.js");
+const { createCloudEvent, updateCloudEvent, cloudRefusalNote, fetchCloudEvents } = await import("./cloudSync.js");
 
 const event = (over = {}) => ({ id: "e1", cloudId: "cloud-1", name: "החתונה", type: "חתונה",
   guests: [], tables: [], seating: {}, constraints: [], version: 4, syncedVersion: 3, updatedAt: 1000, createdAt: 500, ...over });
@@ -44,5 +44,20 @@ describe("a refusal carries its HTTP status (supabase-js puts it beside the erro
     response = { data: null, error: { message: "FetchError: Failed to fetch", code: "" }, status: 0 };
     const err = await updateCloudEvent(event(), "u1").catch(e => e);
     expect(cloudRefusalNote(err)).toBeNull();
+  });
+});
+
+describe("the account read can be aborted by its caller", () => {
+  it("passes the caller's signal to the request", async () => {
+    response = { data: [], error: null };
+    const ctrl = new AbortController();
+    await fetchCloudEvents("u1", { signal: ctrl.signal });
+    expect(chain.find(c => c[0] === "abortSignal")?.[1]).toBe(ctrl.signal);
+  });
+
+  it("and without one builds the same request as before", async () => {
+    response = { data: [], error: null };
+    await fetchCloudEvents("u1");
+    expect(chain.some(c => c[0] === "abortSignal")).toBe(false);
   });
 });

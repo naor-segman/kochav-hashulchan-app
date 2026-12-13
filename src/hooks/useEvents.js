@@ -963,10 +963,17 @@ function writeFailureNote(err, id, refused) {
   return cloudQuotaNote(err) || refusal;
 }
 
-/** Rejects when `p` has not settled within `ms`. */
-function withTimeout(p, ms) {
+/* The account's events, or a rejection when they have not come within `ms` —
+ * and then the request is ABORTED (WORKPLAN 192 leftover). It used to be only
+ * counted as failed: the read stayed open up to the client's own 60 s deadline
+ * (lib/supabase.js) while the retry 5 s later opened another beside it. */
+function fetchEventsWithin(userId, ms) {
+  const ctrl = new AbortController();
   let t;
-  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error("timeout")), ms); })])
+  const deadline = new Promise((_, rej) => {
+    t = setTimeout(() => { ctrl.abort(); rej(new Error("timeout")); }, ms);
+  });
+  return Promise.race([fetchCloudEvents(userId, { signal: ctrl.signal }), deadline])
     .finally(() => clearTimeout(t));
 }
 
@@ -1149,6 +1156,10 @@ export function useEvents(user, { paused = false } = {}) {
   // it lands (71b, see pushUpdate).
   const inFlightRef    = useRef(new Set());
   const lastFetchRef   = useRef(0);   // when the account's events were last read (refreshFromCloud)
+  // A re-read on the wire. The return to the app, the two-minute read and the
+  // retries each started one, and on wifi that hangs they piled up (WORKPLAN
+  // 192 leftover) — the next waits until this one is back or has failed.
+  const readingRef     = useRef(false);
   const owedRef        = useRef(new Set());
   // Events whose last write the server refused on permission (cloudRefusalNote):
   // not sent again — by the retries, the re-reads or an edit — until the
@@ -1269,7 +1280,7 @@ export function useEvents(user, { paused = false } = {}) {
         // A read that never answers (resync check: over 200 s of "loading" on
         // a phone with nothing local) counts as failed after 20 s — the
         // dashboard then says so and offers to try again.
-        const fetched = await withTimeout(fetchCloudEvents(userId), 20000);
+        const fetched = await fetchEventsWithin(userId, 20000);
         if (cancelled || ownerRef.current !== userId) return;
         // The fetch resolved, so it did not error, and it came back short of
         // the page limit, so nothing was cut off the end. Both have to hold
@@ -1604,10 +1615,13 @@ export function useEvents(user, { paused = false } = {}) {
     if (!uid || !isSupabaseConfigured || loadedForRef.current !== uid || pausedRef.current) return false;
     if (!force && Date.now() - lastFetchRef.current < 20000) return false;
     if (inFlightRef.current.size || creatingRef.current.size || Object.keys(syncTimers.current).length) return false;
+    if (readingRef.current) return false;
     lastFetchRef.current = Date.now();
+    readingRef.current = true;
     try {
       const fetchedAt = Date.now();
-      const fetched = await fetchCloudEvents(uid);
+      let fetched;
+      try { fetched = await fetchCloudEvents(uid); } finally { readingRef.current = false; }
       if (ownerRef.current !== uid) return true;
       const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
       setCloudCapped(!authoritative);

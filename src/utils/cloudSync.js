@@ -414,17 +414,22 @@ export const CLOUD_EVENTS_LIMIT = 501;
  * Returns an empty array if Supabase is not configured.
  *
  * @param {string} userId
+ * @param {{ signal?: AbortSignal }} [opts] — aborts the request
  * @returns {object[]} array of local-shaped event objects (mapCloudEventToLocalEvent applied)
  */
-export async function fetchCloudEvents(userId) {
+export async function fetchCloudEvents(userId, { signal } = {}) {
   if (!isSupabaseConfigured || !supabase) return [];
 
-  const { data, error } = await supabase
+  let q = supabase
     .from("events")
     .select("*")
     .eq("user_id", userId)
     .order("updated_at", { ascending: false })
     .limit(CLOUD_EVENTS_LIMIT);
+  // The caller's deadline (useEvents, WORKPLAN 192 leftover): a read it has
+  // given up on is cancelled, not left open beside the retry that follows.
+  if (signal) q = q.abortSignal(signal);
+  const { data, error } = await q;
 
   if (error) throw error;
   return (data ?? []).map(mapCloudEventToLocalEvent);
