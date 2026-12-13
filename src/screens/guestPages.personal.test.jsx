@@ -66,6 +66,45 @@ describe("the RSVP form from a personal link", () => {
     expect(resp).toMatchObject({ name: "משפחת לוי", guestsCount: 4, guestToken: T, companions: ["רותי", "נועם"] });
   });
 
+  // Review 13.12: the form capped at 20 and the host's 25 came back as 20 —
+  // applied by itself, since a personal answer lands without the host.
+  it("a party the host invited for more than 20: the prefill is sent as it is", async () => {
+    PERSONAL = { ...PERSONAL, count: 25, companions: [] };
+    rsvp(`?p=${T}`);
+    await screen.findByText(/משפחת לוי/);
+    fireEvent.click(screen.getByRole("button", { name: /כן, אגיע בשמחה/ }));
+    const field = screen.getByLabelText("כמה מגיעים?");
+    expect(field.value).toBe("25");
+    expect(field.max).toBe("25");
+    expect(screen.queryByText(/עד 20/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /שליחה|אישור|שלחו/ }));
+    await waitFor(() => expect(submitRSVP).toHaveBeenCalled());
+    expect(submitRSVP.mock.calls[0][1].guestsCount).toBe(25);
+  });
+
+  it("…and the host's number is the ceiling, said out loud", async () => {
+    PERSONAL = { ...PERSONAL, count: 25, companions: [] };
+    rsvp(`?p=${T}`);
+    await screen.findByText(/משפחת לוי/);
+    fireEvent.click(screen.getByRole("button", { name: /כן, אגיע בשמחה/ }));
+    fireEvent.change(screen.getByLabelText("כמה מגיעים?"), { target: { value: "40" } });
+    expect(screen.getByText(/אפשר לאשר כאן עד 25/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /שליחה|אישור|שלחו/ }));
+    await waitFor(() => expect(submitRSVP).toHaveBeenCalled());
+    expect(submitRSVP.mock.calls[0][1].guestsCount).toBe(25);
+  });
+
+  it("the general link keeps its 20", async () => {
+    rsvp();
+    fireEvent.click(await screen.findByRole("button", { name: /כן, אגיע בשמחה/ }));
+    fireEvent.change(screen.getByLabelText(/שם מלא/), { target: { value: "מישהו" } });
+    fireEvent.change(screen.getByLabelText("כמה מגיעים?"), { target: { value: "25" } });
+    expect(screen.getByText(/אפשר לאשר כאן עד 20/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /שליחה|אישור|שלחו/ }));
+    await waitFor(() => expect(submitRSVP).toHaveBeenCalled());
+    expect(submitRSVP.mock.calls[0][1].guestsCount).toBe(20);
+  });
+
   it("what the guest types wins over the prefill", async () => {
     rsvp(`?p=${T}`);
     await screen.findByText(/משפחת לוי/);

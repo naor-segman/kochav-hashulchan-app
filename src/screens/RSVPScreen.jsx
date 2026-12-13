@@ -97,10 +97,16 @@ export default function RSVPScreen() {
   // What the guest is TYPING, kept apart from the number it means. Clamping
   // on every keystroke turned an emptied field straight back into "1", so a
   // guest who deleted the 1 to type 3 got 13 (106, 28.9). The field may be
-  // empty while typing; the count it means is always 1–20.
+  // empty while typing; the count it means is always 1–maxCount.
+  // 20 on the general link (anyone holding it could claim seats). On a
+  // personal link the host's own number for this guest is the ceiling when it
+  // is larger (up to the server's 50): a family invited for 25 was prefilled
+  // "25", sent 20, and — a personal answer applies by itself — the host's 25
+  // silently became 20 (review 13.12).
+  const maxCount = Math.min(50, Math.max(20, Number(guest?.count) || 0));
   const [countInput, setCountText] = useState(null);
   const countText = countInput ?? String(guest?.count ?? 1);
-  const guestsCount = Math.max(1, Math.min(20, Number(countText) || 1));
+  const guestsCount = Math.max(1, Math.min(maxCount, Number(countText) || 1));
   const [companionsInput, setCompanions] = useState(null);
   const companions = companionsInput ?? guest?.companions ?? [];
   const [shuttleId, setShuttleId] = useState("");
@@ -488,21 +494,21 @@ export default function RSVPScreen() {
                   className={`${styles.input} ${styles.inputNumber}`}
                   type="number"
                   min={1}
-                  max={20}
+                  max={maxCount}
                   value={countText}
                   // The digits it STARTS with, not every digit in it: "2.5" was
                   // read as 25, clamped to 20 (29.9 review).
                   onChange={e => setCountText((String(e.target.value).match(/^\d+/) || [""])[0].slice(0, 2))}
                   onBlur={() => setCountText(String(guestsCount))}
                   dir="ltr"
-                  aria-describedby={Number(countText) > 20 ? "rsvp-count-max" : undefined}
+                  aria-describedby={Number(countText) > maxCount ? "rsvp-count-max" : undefined}
                   disabled={submitting}
                 />
                 {/* Said, not done silently (192 G-16): 25 showed in the field
                     and 20 was sent, with nothing on the page about a limit. */}
-                {Number(countText) > 20 && (
+                {Number(countText) > maxCount && (
                   <p className={styles.fieldHelp} id="rsvp-count-max" role="status">
-                    אפשר לאשר כאן עד 20 — לקבוצה גדולה יותר פנו לבעלי האירוע.
+                    אפשר לאשר כאן עד {maxCount} — לקבוצה גדולה יותר פנו לבעלי האירוע.
                   </p>
                 )}
               </div>
