@@ -36,7 +36,10 @@ appendFileSync(join(B, 'sw.js'), '\n// build B\n');
 // Netlify (סב47: a screen not yet opened then failed to load while the reload
 // waited).
 const C = join(DIR, 'C'), SRCC = join(DIR, 'srcC');
-for (const f of ['src', 'public', 'index.html', 'vite.config.js', 'package.json']) cpSync(join(ROOT, f), join(SRCC, f), { recursive: true });
+// supabase/functions/_shared too: src/utils/guestSheetAI.js imports the sheet
+// sampler the edge function shares (153), and without it build C failed —
+// with nothing but a missing C/index.html to say so.
+for (const f of ['src', 'public', 'index.html', 'vite.config.js', 'package.json', 'supabase/functions/_shared']) cpSync(join(ROOT, f), join(SRCC, f), { recursive: true });
 symlinkSync(join(ROOT, 'node_modules'), join(SRCC, 'node_modules'));
 // A side effect, not an unused export: an export nothing imports is
 // tree-shaken, the build comes out identical and the check tests nothing —

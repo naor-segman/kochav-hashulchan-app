@@ -12,10 +12,11 @@
 import { createRequire } from 'module';
 import { writeFileSync } from 'fs';
 import { outDir } from './lib/outDir.mjs';
+import { seedAfterMount, assertEventSeeded } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
-const BASE = 'http://127.0.0.1:5188';
+const BASE = process.env.APP_BASE || 'http://127.0.0.1:5188';
 const SCREENS = [
   ['home','/app'], ['setup','/events/e1/setup'], ['tables','/events/e1/tables'],
   ['guests','/events/e1/guests'], ['constraints','/events/e1/constraints'],
@@ -57,14 +58,15 @@ const page = await b.newPage({
   isMobile: true, hasTouch: true, deviceScaleFactor: 3,
 });
 await page.goto(BASE + '/app', { waitUntil:'domcontentloaded' });
-await page.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
-  JSON.stringify({ events:[e], activeEventId:'e1' })), EVENT);
+// Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+await seedAfterMount(page, { kochav_hashulchan_v1: { events: [EVENT], activeEventId: 'e1' } });
 
 const byPath = new Map();
 
 for (const [name, path] of SCREENS) {
   await page.goto(BASE + path, { waitUntil:'domcontentloaded' });
   await page.waitForTimeout(1000);
+  await assertEventSeeded(page, 'e1');
   const rows = await page.evaluate(() => {
     const cssPath = el => {
       const parts = [];

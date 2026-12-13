@@ -8,7 +8,7 @@ import { createRequire } from 'module';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
-const BASE = 'http://127.0.0.1:5188';
+const BASE = process.env.APP_BASE || 'http://127.0.0.1:5188';
 const W = Number(process.argv[2] || 390);
 
 // ── Fixture: 40 rows, several parties of 3–5 with NAMED companions, 14 tables,
@@ -121,6 +121,18 @@ const counter = () => p.evaluate(() => {
 });
 check('denominator is SEATS', await counter(), { arrived: 0, total: TOTAL_SEATS });
 
+// The counter (and the two view buttons) step aside while a name is typed in
+// the search box, so the results sit right under it, above a phone keyboard
+// (EntranceScreen, 192 M-07 / DP-03). So the counter is read with the search
+// cleared, then the search is put back for the steps that tap its results.
+const counterUnsearched = async () => {
+  const q = await p.inputValue('input[type="search"]');
+  if (q) { await p.fill('input[type="search"]', ''); await p.waitForTimeout(300); }
+  const c = await counter();
+  if (q) { await p.fill('input[type="search"]', q); await p.waitForTimeout(400); }
+  return c;
+};
+
 // ═══ 3. Search finds a COMPANION ═══════════════════════════════════════════
 console.log(`\n── 3. search by companion name ──`);
 const party = active.find(g => g.companions.length >= 2);
@@ -158,7 +170,7 @@ let st = await readState();
 const row = st.guests.find(g => g.id === party.id);
 check('exactly ONE seat is marked, and it is the companion\'s', row.arrivedSeats, [2]);
 check('the legacy `arrived` mirror says "somebody from this row is here"', row.arrived, true);
-check('AFTER  — counter moved by 1 person', await counter(), { arrived: 1, total: TOTAL_SEATS });
+check('AFTER  — counter moved by 1 person', await counterUnsearched(), { arrived: 1, total: TOTAL_SEATS });
 check(`BEFORE — the same state under the old per-row model would read`,
   oldModelSeats(st), party.count);
 console.log(`         → one tap used to move the number by ${party.count}. It now moves it by 1.`);
@@ -173,7 +185,7 @@ await p.waitForTimeout(600);
 st = await readState();
 const row2 = st.guests.find(g => g.id === party.id);
 check('the whole party is in, in one tap', row2.arrivedSeats, [...Array(party.count).keys()]);
-check('counter now shows the whole party', await counter(), { arrived: party.count, total: TOTAL_SEATS });
+check('counter now shows the whole party', await counterUnsearched(), { arrived: party.count, total: TOTAL_SEATS });
 
 // undo, so later assertions start clean
 await p.evaluate(() => {
@@ -184,6 +196,8 @@ await p.waitForTimeout(500);
 
 // ═══ 6. Search in the BY-TABLE view ════════════════════════════════════════
 console.log(`\n── 6. by-table view has a search now ──`);
+await p.fill('input[type="search"]', '');   // the view buttons are hidden while searching
+await p.waitForTimeout(300);
 await p.evaluate(() => {
   const b = [...document.querySelectorAll('button')].find(x => /לפי שולחן/.test(x.textContent));
   b?.click();

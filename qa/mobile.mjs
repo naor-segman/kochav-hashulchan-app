@@ -2,10 +2,11 @@
    an element wider than the viewport, text under 11px, and a tap target that
    does not clear 44px. Reports per route. */
 import { createRequire } from 'module';
+import { seedAfterMount, assertEventSeeded } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
-const BASE = 'http://127.0.0.1:5188';
+const BASE = process.env.APP_BASE || 'http://127.0.0.1:5188';
 const W = Number(process.argv[2] || 390);
 
 const EVENT = {
@@ -65,13 +66,14 @@ const ctx = await b.newContext({ viewport: { width: W, height: 844 }, hasTouch: 
 const p = await ctx.newPage();
 await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
 console.log('pointer: coarse =', await p.evaluate(() => matchMedia('(pointer: coarse)').matches));
-await p.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
-  JSON.stringify({ events: [e], activeEventId: 'e1' })), EVENT);
+// Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+await seedAfterMount(p, { kochav_hashulchan_v1: { events: [EVENT], activeEventId: 'e1' } });
 
 let bad = 0;
 for (const [route, label] of ROUTES) {
   await p.goto(BASE + route, { waitUntil: 'domcontentloaded' }).catch(() => {});
   await p.waitForTimeout(750);
+  await assertEventSeeded(p, 'e1');
 
   const r = await p.evaluate((vw) => {
     const out = { wide: [], tiny: [], small: [] };

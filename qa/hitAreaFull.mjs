@@ -11,6 +11,7 @@
 import { createRequire } from 'module';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
+import { seedAfterMount, assertEventSeeded } from './lib/seed.mjs';
 
 const BASE = process.env.APP_BASE || 'http://127.0.0.1:5188';
 
@@ -62,8 +63,11 @@ const page = await b.newPage({
   viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
 });
 await page.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
-await page.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
-  JSON.stringify({ events: [e], activeEventId: 'e1' })), EVENT);
+// Seeded after the app has mounted and read back (qa/lib/seed.mjs): seeded
+// straight after goto, the app's own empty first write could land after it
+// (192 P-11), and this pass then walked EMPTY screens and reported 0 small
+// targets — a false pass, not a failure (review, sweep 13.12).
+await seedAfterMount(page, { kochav_hashulchan_v1: { events: [EVENT], activeEventId: 'e1' } });
 
 /* Three things this measured wrong, found on the 3.10 leftovers pass — each
  * checked by walking the pixels by hand before the check was changed:
@@ -274,6 +278,7 @@ for (const [name, path] of SCREENS) {
   await scan(name, async () => {
     await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1100);
+    await assertEventSeeded(page, 'e1');   // every screen is measured on the seeded event, or the run stops
   }, small, overlap);
 }
 await b.close();

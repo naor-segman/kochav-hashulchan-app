@@ -39,6 +39,13 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   const p = await ctx.newPage();
   await p.goto(server.base + '/app');
+  // Seed only once the app has mounted: on mount it writes its own (empty)
+  // store, {"events":[]}. Since App.jsx left the entry chunk (192 P-11) the
+  // mount can land AFTER the load event on a slow first load, and then it
+  // wrote over the seed — every preview opened on an empty store, was sent to
+  // /app, and read the home page's h1 (10 failures, a race, seen 13.12).
+  await p.waitForFunction(() => !document.querySelector('[data-boot]'));
+  await p.waitForTimeout(300);
   await p.evaluate(evs => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: evs, activeEventId: 'e0' })), EVENTS);
   for (const [i, [type, owner]] of TYPES.entries()) {
     for (const kind of ['invitation', 'saveTheDate']) {
