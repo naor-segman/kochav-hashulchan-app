@@ -1,0 +1,48 @@
+/* The vocabulary of a control column (176, spec §4.3 / §4.5): one row per
+   thing the owner can change, each with its title and its שליטה / צפייה /
+   דורש קוד tag, and the small form pieces those rows are built from.
+   Square, V1 tokens, logical properties, 44px targets. */
+.actions { display: grid; gap: 0; margin-block-start: 6px; }
+.control { display: grid; gap: 8px; padding-block: 12px; border-block-start: 1px solid var(--border); min-width: 0; }
+.control:first-child { border-block-start: 0; padding-block-start: 4px; }
+.controlOpen { gap: 10px; }
+.controlHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.controlTitle { font-size: var(--step-0); font-weight: 700; color: var(--text); }
+.disabled .controlTitle { color: var(--text2); }
+.why { margin: 0; font-size: var(--step--1); color: var(--text2); line-height: 1.5; }
+
+.form { display: grid; gap: 10px; }
+.field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--text2); min-width: 0; }
+.input, .select, .note {
+  font: inherit; font-size: var(--step-0); color: var(--text);
+  min-height: 44px; padding: 6px 10px; inline-size: 100%;
+  background: var(--surface); border: 1px solid var(--border2); border-radius: 0;
+}
+.note { resize: vertical; line-height: 1.5; }
+.input:focus-visible, .select:focus-visible, .note:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.fieldset legend { font-size: var(--step--1); color: var(--text2); padding: 0; margin-block-end: 4px; }
+.radio { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: var(--step-0); color: var(--text); cursor: pointer; }
+.radio input { inline-size: 18px; block-size: 18px; accent-color: var(--text); }
+.row { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.textBtn {
+  min-height: 44px; padding: 0 8px; background: transparent; border: 0; border-radius: 0; cursor: pointer;
+  font: inherit; font-size: var(--step--1); font-weight: 600; color: var(--text2);
+}
+.textBtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ok { margin: 0; font-size: var(--step--1); color: var(--green); font-weight: 600; }
+.bad { margin: 0; font-size: var(--step--1); color: var(--red-text); font-weight: 600; }
+.srOnly { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* A segmented choice ("ברירת מחדל | פתוח | סגור", "+5 | +10 | +20"). */
+.segment { display: flex; flex-wrap: wrap; gap: 0; }
+.segBtn {
+  min-height: 44px; min-width: 44px; padding: 0 12px;
+  font: inherit; font-size: var(--step--1); font-weight: 700; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border2); border-radius: 0; cursor: pointer;
+  margin-inline-start: -1px;
+}
+.segBtn:first-child { margin-inline-start: 0; }
+.segBtn[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); position: relative; }
+.segBtn:disabled { opacity: .6; cursor: default; }
+.segBtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; position: relative; z-index: 1; }

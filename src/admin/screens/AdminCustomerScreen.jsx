@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase.js";
 import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import InlineConfirm from "../components/InlineConfirm.jsx";
-import ModeTag from "../components/ModeTag.jsx";
+import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
@@ -78,10 +78,10 @@ export default function AdminCustomerScreen() {
                   send={() => supabase.auth.resend({ type: "signup", email: u.email })}
                   sent="מייל האישור נשלח שוב." />
               )}
-              <NoteEditor user={u} onChanged={q.reload} />
+              <NoteEditor type="user" id={u.id} note={u.note} onChanged={q.reload} srLabel="הערה פנימית על הלקוח" />
               <CopyId id={u.id} />
-              <DisabledRow title="חסימת חשבון" why="דורש פונקציה בצד השרת עם מפתח מיוחד — תופעל אחרי שתאשרו." />
-              <DisabledRow title="מחיקת חשבון" why="מוחקת גם את האירועים של הלקוח. תיבנה עם פונקציה בשרת ואישור כפול." />
+              <DisabledRow label="דורש הפעלה בשרת" title="חסימת חשבון" why="דורש פונקציה בצד השרת עם מפתח מיוחד — תופעל אחרי שתאשרו." />
+              <DisabledRow label="דורש הפעלה בשרת" title="מחיקת חשבון" why="מוחקת גם את האירועים של הלקוח. תיבנה עם פונקציה בשרת ואישור כפול." />
             </div>
           </section>
         </aside>
@@ -98,18 +98,6 @@ export default function AdminCustomerScreen() {
 }
 
 // ── controls ────────────────────────────────────────────────────────────────
-
-function ControlRow({ title, mode = "control", children, open }) {
-  return (
-    <div className={`${styles.control} ${open ? styles.controlOpen : ""}`}>
-      <div className={styles.controlHead}>
-        <span className={styles.controlTitle}>{title}</span>
-        <ModeTag mode={mode} />
-      </div>
-      {children}
-    </div>
-  );
-}
 
 /** Tier 1 (spec §4.3): choose target and plan → before → after → אישור → 10 s undo. */
 function GrantPackage({ user, onChanged }) {
@@ -211,48 +199,6 @@ function AuthEmail({ user, action, title, confirm, send, sent }) {
   );
 }
 
-function NoteEditor({ user, onChanged }) {
-  const showUndo = useUndo();
-  const [text, setText] = useState(user.note ?? "");
-  const [base, setBase] = useState(user.note ?? "");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(null);
-  // A reload brought a different note (another tab, an undo): follow it unless mid-edit.
-  if ((user.note ?? "") !== base) {
-    setBase(user.note ?? "");
-    if (text === base) setText(user.note ?? "");
-  }
-  const dirty = text.trim() !== (user.note ?? "").trim();
-  async function save() {
-    setBusy(true); setMsg(null);
-    try {
-      const res = await rpc("admin_set_note", { p_type: "user", p_id: user.id, p_body: text });
-      setBusy(false);
-      setMsg({ ok: true, text: res?.body ? "ההערה נשמרה." : "ההערה נמחקה." });
-      onChanged();
-      if (res?.audit_id) {
-        showUndo({ message: "ההערה נשמרה", ms: UNDO_MS.tier0, undo: () => rpc("admin_undo", { p_audit_id: res.audit_id }), onUndone: onChanged });
-      }
-    } catch (e) {
-      setBusy(false);
-      setMsg({ ok: false, text: rpcErrorMessage(e) });
-    }
-  }
-  return (
-    <ControlRow title="הערה פנימית">
-      <label className={styles.field}>
-        <span className={styles.srOnly}>הערה פנימית על הלקוח</span>
-        <textarea className={styles.note} rows={3} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)}
-          placeholder="רק מנהלים רואים את זה" disabled={busy} />
-      </label>
-      <div className={styles.row}>
-        <button type="button" className={s.btn} onClick={save} disabled={busy || !dirty}>{busy ? "שומר…" : "שמירת ההערה"}</button>
-        {msg && <span className={msg.ok ? styles.ok : styles.bad} role="status">{msg.text}</span>}
-      </div>
-    </ControlRow>
-  );
-}
-
 function CopyId({ id }) {
   const [copied, setCopied] = useState(null);
   async function copy() {
@@ -267,18 +213,6 @@ function CopyId({ id }) {
         {copied === false && <span className={styles.bad} role="status">לא הצלחנו להעתיק — סמנו את המזהה והעתיקו ידנית</span>}
       </div>
     </ControlRow>
-  );
-}
-
-function DisabledRow({ title, why }) {
-  return (
-    <div className={`${styles.control} ${styles.disabled}`} aria-disabled="true">
-      <div className={styles.controlHead}>
-        <span className={styles.controlTitle}>{title}</span>
-        <ModeTag mode="code" label="דורש הפעלה בשרת" />
-      </div>
-      <p className={s.muted}>{why}</p>
-    </div>
   );
 }
 
