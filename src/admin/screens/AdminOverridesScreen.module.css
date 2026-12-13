@@ -2,5 +2,6 @@
 .link { color: var(--accent-text); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .link:hover { text-decoration: underline; }
 .link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) { .link { display: inline-flex; align-items: center; min-height: 44px; } }
 .sub { font-size: var(--step--2); color: var(--text2); }
 .reset { white-space: nowrap; }

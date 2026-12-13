@@ -11,6 +11,8 @@
 .sectionTitle { margin: 0; font-size: var(--step-1); font-weight: 700; color: var(--text); }
 .sectionMore { font-size: var(--step--1); font-weight: 600; color: var(--accent-text); text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; }
 .sectionMore:hover { text-decoration: underline; }
+/* A finger needs 44px (spec §6.4); a mouse is fine with the 32px row. */
+@media (pointer: coarse) { .sectionMore { min-height: 44px; } }
 .muted { margin: 0; font-size: var(--step--1); color: var(--text2); }
 .list { list-style: none; margin: 0; padding: 0; }
 .list > li + li { border-block-start: 1px solid var(--border); }

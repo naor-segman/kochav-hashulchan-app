@@ -85,8 +85,8 @@ export const SESSION = { access_token: TOKEN, token_type: 'bearer', expires_in: 
 
 /** Returns openPage(browser, opts) → { page, context, log, state } for a site served at `base`. */
 export function makeOpenPage(base) {
-  return async function openPage(browser, { session = true, viewport, device, notMigrated = false, whoami = 'admin', stateOpts = {}, profileRole = 'admin' } = {}) {
-    const context = await browser.newContext(device ? { ...devices[device] } : { viewport });
+  return async function openPage(browser, { session = true, viewport, device, contextOptions, notMigrated = false, whoami = 'admin', stateOpts = {}, profileRole = 'admin' } = {}) {
+    const context = await browser.newContext(device ? { ...devices[device] } : contextOptions ?? { viewport });
     if (session) await context.addInitScript((s) => { try { localStorage.setItem('unica-admin-auth', JSON.stringify(s)); } catch { /* private mode */ } }, SESSION);
     await context.addInitScript(() => {
       window.__csp = [];
