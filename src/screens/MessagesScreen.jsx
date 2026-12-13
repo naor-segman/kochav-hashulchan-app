@@ -77,17 +77,17 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
   // `personal`: the message carried the guest's own link (138), so the same
   // write records the link as sent — what makes the list's "לא פתח" true.
   // One patch: the token was minted before WhatsApp opened, not when it was sent.
-  const markSent = (stageKey, guestId, personal = false) => {
+  const markSent = (stageKey, guestId, personal = false) => patchEvent(e => {
     const at = Date.now();
-    patchEvent(e => ({
+    return {
       ...e,
       ...(personal ? { guests: stampLinkSent(e.guests, guestId, at) } : {}),
       messagesSent: {
         ...(e.messagesSent || {}),
         [stageKey]: { ...((e.messagesSent || {})[stageKey] || {}), [guestId]: at },
       },
-    }));
-  };
+    };
+  });
 
   /* ── Opened is not sent (ת2) ───────────────────────────────────────────────
      A tap on "שלחו" opens WhatsApp with the text ready; the guest is sent
