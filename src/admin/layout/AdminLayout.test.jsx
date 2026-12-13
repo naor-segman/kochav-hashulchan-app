@@ -50,9 +50,10 @@ describe("AdminLayout — 1024px and up", () => {
     // fixture: one unseen error group, one unseen feedback
     expect(within(side).getByRole("link", { name: /שגיאות/ }).textContent).toMatch(/1$/);
     expect(within(side).getByRole("link", { name: /משוב/ }).textContent).toMatch(/1$/);
-    const limits = within(side).getByText("מגבלות שימוש").closest("[aria-disabled]");
-    expect(limits.textContent).toContain("בשלב הבא");
-    expect(limits.closest("a")).toBeNull();
+    const planned = within(side).getByText("שימוש ב־AI").closest("[aria-disabled]");
+    expect(planned.textContent).toContain("בשלב הבא");
+    expect(planned.closest("a")).toBeNull();
+    expect(within(side).getByRole("link", { name: /מגבלות שימוש/ }).getAttribute("href")).toBe("/admin/limits");
     expect(within(side).getByText("אפשר לשנות מכאן")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /תפריט/ })).toBeNull();
     expect(overviewCalls).toBe(1);

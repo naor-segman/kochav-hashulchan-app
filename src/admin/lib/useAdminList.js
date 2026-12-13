@@ -31,7 +31,7 @@ export const PAGE_SIZE = 50;
 export function useAdminList(name, args = {}, { pageSize = PAGE_SIZE, enabled = true, client } = {}) {
   const key = JSON.stringify(args ?? {});
   const [state, setState] = useState({
-    rows: [], next: null, total: null, totalCapped: false,
+    rows: [], next: null, total: null, totalCapped: false, summary: null,
     status: "loading", error: null, refreshing: false,
     loadingMore: false, moreError: null, updatedAt: null, forKey: null,
   });
@@ -52,6 +52,9 @@ export function useAdminList(name, args = {}, { pageSize = PAGE_SIZE, enabled = 
         next: data?.next_cursor ?? null,
         total: typeof data?.total === "number" ? data.total : null,
         totalCapped: !!data?.total_capped,
+        // A screen-specific extra some lists send with the FIRST page only
+        // (admin_list_purchases: the live counts for the header line).
+        summary: data?.summary ?? null,
         status: "ready", error: null, refreshing: false,
         loadingMore: false, moreError: null, updatedAt: new Date(), forKey: key,
       });
@@ -97,6 +100,7 @@ export function useAdminList(name, args = {}, { pageSize = PAGE_SIZE, enabled = 
     rows: state.rows,
     total: stale ? null : state.total,
     totalCapped: stale ? false : state.totalCapped,
+    summary: stale ? null : state.summary,
     hasMore: !!state.next && !stale,
     status: state.status,
     error: state.error,

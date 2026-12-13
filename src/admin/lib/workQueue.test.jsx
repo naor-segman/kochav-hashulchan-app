@@ -117,49 +117,7 @@ describe("a failed load is not an empty queue (סב19)", () => {
   }
 });
 
-describe("AdminSubscriptionsScreen — a window says it is one", () => {
-  const SUBS = Array.from({ length: 620 }, (_, i) => ({
-    id: "p" + i, plan: "pro", status: "active", created_at: at(i), profiles: { email: `h${i}@x.co` },
-  }));
-  const withAuth = c => ({ ...c, auth: { getUser: async () => ({ data: { user: { email: "admin@x.co" } } }) } });
-
-  it("620 purchases: 500 shown, and the screen says 500 of 620", async () => {
-    vi.resetModules();
-    vi.doMock("../../lib/supabase.js", () => ({ supabase: withAuth(fakeClient(SUBS)), isSupabaseConfigured: true }));
-    vi.doMock("../lib/useAdminLogout.js", () => ({ useAdminLogout: () => () => {} }));
-    const Screen = (await import("../screens/AdminSubscriptionsScreen.jsx")).default;
-    const { container } = render(<MemoryRouter><Screen /></MemoryRouter>);
-    await waitFor(() => expect(container.textContent).toContain("500 רכישות"));
-    expect(container.textContent).toContain("מוצגות 500 האחרונות מתוך 620");
-    vi.doUnmock("../../lib/supabase.js");
-    vi.doUnmock("../lib/useAdminLogout.js");
-  });
-
-  it("the count query failed and a full window loaded: no '500 מתוך 500', a hedge instead (29.9 review)", async () => {
-    vi.resetModules();
-    const base = fakeClient(SUBS);
-    const failingCount = { ...base, from: (t) => { const b = base.from(t); const sel = b.select;
-      b.select = (c, o) => (o?.head ? { then: (res) => Promise.resolve({ data: null, count: null, error: { message: "x" } }).then(res) } : sel(c, o)); return b; } };
-    vi.doMock("../../lib/supabase.js", () => ({ supabase: withAuth(failingCount), isSupabaseConfigured: true }));
-    vi.doMock("../lib/useAdminLogout.js", () => ({ useAdminLogout: () => () => {} }));
-    const Screen = (await import("../screens/AdminSubscriptionsScreen.jsx")).default;
-    const { container } = render(<MemoryRouter><Screen /></MemoryRouter>);
-    await waitFor(() => expect(container.textContent).toContain("500 רכישות"));
-    expect(container.textContent).not.toContain("מתוך 500");
-    expect(container.textContent).toContain("ייתכן שיש עוד");
-    vi.doUnmock("../../lib/supabase.js");
-    vi.doUnmock("../lib/useAdminLogout.js");
-  });
-
-  it("exactly 500 purchases is the whole table: no note", async () => {
-    vi.resetModules();
-    vi.doMock("../../lib/supabase.js", () => ({ supabase: withAuth(fakeClient(SUBS.slice(0, 500))), isSupabaseConfigured: true }));
-    vi.doMock("../lib/useAdminLogout.js", () => ({ useAdminLogout: () => () => {} }));
-    const Screen = (await import("../screens/AdminSubscriptionsScreen.jsx")).default;
-    const { container } = render(<MemoryRouter><Screen /></MemoryRouter>);
-    await waitFor(() => expect(container.textContent).toContain("500 רכישות"));
-    expect(container.textContent).not.toContain("מוצגות");
-    vi.doUnmock("../../lib/supabase.js");
-    vi.doUnmock("../lib/useAdminLogout.js");
-  });
-});
+/* The purchases half of this file ("a window says it is one") moved with the
+ * screen (176): AdminPurchasesScreen pages on the server, and
+ * AdminPurchasesScreen.test.jsx pins that its footer names the window
+ * ("מציגים 50 מתוך 124") and that "הצגת עוד 50" sends the cursor. */

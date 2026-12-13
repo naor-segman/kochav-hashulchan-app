@@ -23,11 +23,11 @@ export const NAV_GROUPS = [
   ] },
   { label: "כסף", items: [
     { key: "purchases", label: "רכישות",         path: "/admin/purchases", icon: "card",      mode: "view",    live: true },
-    { key: "plans",     label: "חבילות ומחירים", path: "/admin/plans",     icon: "tag",       mode: "code",    live: false, badge: "בשלב הבא" },
+    { key: "plans",     label: "חבילות ומחירים", path: "/admin/plans",     icon: "tag",       mode: "code",    live: true },
   ] },
   { label: "שליטה", items: [
-    { key: "limits",    label: "מגבלות שימוש",   path: "/admin/limits",    icon: "scale",     mode: "control", live: false, badge: "בשלב הבא" },
-    { key: "overrides", label: "חריגות לאירועים", path: "/admin/overrides", icon: "bolt",      mode: "control", live: false, badge: "בשלב הבא" },
+    { key: "limits",    label: "מגבלות שימוש",   path: "/admin/limits",    icon: "scale",     mode: "control", live: true },
+    { key: "overrides", label: "חריגות לאירועים", path: "/admin/overrides", icon: "bolt",      mode: "control", live: true },
   ] },
   { label: "מה קורה במערכת", items: [
     { key: "errors",    label: "שגיאות",         path: "/admin/errors",    icon: "alert",     mode: "view",    live: true, counter: "errors" },

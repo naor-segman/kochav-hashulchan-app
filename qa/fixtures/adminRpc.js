@@ -45,7 +45,11 @@ const PURCHASES = [
   { id: "50000000-0000-4000-8000-000000000001", user_id: U(1), email: "dana.cohen@example.com", event_id: E(1), event_name: "החתונה של דנה ויוסי", plan: "pro", status: "active", display_status: "active", is_manually_managed: true, payment_past_due: false, created_at: ago(1), expires_at: null },
   { id: "50000000-0000-4000-8000-000000000002", user_id: U(4), email: "office@example.com", event_id: E(4), event_name: "כנס לקוחות 2027", plan: "enterprise", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, created_at: ago(60), expires_at: null },
   { id: "50000000-0000-4000-8000-000000000003", user_id: U(2), email: "yossi.levi@example.com", event_id: null, event_name: null, plan: "pro", status: "cancelled", display_status: "cancelled", is_manually_managed: true, payment_past_due: false, created_at: ago(8), expires_at: ago(7) },
+  // Paid, and its event was deleted: still "active" in the table, grants nothing (20260928000200).
+  { id: "50000000-0000-4000-8000-000000000004", user_id: U(4), email: "office@example.com", event_id: null, event_name: null, plan: "pro", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, created_at: ago(90), expires_at: null },
 ];
+/** What admin_list_purchases' summary and admin_overview count as live: the entitlement rule. */
+const grants = (p) => p.display_status === "active" && (p.event_id || p.is_manually_managed);
 
 const ERROR_GROUPS = [
   { fingerprint: "9b1d0a3f6c2e4b8a9d7f1e2c3b4a5d6e", message: "Object.hasOwn is not a function", kind: "render", route_norm: "/", count: 3, users: 0, first_at: "2026-08-31T12:35:16Z", last_at: "2026-09-03T21:46:57Z", unseen: 3,
@@ -133,7 +137,7 @@ export const FIXTURES = {
   admin_overview: (_a, s) => ({
     users: { total: CUSTOMERS.length, week: 1, month: 2 },
     events: { total: EVENTS.length, week_new: 2, next30: 1, this_week: 0 },
-    purchases: { live: s.purchases.filter((p) => p.display_status === "active").length, month: 1, past_due: 0 },
+    purchases: { live: s.purchases.filter(grants).length, month: 1, past_due: 0 },
     queue: {
       errors_unseen_groups: ERROR_GROUPS.filter((g) => !s.errorsSeen[g.fingerprint]).length,
       feedback_unseen: Object.values(s.feedbackSeen).filter((v) => !v).length,
@@ -249,18 +253,24 @@ export const FIXTURES = {
     if (f === "manual") rows = rows.filter((p) => p.is_manually_managed);
     if (f === "past_due") rows = rows.filter((p) => p.display_status === "past_due");
     if (f === "ended") rows = rows.filter((p) => p.display_status !== "active");
-    const live = s.purchases.filter((p) => p.display_status === "active");
-    return { ...page(rows), summary: { pro_live: live.filter((p) => p.plan === "pro").length, enterprise_live: live.filter((p) => p.plan === "enterprise").length } };
+    const live = s.purchases.filter(grants);
+    return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }), summary: { pro_live: live.filter((p) => p.plan === "pro").length, enterprise_live: live.filter((p) => p.plan === "enterprise").length } };
   },
 
   admin_caps: (a = {}, s) => ({
     values: { ...s.caps },
     usage: { ai_today: 41, max_event_ai: 38, max_events_one_user: 2, largest_event_bytes: 1480000, largest_user_bytes: 2300000 },
-    impact: a.p_probe ? Object.fromEntries(Object.keys(a.p_probe).map((k) => [k, 0])) : null,
+    // How many are already past a proposed value, from the fixture's own data.
+    impact: a.p_probe ? Object.fromEntries(Object.entries(a.p_probe).map(([k, v]) => [k,
+      k === "ai_per_event_cap" ? EVENTS.filter((e) => usedFor(e.id) >= v).length
+      : k === "max_events_per_user" ? CUSTOMERS.filter((c) => c.event_count >= v).length
+      : k === "max_event_payload_bytes" ? (1480000 > v ? 1 : 0)
+      : k === "max_user_payload_bytes" ? (2300000 > v ? 1 : 0)
+      : k === "ai_daily_global_cap" ? (41 >= v ? 1 : 0) : 0])) : null,
     updated_at: s.capsUpdatedAt,
   }),
 
-  admin_list_overrides: (_a, s) => page([
+  admin_list_overrides: (a = {}, s) => page([
     ...Object.entries(s.bonus).map(([eventId, b]) => {
       const e = EVENTS.find((x) => x.id === eventId);
       return { id: `${eventId}:ai_bonus`, event_id: eventId, event_name: e?.name ?? null, owner_id: e?.owner_id ?? null, owner_email: e?.owner_email ?? null,
@@ -272,18 +282,18 @@ export const FIXTURES = {
       return { id: k, event_id: eventId, event_name: e?.name ?? null, owner_id: e?.owner_id ?? null, owner_email: e?.owner_email ?? null,
         key, label: s.catalog.find((c) => c.key === key)?.label_he ?? key, value: f.value, note: f.note, set_by_email: ADMIN_EMAIL, set_at: f.set_at };
     }),
-  ].sort((x, y) => String(y.set_at).localeCompare(String(x.set_at)))),
+  ].sort((x, y) => String(y.set_at).localeCompare(String(x.set_at))), { limit: a.p_limit ?? 50, cursor: a.p_cursor }),
 
   admin_error_groups: (a = {}, s) => {
     const rows = ERROR_GROUPS.map((g) => ({ ...g, unseen: s.errorsSeen[g.fingerprint] ? 0 : g.count }));
     const seen = a.p_seen === undefined ? false : a.p_seen;
-    return page(seen === null ? rows : rows.filter((g) => (seen ? g.unseen === 0 : g.unseen > 0)));
+    return page(seen === null ? rows : rows.filter((g) => (seen ? g.unseen === 0 : g.unseen > 0)), { limit: a.p_limit ?? 50, cursor: a.p_cursor });
   },
 
   admin_list_feedback: (a = {}, s) => {
     const rows = FEEDBACK.map((f) => ({ ...f, seen: s.feedbackSeen[f.id] }));
     const seen = a.p_seen === undefined ? false : a.p_seen;
-    return page(seen === null ? rows : rows.filter((f) => f.seen === seen));
+    return page(seen === null ? rows : rows.filter((f) => f.seen === seen), { limit: a.p_limit ?? 50, cursor: a.p_cursor });
   },
 
   admin_ai_usage: (a = {}) => {
@@ -303,7 +313,7 @@ export const FIXTURES = {
     const prefixes = a.p_action_prefix ? String(a.p_action_prefix).split(",").map((x) => x.trim()).filter(Boolean) : null;
     const rows = s.audit.filter((r) => (!prefixes || prefixes.some((p) => r.action.startsWith(p)))
       && (!a.p_target_type || r.target_type === a.p_target_type) && (!a.p_target_id || r.target_id === a.p_target_id));
-    return { ...page(rows), total: null };
+    return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }), total: null };
   },
 
   admin_list_admins: (_a, s) => CUSTOMERS.filter((c) => s.admins.includes(c.id))
