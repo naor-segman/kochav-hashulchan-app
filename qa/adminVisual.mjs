@@ -164,6 +164,25 @@ function measure(touch) {
       out.slash.push(`"${text.slice(Math.max(0, m.index - 8), m.index + 11)}" <${el.tagName.toLowerCase()}>`);
     }
   }
+  // 7. tables: a word is never broken mid-letter, and the naming column stays readable
+  out.broken = [];
+  for (const table of document.querySelectorAll('main table')) {
+    if (!visible(table)) continue;
+    for (const td of table.querySelectorAll('tbody td')) {
+      const tw2 = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+      for (let t = tw2.nextNode(); t; t = tw2.nextNode()) {
+        for (const m of t.data.matchAll(/\S{4,}/g)) {
+          const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length);
+          const tops = new Set([...r.getClientRects()].map((x) => Math.round(x.top)));
+          if (tops.size > 1) out.broken.push(`"${m[0].slice(0, 24)}" broken over ${tops.size} lines`);
+        }
+      }
+    }
+    const first = table.querySelector('tbody td');
+    const em = first ? parseFloat(getComputedStyle(first).fontSize) : 0;
+    if (innerWidth >= 768 && first && first.getBoundingClientRect().width < 9 * em) out.broken.push(`first column ${Math.round(first.getBoundingClientRect().width)}px`);
+  }
+  out.broken = [...new Set(out.broken)];
   out.bidi = [...new Set(out.bidi)];
   out.slash = [...new Set(out.slash)];
 
@@ -187,7 +206,7 @@ const browser = await launch();
 try {
   for (const [label, opts, touch] of WIDTHS) {
     const { page: pg, context: ctx, log: lg } = await openPage(browser, opts.device ? { device: opts.device } : { contextOptions: opts });
-    const fails = { scroll: [], cover: [], contrast: [], bidi: [], slash: [], targets: [], undef: [] };
+    const fails = { scroll: [], cover: [], contrast: [], bidi: [], slash: [], targets: [], undef: [], broken: [] };
     let checked = { text: 0, pairs: 0, targets: 0 };
     for (const path of ['/admin/login', ...ROUTES]) {
       await pg.goto(`${server.base}${path}`, { waitUntil: 'networkidle' });
@@ -207,7 +226,7 @@ try {
       if (cover && cover.title < cover.bar) fails.cover.push(`${path} title ${cover.title} under bar ${cover.bar}`);
       const m = await pg.evaluate(measure, touch);
       checked = { text: checked.text + m.checked.text, pairs: checked.pairs + m.checked.pairs, targets: checked.targets + m.checked.targets };
-      for (const k of ['contrast', 'bidi', 'slash', 'targets']) for (const f of m[k]) fails[k].push(`${name}: ${f}`);
+      for (const k of ['contrast', 'bidi', 'slash', 'targets', 'broken']) for (const f of m[k]) fails[k].push(`${name}: ${f}`);
       if (m.undef) fails.undef.push(`${path}: ${m.undef}`);
     }
     // Screenshots after every measurement: a fullPage capture re-sets the
@@ -227,6 +246,7 @@ try {
     pass(`${label}: number pairs paint in reading order (${checked.pairs} measured)`, fails.bidi.length === 0 && checked.pairs > 5, uniq(fails.bidi).slice(0, 8).join(' | '));
     pass(`${label}: no digit/digit with no spaces in RTL text`, fails.slash.length === 0, uniq(fails.slash).slice(0, 8).join(' | '));
     if (touch) pass(`${label}: every control is at least 44×44 (${checked.targets} measured)`, fails.targets.length === 0 && checked.targets > 50, uniq(fails.targets.map((f) => f.replace(/^[^:]+: /, ""))).slice(0, process.env.ALL ? 999 : 12).join(' | '));
+    pass(`${label}: in tables, no word broken mid-letter and the naming column readable`, fails.broken.length === 0, uniq(fails.broken).slice(0, 8).join(' | '));
     pass(`${label}: no class="undefined"`, fails.undef.length === 0, fails.undef.join(' | '));
     pass(`${label}: no console error on any screen`, lg.console.length === 0, lg.console.slice(0, 3).join(' | '));
     await ctx.close();

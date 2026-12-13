@@ -65,13 +65,35 @@
 /* ── results ───────────────────────────────────────────────────────────── */
 .results { min-width: 0; transition: opacity var(--transition); }
 .busy { opacity: .55; }
-.tableScroll { overflow-x: auto; min-width: 0; background: var(--surface); border: 1px solid var(--border); }
+.tableScroll {
+  overflow-x: auto; min-width: 0; border: 1px solid var(--border);
+  /* A table wider than the screen says so: a soft edge shadow on the side that
+     has more columns (CSS-only — the "local" covers ride with the content and
+     hide the shadow once that edge is reached). At 768–1023 the events table
+     is wider than the main column; without this its last four columns were
+     simply cut off, which on a tablet reads as "there are no more columns". */
+  background:
+    linear-gradient(to right, var(--surface) 40%, transparent) left center / 48px 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 40%, transparent) right center / 48px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(var(--text-rgb), .16), transparent) left center / 16px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(var(--text-rgb), .16), transparent) right center / 16px 100% no-repeat scroll,
+    var(--surface);
+}
 .table { inline-size: 100%; border-collapse: collapse; font-size: var(--step--1); }
 .table th {
   text-align: start; font-weight: 700; font-size: var(--step--2); color: var(--text2);
   padding: 10px 12px; border-block-end: 1px solid var(--border2); background: var(--bg); white-space: nowrap;
 }
 .table td { padding: 10px 12px; border-block-end: 1px solid var(--border); color: var(--text); vertical-align: middle; }
+/* In a table, `overflow-wrap: anywhere` (which the cell contents carry for the
+   phone cards) lowers each column's min-content to ONE character: at 768px the
+   events table broke "החתונה של דנה ויוסי" two letters a line and every email
+   into five pieces. Inside the table, words stay whole (break-word does not
+   shrink min-content) and the first column — the thing a row is named by —
+   keeps a readable width; a table wider than the screen scrolls inside
+   .tableScroll, never the page. */
+.table td, .table td * { overflow-wrap: break-word; }
+.table td:first-child { min-inline-size: 11em; }
 .table tbody tr:last-child td { border-block-end: 0; }
 .table tbody tr:hover td { background: var(--bg); }
 .num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
