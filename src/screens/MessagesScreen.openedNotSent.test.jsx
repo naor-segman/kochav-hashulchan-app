@@ -47,6 +47,9 @@ describe("opened in WhatsApp is not sent", () => {
     const out = patchEvent.mock.calls[0][0](EV);
     expect(Object.keys(out.messagesSent.invitation)).toEqual(["g1"]);
     expect(out.messagesSent.invitation.g1).toBeTypeOf("number");
+    // The same single write records the personal link as sent (138, review
+    // 13.12) — at the same moment.
+    expect(out.guests[0].linkSentAt).toBe(out.messagesSent.invitation.g1);
   });
 
   it("'לא' writes nothing and the send button is back", async () => {

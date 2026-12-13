@@ -6,7 +6,7 @@ import {
 } from "../data/messageSequence.js";
 import { fmtDate } from "../utils/dateFormat.js";
 import { buildGuestCardUrl } from "../utils/guestCard.js";
-import { personalize, ensureGuestLinkToken, linkViewStatus, markLinkSent, PERSONAL_LINK_KEYS } from "../utils/guestLink.js";
+import { personalize, ensureGuestLinkToken, linkViewStatus, stampLinkSent, PERSONAL_LINK_KEYS } from "../utils/guestLink.js";
 import { useGuestLinkViews } from "../hooks/useGuestLinkViews.js";
 import { ViewChip } from "../components/guests/PersonalLink.jsx";
 import Field from "../components/ui/Field.jsx";
@@ -74,13 +74,20 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
 
   const totalPlanned = stages.reduce((n, s) => n + s.withPhone.length, 0);
 
-  const markSent = (stageKey, guestId) => patchEvent(e => ({
-    ...e,
-    messagesSent: {
-      ...(e.messagesSent || {}),
-      [stageKey]: { ...((e.messagesSent || {})[stageKey] || {}), [guestId]: Date.now() },
-    },
-  }));
+  // `personal`: the message carried the guest's own link (138), so the same
+  // write records the link as sent — what makes the list's "לא פתח" true.
+  // One patch: the token was minted before WhatsApp opened, not when it was sent.
+  const markSent = (stageKey, guestId, personal = false) => {
+    const at = Date.now();
+    patchEvent(e => ({
+      ...e,
+      ...(personal ? { guests: stampLinkSent(e.guests, guestId, at) } : {}),
+      messagesSent: {
+        ...(e.messagesSent || {}),
+        [stageKey]: { ...((e.messagesSent || {})[stageKey] || {}), [guestId]: at },
+      },
+    }));
+  };
 
   /* ── Opened is not sent (ת2) ───────────────────────────────────────────────
      A tap on "שלחו" opens WhatsApp with the text ready; the guest is sent
@@ -105,11 +112,8 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
     if (on) stage[guestId] = Date.now(); else delete stage[guestId];
     return { ...prev, [stageKey]: stage };
   });
-  // A "כן" on a personal-link stage is also what makes the list's "לא פתח"
-  // true: the token was minted before WhatsApp opened, not when it was sent.
   const confirmSent = (stageKey, guestId, personal = false) => {
-    markSent(stageKey, guestId);
-    if (personal) markLinkSent(patchEvent, guestId);
+    markSent(stageKey, guestId, personal);
     setOpenedFor(stageKey, guestId, false);
   };
 
@@ -477,7 +481,7 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                                 onClick={() => {
                                   // The guest's token is minted at the send, never
                                   // in the background (138). "לא פתח" waits for the
-                                  // host's "כן" below (markLinkSent).
+                                  // host's "כן" below (markSent).
                                   const send = () => sendTo(stage, g, personalLink(stage)
                                     ? whatsappLink(g.phone, textFor(stage, { ...g, linkToken: ensureGuestLinkToken(g, patchEvent) }))
                                     : url);

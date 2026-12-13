@@ -151,17 +151,17 @@ export function linkViewStatus(guest, views) {
 }
 
 /**
- * Record that this guest's personal link went out — the host's "כן" on the
- * messages screen, or a WhatsApp send from the guest list / RSVP screen. The
+ * The guest list with this guest's personal link recorded as sent at `at` —
+ * for the write that records the send itself (the host's "כן" on the
+ * messages screen, markInvitationSent), so the two land in ONE patch. The
  * stamp alone says nothing: linkViewStatus also needs the token, which the
- * same send minted in an earlier patch.
+ * same send minted in an earlier patch. Returns the same array for an
+ * unknown id.
  */
-export function markLinkSent(patchEvent, guestId) {
-  const at = Date.now();
-  patchEvent(e => {
-    if (!(e.guests || []).some(g => g?.id === guestId)) return e;
-    return { ...e, guests: e.guests.map(g => (g?.id === guestId ? { ...g, linkSentAt: at } : g)) };
-  });
+export function stampLinkSent(guests, guestId, at) {
+  const list = Array.isArray(guests) ? guests : [];
+  if (!list.some(g => g?.id === guestId)) return list;
+  return list.map(g => (g?.id === guestId ? { ...g, linkSentAt: at } : g));
 }
 
 export const VIEW_LABEL = { viewed: "צפה בהזמנה", notOpened: "לא פתח" };

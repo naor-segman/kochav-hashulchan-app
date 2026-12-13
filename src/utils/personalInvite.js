@@ -6,7 +6,7 @@
  */
 import { linkForStage, renderTemplate } from "../data/messageSequence.js";
 import { messageSignature } from "../data/company.js";
-import { personalize } from "./guestLink.js";
+import { personalize, stampLinkSent } from "./guestLink.js";
 
 export const PERSONAL_INVITE_TEMPLATE =
   "היי {{שם}}! 💛\nאתם מוזמנים ל{{אירוע}}.\nכל הפרטים ואישור הגעה כאן:\n{{קישור}}";
@@ -32,7 +32,7 @@ export function markInvitationSent(patchEvent, guestId) {
   const at = Date.now();
   patchEvent(e => ({
     ...e,
-    guests: (e.guests || []).map(g => (g?.id === guestId ? { ...g, linkSentAt: at } : g)),
+    guests: stampLinkSent(e.guests, guestId, at),
     messagesSent: {
       ...(e.messagesSent || {}),
       invitation: { ...((e.messagesSent || {}).invitation || {}), [guestId]: at },

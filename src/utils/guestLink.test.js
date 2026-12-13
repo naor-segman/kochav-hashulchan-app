@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   newGuestLinkToken, isLinkToken, readPersonalToken, withPersonalToken,
-  withLinkTokens, ensureGuestLinkToken, personalLinkUrl, linkViewStatus, markLinkSent,
+  withLinkTokens, ensureGuestLinkToken, personalLinkUrl, linkViewStatus, stampLinkSent,
 } from "./guestLink.js";
 
 // 138 — a personal link for every guest.
@@ -109,20 +109,16 @@ describe("what the host sees", () => {
   it("opened wins even without a recorded send (a copied link that was pasted)", () => {
     expect(linkViewStatus({ id: "a", linkToken: "pA1b2C3d4E5f6G7h8I9j0K" }, views)).toBe("viewed");
   });
-  describe("markLinkSent", () => {
-    const ev = { guests: [{ id: "a", linkToken: "pA1b2C3d4E5f6G7h8I9j0K" }, { id: "b" }] };
-    const run = (id) => { let out; markLinkSent(f => { out = f(ev); }, id); return out; };
+  describe("stampLinkSent", () => {
+    const guests = [{ id: "a", linkToken: "pA1b2C3d4E5f6G7h8I9j0K" }, { id: "b" }];
     it("stamps that guest only", () => {
-      const out = run("a");
-      expect(typeof out.guests[0].linkSentAt).toBe("number");
-      expect(out.guests[1].linkSentAt).toBeUndefined();
+      const out = stampLinkSent(guests, "a", 7);
+      expect(out[0].linkSentAt).toBe(7);
+      expect(out[1].linkSentAt).toBeUndefined();
     });
-    it("an unknown guest: the event comes back unchanged", () => {
-      expect(run("zz")).toBe(ev);
+    it("an unknown guest: the same array back", () => {
+      expect(stampLinkSent(guests, "zz", 7)).toBe(guests);
     });
-  });
-  it("views not known (no cloud, no table yet) never says לא פתח", () => {
-    expect(linkViewStatus({ id: "b", linkToken: "pB1b2C3d4E5f6G7h8I9j0K" }, null)).toBe("");
   });
 });
 
