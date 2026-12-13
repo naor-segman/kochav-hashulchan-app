@@ -1,0 +1,10 @@
+/* חבילות ומחירים (176, spec §4.7) — static tables. */
+.banner { margin: 0 0 14px; padding: 10px 14px; font-size: var(--step--1); font-weight: 600; color: var(--text); background: var(--warn-bg); border: 1px solid var(--warn-border); }
+.scroll { overflow-x: auto; margin-block-start: 8px; }
+.table { inline-size: 100%; border-collapse: collapse; font-size: var(--step--1); min-inline-size: 30em; }
+.table th, .table td { padding: 8px 10px; border-block-end: 1px solid var(--border); text-align: start; vertical-align: top; color: var(--text); }
+.table thead th { font-weight: 700; color: var(--text2); background: var(--bg); }
+.table tbody th { font-weight: 600; }
+.no { color: var(--text2); }
+.price { font-variant-numeric: tabular-nums; font-weight: 700; }
+.sections { display: grid; gap: 14px; min-width: 0; }

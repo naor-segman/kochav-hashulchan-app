@@ -34,7 +34,7 @@ const HERO_MEDIA = { video: "/hero/hero.mp4", poster: "/hero/hero.jpg", posterMo
    the host's journey (owner, 6.10: "כרונולוגי ולא מעורבב"; 12.10: the guest
    list before the budget, numbered, with arrows from one step to the next). */
 const EVERYTHING = [
-  { mark: "guests",  t: "רשימת אורחים",      d: "מדביקים מוואטסאפ או מאקסל", to: "/services/rsvp" },
+  { mark: "guests",  t: "רשימת אורחים",      d: "מאנשי הקשר, מאקסל או מוואטסאפ", to: "/services/rsvp" },
   { mark: "budget",  t: "תקציב וספקים",      d: "כמה יצא, וכמה עוד נשאר", to: "/services/planning" },
   { mark: "site",    t: "הזמנה ואתר",        d: "הזמנה דיגיטלית, Waze והסעות", to: "/services/event-site" },
   { mark: "messages", t: "הודעות בוואטסאפ",  d: "הזמנה, תזכורת ותודה — מוכנות", to: "/services/rsvp" },
@@ -42,6 +42,27 @@ const EVERYTHING = [
   { mark: "constraints", t: "מי ליד מי",     d: "מי חייב יחד, ומי בשום אופן לא", to: "/services/seating" },
   { mark: "seating", t: "הושבה אוטומטית",   d: "כל האולם מסודר בלחיצה", to: "/services/seating" },
   { mark: "checkin", t: "יום האירוע",        d: "עמדת כניסה וכרטיסי שם", to: "/services/event-day" },
+];
+
+/* The three advantages, right after the hero (174, owner 7.12: "להבליט את
+   היתרונות שלנו: סידורי הושבה אוטומטיים, רשימות אורחים מהטלפון, ולציין איפה
+   ה-AI עובד"). Each picture is the product at phone width, from the capture
+   harnesses (marketingShotsPhone / marketingShotsPortrait). The AI card's
+   picture is the hall the map reading BUILDS — the reading itself needs an
+   account and the live AI function, so it cannot be captured locally; the alt
+   says what the picture shows. "✦ AI" is the product's own tag (164). The
+   contacts line says "מאנשי הקשר", not "בלחיצה מכל טלפון": the direct picker
+   is Android Chrome only, everywhere else it is the exported file. */
+const ADVANTAGES = [
+  { t: "הושבה אוטומטית", d: "לוחצים פעם אחת, וכל האולם מסודר: לפי הצדדים, הקבוצות ומי יושב עם מי.",
+    img: "/shots-phone/seating.jpg", w: 780, h: 1688, to: "/services/seating",
+    alt: "מסך ההושבה בטלפון: 56 שובצו, ולחצן חשבון הושבה אוטומטית" },
+  { t: "האורחים — מאנשי הקשר", d: "בוחרים מוזמנים מאנשי הקשר בטלפון, אחד-אחד בהחלקה. בלי להקליד רשימה.",
+    img: "/shots/contacts.jpg", w: 780, h: 1440, to: "/services/rsvp",
+    alt: "בחירת אורחים מאנשי הקשר בטלפון — כרטיס של איש קשר, כמות מוזמנים, וכפתורי מוזמן ולדלג" },
+  { t: "ה-AI עושה את העבודה", ai: true, d: "מצלמים את מפת האולם, וה-AI בונה את האולם. קובץ אקסל שלא זיהינו? ה-AI מזהה את העמודות.",
+    img: "/shots-phone/page/tables.jpg", w: 780, h: 1200, to: "/services/seating",
+    alt: "האולם במערכת, בטלפון — השולחנות, המספרים והמקומות בכל אחד" },
 ];
 
 const FEELINGS = [
@@ -199,6 +220,31 @@ export default function LandingScreen({ user = null }) {
               <a href="#how" className={styles.btnGhostDark}>ראו איך זה עובד</a>
             </div>
             <p className={styles.heroFree}>מתחילים בחינם · בלי כרטיס אשראי · בלי התחייבות</p>
+          </div>
+        </section>
+
+        {/* 1b · The three advantages (174). */}
+        <section className={styles.advantages} id="advantages">
+          <div className={styles.inner}>
+            <div className={styles.head}>
+              <p className={styles.eyebrow}>מה שמיוחד אצלנו</p>
+              <h2 className={styles.title}>שלושה דברים שעושים את העבודה בשבילכם.</h2>
+            </div>
+            <ul className={styles.advGrid}>
+              {ADVANTAGES.map(a => (
+                <li key={a.t}>
+                  <Link to={a.to} className={styles.adv}>
+                    <div className={styles.advShot}>
+                      <img src={a.img} alt={a.alt} width={a.w} height={a.h} loading="lazy" />
+                    </div>
+                    <div className={styles.advText}>
+                      <h3 className={styles.advTitle}>{a.t}{a.ai && <> <span className={styles.aiTag}>✦ AI</span></>}</h3>
+                      <p className={styles.advBody}>{a.d}</p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
 

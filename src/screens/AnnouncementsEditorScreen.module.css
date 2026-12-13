@@ -223,6 +223,22 @@
 /* "אתר האירוע" inside the show-site hint (192 SI-14): text, so --accent-text. */
 .inlineLink { color: var(--accent-text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .inlineLink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* "אתר האירוע" inside the hint is one line of text, 18px — a thumb misses it
+   (qa/hitAreaFull.mjs, qa/mobile.mjs, sweep 13.12). Vertical padding on an
+   INLINE box grows what a tap can hit without moving a line of the hint —
+   as ServicePage's .inlineLink (177). All of it BELOW the text: the hint
+   starts flush under the "קישור לאתר האירוע" toggle, and 13px above took the
+   bottom of that row's tap at the link's end (44 → 30, measured). */
+/* That padding paints nothing and reserves nothing: whatever follows the hint
+   is laid out over it and wins the taps (the RSVP hint did, on "שמרו את
+   התאריך": 18 of 44px left, measured — qa/announceSiteLink.mjs), and at the
+   bottom of the card it ran past the card's edge. So the hint is last in the
+   card and keeps the same 26px as its own margin: the tap area is room the
+   hint owns, inside the card. */
+@media (pointer: coarse) {
+  .inlineLink { padding-block: 0 26px; }
+  .siteHint { margin-block-end: 26px; }
+}
 
 /* ── 151: design here, or upload a finished invitation ──────────────────── */
 /* Two equal halves that own the card's width: it is one choice between two

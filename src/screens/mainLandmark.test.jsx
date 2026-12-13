@@ -132,12 +132,14 @@ const OWN_MAIN = {
   LandingScreen: "src/screens/LandingScreen.jsx",
   PricingScreen: "src/screens/PricingScreen.jsx",
   SampleInvitationScreen: "src/screens/SampleInvitationScreen.jsx",
-  SeatingServiceScreen:   "src/screens/services/SeatingServiceScreen.jsx",
-  EventSiteServiceScreen: "src/screens/services/EventSiteServiceScreen.jsx",
-  PlanningServiceScreen:  "src/screens/services/PlanningServiceScreen.jsx",
-  RsvpServiceScreen:      "src/screens/services/RsvpServiceScreen.jsx",
-  EventDayServiceScreen:  "src/screens/services/EventDayServiceScreen.jsx",
-  GiftsServiceScreen:     "src/screens/services/GiftsServiceScreen.jsx",
+  /* The six service pages share one layout since 173 (ServiceLayout.jsx),
+     which holds the <main>; the test below pins that each renders it. */
+  SeatingServiceScreen:   "src/screens/services/ServiceLayout.jsx",
+  EventSiteServiceScreen: "src/screens/services/ServiceLayout.jsx",
+  PlanningServiceScreen:  "src/screens/services/ServiceLayout.jsx",
+  RsvpServiceScreen:      "src/screens/services/ServiceLayout.jsx",
+  EventDayServiceScreen:  "src/screens/services/ServiceLayout.jsx",
+  GiftsServiceScreen:     "src/screens/services/ServiceLayout.jsx",
   GiftWallScreen:     "src/screens/GiftWallScreen.jsx",
   GiftScreen:         "src/screens/GiftScreen.jsx",
   RSVPScreen:         "src/screens/RSVPScreen.jsx",
@@ -201,6 +203,13 @@ describe("App.jsx's route table: every page component is accounted for (38a)", (
     expect(missing).toEqual([]);
   });
 
+  it("every service page renders the shared layout that holds its <main> (173)", () => {
+    const pages = ["Seating", "EventSite", "Planning", "Rsvp", "EventDay", "Gifts"]
+      .map(n => `src/screens/services/${n}ServiceScreen.jsx`);
+    const without = pages.filter(f => !/<ServiceLayout[\s>]/.test(read(f)));
+    expect(without).toEqual([]);
+  });
+
   it("Shell has exactly one, and the 404 inside it opts out of its own", () => {
     expect(read("src/components/layout/Shell.jsx").match(/<main\s/g)).toHaveLength(1);
     const events = app.slice(app.indexOf("function EventRoutes"), app.indexOf("function EventSitePreview"));
@@ -219,11 +228,25 @@ describe("App.jsx's route table: every page component is accounted for (38a)", (
     expect(offenders).toEqual([]);
   });
 
-  it("every admin screen has a <main>", () => {
+  it("every admin screen has a <main> — its own, or AdminLayout's", () => {
+    // Since 176 the new screens render inside AdminLayout, whose <main> holds
+    // them (one landmark per page, like Shell). Screens routed OUTSIDE the
+    // layout — the login and the ones track 3 has not moved yet — keep their own.
     const admin = read("src/admin/AdminApp.jsx");
     const screens = [...admin.matchAll(/import (Admin\w+Screen)\s+from "\.\/screens\/(\w+)\.jsx"/g)];
     expect(screens.length).toBeGreaterThan(8);
-    const missing = screens.filter(([, , f]) => !hasMain(`src/admin/screens/${f}.jsx`)).map(([, n]) => n);
+    const start = admin.indexOf("<Route element={<AdminLayout />}>");
+    expect(start, "AdminLayout's route block was not found").toBeGreaterThan(0);
+    const inLayout = admin.slice(start, admin.indexOf("</Route>", start));
+    expect(hasMain("src/admin/layout/AdminLayout.jsx")).toBe(true);
+    const missing = screens
+      .filter(([, n]) => !new RegExp(`<${n}[\\s/>]`).test(inLayout))
+      .filter(([, , f]) => !hasMain(`src/admin/screens/${f}.jsx`)).map(([, n]) => n);
     expect(missing).toEqual([]);
+    // A screen inside the layout must NOT add a second <main>.
+    const doubled = screens
+      .filter(([, n]) => new RegExp(`<${n}[\\s/>]`).test(inLayout))
+      .filter(([, , f]) => /<main[\s>]/.test(read(`src/admin/screens/${f}.jsx`))).map(([, n]) => n);
+    expect(doubled).toEqual([]);
   });
 });

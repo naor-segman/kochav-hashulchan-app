@@ -1,164 +1,82 @@
-/* Admin login — deliberately separate from customer app styles */
-
+/* The panel's login (spec §4.17): a square card on the page ground, V1
+   tokens only. The one --cta on the screen is "כניסה". */
 .page {
-  min-height: 100vh;
-  background: var(--adm-bg-sunken);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  font-family: inherit;
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px 16px;
+  background: var(--bg);
 }
-
 .card {
-  background: var(--adm-surface);
-  border-radius: var(--radius);
-  padding: 40px 32px 32px;
-  width: 100%;
-  max-width: 380px;
-  box-shadow: 0 4px 32px var(--adm-shadow-mid), 0 1px 4px var(--adm-shadow-soft);
+  inline-size: 100%; max-inline-size: 400px;
+  display: grid; gap: 18px;
+  padding: 32px 26px 26px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
 }
+@media (max-width: 420px) { .card { padding: 26px 18px 20px; } }
+.header { display: grid; gap: 6px; justify-items: center; text-align: center; }
+.logo { display: block; block-size: 40px; inline-size: auto; }
+.product { margin: 0; font-size: var(--step--1); font-weight: 700; color: var(--text2); }
+.title { margin: 0; font-size: var(--step-1); font-weight: 700; color: var(--text); }
 
-/* ── Header ── */
-.header {
-  text-align: center;
-  margin-bottom: 32px;
-}
-
-/* DESIGN.md rule 2: accent as TEXT is --accent-text on a light ground.
-   --accent is 3.80:1 and is for fills that carry no text. Same hue family. */
-.logo {
-  display: block;
-  font-size: 30px;
-  color: var(--accent-text);
-  margin-bottom: 10px;
-}
-
-.title {
-  font-size: var(--step-2);
-  font-weight: 800;
-  color: var(--adm-ink);
-  letter-spacing: -0.02em;
-  margin: 0 0 4px;
-}
-
-.sub {
-  font-size: var(--step--1);
-  color: var(--adm-ink-muted);
-  margin: 0;
-}
-
-/* ── Setup banner (shown when env vars are missing) ── */
-/* Was amber, i.e. "heads up". With no Supabase URL the panel cannot sign
-   anybody in at all — nothing on this screen works. It takes the panel's one
-   semantic colour, the same one a failed payment takes, because it is the
-   same kind of thing: something a person has to go and fix. */
 .setupBanner {
-  background: var(--adm-danger-bg);
-  border: 1px solid var(--adm-danger-border-soft);
-  border-inline-start: 4px solid var(--adm-danger-soft);
-  border-radius: var(--radius-md);
-  padding: 12px 14px;
+  display: grid; gap: 4px; padding: 10px 12px;
+  background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--text);
   font-size: var(--step--1);
-  color: var(--adm-danger);
-  line-height: 1.5;
-  margin-bottom: 20px;
 }
+.dev { font-family: ui-monospace, monospace; font-size: var(--step--2); }
+.notice { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border2); font-size: var(--step--1); color: var(--text); }
 
-.setupBanner code {
-  background: var(--adm-danger-bg-strong);
-  border-radius: var(--radius-xs);
-  padding: 1px 4px;
-  font-family: monospace;
-  font-size: var(--step--2);
-}
-
-/* ── Form ── */
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.label {
-  font-size: var(--step--1);
-  font-weight: 600;
-  color: var(--adm-ink-dark);
-}
-
+.form { display: grid; gap: 14px; }
+.field { display: grid; gap: 6px; }
+.label { font-size: var(--step--1); font-weight: 700; color: var(--text); }
 .input {
-  border: 1px solid var(--adm-line-strong);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  font-size: var(--step-0);
-  color: var(--adm-ink);
-  background: var(--adm-bg);
-  outline: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
-  font-family: inherit;
+  inline-size: 100%; min-height: 44px; padding: 8px 12px;
+  font: inherit; font-size: var(--step-0); color: var(--text);
+  background: var(--surface); border: 1px solid var(--border2); border-radius: 0;
+  text-align: left;
 }
-
-.input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--adm-focus-ring);
-  background: var(--adm-surface);
+.input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.input[aria-invalid="true"] { border-color: var(--red); }
+.pwRow { position: relative; display: flex; }
+.pwRow .input { padding-inline-end: 48px; }
+/* The input is LTR, so its "end" is the right edge; the eye sits there. */
+.showBtn {
+  position: absolute; inset-block: 0; right: 0;
+  min-width: 44px; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 0; color: var(--text2); cursor: pointer;
 }
+.showBtn[aria-pressed="true"] { color: var(--text); }
+.showBtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.fieldError { margin: 0; font-size: var(--step--1); color: var(--red-text); font-weight: 600; }
 
-.error {
-  font-size: var(--step--1);
-  color: var(--adm-danger);
-  background: var(--adm-danger-bg);
-  border: 1px solid var(--adm-danger-border-soft);
-  border-radius: var(--radius-md);
-  padding: 8px 12px;
-  margin: 0;
-  line-height: 1.4;
-}
-
-/* DESIGN.md rule 1: a filled button is --cta, never --accent. White on
-   --accent measures 3.80:1; on --cta it is 4.71:1. */
 .btn {
-  background: var(--cta);
-  color: var(--adm-surface);
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 12px;
-  font-size: var(--step-0);
-  font-weight: 700;
-  cursor: pointer;
-  margin-top: 4px;
-  transition: background 0.15s, box-shadow 0.15s;
-  font-family: inherit;
+  min-height: 48px; padding: 0 18px;
+  font: inherit; font-size: var(--step-0); font-weight: 700;
+  color: var(--white); background: var(--cta); border: 1px solid var(--cta); border-radius: 0; cursor: pointer;
 }
+.btn:hover:not(:disabled) { background: var(--cta-dark); }
+.btn:disabled { opacity: .6; cursor: default; }
+.btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.btn:hover:not(:disabled) {
-  background: var(--adm-accent-dark);
-  box-shadow: 0 3px 12px var(--adm-focus-ring-stronger);
+.footer { display: grid; gap: 6px; justify-items: center; text-align: center; }
+.linkBtn {
+  min-height: 44px; padding: 0 8px;
+  background: transparent; border: 0; border-radius: 0; cursor: pointer;
+  font: inherit; font-size: var(--step--1); font-weight: 600; color: var(--accent-text);
 }
-
-.btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
+.linkBtn:hover:not(:disabled) { text-decoration: underline; }
+.linkBtn:disabled { color: var(--text2); cursor: default; }
+.linkBtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sent { margin: 0; font-size: var(--step--1); color: var(--green); font-weight: 600; }
+.devNote { margin: 0; font-size: var(--step--2); color: var(--text2); line-height: 1.5; }
+/* "חזרה לכניסה" on the reset screen: a link that looks like the footer's
+   text button, a full 44px row. */
+.backLink {
+  display: inline-flex; align-items: center; justify-content: center; justify-self: center;
+  min-height: 44px; padding: 0 8px;
+  font-size: var(--step--1); font-weight: 600; color: var(--accent-text); text-decoration: none;
 }
-
-/* ── Footer ── */
-.footer {
-  font-size: var(--step--3);
-  color: var(--adm-ink-fainter);   /* was 1.92:1 — see the ladder in tokens.css */
-  text-align: center;
-  margin: 20px 0 0;
-}
-
-/* ── Touch targets ────────────────────────────────────────────────────────────
-   The two fields measure 45px and clear the bar; the floor is stated anyway so
-   a future padding change cannot quietly drop them under it. */
-@media (pointer: coarse) {
-  .input,
-  .btn { min-height: 44px; }
-}
+.backLink:hover { text-decoration: underline; }
+.backLink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

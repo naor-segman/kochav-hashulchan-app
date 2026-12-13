@@ -1,0 +1,7 @@
+/* מנהלים (176, spec §4.14). */
+.cols { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1024px) { .cols { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); } }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 2px; flex-wrap: wrap; min-width: 0; }
+.me { margin-inline-start: 8px; }
+.ok { margin: 0 0 12px; padding: 8px 12px; font-size: var(--step--1); font-weight: 600; color: var(--green); background: var(--green-bg); border: 1px solid var(--green-border); }
+.bad { margin: 0 0 12px; padding: 8px 12px; font-size: var(--step--1); font-weight: 600; color: var(--red-text); background: var(--red-bg); border: 1px solid var(--red-border); }

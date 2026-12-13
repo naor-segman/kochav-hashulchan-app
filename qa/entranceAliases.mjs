@@ -53,6 +53,11 @@ async function visit(path, seed) {
   }
   await p.goto(BASE + path, { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(2200);
+  // The counter is read BEFORE typing: it steps aside while a name is in the
+  // search box, so the results sit above a phone keyboard (EntranceScreen,
+  // 192 M-07 / DP-03). Reading it after typing failed "מתוך 3" against a
+  // screen that was right.
+  const before = await p.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' ').trim());
   // The guest list is behind the search box — the screen opens on the counter,
   // not on the roster. Asserting a guest name on the initial paint reported two
   // FAILURES against a screen that had loaded the event correctly, which is the
@@ -71,7 +76,7 @@ async function visit(path, seed) {
     text: (document.body.innerText || '').replace(/\s+/g, ' ').trim(),
   }));
   await p.close();
-  return { ...r, errs, typed };
+  return { ...r, before, errs, typed };
 }
 
 console.log('── /events/:id/checkin — the owner alias');
@@ -83,7 +88,7 @@ console.log('── /events/:id/checkin — the owner alias');
   // 3 = the seat total of the two seeded guests (2 + 1) — the screen derived
   // it from the event it loaded, so this is data, not chrome.
   ok(/החתונה של דנה ויוסי/.test(r.text), 'it is the real event');
-  ok(/מתוך 3/.test(r.text), 'and the seat total is derived from its guests', r.text.slice(0, 70));
+  ok(/מתוך 3/.test(r.before), 'and the seat total is derived from its guests', r.before.slice(0, 70));
   ok(r.typed && /טל שוורץ/.test(r.text), 'searching finds a seeded guest');
   ok(r.errs.length === 0, 'no page error', r.errs[0] || '');
 }
@@ -92,7 +97,7 @@ console.log('\n── /events/:id/entrance — the canonical path, unchanged');
 {
   const r = await visit('/events/e1/entrance', true);
   ok(r.url === '/events/e1/entrance', 'still resolves', r.url);
-  ok(/החתונה של דנה ויוסי/.test(r.text) && /מתוך 3/.test(r.text), 'same screen, same event');
+  ok(/החתונה של דנה ויוסי/.test(r.text) && /מתוך 3/.test(r.before), 'same screen, same event');
   ok(r.typed && /טל שוורץ/.test(r.text), 'search works here too');
   ok(r.errs.length === 0, 'no page error', r.errs[0] || '');
 }

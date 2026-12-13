@@ -1,24 +1,16 @@
-/* Service page 1 — סידורי הושבה. Checklist 87.
+/* The service pages — one layout, ServiceLayout.jsx (173).
  *
- * V1 tokens only. Grounds rotate white → blush → white → grey so the page reads
- * as a composition rather than one long scroll with rules between the parts —
- * the same device the landing page uses, for the same reason.
+ * V1 tokens only. The home page's language (136): square corners, heavy square
+ * buttons with no shadow, the close on the brand band. Grounds rotate blush →
+ * white → grey so the page reads as a composition, not one long scroll.
  *
- * Every image on this page is a 2400×1520 screenshot of a dense product screen.
- * They carry their intrinsic width/height in the markup so the browser reserves
- * the box before the file lands: a page that jumps while it loads on a phone is
- * the first impression, and `loading="lazy"` without dimensions guarantees it.
- *
- * 136 (owner, 6.10: "תתחיל בדפי השירותים והפוטר"): the home page's language —
- * square corners, heavy square buttons with no shadow, headings at the home
- * page's size, and the close on the brand band instead of the
- * near-black one (owner, 5.10: no all-black grounds). */
+ * 173 (owner 7.12: "פחות מלל, יותר תמונות"): the hero now carries the product
+ * beside the sentence, every step is a picture and one line, and the long
+ * card grids became short facts. Every screenshot carries its intrinsic
+ * width/height in the markup, so the box is reserved before the file lands. */
 
-/* clip, not hidden (192 MP-03). `overflow-x: hidden` forces overflow-y to
-   auto, which made .root the scroll container of the sticky SiteHeader — the
-   header then scrolled away with the page, on 10–12 phone screens of it,
-   leaving the menu and sign-in only at the very top. The home and pricing
-   pages use clip for exactly this reason. */
+/* clip, not hidden (192 MP-03): `overflow-x: hidden` makes .root the scroll
+   container of the sticky SiteHeader, and the header scrolled away. */
 .root {
   background: var(--bg);
   min-height: 100vh;
@@ -27,64 +19,63 @@
 
 /* The hero's second button jumps to a section; with the header pinned, the
    section's heading would land under it. */
-.root section[id] {
-  scroll-margin-top: 72px;
-}
+.root section[id] { scroll-margin-top: 72px; }
 
-/* <main> (38a) is unstyled, so the page lays out exactly as it did.
-   SiteHeader's skip link focuses it; the ring would outline the whole page. */
+/* <main> (38a). SiteHeader's skip link focuses it; no ring around the page. */
 .main:focus { outline: none; }
 
 .sectionInner {
   max-width: var(--container-max);
   margin: 0 auto;
-  padding: 88px 24px;
+  padding: 80px 24px;
 }
 
-/* ── Hero ───────────────────────────────────────────────────────────────── */
+/* ── Hero: the sentence beside the product ─────────────────────────────── */
 
 .hero {
   background: var(--blush-soft);
   border-bottom: 1px solid var(--blush-line);
 }
 
-.heroInner {
-  max-width: 820px;
+.heroGrid {
+  max-width: var(--container-max);
   margin: 0 auto;
-  padding: 96px 24px 88px;
-  text-align: center;
+  padding: 72px 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 48px;
+  align-items: center;
 }
+
+.heroText { min-width: 0; }
+.heroMedia { min-width: 0; }
 
 .eyebrow {
   margin: 0 0 14px;
   font-size: var(--step--1);
   font-weight: 800;
   letter-spacing: 0.08em;
-  /* --accent is a FILL token at 3.8:1 and is never text. On this light blush
-     ground the text token is --accent-text. */
+  /* --accent is a FILL token at 3.8:1; text on this blush is --accent-text. */
   color: var(--accent-text);
 }
 
 .h1 {
-  margin: 0 0 20px;
+  margin: 0 0 18px;
   /* 1.9rem floor: at 2.1 "הברכה נשארת לתמיד." left "לתמיד." alone at 320. */
-  font-size: clamp(1.9rem, 6vw, 3.6rem);
+  font-size: clamp(1.9rem, 4.6vw, 3.4rem);
   line-height: 1.08;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--text);
 }
 
-/* Its own block: `text-wrap: balance` (reset.css) does not even out a line
-   that ends at a <br>, so the second sentence kept leaving its last word
-   alone at 320/390 — "…של דודה / שרה." (audit 3.10, P2-8). As a block it is
-   balanced on its own; the <br> before it then ends an empty line box and
-   adds no height. */
+/* Its own block: `text-wrap: balance` does not even out a line that ends at a
+   <br>, so the second sentence kept leaving its last word alone (P2-8). */
 .h1Soft { display: block; color: var(--accent-text); }
 
 .lead {
-  margin: 0 auto 32px;
-  max-width: 640px;
+  margin: 0 0 28px;
+  max-width: 520px;
   font-size: var(--step-1);
   line-height: 1.65;
   color: var(--text2);
@@ -94,7 +85,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  justify-content: center;
   align-items: center;
 }
 
@@ -122,7 +112,7 @@
 .ghost:hover { background: var(--accent-bg); }
 
 .heroNote {
-  margin: 20px 0 0;
+  margin: 18px 0 0;
   font-size: var(--step--1);
   color: var(--muted);
 }
@@ -130,11 +120,10 @@
 /* ── Headings ───────────────────────────────────────────────────────────── */
 
 .h2 {
-  margin: 0 0 16px;
-  /* The floor stays the old 1.6rem: at 1.9 "ואחרי הערב — האלבום" left
-     "— האלבום" alone at 320 (guestPages orphans, after 73dc2f5). */
-  font-size: clamp(1.6rem, 5.4vw, 3rem);
-  line-height: 1.08;
+  margin: 0 0 40px;
+  /* 1.6rem floor: at 1.9 a two-word tail was left alone at 320. */
+  font-size: clamp(1.6rem, 4.4vw, 2.6rem);
+  line-height: 1.1;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--text);
@@ -143,63 +132,85 @@
 
 .h3 {
   margin: 0 0 8px;
-  font-size: var(--step-1);
+  font-size: var(--step-2);
   font-weight: 800;
   color: var(--text);
 }
 
-/* ── Recognition ────────────────────────────────────────────────────────── */
-
-.friction { background: var(--surface); }
-
-.frictionList {
-  list-style: none;
-  margin: 36px auto 0;
-  padding: 0;
-  max-width: 680px;
-  display: flex;
-  flex-direction: column;
-  /* The home page's ruled list ("אנחנו שם איתכם"): a heavy rule on top,
-     hairlines between — not a stack of grey boxes. */
-  border-top: 2px solid var(--text);
-}
-
-.frictionItem {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: baseline;
-  padding: 18px 4px;
-  border-bottom: 1px solid var(--border);
-}
-
-.frictionLine {
-  font-size: var(--step-1);
-  font-weight: 700;
-  color: var(--text);
-}
-
-.frictionTail {
+.sub {
+  margin: -24px auto 36px;
+  max-width: 560px;
   font-size: var(--step-0);
-  color: var(--muted);
-}
-
-.frictionKicker {
-  margin: 32px auto 0;
-  max-width: 680px;
-  font-size: var(--step-1);
-  line-height: 1.7;
+  line-height: 1.65;
   color: var(--text2);
   text-align: center;
 }
 
-/* ── Proof ──────────────────────────────────────────────────────────────── */
+/* The one humorous line (owner 13.12), above the steps heading: the setup the
+   steps answer. The night's cut "recognition" lists, at one line. The tail is
+   --muted on the steps' --bg ground: 4.86:1, computed against that ground. */
+.quip {
+  margin: 0 auto 14px;
+  max-width: 560px;
+  font-size: var(--step-1);
+  line-height: 1.5;
+  text-align: center;
+}
+/* inline-block: a phrase breaks as a whole — at 320 the tail's first word was
+   left alone at the end of the line. A phrase wider than the line still wraps
+   inside its own box, so this cannot overflow. */
+.quipLine,
+.quipTail { display: inline-block; }
+.quipLine { font-weight: 700; color: var(--text); }
+.quipTail { color: var(--muted); }
 
-.proof { background: var(--blush-soft); }
+/* The "✦ AI" tag (164): where the product does the work with AI, it says so.
+   --accent-text on --accent-bg, both light-ground tokens. */
+.aiTag {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: var(--step--2);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* ── Pictures ───────────────────────────────────────────────────────────── */
+
+.figure {
+  margin: 0;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* A portrait capture (a phone screen: the invitation, the contacts picker,
+   the gift form). At a landscape column's width it would render over a
+   thousand pixels tall; capped and centred, it reads as a phone in a hand. */
+.figurePortrait {
+  max-width: 300px;
+  margin-inline: auto;
+}
+
+/* LoopVideo's pause button is positioned against this. */
+.videoFigure { position: relative; }
+
+.shot {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* ── The measured run (seating) ─────────────────────────────────────────── */
+
+.proof { background: var(--surface); }
 
 .proofSub {
-  margin: 0 auto 40px;
-  max-width: 620px;
+  margin: -24px auto 32px;
+  max-width: 560px;
   font-size: var(--step-0);
   line-height: 1.65;
   color: var(--text2);
@@ -211,7 +222,6 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
-  margin-bottom: 40px;
 }
 
 .stat {
@@ -239,190 +249,154 @@
   color: var(--muted);
 }
 
-/* The one that is the point. --green is 5.4:1 on white and stays legible on
-   the green tint; the tint is a GROUND, so the pair was checked against it and
-   not against white. */
-.statGood {
-  background: var(--green-bg);
-  border-color: var(--green-border);
-}
-
-.statGood b { color: var(--green-dark); }
+/* The one that is the point. --green-dark on the green tint, measured against
+   the tint (a tint is a ground — bug class 5). */
+.statGood { background: var(--green-bg); border-color: var(--green-border); }
+.statGood b,
 .statGood span { color: var(--green-dark); }
 
-/* A plain hairline. It had the home page's offset magenta frame for a day;
-   the owner found that frame odd on the home page itself (6.10) and it went
-   from both. */
-.shotFigure {
-  margin: 0;
-  border: 1px solid var(--blush-line);
-  background: var(--surface);
-}
+/* ── Steps: a picture and one line each ─────────────────────────────────── */
 
-.shot {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-/* ── How ────────────────────────────────────────────────────────────────── */
-
-.how { background: var(--surface); }
-
-.howSub {
-  margin: 0 auto 56px;
-  max-width: 560px;
-  font-size: var(--step-0);
-  line-height: 1.65;
-  color: var(--text2);
-  text-align: center;
-}
+.how { background: var(--bg); }
 
 .steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 72px;
+  gap: 64px;
 }
 
 .step {
   display: grid;
-  grid-template-columns: 1fr 1.35fr;
-  gap: 40px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 48px;
   align-items: center;
 }
 
-/* Alternate which side the picture sits on, so four steps do not read as a
-   stack of identical rows. `direction` is untouched — only the visual order.
-
-   The COLUMN WIDTHS have to swap with it. Reordering alone moved the figure
-   into the 1fr track and the text into the 1.35fr one, so every even step
-   rendered its screenshot at 470px against 635px for the odd ones — measured
-   in the browser, and obvious once seen: the four steps did not match. */
-.step:nth-child(even) { grid-template-columns: 1.35fr 1fr; }
-.step:nth-child(even) .stepText   { order: 2; }
-.step:nth-child(even) .stepFigure { order: 1; }
+/* Alternate the picture's side. The COLUMN WIDTHS swap with the order, or
+   every even picture lands in the narrow track (measured, 5.10). */
+.step:nth-child(even) { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+.step:nth-child(even) .stepText  { order: 2; }
+.step:nth-child(even) .stepMedia { order: 1; }
 
 .stepText { min-width: 0; }
+.stepMedia { min-width: 0; }
 
 .stepNum {
-  display: inline-block;
-  margin-bottom: 10px;
-  font-size: var(--step--1);
+  display: block;
+  margin-bottom: 8px;
+  font-size: var(--step-3);
   font-weight: 800;
-  letter-spacing: 0.08em;
+  line-height: 1;
   color: var(--accent-text);
 }
 
 .stepBody {
   margin: 0;
-  font-size: var(--step-0);
-  line-height: 1.7;
+  max-width: 440px;
+  font-size: var(--step-1);
+  line-height: 1.65;
   color: var(--text2);
 }
 
-.stepFigure {
+/* ── Facts: a title and a line ──────────────────────────────────────────── */
+
+.depth { background: var(--surface); }
+
+.facts {
+  list-style: none;
   margin: 0;
-  min-width: 0;
-  border: 1px solid var(--border);
-  background: var(--surface);
-}
-
-/* A PORTRAIT capture of a guest-facing screen (service page 6).
-   The landscape shots are 2400×1520 and are meant to fill their column. The
-   gift form is 1280×2200, and at the same column width it renders over a
-   thousand pixels tall beside four lines of text — the row then reads as an
-   image with a caption stuck to it. Capped and centred instead, so it reads as
-   what it is: a phone in someone's hand. */
-.stepFigurePortrait {
-  max-width: 320px;
-  margin-inline: auto;
-}
-
-/* Three-up cards for a timeline of stages (service page 2). Same card language
-   as .depthCard, plus the "when" label that makes it a sequence. */
-.stages {
+  padding: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  margin-top: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  /* The home page's ruled list: a heavy rule on top, hairlines between. */
+  border-top: 2px solid var(--text);
 }
 
-.stage {
-  padding: 24px;
-  border-radius: 0;
-  background: var(--surface);
-  border: 1px solid var(--blush-line);
+.fact {
+  padding: 22px 20px 22px 4px;
+  border-bottom: 1px solid var(--border);
 }
 
-.stageWhen {
+.factTag {
   display: inline-block;
-  margin-bottom: 10px;
-  padding: 3px 10px;
-  border-radius: 0;
+  margin-bottom: 8px;
+  padding: 2px 8px;
   background: var(--blush-soft);
   color: var(--accent-text);
   font-size: var(--step--2);
   font-weight: 700;
 }
 
-.stageNote {
-  margin: 12px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  font-size: var(--step--2);
-  line-height: 1.6;
-  color: var(--muted);
-}
-
-/* An explicit flip for a one-off row, where :nth-child cannot help because the
-   row is the only .step in its section. Mirrors the even-step rule below,
-   column widths included — swapping order alone put the picture in the narrow
-   track, which is the bug that made service page 1's steps unequal. */
-.stepFlip { grid-template-columns: 1.35fr 1fr; }
-.stepFlip .stepText   { order: 2; }
-.stepFlip .stepFigure { order: 1; }
-
-/* ── Depth ──────────────────────────────────────────────────────────────── */
-
-.depth { background: var(--bg); }
-
-.depthGrid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  margin-top: 40px;
-}
-
-.depthCard {
-  padding: 24px;
-  border-radius: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  transition: border-color var(--transition);
-}
-
-.depthCard:hover { border-color: var(--text); }
-
-.depthTitle {
-  margin: 0 0 8px;
+.factTitle {
+  margin: 0 0 4px;
   font-size: var(--step-1);
   font-weight: 800;
   color: var(--text);
 }
 
-.depthBody {
+.factBody {
   margin: 0;
-  font-size: var(--step--1);
+  font-size: var(--step-0);
+  line-height: 1.6;
+  color: var(--text2);
+}
+
+/* "חשוב לדעת" — the honest limits, once, in a quiet box. */
+.notes {
+  margin: 40px auto 0;
+  max-width: 760px;
+  padding: 20px 24px;
+  background: var(--bg);
+  border-inline-start: 3px solid var(--text);
+}
+
+.notesTitle {
+  margin: 0 0 8px;
+  font-size: var(--step-0);
+  font-weight: 800;
+  color: var(--text);
+}
+
+.notesList {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: var(--step-0);
   line-height: 1.65;
   color: var(--text2);
 }
 
+.notesList li + li { margin-top: 6px; }
+
+/* A section one page alone has (the paid RSVP packages). */
+.band { background: var(--blush-soft); }
+
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.card {
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--blush-line);
+}
+
+/* A link inside a sentence (177). Vertical padding on an INLINE box grows what
+   a thumb can hit without moving a line of the paragraph. */
+.inlineLink { padding-block: 12px; }
+
 /* ── Close ──────────────────────────────────────────────────────────────── */
 
-/* The home page's closing band (136): the brand colour, a title at the size of
-   a sentence said out loud, a light square button. It was near-black — the
-   ground the owner asked to lose (5.10). White on --cta is 4.71:1; the ring
-   is white too (the global --accent-text ring is 1.46:1 on this band). */
+/* White on --cta is 4.71:1; the ring is white too (the global --accent-text
+   ring is 1.46:1 on this band). */
 .close {
   background: var(--cta);
   color: var(--on-accent);
@@ -432,7 +406,7 @@
 .closeInner {
   max-width: 720px;
   margin: 0 auto;
-  padding: 88px 24px;
+  padding: 72px 24px;
   text-align: center;
 }
 
@@ -444,21 +418,13 @@
 }
 
 .closeTitle {
-  margin: 0 0 14px;
-  font-size: clamp(2.2rem, 8vw, 3.8rem);
+  margin: 0 0 28px;
+  font-size: clamp(2rem, 7vw, 3.4rem);
   font-weight: 800;
   line-height: 1.05;
   letter-spacing: -0.03em;
   color: var(--on-accent);
   text-wrap: balance;
-}
-
-.closeSub {
-  margin: 0 auto 28px;
-  max-width: 540px;
-  font-size: var(--step-1);
-  line-height: 1.7;
-  color: var(--on-accent);
 }
 
 .closeCta { background: var(--surface); border-color: var(--surface); color: var(--text); }
@@ -474,44 +440,24 @@
 /* ── Narrow ─────────────────────────────────────────────────────────────── */
 
 @media (max-width: 900px) {
-  /* `.step:nth-child(even)` (two classes' worth) outranked `.step` here, so
-     every even step stayed two columns and its screenshot shrank to a 114px
-     thumbnail at 320 (review 5.10). Both selectors, same weight. */
+  .heroGrid { grid-template-columns: minmax(0, 1fr); gap: 36px; padding: 56px 24px; }
+  /* Both selectors, same weight — `.step:nth-child(even)` outranked `.step`
+     here once and kept every even step two columns (review 5.10). */
   .step,
-  .step:nth-child(even) {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  /* The alternation is a wide-screen device. Stacked, the picture always
-     follows the words it belongs to — reversing every other one would put an
-     image above its own heading. */
-  .step:nth-child(even) .stepText   { order: 0; }
-  .step:nth-child(even) .stepFigure { order: 0; }
-  .stepFlip { grid-template-columns: 1fr; }
-  .stepFlip .stepText   { order: 0; }
-  .stepFlip .stepFigure { order: 0; }
-
-  .depthGrid { grid-template-columns: repeat(2, 1fr); }
-  .stages    { grid-template-columns: 1fr; }
+  .step:nth-child(even) { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  /* Stacked, the picture always follows its own words. */
+  .step:nth-child(even) .stepText  { order: 0; }
+  .step:nth-child(even) .stepMedia { order: 0; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 600px) {
-  .sectionInner { padding: 60px 16px; }
-  .heroInner    { padding: 64px 16px 56px; }
-  .closeInner   { padding: 64px 16px; }
-  .steps        { gap: 48px; }
-  .depthGrid    { grid-template-columns: 1fr; }
+  .sectionInner { padding: 56px 16px; }
+  .heroGrid     { padding: 44px 16px; }
+  .closeInner   { padding: 56px 16px; }
+  .steps        { gap: 44px; }
+  .facts        { grid-template-columns: minmax(0, 1fr); }
   .stat         { flex-basis: calc(50% - 6px); max-width: none; }
-  /* flex-start, not the row's baseline: stacked, baseline left the shorter
-     line floating up to 150px off the card's text edge (review 5.10). */
-  .frictionItem { flex-direction: column; gap: 4px; align-items: flex-start; }
+  .figurePortrait { max-width: 260px; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .depthCard { transition: none; }
-}
-
-/* A link inside a sentence (177). Its box is one line of text, 20px — a thumb
-   on a phone misses it. Vertical padding on an INLINE box grows what a tap
-   can hit without moving a single line of the paragraph. */
-.inlineLink { padding-block: 12px; }

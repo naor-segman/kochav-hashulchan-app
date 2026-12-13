@@ -76,8 +76,11 @@
 }
 .subMore:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (pointer: coarse) {
-  /* A 44px target that does not make the line taller. */
-  .subMore { min-height: 44px; min-width: 44px; margin-block: -12px; }
+  /* A 44px target that does not make the line taller. Positioned, so the
+     12px it reaches below the line paints over the header's aside (the stat
+     pills) instead of under it: the aside sits 8px down and took the bottom
+     5px of the tap — a touch there landed on nothing (sweep 13.12). */
+  .subMore { position: relative; min-height: 44px; min-width: 44px; margin-block: -12px; }
 }
 
 .aside {

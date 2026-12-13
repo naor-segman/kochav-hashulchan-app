@@ -197,7 +197,12 @@ try {
     // as if it had been saved.
     const off = await run(true);
     ok(/לא נשמר: /.test(off.text), 'offline: the failure is said, with the name', off.text.slice(0, 120));
-    ok(/0 מתוך 3/.test(off.text), 'offline: the count goes back — the family is not shown as checked in', off.text.slice(0, 90));
+    // 192 DP-11: a mark that failed for want of a signal STAYS marked and is
+    // queued for re-sending, and the screen says so — it used to spring back
+    // to "not arrived" while the line promised a retry (EntranceScreen,
+    // greeter192 test). Only a mark the LINK refused is put back. So the count
+    // keeps the scanned guest, and the retry is promised in words.
+    ok(/1 מתוך 3/.test(off.text) && /ננסה שוב/.test(off.text), 'offline: the scanned guest stays counted, queued for re-sending', off.text.slice(0, 90));
     // סב23: the line under the camera said "2 סומנו כהגיעו" after the save failed.
     ok(!/סומנו כהגיעו/.test(off.text) && /לא נשמר, ננסה שוב/.test(off.text), 'offline: the scan line does not claim the check-in', off.text.match(/יעל כהן — [^.]*/)?.[0] || '');
   } finally {

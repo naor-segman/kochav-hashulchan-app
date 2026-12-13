@@ -23,6 +23,7 @@
 // the wall's URL rendered in a browser. It will be covered the first time this
 // runs against an account, which is checklist item 26.
 import { createRequire } from 'module';
+import { ALBUM_ENABLED } from '../src/data/features.js';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -88,11 +89,16 @@ console.log('\n── it sits in the right group');
 }
 
 console.log('\n── nothing was displaced');
+// The shared album is switched off (src/data/features.js, owner 7.12 — 172),
+// and with it its link on this screen. Expected only while it is on — and its
+// absence is checked while it is off, so the switch is still covered.
 for (const label of ['שמרו את התאריך', 'הזמנה דיגיטלית', 'כרטיס הזמנה עם קוד',
-                     'אתר האירוע', 'אישור הגעה', 'מתנה וברכה', 'אלבום משותף',
+                     'אתר האירוע', 'אישור הגעה', 'מתנה וברכה',
+                     ...(ALBUM_ENABLED ? ['אלבום משותף'] : []),
                      'טבלה שיתופית', 'עמדת הכניסה']) {
   ok(text.includes(label), label);
 }
+if (!ALBUM_ENABLED) ok(!text.includes('אלבום משותף'), 'no album link while the album is switched off');
 ok(errs.length === 0, 'no page error', errs[0] || '');
 
 await b.close();

@@ -11,6 +11,7 @@ import PageHeader from "../components/ui/PageHeader.jsx";
 import LivePreview from "../components/preview/LivePreview.jsx";
 import lp from "../components/preview/LivePreview.module.css";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
+import PersonalGreetingField from "../components/guests/PersonalGreetingField.jsx";
 import QrCode from "../components/ui/QrCode.jsx";
 import base from "../styles/screenBase.module.css";
 import Icon from "../components/ui/Icon.jsx";
@@ -352,6 +353,9 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
         <p className={base.fieldHint}>
           השמות, התאריך והמיקום נלקחים אוטומטית מפרטי האירוע — אין צורך להקליד אותם כאן.
         </p>
+        {/* 138 — the line a personal link opens with. One per event: the
+            same field in the site editor. */}
+        <PersonalGreetingField ev={ev} patchEvent={patchEvent} />
       </div>
 
       {/* Design */}
@@ -444,18 +448,21 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
             </label>
           ))}
         </div>
-        {/* Ticked by default, and the button only appears once the site is
-            up (AnnouncementScreen) — said here, or the host asks for it and
-            never sees it (192 SI-14). */}
-        {ann.showSite && !ev.eventSite?.enabled && (
-          <p className={base.fieldHint}>
-            הכפתור לאתר האירוע יופיע אחרי שתפרסמו את{" "}
-            <Link to={`/events/${ev.id}/site`} className={styles.inlineLink}>אתר האירוע</Link>.
-          </p>
-        )}
         {kind === "saveTheDate" && ann.showRsvp && (
           <p className={base.fieldHint}>
             <Icon name="bulb" /> &quot;שמרו את התאריך&quot; נשלח בדרך כלל חודשים מראש — שקלו אם אישורי ההגעה כבר פתוחים.
+          </p>
+        )}
+        {/* Ticked by default, and the button only appears once the site is
+            up (AnnouncementScreen) — said here, or the host asks for it and
+            never sees it (192 SI-14). LAST in the card, and in the order of
+            the toggles above: on a touch screen its link reaches 44px with
+            padding below the text, and that padding needs room of its own —
+            the RSVP hint, when it came after, painted over it (sweep 13.12). */}
+        {ann.showSite && !ev.eventSite?.enabled && (
+          <p className={[base.fieldHint, styles.siteHint].join(" ")}>
+            הכפתור לאתר האירוע יופיע אחרי שתפרסמו את{" "}
+            <Link to={`/events/${ev.id}/site`} className={styles.inlineLink}>אתר האירוע</Link>.
           </p>
         )}
       </div>

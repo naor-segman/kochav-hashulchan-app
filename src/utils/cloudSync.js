@@ -64,6 +64,9 @@ export function mapLocalEventToCloudPayload(localEvent, userId) {
       ownerName:        localEvent.ownerName        ?? "",
       // Read by public_event_by_token for the guest pages' Hebrew date (137).
       receptionTime:    localEvent.receptionTime    ?? "",
+      // 138 — the personal link's greeting; read by personal_guest_by_token.
+      // In BOTH mappers (bug class 3).
+      personalGreeting: typeof localEvent.personalGreeting === "string" ? localEvent.personalGreeting : null,
       customGroups:     Array.isArray(localEvent.customGroups) ? localEvent.customGroups : [],
       customTableTypes: Array.isArray(localEvent.customTableTypes) ? localEvent.customTableTypes : [],
       // 160 — group pairs and near/far wishes. In BOTH mappers (bug class 3).
@@ -139,6 +142,7 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     contactName:      p.contactName      ?? "",
     ownerName:        p.ownerName        ?? "",
     receptionTime:    p.receptionTime    ?? "",
+    personalGreeting: typeof p.personalGreeting === "string" ? p.personalGreeting : null,
     customGroups:     Array.isArray(p.customGroups) ? p.customGroups : [],
     customTableTypes: Array.isArray(p.customTableTypes) ? p.customTableTypes : [],
     groupPrefs:       p.groupPrefs ?? null,
@@ -229,6 +233,47 @@ export function cloudQuotaNote(err) {
   return m ? CLOUD_QUOTA_NOTES[m[1]] : null;
 }
 
+/* A write refused on permission grounds (WORKPLAN 192 leftover): Postgres
+ * 42501 (row-level security, a missing grant — PostgREST answers 403), or a
+ * bare 403 from anything in between. Sending the same request again cannot
+ * pass, and it was sent again on every retry step and every two-minute
+ * re-read, each time toasting "sync failed" anew. useEvents now says this
+ * once and stops sending that event until the account is entered again.
+ * A 401 is not here: that is the session, which useAuth handles. */
+const CLOUD_REFUSED_NOTE =
+  "השרת לא מאשר לשמור את האירוע הזה בחשבון. הוא שמור במכשיר הזה בלבד — צאו מהחשבון והיכנסו שוב, ואם זה חוזר פנו אלינו.";
+/** The Hebrew sentence for a write refused on permission, or null. */
+export function cloudRefusalNote(err) {
+  if (!err) return null;
+  return err.code === "42501" || err.status === 403 ? CLOUD_REFUSED_NOTE : null;
+}
+/* Whose session supabase-js will send with the next request — the id of the
+ * user in the session it keeps in storage, or null when that cannot be told
+ * (no client, nothing stored, storage blocked or garbled). supabase-js reads
+ * the token from storage on EVERY request, so once another tab of this
+ * browser signs a different account in, this tab's requests carry that
+ * account's token while the screen here still shows the first one, until the
+ * cross-tab message (or the tab being shown again) arrives (review 13.12).
+ * useEvents asks before a write, and after a refusal or a read. */
+export function storedSessionUserId() {
+  try {
+    const key = supabase?.auth?.storageKey;
+    if (!key || typeof localStorage === "undefined") return null;
+    const read = (k) => { const raw = localStorage.getItem(k); return raw ? JSON.parse(raw) : null; };
+    const id = read(key)?.user?.id || read(key + "-user")?.user?.id;
+    return typeof id === "string" && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+/* supabase-js puts the HTTP status beside the error, not on it. */
+function withStatus(error, status) {
+  if (error && typeof error === "object" && Number.isFinite(status) && error.status === undefined) {
+    try { error.status = status; } catch { /* frozen — the code still says it */ }
+  }
+  return error;
+}
+
 /** An update with no version base that matched no row — see updateCloudEvent. */
 export class CloudRowMissingError extends Error {
   constructor() {
@@ -256,7 +301,7 @@ export async function createCloudEvent(localEvent, userId) {
   if (!isSupabaseConfigured || !supabase) return null;
 
   const row = mapLocalEventToCloudPayload(localEvent, userId);
-  const { data, error } = await supabase
+  const { data, error, status } = await supabase
     .from("events")
     .insert(row)
     .select("id, version")
@@ -275,7 +320,7 @@ export async function createCloudEvent(localEvent, userId) {
       const adopted = await findOwnRowByLocalId(localEvent.id, userId);
       if (adopted) return { cloudId: adopted.cloudId, version: adopted.syncedVersion, adopted };
     }
-    throw error;
+    throw withStatus(error, status);
   }
   return { cloudId: data.id, version: data.version ?? row.version };
 }
@@ -327,9 +372,9 @@ export async function updateCloudEvent(localEvent, userId) {
     .eq("user_id", userId);
   if (base !== null) q = q.eq("version", base);
 
-  const { data, error } = await q.select("version");
+  const { data, error, status } = await q.select("version");
 
-  if (error) throw error;
+  if (error) throw withStatus(error, status);
   if (!data || data.length === 0) {
     if (base !== null) throw new CloudConflictError();
     // No base and nothing matched (C6): the row is gone (deleted on another
@@ -392,17 +437,22 @@ export const CLOUD_EVENTS_LIMIT = 501;
  * Returns an empty array if Supabase is not configured.
  *
  * @param {string} userId
+ * @param {{ signal?: AbortSignal }} [opts] — aborts the request
  * @returns {object[]} array of local-shaped event objects (mapCloudEventToLocalEvent applied)
  */
-export async function fetchCloudEvents(userId) {
+export async function fetchCloudEvents(userId, { signal } = {}) {
   if (!isSupabaseConfigured || !supabase) return [];
 
-  const { data, error } = await supabase
+  let q = supabase
     .from("events")
     .select("*")
     .eq("user_id", userId)
     .order("updated_at", { ascending: false })
     .limit(CLOUD_EVENTS_LIMIT);
+  // The caller's deadline (useEvents, WORKPLAN 192 leftover): a read it has
+  // given up on is cancelled, not left open beside the retry that follows.
+  if (signal) q = q.abortSignal(signal);
+  const { data, error } = await q;
 
   if (error) throw error;
   return (data ?? []).map(mapCloudEventToLocalEvent);

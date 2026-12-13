@@ -27,6 +27,11 @@ try {
   const errs = [];
   p.on('pageerror', e => errs.push(e.message.slice(0, 160)));
   await p.goto(base + '/app');
+  // Seed after the app has mounted — its own empty store is written on mount
+  // and can land after the seed since App.jsx left the entry (192 P-11; see
+  // qa/announceNames.mjs).
+  await p.waitForFunction(() => !document.querySelector('[data-boot]'));
+  await p.waitForTimeout(300);
   await p.evaluate((e) => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
   await p.goto(base + '/events/e1/tables', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => document.querySelectorAll('[aria-label*="לחצו לעריכה"]').length > 10, null, { timeout: 30000 });
@@ -55,6 +60,18 @@ try {
   ok(!!spot, 'found an empty spot of the floor on screen', JSON.stringify(spot));
   await p.touchscreen.tap(spot.x, spot.y);
   await p.waitForSelector('dialog[open][aria-label="האולם כולו"]', { timeout: 5000 }).catch(() => {});
+  // The window draws the room at scale 1 and fits it when its ResizeObserver
+  // fires (HallMap.jsx HallWhole, 192 T-12 zoom). Read straight after the
+  // dialog opened, the check twice caught that first frame (the room
+  // -381…374, 755px wide) in a full sweep and passed alone. So: up to 3 s for
+  // the room to come inside the window, then measure — a room that never
+  // fits still fails below.
+  await p.waitForFunction(() => {
+    const room = document.querySelector('dialog[open][aria-label="האולם כולו"] [role="group"][aria-label="מפת האולם"]');
+    if (!room) return false;
+    const r = room.getBoundingClientRect();
+    return r.left >= 0 && r.right <= innerWidth;
+  }, null, { timeout: 3000 }).catch(() => {});
   const w = await p.evaluate(() => {
     const d = document.querySelector('dialog[open][aria-label="האולם כולו"]');
     if (!d) return null;

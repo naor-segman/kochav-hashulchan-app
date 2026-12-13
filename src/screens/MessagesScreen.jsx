@@ -6,6 +6,9 @@ import {
 } from "../data/messageSequence.js";
 import { fmtDate } from "../utils/dateFormat.js";
 import { buildGuestCardUrl } from "../utils/guestCard.js";
+import { personalize, ensureGuestLinkToken, linkViewStatus, linkViewOf, stampLinkSent, PERSONAL_LINK_KEYS } from "../utils/guestLink.js";
+import { useGuestLinkViews } from "../hooks/useGuestLinkViews.js";
+import { ViewChip } from "../components/guests/PersonalLink.jsx";
 import Field from "../components/ui/Field.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
@@ -41,6 +44,8 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
   // that did not apply to it (192 DP-12).
   const { guard, gate } = useShareGate();
   const { confirm, dialog } = useConfirm();
+  // Who opened their personal link (138).
+  const [linkViews] = useGuestLinkViews(ev.cloudId);
   const [openStage, setOpenStage] = useState("invitation");
   const [editing, setEditing]     = useState(null);
 
@@ -69,13 +74,20 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
 
   const totalPlanned = stages.reduce((n, s) => n + s.withPhone.length, 0);
 
-  const markSent = (stageKey, guestId) => patchEvent(e => ({
-    ...e,
-    messagesSent: {
-      ...(e.messagesSent || {}),
-      [stageKey]: { ...((e.messagesSent || {})[stageKey] || {}), [guestId]: Date.now() },
-    },
-  }));
+  // `personal`: the message carried the guest's own link (138), so the same
+  // write records the link as sent — what makes the list's "לא פתח" true.
+  // One patch: the token was minted before WhatsApp opened, not when it was sent.
+  const markSent = (stageKey, guestId, personal = false) => patchEvent(e => {
+    const at = Date.now();
+    return {
+      ...e,
+      ...(personal ? { guests: stampLinkSent(e.guests, guestId, at) } : {}),
+      messagesSent: {
+        ...(e.messagesSent || {}),
+        [stageKey]: { ...((e.messagesSent || {})[stageKey] || {}), [guestId]: at },
+      },
+    };
+  });
 
   /* ── Opened is not sent (ת2) ───────────────────────────────────────────────
      A tap on "שלחו" opens WhatsApp with the text ready; the guest is sent
@@ -100,7 +112,10 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
     if (on) stage[guestId] = Date.now(); else delete stage[guestId];
     return { ...prev, [stageKey]: stage };
   });
-  const confirmSent = (stageKey, guestId) => { markSent(stageKey, guestId); setOpenedFor(stageKey, guestId, false); };
+  const confirmSent = (stageKey, guestId, personal = false) => {
+    markSent(stageKey, guestId, personal);
+    setOpenedFor(stageKey, guestId, false);
+  };
 
   // Back from WhatsApp: put focus on the question for the guest just opened.
   const lastOpened = useRef(null);
@@ -232,10 +247,17 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
+  // Does this stage's {{קישור}} go out personal (138)? Its page has to take a
+  // guest token — the RSVP form, the invitation, the save-the-date, the site.
+  const personalLink = stage => !!stage.link && PERSONAL_LINK_KEYS.has(stage.link.key) && LINK_SLOT.test(stage.body || "");
+
   const textFor = (stage, g) =>
     renderTemplate(stage.body, {
       event: { ...ev, date: fmtDate(ev.date) },
-      guest: g, table: tableOf(g), link: stage.link?.url || "",
+      // Each guest's own address (138): the page greets them by name, and the
+      // host sees here who opened it. A guest with no token yet gets the
+      // general link in the PREVIEW only — the send mints one first.
+      guest: g, table: tableOf(g), link: personalize(stage.link, g.linkToken),
       // The guest's own entry card (צ). A sample guest in the preview has no id
       // and gets none.
       card: g.id ? buildGuestCardUrl(window.location.origin, ev.tokens?.invite, g, tableOf(g)) : null,
@@ -366,8 +388,10 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                           ? <>הקישור בהודעה הזאת: <b>{stage.link.label}</b>.</>
                           : slot ? "הקישור לא ייכלל בהודעה — הדף שמתאים לה עוד לא פורסם." : null;
                         const cardPart = card ? "כל אורח מקבל בהודעה את כרטיס הכניסה האישי שלו." : null;
+                        const ownPart = personalLink(stage)
+                          ? "הקישור אישי לכל אורח — הדף נפתח אצלו עם השם שלו, ותראו כאן מי פתח." : null;
                         if (!linkPart && !cardPart) return "ההודעה הזאת יוצאת בלי קישור.";
-                        return <>{linkPart}{linkPart && cardPart ? " " : null}{cardPart}</>;
+                        return <>{linkPart}{ownPart ? <> {ownPart}</> : null}{linkPart && cardPart ? " " : null}{cardPart}</>;
                       })()}
                     </p>
                     <div className={styles.stageActions}>
@@ -419,7 +443,13 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                         return (
                           <div key={g.id} className={[styles.guestRow, already && !asking ? styles.guestDone : ""].filter(Boolean).join(" ")}>
                             <span className={styles.guestWho}>
-                              <span className={styles.guestName}>{g.name}</span>
+                              <span className={styles.guestName}>
+                                {g.name}
+                                {/* Only while the guest has not answered — an answer
+                                    says more than a view, as in the guest list. */}
+                                {personalLink(stage) && (g.rsvp || "pending") === "pending"
+                                  && <ViewChip status={linkViewStatus(g, linkViews)} view={linkViewOf(g, linkViews)} />}
+                              </span>
                               {/* The number the message goes to. */}
                               <span className={styles.guestPhone} dir="ltr">{g.phone}</span>
                             </span>
@@ -431,7 +461,7 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                                   type="button"
                                   className={styles.askYes}
                                   data-ask-sent={`${stage.key}:${g.id}`}
-                                  onClick={() => confirmSent(stage.key, g.id)}
+                                  onClick={() => confirmSent(stage.key, g.id, personalLink(stage))}
                                   aria-label={`כן, נשלחה ל${g.name}`}
                                 >כן</button>
                                 <button
@@ -448,9 +478,15 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
                                 /* Which guest (192 G4-04): the list held 126 buttons all
                                    named "שלחו בוואטסאפ". The visible words come first. */
                                 aria-label={`${already ? "שלחו שוב" : "שלחו בוואטסאפ"} ל${g.name}`}
-                                onClick={() => (carriesLink(stage)
-                                  ? guard("ההודעה לאורחים", () => { sendTo(stage, g, url); })
-                                  : sendTo(stage, g, url))}
+                                onClick={() => {
+                                  // The guest's token is minted at the send, never
+                                  // in the background (138). "לא פתח" waits for the
+                                  // host's "כן" below (markSent).
+                                  const send = () => sendTo(stage, g, personalLink(stage)
+                                    ? whatsappLink(g.phone, textFor(stage, { ...g, linkToken: ensureGuestLinkToken(g, patchEvent) }))
+                                    : url);
+                                  return carriesLink(stage) ? guard("ההודעה לאורחים", send) : send();
+                                }}
                               >
                                 {already ? "שלחו שוב" : "שלחו בוואטסאפ"}
                               </button>

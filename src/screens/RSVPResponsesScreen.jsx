@@ -1,6 +1,9 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { fetchRSVPResponses } from "../utils/publicTokens.js";
-import { pickMeal, pickCompanions, normName, normPhone, respStatus, latestPerRespondent } from "../utils/rsvpApply.js";
+import { pickMeal, pickCompanions, normName, normPhone, respStatus, latestPerRespondent, namesOverlap } from "../utils/rsvpApply.js";
+import { useGuestLinkViews } from "../hooks/useGuestLinkViews.js";
+import { useShareGate } from "../components/share/useShareGate.jsx";
+import UnansweredPanel from "../components/guests/UnansweredPanel.jsx";
 import { isSupabaseConfigured } from "../lib/supabase.js";
 import { uid } from "../utils/uid.js";
 import { getSideLabels } from "../utils/eventHelpers.js";
@@ -28,6 +31,9 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
   // a guest added from an answer always landed on the first side).
   const [sidePickFor, setSidePickFor] = useState(null);
   const sideLabels = useMemo(() => getSideLabels(ev), [ev]);
+  // Who opened their personal link (138), and the gate every send goes through.
+  const [linkViews, reloadViews] = useGuestLinkViews(ev.cloudId);
+  const { guard, gate } = useShareGate();
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured || !ev.cloudId) {
@@ -46,18 +52,33 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
 
   useEffect(() => { load(); }, [load]);
 
-  // Match responses to guest-list rows by phone (strong) then name.
+  // Match responses to guest-list rows: by the guest a personal link belongs
+  // to (138), then by phone (strong), then by name.
   const guestIndex = useMemo(() => {
-    const byPhone = new Map(), byName = new Map(), nameCount = new Map();
+    const byId = new Map(), byPhone = new Map(), byName = new Map(), nameCount = new Map();
+    (ev.guests || []).forEach(g => {
+      if (g?.id) byId.set(g.id, g);
+    });
+    // A row merged into another (guestDuplicates.js) lives on in the kept
+    // row's formerIds: an answer from its personal link lands on the kept
+    // guest (review 13.12). Never over a live guest's own id.
+    (ev.guests || []).forEach(g => {
+      for (const id of Array.isArray(g?.formerIds) ? g.formerIds : []) if (id && !byId.has(id)) byId.set(id, g);
+    });
     (ev.guests || []).forEach(g => {
       const p = normPhone(g.phone); if (p) byPhone.set(p, g);
       const n = normName(g.name);
       byName.set(n, g);
       nameCount.set(n, (nameCount.get(n) || 0) + 1);
     });
-    return { byPhone, byName, nameCount };
+    return { byId, byPhone, byName, nameCount };
   }, [ev.guests]);
+  // The guest a personal link's answer came from (the server set guest_id from
+  // the link's token). A guest deleted since falls through to phone and name.
+  const linkGuest = useCallback((r) => (r.guest_id && guestIndex.byId.get(r.guest_id)) || null, [guestIndex]);
   const matchGuest = useCallback((r) => {
+    const own = linkGuest(r);
+    if (own) return own;
     const p = normPhone(r.phone);
     if (p && guestIndex.byPhone.get(p)) return guestIndex.byPhone.get(p);
     // Name-only match: skip when the name is ambiguous (two guests share it) —
@@ -65,21 +86,35 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
     const n = normName(r.guest_name);
     if (n && guestIndex.nameCount.get(n) === 1) return guestIndex.byName.get(n) || null;
     return null;
-  }, [guestIndex]);
-  // Was the match by phone? A name alone is not proof — anyone holding the
-  // public link can type a guest's name — so a name-only match is applied by
-  // the host with one tap, never automatically (סב63, owner 2.10).
+  }, [guestIndex, linkGuest]);
+  // Was the match strong enough to apply by itself? A name alone is not proof —
+  // anyone holding the public link can type a guest's name — so a name-only
+  // match is applied by the host with one tap, never automatically (סב63,
+  // owner 2.10). A personal link is proof (138) — unless the answer came back
+  // under a different name: that link was forwarded, and the answer is the
+  // friend's, not the guest's. It waits for the host.
+  const linkForwarded = useCallback((r) => {
+    const own = linkGuest(r);
+    return !!own && !namesOverlap(r.guest_name, own.name);
+  }, [linkGuest]);
   const matchedByPhone = useCallback((r) => {
+    const own = linkGuest(r);
+    if (own) return namesOverlap(r.guest_name, own.name);
     const p = normPhone(r.phone);
     return !!(p && guestIndex.byPhone.get(p));
-  }, [guestIndex]);
+  }, [guestIndex, linkGuest]);
 
   // A guest who answers twice is two rows — on purpose: the newest wins and
   // the auto-sync below keys on row ids. But every COUNT on this screen summed
   // all rows, so "maybe" then "yes" read as one maybe AND one yes, with the
   // party counted twice for catering and twice on the bus (107/ת4, 28.9).
   // Counts use each respondent's latest answer; the list below keeps history.
-  const current = useMemo(() => latestPerRespondent(responses), [responses]);
+  // A matched guest is the respondent (138): "yes" by phone on the general
+  // link and "no" from their personal link are one guest's two answers.
+  // A forwarded personal link's answer is the friend's, not the guest's.
+  const current = useMemo(
+    () => latestPerRespondent(responses, r => (linkForwarded(r) ? null : matchGuest(r)?.id || null)),
+    [responses, matchGuest, linkForwarded]);
   // Rows a later answer from the same respondent replaced. They stay on the
   // list — this screen is what people actually wrote — but nothing may be
   // APPLIED from them: "עדכנו אורח קיים" on an older "maybe" set a guest who
@@ -311,6 +346,7 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
 
   return (
     <div className={base.page}>
+      {gate}
       <PageHeader
         title="תשובות אישורי הגעה"
         mark="rsvp"
@@ -338,8 +374,9 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
       <details className={styles.howHelp}>
         <summary>איך תשובה נכנסת לרשימת האורחים?</summary>
         <p>
-          תשובה שזוהתה לפי טלפון מתעדכנת ברשימה כשנכנסים למסך הזה. תשובה שזוהתה רק לפי
-          שם, או של אורח ששיניתם ידנית, מחכה כאן ללחיצה שלכם. תשובה שלא זוהתה מחכה כאן לשיוך.
+          תשובה שהגיעה מהקישור האישי של אורח, או שזוהתה לפי טלפון, מתעדכנת ברשימה כשנכנסים
+          למסך הזה. תשובה שזוהתה רק לפי שם, תשובה מקישור אישי שנשלחה בשם אחר, או של אורח
+          ששיניתם ידנית, מחכה כאן ללחיצה שלכם. תשובה שלא זוהתה מחכה כאן לשיוך.
         </p>
       </details>
 
@@ -379,6 +416,9 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
             : `${stats.repeats} תשובות הוחלפו בתשובה חדשה יותר של אותו אורח — נספרה רק האחרונה.`}
         </p>
       )}
+
+      {/* ── Who has not answered, and who opened their personal link (138) ── */}
+      <UnansweredPanel ev={ev} views={linkViews} patchEvent={patchEvent} showToast={showToast} guard={guard} />
 
       {/* ── Meal forecast (optional — collapsed by default) ── */}
       {confirmedSeats > 0 && !showForecast && (
@@ -498,13 +538,15 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
       {loadState === "ready" && responses.length > 0 && (
         <>
           <div className={base.actionBar}>
-            <button className={base.btnSecondary} onClick={load}>רעננו ↺</button>
+            <button className={base.btnSecondary} onClick={() => { load(); reloadViews(); }}>רעננו ↺</button>
             <span className={base.fieldHint}>מתעדכן בכל כניסה למסך</span>
           </div>
           <div data-tour="rsvps.list" className={base.gList}>
             {responses.map(r => {
               const guest   = matchGuest(r);
-              const applied = isApplied(r, guest);
+              // A forwarded personal link's answer is never "already in the
+              // list" just because the guest who forwarded it says the same.
+              const applied = !linkForwarded(r) && isApplied(r, guest);
               return (
                 <div key={r.id} className={base.gRow}>
                   <div className={base.gInfo}>
@@ -553,20 +595,6 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
                     <span className={base.tagSeated}>מעודכן ברשימה <Icon name="check" size={12} /></span>
                   ) : !currentIds.has(r.id) ? (
                     <span className={base.gMeta}>הוחלפה בתשובה מאוחרת יותר</span>
-                  ) : guest ? (
-                    <span className={styles.applyCol}>
-                      {/* Why this one waits for a tap (סב63): matched by name
-                          only, or the row was changed by hand after the last
-                          answer. */}
-                      <span className={styles.applyWhy}>
-                        {!matchedByPhone(r)
-                          ? `זוהה לפי שם — ${guest.name}?`
-                          : handEdited(r, guest, new Set(ev.rsvpApplied || [])) ? "שונה ממה שעדכנתם ידנית" : ""}
-                      </span>
-                      <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => applyToGuest(r, guest)}>
-                        עדכנו אורח קיים
-                      </button>
-                    </span>
                   ) : sidePickFor === r.id ? (
                     /* Which side — the one thing an answer cannot say and the
                        seating needs. Not a default the host fixes later. */
@@ -579,6 +607,29 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
                         </button>
                       ))}
                       <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => setSidePickFor(null)}>ביטול</button>
+                    </span>
+                  ) : guest ? (
+                    <span className={styles.applyCol}>
+                      {/* Why this one waits for a tap (סב63): matched by name
+                          only, or the row was changed by hand after the last
+                          answer. */}
+                      <span className={styles.applyWhy}>
+                        {linkForwarded(r)
+                          ? `מהקישור האישי של ${guest.name}, בשם אחר — לעדכן את ${guest.name}?`
+                          : !matchedByPhone(r)
+                          ? `זוהה לפי שם — ${guest.name}?`
+                          : handEdited(r, guest, new Set(ev.rsvpApplied || [])) ? "שונה ממה שעדכנתם ידנית" : ""}
+                      </span>
+                      <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => applyToGuest(r, guest)}>
+                        עדכנו אורח קיים
+                      </button>
+                      {/* The friend a personal link was forwarded to is
+                          someone new (138). */}
+                      {linkForwarded(r) && (
+                        <button className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => setSidePickFor(r.id)}>
+                          + הוסיפו כאורח חדש
+                        </button>
+                      )}
                     </span>
                   ) : (
                     <button

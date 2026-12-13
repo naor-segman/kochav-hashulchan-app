@@ -87,6 +87,27 @@ describe("vite.config.js: the host's events are never served from the cache (aud
   });
 });
 
+describe("vite.config.js: the service worker leaves /admin to the network (176)", () => {
+  // The panel moves to its own site; a worker that answers /admin/* from the
+  // precached shell would hide the redirect from every installed app.
+  const raw = vite.match(/navigateFallbackDenylist:\s*\[([^\]\n]*)\]/)?.[1];
+  const list = raw ? new Function(`return [${raw}]`)() : [];
+
+  it("declares a denylist", () => {
+    expect(list.length).toBeGreaterThan(0);
+  });
+
+  it("matches /admin and everything under it", () => {
+    const hit = (p) => list.some(re => re.test(p));
+    for (const p of ["/admin", "/admin/", "/admin/dashboard", "/admin/events/1"]) expect(hit(p), p).toBe(true);
+  });
+
+  it("does not swallow customer routes that merely start with the letters", () => {
+    const hit = (p) => list.some(re => re.test(p));
+    for (const p of ["/app", "/administration", "/adminx", "/", "/rsvp/abc"]) expect(hit(p), p).toBe(false);
+  });
+});
+
 describe("vite.config.js: precache (סב58)", () => {
   const ignores = vite.match(/globIgnores:\s*(\[[^\]]*\])/)?.[1] ?? "[]";
 

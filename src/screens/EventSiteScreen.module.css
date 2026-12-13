@@ -74,6 +74,12 @@
   display: inline-block; font-size: var(--step--2); font-weight: 700; letter-spacing: .26em;
   color: var(--s-accent); margin-bottom: 20px;
 }
+/* 138 — the guest's own name, from their personal link. */
+.heroTo {
+  margin: 10px 0 6px;
+  font-size: var(--step-1); font-weight: 600; color: var(--s-ink);
+  overflow-wrap: anywhere;
+}
 .heroNames {
   font-family: var(--s-heading-font, var(--font-family-serif)); font-weight: 700; font-size: clamp(32px, 9.5vw, 52px);
   line-height: 1.06; color: var(--s-ink); letter-spacing: -.005em;

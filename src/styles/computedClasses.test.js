@@ -52,10 +52,9 @@ const objectValues = (file, name) => {
   return m ? [...m[1].matchAll(/"([A-Za-z_][\w-]*)"/g)].map(x => x[1]) : [];
 };
 const OPAQUE = [
-  { file: "src/admin/screens/AdminSubscriptionsScreen.jsx", css: "src/admin/screens/AdminSubscriptionsScreen.module.css",
-    expr: "PLAN_BADGE[plan]", values: objectValues("src/admin/screens/AdminSubscriptionsScreen.jsx", "PLAN_BADGE") },
-  { file: "src/admin/screens/AdminSubscriptionsScreen.jsx", css: "src/admin/screens/AdminSubscriptionsScreen.module.css",
-    expr: "STATUS_BADGE[status]", values: objectValues("src/admin/screens/AdminSubscriptionsScreen.jsx", "STATUS_BADGE") },
+  // (AdminSubscriptionsScreen's PLAN_BADGE / STATUS_BADGE lookups left with the
+  // screen, 176 — AdminPurchasesScreen maps a status to an imported class
+  // value, not a computed key.)
   // The header's save state (audit 192 SY-05): one look per state.
   { file: "src/components/layout/Shell.jsx", css: "src/components/layout/Shell.module.css",
     expr: "SAVE_LOOK[save.key]", values: objectValues("src/components/layout/Shell.jsx", "SAVE_LOOK") },

@@ -50,7 +50,10 @@ try {
   await click(/הושבה אוטומטית/);
   await button(/^להושיב בשולחנות הרזרבה$/);
   const dialog = await p.evaluate(() => document.querySelector('[role="dialog"], [role="alertdialog"]')?.innerText || '');
-  ok(/נשארו 10 מקומות/.test(dialog) && /ברזרבה|הרזרבה/.test(dialog), 'the dialog says how many are left and that the reserve has room', dialog.replace(/\s+/g, ' ').slice(0, 120));
+  // The question counts records and seats since 192 (SeatingScreen.reserveCopy
+  // test): "רשומה אחת נשארה בלי שולחן (10 מקומות). בשולחנות הרזרבה יש לה מקום
+  // (10 מקומות)." — "נשארו 10 מקומות" was the copy before it.
+  ok(/נשארה בלי שולחן \(10 מקומות\)/.test(dialog) && /בשולחנות הרזרבה יש לה מקום/.test(dialog), 'the dialog says how many are left and that the reserve has room', dialog.replace(/\s+/g, ' ').slice(0, 120));
   let s = await seating();
   ok(Object.values(s).length === 2 && !Object.values(s).includes('r1'), 'before any answer: two families seated, none at the reserve', JSON.stringify(s));
   await click(/^לחכות — אדבר עם האולם$/);

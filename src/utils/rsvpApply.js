@@ -78,11 +78,16 @@ export const respStatus = (r) => r.status || (r.attending ? "yes" : "no");
 
 /**
  * Each respondent's LATEST answer, for counting (107/ת4, 28.9). A respondent
- * is their phone when they gave one, else their name — the same keys the
- * screen matches guests with. Rows without either are kept as they are.
+ * is the guest the answer belongs to when that is known (`guest_id` from a
+ * personal link, or `guestIdOf(r)` — the screen's own match), else their
+ * phone when they gave one, else their name — the same keys the screen
+ * matches guests with. Rows without any are kept as they are.
  * Input order is kept for the survivors.
+ *
+ * @param {object[]} responses rows from rsvp_responses
+ * @param {(r: object) => (string|null)} [guestIdOf] the guest-list id a row matched
  */
-export function latestPerRespondent(responses) {
+export function latestPerRespondent(responses, guestIdOf) {
   const list = Array.isArray(responses) ? responses : [];
   // A "no" is sent WITHOUT a phone (RSVPScreen's decline form asks for none),
   // so a guest who answered "yes" with their phone and then changed their mind
@@ -97,6 +102,15 @@ export function latestPerRespondent(responses) {
     if (p && n) phonesByName.set(n, (phonesByName.get(n) || new Set()).add(p));
   }
   const key = r => {
+    // A known guest is the respondent (138): an answer from a guest's personal
+    // link carries their id from the server, and the screen can name the guest
+    // an ordinary answer matched. So "yes" from the general link (by phone)
+    // and a later "no" from the personal link (no phone) are ONE guest's two
+    // answers, and only the "no" counts.
+    // With a resolver the screen decides (it knows a guest deleted since, and a
+    // link forwarded to a friend); without one, the server's guest_id.
+    const gid = guestIdOf ? guestIdOf(r) : ((typeof r?.guest_id === "string" && r.guest_id) || null);
+    if (gid) return "g:" + gid;
     const p = normPhone(r?.phone);
     if (p) return "p:" + p;
     const n = normName(r?.guest_name);
@@ -113,4 +127,20 @@ export function latestPerRespondent(responses) {
     if (!prev || ts(r) >= ts(prev)) best.set(k, r);
   }
   return list.filter(r => { const k = key(r); return !k || best.get(k) === r; });
+}
+
+/**
+ * Could these two names be the same person? (138.) A personal link prefills
+ * the guest's name and the guest may complete it — "דנה" becomes "דנה כהן",
+ * "משפחת לוי" becomes "יוסי ורותי לוי". A link forwarded to someone else comes
+ * back with a different name altogether. One shared word (two letters or more)
+ * is enough to be the same guest; none, and the answer waits for the host
+ * instead of overwriting the row of the guest who forwarded it.
+ */
+export function namesOverlap(a, b) {
+  const words = (s) => new Set(normName(s).split(" ").filter(w => w.length >= 2 && w !== "משפחת"));
+  const wa = words(a), wb = words(b);
+  if (wa.size === 0 || wb.size === 0) return normName(a) === normName(b);
+  for (const w of wa) if (wb.has(w)) return true;
+  return false;
 }

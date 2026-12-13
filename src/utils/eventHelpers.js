@@ -7,6 +7,7 @@ import { isStoredPhoto } from "./sitePhotos.js";
 import { normalizeCardDesign } from "../data/cardDesign.js";
 import { vendorFileRefs } from "./vendorFileRefs.js";
 import { normalizeGroupPrefs } from "./groupPrefs.js";
+import { normalizePersonalGreeting } from "./personalGreeting.js";
 
 // ── Event schema helpers ──────────────────────────────────────────────────────
 //
@@ -200,6 +201,9 @@ export function normalizeEvent(ev) {
     // "שעת קבלת פנים", "HH:MM" Israel time, or "" (137, owner 6.10): after
     // sunset the event's Hebrew date is the next day's. Anything else is "".
     receptionTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(str(ev.receptionTime)) ? str(ev.receptionTime) : "",
+    // The line a personal link greets the guest with (138, owner 13.12) —
+    // null until the host writes their own (src/utils/personalGreeting.js).
+    personalGreeting: normalizePersonalGreeting(ev.personalGreeting),
     brideName:        str(ev.brideName),
     groomName:        str(ev.groomName),
     // Couple composition for weddings/engagements/henna — drives the default
@@ -508,7 +512,10 @@ export function duplicateEvent(ev) {
     // with it. Stripping only the boolean left the copy with
     // `arrivedSeats: [0,1]` — nobody reads as arrived in the summary while the
     // entrance screen shows two of them already inside.
-    const { arrived, arrivedSeats, arrivedAt, arrivedBy, giftAmount, invitedCount, ...rest } = g;   // eslint-disable-line no-unused-vars
+    // The personal link (138) too: it is that guest's address for THIS event.
+    // The copy's guests have new ids and the copy has its own links; a copied
+    // token would show "לא פתח" for a link that was never sent from it.
+    const { arrived, arrivedSeats, arrivedAt, arrivedBy, giftAmount, invitedCount, linkToken, linkSentAt, linkTokenAliases, formerIds, ...rest } = g;   // eslint-disable-line no-unused-vars
     // The answer to the invitation belongs to that event too (audit 192 SS-03,
     // CD-04). The copy came back with 57 rows already "declined" — left out
     // of auto-seating and of every seat count without the host knowing — and

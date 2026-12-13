@@ -274,105 +274,20 @@
   --ease-out:          cubic-bezier(.22,1,.36,1);
 }
 
-/* ── Admin panel palette ─────────────────────────────────────────────────
-   The admin uses a neutral grey scale, deliberately distinct from the
-   teal-tinted customer palette above — it is an internal tool, not the
-   product. These were 637 hardcoded literals across ten stylesheets, which
-   meant a brand change silently missed every one of them. Values are
-   unchanged from what shipped; this is a rename, not a redesign. */
+/* ── Admin panel palette — retired (WORKPLAN 176, track 4) ─────────────────
+   The old panel's neutral grey scale (53 --adm-* tokens) is gone: the new
+   panel is built on the V1 tokens above, like the product (spec D10). The six
+   left here are read by ONE customer component — SectionMark's drawn table
+   marks (src/components/ui/SectionMark.module.css) — and keep their values so
+   that component renders exactly as before. Moving it onto V1 tokens is a
+   visible change to the customer app and belongs to its own task. */
 :root {
-  /* Same story as the focus ring: the panel's one branded moment was still the
-     retired teal. --cta-dark is the product's deepened brand hue and clears AA
-     under a white label, which is what these hovers carry. */
-  --adm-accent-dark:          #B01253;
-  --adm-bg:                   #fafafa;
-  --adm-bg-alt:               #f9fafb;
   --adm-bg-sunken:            #f4f4f5;
-  --adm-danger:               #b91c1c;
-  --adm-danger-bg:            #fef2f2;
-  --adm-danger-bg-strong:     #fee2e2;
-  --adm-danger-border:        #fca5a5;
-  --adm-danger-border-soft:   #fecaca;
-  --adm-danger-soft:          #f87171;
-  --adm-info:                 #1e40af;
-  --adm-info-bg:              #eff6ff;
-  --adm-info-border:          #bfdbfe;
-  /* The grey ladder. The bottom six rungs were a decorative scale, not a text
-     scale: #ccc/#bbb/#aaa/#999/#888 measure 1.61 / 1.92 / 2.32 / 2.85 / 3.54
-     against white and worse against the panel's own #f4f4f5 page, and they
-     carry ~45 TEXT declarations — the missing venue, "לא פעיל", the plan of
-     most rows in the users table, "מציג 100 מתוך 120 אורחים". #777 was the
-     first rung that came close and it still only reached 4.48.
-
-     Re-cut so every rung clears 4.5:1 against the WORST ground it lands on
-     (--adm-bg-sunken #f4f4f5, the page itself) while the order — and so the
-     hierarchy — is unchanged. Ratios below are white / sunken.
-     faintest and fainter now share a value: #ccc vs #bbb was never a
-     perceptible step either, it was two levels of invisible. Nothing from
-     --adm-ink-mid up moved. */
-  --adm-ink:                  #111;      /* 18.88 / 17.13 */
-  --adm-ink-dark:             #333;      /* 12.63 / 11.46 */
-  --adm-ink-darker:           #222;      /* 15.91 / 14.44 */
-  --adm-ink-dim:              #666666;   /*  5.74 /  5.22 — was #999, 2.85 */
-  --adm-ink-faint:            #6a6a6a;   /*  5.41 /  4.92 — was #aaa, 2.32 */
-  --adm-ink-fainter:          #6e6e6e;   /*  5.10 /  4.64 — was #bbb, 1.92 */
-  --adm-ink-faintest:         #6e6e6e;   /*  5.10 /  4.64 — was #ccc, 1.61 */
-  --adm-ink-mid:              #555;      /*  7.46 /  6.78 */
-  --adm-ink-muted:            #626262;   /*  6.10 /  5.55 — was #888, 3.54 */
-  --adm-ink-soft:             #5a5a5a;   /*  6.88 /  6.25 — was #666, 5.74 */
-  --adm-ink-strong:           #444;      /*  9.73 /  8.84 */
-  --adm-line:                 #e5e7eb;
-  --adm-line-soft:            #f0f0f0;
+  --adm-ink-dark:             #333;
+  --adm-ink-darker:           #222;
+  --adm-ink-soft:             #5a5a5a;
   --adm-line-strong:          #ddd;
-  --adm-ok:                   #166534;
-  --adm-ok-bg:                #f0fdf4;
-  --adm-ok-bg-soft:           #eaf6f0;
-  --adm-ok-border:            #bbf7d0;
-  --adm-ok-border-soft:       #b2dac5;
-  --adm-ok-mid:               #2a7a50;
   --adm-surface:              #ffffff;
-  --adm-warn:                 #92400e;
-  --adm-warn-bg:              #fffbeb;
-  --adm-warn-bg-strong:       #fef3c7;
-  --adm-warn-border:          #fde68a;
-  --adm-warn-mid:             #f59e0b;
-
-  /* The 86 literals the first pass left behind. Same values, same rendering —
-     these are the ones that repeat across files, so a change to the panel's
-     elevation or focus ring had to be made in ten places and never was. */
-  --adm-shadow:               rgba(0, 0, 0, 0.04);
-  --adm-shadow-soft:          rgba(0, 0, 0, 0.06);
-  --adm-shadow-mid:           rgba(0, 0, 0, 0.10);
-  --adm-shadow-strong:        rgba(0, 0, 0, 0.22);
-  --adm-overlay:              rgba(0, 0, 0, 0.45);
-  /* Was the pre-magenta brand teal, left on every focus ring in the panel long
-     after the brand moved. The panel's greys stay deliberately neutral — it is
-     an internal tool, not the product — but the one moment it says "this is
-     ours", the focus ring, should say the right thing. Same alphas, new hue. */
-  --adm-focus-ring:           rgba(var(--accent-rgb), 0.12);
-  --adm-focus-ring-mid:       rgba(var(--accent-rgb), 0.10);
-  --adm-focus-ring-strong:    rgba(var(--accent-rgb), 0.30);
-  --adm-focus-ring-stronger:  rgba(var(--accent-rgb), 0.35);
-
-  /* The badge rainbow — orange / pink / purple / blue / amber trios — is gone.
-     It existed so that the panel could paint plan tiers violet-blue-grey in
-     one column, roles amber in the next, event statuses across five hues in a
-     third, and six saturated colours down the activity log's action column.
-     Every one of those encodes an ORDERED quantity or a plain category that
-     the Hebrew word beside it already names, in a tool whose design contract
-     is that it is monochrome and disappears.
-
-     They are value ladders now — quiet fill, outline, filled ink — and the
-     panel keeps exactly one semantic colour, --adm-danger, for the states
-     somebody has to act on: a failing payment, a failed write, missing
-     configuration. The remaining --adm-ok / --adm-warn / --adm-info families
-     stay because they name real semantics; nothing paints a category with
-     them any more. */
-
-  --adm-bg-tint:              #f8f8f8;
-  --adm-bg-warm:              #fffbf7;
-  --adm-line-warm:            #e4c49a;
-  --adm-ink-quiet:            #5e5e5e;   /*  6.48 /  5.90 — was #777, 4.48 */
 }
 
 /* ── Neutral overlays ────────────────────────────────────────────────────

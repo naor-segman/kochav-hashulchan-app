@@ -41,3 +41,13 @@ describe("netlify.toml: noindex on every token route", () => {
     for (const p of ["/services/*", "/home", "/pricing", "/help"]) expect(headerValues(p)).toBeNull();
   });
 });
+
+/* WORKPLAN 176: the operator's login and panel are served under /admin by this
+ * site until the panel moves to its own domain. Not something to be listed. */
+describe("netlify.toml: noindex on the admin panel (176)", () => {
+  for (const p of ["/admin", "/admin/*"]) {
+    it(`${p} carries X-Robots-Tag: noindex`, () => {
+      expect(headerValues(p)?.["X-Robots-Tag"]).toMatch(/\bnoindex\b/);
+    });
+  }
+});

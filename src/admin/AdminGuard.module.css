@@ -1,28 +1,36 @@
-.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  height: 100vh;
-  font-size: var(--step-0);
-  font-weight: 600;
-  color: var(--adm-ink-dim);
-  background: var(--adm-bg-tint);
+/* The guard's own screens (spec §4.17): one square card on the page ground. */
+.page {
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px 16px;
+  background: var(--bg);
 }
-
-.loadingDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--adm-ink-faint);
-  animation: pulse 1.2s ease-in-out infinite;
+.card {
+  inline-size: 100%; max-inline-size: 440px;
+  display: grid; gap: 14px;
+  padding: 28px 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
 }
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.35; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.logo { display: block; block-size: 32px; inline-size: auto; }
+.brandSub { font-size: var(--step--1); color: var(--text2); font-weight: 600; }
+.title { margin: 0; font-size: var(--step-2); font-weight: 700; color: var(--text); }
+.text { margin: 0; font-size: var(--step-0); color: var(--text2); line-height: 1.55; }
+.email { font-weight: 700; color: var(--text); unicode-bidi: isolate; overflow-wrap: anywhere; }
+.status { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--step-0); color: var(--text2); }
+.dot { inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.primary, .secondary {
+  min-height: 44px; padding: 0 18px; border-radius: 0; cursor: pointer;
+  font: inherit; font-size: var(--step-0); font-weight: 700;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .loadingDot { animation: none; }
-}
+.primary { background: var(--cta); color: var(--white); border: 1px solid var(--cta); }
+.primary:hover { background: var(--cta-dark); }
+.secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border2); }
+.primary:focus-visible, .secondary:focus-visible, .link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.link { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--step-0); color: var(--accent-text); font-weight: 600; }
+.dev { margin: 0; padding: 8px 10px; font-size: var(--step--2); background: var(--warn-bg); color: var(--text); font-family: ui-monospace, monospace; }

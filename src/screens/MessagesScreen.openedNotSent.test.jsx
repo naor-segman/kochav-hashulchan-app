@@ -16,7 +16,10 @@ const MessagesScreen = (await import("./MessagesScreen.jsx")).default;
 
 const EV = {
   id: "e1", name: "החתונה של דנה ויוסי", date: "2027-06-01", venue: "אולמי הגן",
-  guests: [{ id: "g1", name: "טל שוורץ", rsvp: "pending", phone: "0501234567" }],
+  // Already holds a personal-link token (138): a guest without one gets it
+  // minted at the first send — a write of its own, about the link, not about
+  // "sent" (MessagesScreen.personal.test.jsx). Here the only write may be "כן".
+  guests: [{ id: "g1", name: "טל שוורץ", rsvp: "pending", phone: "0501234567", linkToken: "pT1b2C3d4E5f6G7h8I9j0K" }],
   tables: [], seating: {}, tokens: { rsvp: "r1234567" },
 };
 
@@ -44,6 +47,9 @@ describe("opened in WhatsApp is not sent", () => {
     const out = patchEvent.mock.calls[0][0](EV);
     expect(Object.keys(out.messagesSent.invitation)).toEqual(["g1"]);
     expect(out.messagesSent.invitation.g1).toBeTypeOf("number");
+    // The same single write records the personal link as sent (138, review
+    // 13.12) — at the same moment.
+    expect(out.guests[0].linkSentAt).toBe(out.messagesSent.invitation.g1);
   });
 
   it("'לא' writes nothing and the send button is back", async () => {

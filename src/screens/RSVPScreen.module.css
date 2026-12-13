@@ -750,3 +750,19 @@
 
 /* A way out of a dead link (WORKPLAN 108) — the one shared rule (ב9). */
 .homeLink { composes: homeLink from "../styles/homeLink.module.css"; }
+
+/* 138 — opened from the guest's personal link. */
+.personalHello {
+  margin: 0 0 10px;
+  font-size: var(--step-1);
+  font-weight: 700;
+  color: var(--text);
+  text-align: center;
+}
+.personalPrev {
+  display: block;
+  margin-block-start: 4px;
+  font-size: var(--step--1);
+  font-weight: 500;
+  color: var(--text2);
+}

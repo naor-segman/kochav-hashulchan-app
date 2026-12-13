@@ -19,6 +19,9 @@ import { COMPANY } from "../data/company.js";
 import { track, EVENTS } from "../lib/analytics.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
+import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
+import PersonalGreeting from "../components/guest/PersonalGreeting.jsx";
+import { withPersonalToken } from "../utils/guestLink.js";
 
 // DEV-only preview fallback — used only when import.meta.env.DEV and Supabase
 // returns no event, so the page can be designed without a live token.
@@ -59,6 +62,14 @@ function formatHebrewDate(isoDate) {
   }
 }
 
+// What the host's list already says about this guest (138) — so a guest who
+// answered before knows this page updates that answer rather than adding one.
+const PREVIOUS_ANSWER = {
+  yes:   "כבר אישרתם הגעה — אפשר לעדכן כאן.",
+  no:    "כבר עניתם שלא תגיעו — אפשר לעדכן כאן.",
+  maybe: "סימנתם ״אולי״ — נשמח לתשובה סופית.",
+};
+
 function PageHeader() {
   return (
     <header className={styles.header} role="banner">
@@ -76,17 +87,33 @@ export default function RSVPScreen() {
   const [loadState, setLoadState] = useState("loading"); // "loading" | "error" | "unreachable" | "ready"
   const [step, setStep] = useState("choice"); // "choice" | "yes-details" | "no-confirm" | "submitted"
 
-  const [name, setName] = useState("");
+  // Opened from the guest's personal link (138): the page greets them, the
+  // form starts filled with what the host has for them, and the answer is
+  // filed under their row. Each field below is null until the guest types in
+  // it, and until then shows the host's value — derived, so the guest's data
+  // arriving a moment after the page never overwrites what they typed.
+  const { guestToken, guest } = usePersonalGuest("rsvp", token);
+  const [nameInput, setName] = useState(null);
+  const name = nameInput ?? guest?.name ?? "";
   const [phone, setPhone] = useState("");
   // What the guest is TYPING, kept apart from the number it means. Clamping
   // on every keystroke turned an emptied field straight back into "1", so a
   // guest who deleted the 1 to type 3 got 13 (106, 28.9). The field may be
-  // empty while typing; the count it means is always 1–20.
-  const [countText, setCountText] = useState("1");
-  const guestsCount = Math.max(1, Math.min(20, Number(countText) || 1));
-  const [companions, setCompanions] = useState([]);
+  // empty while typing; the count it means is always 1–maxCount.
+  // 20 on the general link (anyone holding it could claim seats). On a
+  // personal link the host's own number for this guest is the ceiling when it
+  // is larger (up to the server's 50): a family invited for 25 was prefilled
+  // "25", sent 20, and — a personal answer applies by itself — the host's 25
+  // silently became 20 (review 13.12).
+  const maxCount = Math.min(50, Math.max(20, Number(guest?.count) || 0));
+  const [countInput, setCountText] = useState(null);
+  const countText = countInput ?? String(guest?.count ?? 1);
+  const guestsCount = Math.max(1, Math.min(maxCount, Number(countText) || 1));
+  const [companionsInput, setCompanions] = useState(null);
+  const companions = companionsInput ?? guest?.companions ?? [];
   const [shuttleId, setShuttleId] = useState("");
-  const [meal, setMeal] = useState("");
+  const [mealInput, setMeal] = useState(null);
+  const meal = mealInput ?? guest?.meal ?? "";
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [answer, setAnswer] = useState(null); // "yes" | "maybe" | "no"
@@ -163,6 +190,7 @@ export default function RSVPScreen() {
             : [],
           shuttleId,
           meal: answer === "yes" ? meal : "",
+          guestToken,
         });
       } else if (isSupabaseConfigured) {
         // Production with no cloud target — don't fake success and lose the RSVP.
@@ -198,6 +226,7 @@ export default function RSVPScreen() {
           status: "no",
           attending: false,
           guestsCount: 0,
+          guestToken,
         });
       } else if (isSupabaseConfigured) {
         setSubmitError("לא ניתן לשלוח כרגע. אנא פנו לבעלי האירוע לקבלת קישור מעודכן.");
@@ -311,7 +340,7 @@ export default function RSVPScreen() {
             </div>
             {(inviteUrl || giftUrl) && (
               <div className={styles.successActions}>
-                {inviteUrl && <Link to={inviteUrl} className={styles.successBtnPrimary}>לאתר האירוע ←</Link>}
+                {inviteUrl && <Link to={withPersonalToken(inviteUrl, guestToken)} className={styles.successBtnPrimary}>לאתר האירוע ←</Link>}
                 {giftUrl && <Link to={giftUrl} className={styles.successBtnGhost}>שליחת מתנה</Link>}
               </div>
             )}
@@ -351,6 +380,12 @@ export default function RSVPScreen() {
             <div className={styles.divider} role="separator" />
 
             <div className={styles.questionBlock}>
+              {guest?.name && (
+                <p className={styles.personalHello}>
+                  <PersonalGreeting template={guest.greeting} name={guest.name} />
+                  {guest.status && <span className={styles.personalPrev}>{PREVIOUS_ANSWER[guest.status]}</span>}
+                </p>
+              )}
               <h2 className={styles.questionTitle}>האם תגיע/י לאירוע?</h2>
               {/* One control, three options — so it is a real pressed-state
                   group. `aria-pressed` was missing entirely: a screen reader
@@ -461,21 +496,21 @@ export default function RSVPScreen() {
                   className={`${styles.input} ${styles.inputNumber}`}
                   type="number"
                   min={1}
-                  max={20}
+                  max={maxCount}
                   value={countText}
                   // The digits it STARTS with, not every digit in it: "2.5" was
                   // read as 25, clamped to 20 (29.9 review).
                   onChange={e => setCountText((String(e.target.value).match(/^\d+/) || [""])[0].slice(0, 2))}
                   onBlur={() => setCountText(String(guestsCount))}
                   dir="ltr"
-                  aria-describedby={Number(countText) > 20 ? "rsvp-count-max" : undefined}
+                  aria-describedby={Number(countText) > maxCount ? "rsvp-count-max" : undefined}
                   disabled={submitting}
                 />
                 {/* Said, not done silently (192 G-16): 25 showed in the field
                     and 20 was sent, with nothing on the page about a limit. */}
-                {Number(countText) > 20 && (
+                {Number(countText) > maxCount && (
                   <p className={styles.fieldHelp} id="rsvp-count-max" role="status">
-                    אפשר לאשר כאן עד 20 — לקבוצה גדולה יותר פנו לבעלי האירוע.
+                    אפשר לאשר כאן עד {maxCount} — לקבוצה גדולה יותר פנו לבעלי האירוע.
                   </p>
                 )}
               </div>
@@ -738,8 +773,10 @@ export default function RSVPScreen() {
 
             {(inviteUrl || giftUrl) && (
               <div className={styles.successActions}>
+                {/* The guest's token rides on, so the site greets them too
+                    (138); the calendar file above stays without it. */}
                 {inviteUrl && (
-                  <Link to={inviteUrl} className={styles.successBtnPrimary}>לאתר האירוע ←</Link>
+                  <Link to={withPersonalToken(inviteUrl, guestToken)} className={styles.successBtnPrimary}>לאתר האירוע ←</Link>
                 )}
                 {giftUrl && answer !== "no" && (
                   <Link to={giftUrl} className={styles.successBtnGhost}>שליחת מתנה</Link>

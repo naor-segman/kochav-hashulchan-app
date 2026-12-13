@@ -23,7 +23,10 @@ import { startPreview } from "./lib/preview.mjs";
 const require = createRequire("/home/user/kochav-hashulchan-app/");
 const { chromium } = require("playwright");
 
-const PORT = 4341;
+/* APP_PORT / APP_DIST: a worktree has its own ports and may build to another
+   directory; the defaults are what this harness always used. */
+const PORT = Number(process.env.APP_PORT) || 4341;
+const DIST = process.env.APP_DIST || "";
 const BASE = `http://127.0.0.1:${PORT}`;
 /* /home is in this list even though it is not a service page. The checks here
  * — images load, declared size matches the file, numbers not reversed by bidi,
@@ -50,7 +53,7 @@ const check = (name, pass, detail = "") =>
 let server = { stop: () => {} };
 
 try {
-  const preview = await startPreview(PORT);
+  const preview = await startPreview(PORT, undefined, DIST ? ["--outDir", DIST] : []);
   server = preview;
 
   const browser = await chromium.launch({

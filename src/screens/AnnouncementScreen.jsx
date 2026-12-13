@@ -15,6 +15,9 @@ import { NOT_PUBLISHED_TEXT } from "../data/guestCopy.js";
 import { useGuestRetry } from "../hooks/useGuestRetry.js";
 import GuestRetry from "../components/guest/GuestRetry.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
+import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
+import PersonalGreeting from "../components/guest/PersonalGreeting.jsx";
+import { withPersonalToken, withoutPersonalToken } from "../utils/guestLink.js";
 
 /**
  * Public Save-the-Date / designed invitation.
@@ -85,6 +88,9 @@ export default function AnnouncementScreen({ kind, localEvent }) {
   const [event, setEvent] = useState(null);
   const [state, setState] = useState("loading"); // loading | ready | error | unreachable
   const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
+  // Opened from a guest's personal link (138): their name on the invitation,
+  // and the token passed on to the RSVP form and the site.
+  const { guestToken, guest } = usePersonalGuest("invite", token, { skip: isPreview });
 
   useEffect(() => {
     if (localEvent) {
@@ -223,7 +229,8 @@ export default function AnnouncementScreen({ kind, localEvent }) {
     const ics = buildEventIcs({
       name: event.name, date: event.date, venue: event.venue,
       startTime: event.receptionTime || knownStartTime(event.site?.schedule),
-      url: window.location.href,
+      // Without the guest's own token (138): calendar entries get forwarded.
+      url: withoutPersonalToken(window.location.href),
     });
     if (ics) downloadIcs(ics, icsFileName(event.name));
   };
@@ -237,6 +244,10 @@ export default function AnnouncementScreen({ kind, localEvent }) {
 
       <main className={styles.content}>
         <div className={styles.card}>
+          {/* The guest's name, from their personal link (138). Light, not the
+              formal "לכבוד" (owner 13.12), and the host's own line if they
+              wrote one. */}
+          {guest?.name && !passed && <p className={styles.personalTo}><PersonalGreeting template={guest.greeting} name={guest.name} /></p>}
           {ann.subheadline && !passed && <p className={styles.eyebrow}>{ann.subheadline}</p>}
 
           {names && <h1 className={styles.names}>{names}</h1>}
@@ -269,7 +280,7 @@ export default function AnnouncementScreen({ kind, localEvent }) {
               </button>
             )}
             {ann.showRsvp && event.rsvpToken && !passed && (
-              <a className={styles.btnPrimary} href={`/rsvp/${event.rsvpToken}`}>
+              <a className={styles.btnPrimary} href={withPersonalToken(`/rsvp/${event.rsvpToken}`, guestToken)}>
                 אישור הגעה ←
               </a>
             )}
@@ -277,7 +288,7 @@ export default function AnnouncementScreen({ kind, localEvent }) {
                 button led every guest to "האתר בהכנה" (second review, סב36) —
                 the same rule rsvpSuccessLinks already applies. */}
             {ann.showSite && event.inviteToken && event.site?.enabled && (
-              <a className={styles.btnGhost} href={`/invite/${event.inviteToken}`}>
+              <a className={styles.btnGhost} href={withPersonalToken(`/invite/${event.inviteToken}`, guestToken)}>
                 לאתר האירוע ←
               </a>
             )}

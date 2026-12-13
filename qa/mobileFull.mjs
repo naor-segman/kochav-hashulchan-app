@@ -21,6 +21,7 @@
 import { createRequire } from 'module';
 import { writeFileSync } from 'fs';
 import { outDir } from './lib/outDir.mjs';
+import { seedAfterMount } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -100,8 +101,8 @@ for (const vp of VIEWPORTS) {
   page.on('dialog', d => d.accept());
 
   await page.goto(BASE + '/app', { waitUntil:'domcontentloaded' });
-  await page.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
-    JSON.stringify({ events:[e], activeEventId:'e1' })), EVENT);
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await seedAfterMount(page, { kochav_hashulchan_v1: { events: [EVENT], activeEventId: 'e1' } });
 
   for (const [name, path] of SCREENS) {
     errs.length = 0;
@@ -169,9 +170,24 @@ for (const vp of VIEWPORTS) {
         if (b.height === 0 || b.top > window.innerHeight || b.bottom < 0) continue;
         const cx = b.left + b.width/2, cy = b.top + b.height/2;
         if (cx < 0 || cy < 0 || cx > window.innerWidth || cy > window.innerHeight) continue;
-        const hit = document.elementFromPoint(cx, cy);
-        if (hit && hit !== el && !el.contains(hit) && (!hit.closest || hit.closest('button,a') !== el)) {
-          out.covered.push(`${(el.textContent||'').trim().slice(0,20)} <- ${hit.tagName}.${String(hit.className).slice(0,20)}`);
+        const coveredBy = () => {
+          const r = el.getBoundingClientRect();
+          const h = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+          return h && h !== el && !el.contains(h) && (!h.closest || h.closest('button,a') !== el) ? h : null;
+        };
+        let hit = coveredBy();
+        // Anything that scrolls passes under a floating button at SOME offset
+        // (the announce editor's "תצוגה" sits on "פרסמו" at rest on a 320x568
+        // phone, and the page scrolls it clear). The defect is a button that
+        // can NOT be scrolled clear — the rule qa/hitAreaFull.mjs settled on
+        // (7.12, 177). So a button covered at rest is re-read centred.
+        if (hit) {
+          el.scrollIntoView({ block: 'center', behavior: 'instant' });
+          hit = coveredBy();
+          window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        }
+        if (hit) {
+          out.covered.push(`${(el.textContent||'').trim().slice(0,20)} <- ${hit.tagName}.${String(hit.className?.baseVal ?? hit.className).slice(0,20)}`);
         }
       }
       return out;

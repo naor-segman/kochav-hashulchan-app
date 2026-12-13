@@ -3,6 +3,7 @@ import { isSampleToken, sampleEvent, SAMPLE_WISHES } from "../data/sampleEvent.j
 import { toSeatIndex } from "./arrival.js";
 import { getEventPersonalConfig } from "./eventHelpers.js";
 import { albumExtForType } from "./albumPhoto.js";
+import { isLinkToken } from "./guestLink.js";
 
 /* Couple names belong to couple events. The setup screen keeps them when the
  * type changes (switching back must not lose them), and the server serves
@@ -206,15 +207,98 @@ export async function markArrivalByToken(token, guestId, seats, base) {
  * @param {string} eventCloudId — Supabase events.id
  * @returns {object[]} responses, newest first
  */
+const RSVP_COLUMNS = "id, guest_name, phone, attending, guests_count, status, companions, shuttle_id, meal, created_at";
+
 export async function fetchRSVPResponses(eventCloudId) {
   if (!isSupabaseConfigured || !supabase || !eventCloudId) return [];
-  const { data, error } = await supabase
+  const read = (cols) => supabase
     .from("rsvp_responses")
-    .select("id, guest_name, phone, attending, guests_count, status, companions, shuttle_id, meal, created_at")
+    .select(cols)
     .eq("event_id", eventCloudId)
     .order("created_at", { ascending: false });
+  // guest_id (138): the guest a PERSONAL link's answer belongs to, set by the
+  // server. Until migration 20261213000300 runs the column does not exist, and
+  // asking for it would empty the whole screen — so the old column list is
+  // asked again, and every answer is matched by phone or name as before.
+  let { data, error } = await read(RSVP_COLUMNS + ", guest_id");
+  if (error && isMissingColumnError(error)) ({ data, error } = await read(RSVP_COLUMNS));
   if (error) throw error;
   return data ?? [];
+}
+
+/**
+ * A personal link's guest (138): that guest's display name, party size,
+ * current answer ("yes" | "no" | "maybe" | null), meal and companion names —
+ * what the page greets and prefills with. Never a phone, never anyone else.
+ *
+ * null for no such guest — and for every failure, including a server that
+ * does not have the function yet: a personal link must never be WORSE than
+ * the generic one, so the page simply shows itself without a name.
+ *
+ * @param {"rsvp"|"invite"} tokenType the page's own token type
+ * @param {string} token the page's token
+ * @param {string} guestToken the `p` on the address
+ */
+export async function fetchPersonalGuest(tokenType, token, guestToken) {
+  if (!guestToken || isSampleToken(token) || !isSupabaseConfigured || !supabase || !token) return null;
+  try {
+    const { data, error } = await supabase.rpc("personal_guest_by_token", {
+      token_type: tokenType, token_value: token, guest_token: guestToken,
+    });
+    if (error || !data || typeof data !== "object") return null;
+    const name = typeof data.name === "string" ? data.name.trim() : "";
+    if (!name) return null;
+    return {
+      name,
+      count:  Number.isInteger(data.count) ? Math.max(1, Math.min(50, data.count)) : 1,
+      status: ["yes", "no", "maybe"].includes(data.status) ? data.status : null,
+      meal:   typeof data.meal === "string" ? data.meal : "",
+      companions: Array.isArray(data.companions) ? data.companions.filter(c => typeof c === "string") : [],
+      // The host's greeting line (owner 13.12); null → the page's default.
+      greeting: typeof data.greeting === "string" && data.greeting.trim() ? data.greeting : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tell the host this guest opened their personal link (138). Fire and forget:
+ * the server stamps at most once a minute, ignores the host's own visits and
+ * drops a throttled call silently — and nothing here may ever reach the guest.
+ */
+export async function markPersonalLinkViewed(tokenType, token, guestToken) {
+  if (!guestToken || isSampleToken(token) || !isSupabaseConfigured || !supabase || !token) return;
+  try {
+    await supabase.rpc("mark_personal_link_viewed", {
+      token_type: tokenType, token_value: token, guest_token: guestToken,
+    });
+  } catch { /* a view stamp is never worth an error */ }
+}
+
+/**
+ * Who opened their personal link, for an event the current user owns (138).
+ * RLS (guest_link_views_owner_select) returns only the owner's rows.
+ *
+ * @returns {Map<string, {firstViewedAt: string, lastViewedAt: string, views: number}>|null}
+ *          guest id → view; null when it cannot be known (no cloud, no table
+ *          yet, an error) — which the screens show as nothing rather than as
+ *          "לא פתח" for everyone.
+ */
+export async function fetchGuestLinkViews(eventCloudId) {
+  if (!isSupabaseConfigured || !supabase || !eventCloudId) return null;
+  try {
+    const { data, error } = await supabase
+      .from("guest_link_views")
+      .select("guest_id, first_viewed_at, last_viewed_at, views")
+      .eq("event_id", eventCloudId);
+    if (error || !Array.isArray(data)) return null;
+    return new Map(data.map(r => [r.guest_id, {
+      firstViewedAt: r.first_viewed_at, lastViewedAt: r.last_viewed_at, views: r.views || 1,
+    }]));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -251,7 +335,7 @@ export async function submitRSVP(token, response) {
   // here as well as in SQL — this is not the boundary, the RPC is.
   const meal = status === "no" ? null : ((response.meal || "").slice(0, 40) || null);
 
-  const { error } = await supabase.rpc("submit_rsvp_by_token", {
+  const args = {
     token_value:  token,
     guest_name:   name,
     phone,
@@ -260,7 +344,19 @@ export async function submitRSVP(token, response) {
     companions,
     shuttle_id:   shuttleId,
     meal,
-  });
+  };
+  // A personal link (138) adds the guest token, and the server files the
+  // answer under that guest. Only then: the generic link sends exactly the
+  // eight arguments it always did. A server without the migration does not
+  // know a nine-argument function (PGRST202) — the answer still goes, as an
+  // ordinary one, rather than being lost.
+  const guestToken = isLinkToken(response.guestToken) ? response.guestToken : null;
+  if (guestToken) {
+    const { error } = await supabase.rpc("submit_rsvp_by_token", { ...args, guest_token: guestToken });
+    if (!error) return;
+    if (error.code !== "PGRST202") throw error;
+  }
+  const { error } = await supabase.rpc("submit_rsvp_by_token", args);
   if (error) throw error;
 }
 

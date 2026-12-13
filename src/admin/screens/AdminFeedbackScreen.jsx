@@ -1,173 +1,112 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { supabase } from "../../lib/supabase.js";
-import Icon from "../../components/ui/Icon.jsx";
-import SectionMark from "../../components/ui/SectionMark.jsx";
-import Loading from "../../components/feedback/Loading.jsx";
-import { formatDateTime, shortAgent } from "../lib/adminFormat.js";
-import { loadQueue, unseenSummary } from "../lib/workQueue.js";
-import styles from "./AdminErrorsScreen.module.css";
+import AdminPageHeader from "../components/AdminPageHeader.jsx";
+import AdminTable from "../components/AdminTable.jsx";
+import { useAdminList } from "../lib/useAdminList.js";
+import { useListParams } from "../lib/useListParams.js";
+import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
+import { useUndo, UNDO_MS } from "../lib/undoContext.js";
+import { feedbackKindLabel, looksLikeEmail, replyHref } from "../lib/queueLabels.js";
+import { formatCount, formatDateTime } from "../lib/adminFormat.js";
+import s from "./adminScreen.module.css";
+import styles from "./AdminQueue.module.css";
 
-// What people said, as they said it.  Checklist 25.
-//
-// The errors screen next to this one shows what CRASHED. This shows what was
-// merely wrong — the button nobody found, the wording that misled, the step
-// that worked and was still the wrong step. None of those throw, so the only
-// way they arrive is if somebody types them.
-//
-// Same shape as the errors screen on purpose, and the same stylesheet: a work
-// queue with an unread filter, not a dashboard. Two layouts for the same job
-// is a second thing to keep in step.
-
-const KIND_LABEL = {
-  bug:   "לא עובד",
-  idea:  "רעיון",
-  other: "אחר",
+const DEFAULTS = { show: "new" };
+const SEEN = { new: false, done: true, all: null };
+const CHIPS = { param: "show", label: "אילו פניות", options: [
+  { value: "new", label: "חדשות" }, { value: "done", label: "טופלו" }, { value: "all", label: "הכל" },
+] };
+const HELP = {
+  see: ["מה לקוחות כתבו בטופס המשוב באתר: תקלה, רעיון או אחר", "מאיזה דף, מתי, ואיך לחזור אליהם"],
+  change: ["סימון פנייה כטופלה או פתיחה מחדש (אפשר לבטל מיד)", "תשובה במייל — נפתחת אצלכם בתוכנת המייל"],
+  code: ["שינוי הטופס עצמו באתר"],
 };
 
-// A work queue, loaded so nothing unread hides outside the window — see
-// admin/lib/workQueue.js (WORKPLAN 58).
-function loadFeedback() {
-  return loadQueue(supabase, "feedback", "id, created_at, kind, message, contact, route, user_agent, seen");
-}
-
+/**
+ * משוב מלקוחות (spec §4.11) — admin_list_feedback / admin_mark_feedback.
+ * "חדשות" are every unhandled message on the server, however old — not the
+ * newest 200 (WORKPLAN 58).
+ */
 export default function AdminFeedbackScreen() {
-  const [rows,  setRows]  = useState([]);
-  // The table's own count of unread rows; null when it could not be read.
-  const [unseenTotal, setUnseenTotal] = useState(null);
-  const [state, setState] = useState("loading");   // loading | ready | error
-  const [err,   setErr]   = useState("");
-  const [onlyUnseen, setOnlyUnseen] = useState(true);
+  const showUndo = useUndo();
+  const [params, set, filtered] = useListParams(DEFAULTS);
+  const list = useAdminList("admin_list_feedback", { p_seen: SEEN[params.show] ?? false });
+  const [bulk, setBulk] = useState({ busy: false, err: null });
+  const unseenIds = list.rows.filter((r) => !r.seen).map((r) => r.id);
 
-  // The refresh button's path: it wants the spinner back.
-  const load = useCallback(async () => {
-    setState("loading");
-    setErr("");   // a retry that works must not leave the old failure up
-    try { const q = await loadFeedback(); setRows(q.rows); setUnseenTotal(q.unseenTotal); setState("ready"); }
-    catch (e) { setErr(e.message || String(e)); setState("error"); }
-  }, []);
-
-  /* The first load is written out rather than calling `load()`, for two
-     reasons. The codebase carries 24 sites of `useEffect(() => load())` where
-     load sets state synchronously — the rule is downgraded to a warning
-     because of them, and CLAUDE.md says not to add a 25th. And the `alive`
-     guard is worth having on its own: navigating away mid-request otherwise
-     sets state on an unmounted screen. State already starts at "loading", so
-     nothing is lost by not setting it again here. */
-  useEffect(() => {
-    let alive = true;
-    loadFeedback()
-      .then(q => { if (alive) { setRows(q.rows); setUnseenTotal(q.unseenTotal); setState("ready"); } })
-      .catch(e => { if (alive) { setErr(e.message || String(e)); setState("error"); } });
-    return () => { alive = false; };
-  }, []);
-
-  const markSeen = async (id) => {
-    // Optimistic, for the same reason as the errors screen: this is a work
-    // queue, and waiting for a round-trip to cross something off feels wrong.
-    const was = rows.find(r => r.id === id);
-    if (!was || was.seen) return;
-    setRows(prev => prev.map(r => (r.id === id ? { ...r, seen: true } : r)));
-    setUnseenTotal(n => (n == null ? n : Math.max(0, n - 1)));
-    const { error } = await supabase.from("feedback").update({ seen: true }).eq("id", id);
-    if (error) {
-      setRows(prev => prev.map(r => (r.id === id ? { ...r, seen: false } : r)));
-      setUnseenTotal(n => (n == null ? n : n + 1));
-      setErr(`סימון ההודעה נכשל: ${error.message}`);
+  async function markAll() {
+    setBulk({ busy: true, err: null });
+    try {
+      const res = await rpc("admin_mark_feedback", { p_ids: unseenIds, p_seen: true });
+      setBulk({ busy: false, err: null });
+      list.reload();
+      if (res?.audit_id) showUndo({ message: `${formatCount(res.count)} פניות סומנו כטופלו`, ms: UNDO_MS.tier0, undo: () => rpc("admin_undo", { p_audit_id: res.audit_id }), onUndone: list.reload });
+    } catch (e) {
+      setBulk({ busy: false, err: rpcErrorMessage(e) });
     }
-  };
-
-  const shown  = onlyUnseen ? rows.filter(r => !r.seen) : rows;
-  const unseen = rows.filter(r => !r.seen).length;
+  }
 
   return (
-    <main className={styles.page}>
-      <header className={styles.head}>
-        <Link to="/admin/dashboard" className={styles.back} aria-label="חזרה לדשבורד">
-          <Icon name="arrowRight" size={16} />
-        </Link>
-        <SectionMark name="help" size={26} tone="admin" tile />
-        <div>
-          <h1 className={styles.title}>משוב</h1>
-          <p className={styles.sub}>מה אנשים כתבו לנו, מאיזה מסך ומאיזה דפדפן. הכתובות מנוקות מטוקנים לפני השמירה.</p>
-        </div>
-        <button className={styles.refresh} onClick={() => load()}>
-          <Icon name="refresh" size={15} /> רענון
-        </button>
-      </header>
-
-      {err && (
-        <div className={styles.error} role="alert">
-          <span>{err}</span>
-          <button onClick={() => load()}>נסו שוב</button>
+    <>
+      <AdminPageHeader title="משוב מלקוחות" modes={["view", "control"]}
+        explainer="מה לקוחות כתבו בטופס המשוב. מסמנים כטופל אחרי שעניתם או החלטתם."
+        updatedAt={list.updatedAt} onRefresh={list.reload} refreshing={list.refreshing} help={HELP} />
+      {unseenIds.length > 1 && (
+        <div className={styles.bulk}>
+          <button type="button" className={s.btn} onClick={markAll} disabled={bulk.busy}>
+            {bulk.busy ? "מסמנים…" : `סמנו את ${formatCount(unseenIds.length)} המוצגות כטופלו`}
+          </button>
+          {bulk.err && <span className={styles.bad} role="alert">{bulk.err}</span>}
         </div>
       )}
+      <AdminTable list={list} params={params} setParams={set} filtered={filtered} onClearFilters={() => set({ show: "new" })}
+        chips={CHIPS} columns={[]} renderCard={(f) => <FeedbackItem f={f} onChanged={list.reload} />} layout="cards" caption="משוב"
+        emptyText="אין פניות חדשות — הכל טופל." filteredEmptyText="אין פניות כאן." />
+    </>
+  );
+}
 
-      <div className={styles.toolbar}>
-        <span className={styles.count}>
-          {state !== "error" && unseenSummary(unseen, unseenTotal, { one: "הודעה אחת שלא נקראה", many: "הודעות שלא נקראו", none: "אין הודעות חדשות" })}
+function FeedbackItem({ f, onChanged }) {
+  const showUndo = useUndo();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const to = looksLikeEmail(f.contact) ? f.contact : looksLikeEmail(f.user_email) ? f.user_email : null;
+  async function mark(seen) {
+    setBusy(true); setErr(null);
+    try {
+      const res = await rpc("admin_mark_feedback", { p_ids: [f.id], p_seen: seen });
+      setBusy(false);
+      onChanged();
+      if (res?.audit_id) showUndo({ message: seen ? "סומנה כטופלה" : "נפתחה מחדש", ms: UNDO_MS.tier0, undo: () => rpc("admin_undo", { p_audit_id: res.audit_id }), onUndone: onChanged });
+    } catch (e) {
+      setBusy(false);
+      setErr(rpcErrorMessage(e));
+    }
+  }
+  return (
+    <div className={styles.item} data-testid="feedback-item">
+      <span className={s.cardLine1}>
+        <span className={s.cardTitle}>{feedbackKindLabel(f.kind)}</span>
+        <span className={`${s.tag} ${f.seen ? "" : s.tagWarn}`}>{f.seen ? "טופלה" : "חדשה"}</span>
+      </span>
+      <p className={styles.body} dir="auto">{f.message || "—"}</p>
+      <span className={s.cardLine2}>
+        <bdi dir="ltr">{formatDateTime(f.created_at)}</bdi>
+        {f.route ? <> · מהדף <bdi dir="ltr">{f.route}</bdi></> : null}
+        {f.contact ? <> · ליצירת קשר: <bdi dir="ltr">{f.contact}</bdi></> : null}
+      </span>
+      {f.user_id && (
+        <span className={s.cardLine2}>
+          <Link to={`/admin/customers/${f.user_id}`} className={`${styles.link} ${s.lineLink}`}><bdi dir="ltr">{f.user_email || "הלקוח"}</bdi></Link>
         </span>
-        <label className={styles.filter}>
-          <input
-            type="checkbox"
-            checked={onlyUnseen}
-            onChange={e => setOnlyUnseen(e.target.checked)}
-          />
-          רק מה שלא נקרא
-        </label>
-      </div>
-
-      {state === "loading" ? (
-        <Loading rows={5} label="טוענים משוב…" />
-      ) : state === "error" ? null : shown.length === 0 ? (
-        /* Not on a failed load: it said "הכל נקרא" under the error, which is
-           the one thing a failed read cannot know (second review, סב19). */
-        <div className={styles.empty}>
-          <SectionMark name="help" size={30} tone="admin" tile />
-          <p className={styles.emptyTitle}>{onlyUnseen ? (unseenTotal > 0 ? "יש עוד שלא נטענו" : "הכל נקרא") : "עוד לא נשלח משוב"}</p>
-          <p className={styles.emptyHint}>
-            {onlyUnseen
-              ? (unseenTotal > 0
-                  ? `עוד ${unseenTotal} שלא נקראו מחכות בטבלה — רעננו כדי לטעון אותם.`
-                  : "אין הודעות חדשות מאז הפעם האחרונה שבדקת.")
-              : "כשמישהו יכתוב לנו מדף המשוב — זה יופיע כאן."}
-          </p>
-        </div>
-      ) : (
-        <ul className={styles.list}>
-          {shown.map(r => (
-            <li key={r.id} className={[styles.row, r.seen ? styles.rowSeen : ""].filter(Boolean).join(" ")}>
-              <div className={styles.rowTop}>
-                <span className={styles.msg}>{r.message}</span>
-                {!r.seen && <span className={styles.badgeNew}>חדש</span>}
-              </div>
-              <div className={styles.meta}>
-                <span>{KIND_LABEL[r.kind] || r.kind}</span>
-                <span className={styles.dot} aria-hidden="true">·</span>
-                <span className={styles.route} dir="ltr">{r.route || "—"}</span>
-                <span className={styles.dot} aria-hidden="true">·</span>
-                <span title={r.user_agent || ""}>{shortAgent(r.user_agent)}</span>
-                <span className={styles.dot} aria-hidden="true">·</span>
-                {/* dir="ltr": with only digits and neutrals, bidi N1 painted
-                    "29.07.2026, 14:32" as "14:32 ,29.07.2026" (measured with
-                    Range rects, סב39). Same fix as AdminActivityScreen. */}
-                <span dir="ltr">{formatDateTime(r.created_at)}</span>
-              </div>
-              <div className={styles.rowActions}>
-                {/* The only reason contact is collected, shown where the reply
-                    would be written. `dir="ltr"` because an email or a phone
-                    number reverses inside an RTL line. */}
-                {r.contact && (
-                  <span className={styles.route} dir="ltr">{r.contact}</span>
-                )}
-                {!r.seen && (
-                  <button className={styles.linkBtn} onClick={() => markSeen(r.id)}>סימון כנקרא</button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
       )}
-    </main>
+      <div className={styles.actions}>
+        <button type="button" className={s.btn} onClick={() => mark(!f.seen)} disabled={busy}>
+          {busy ? "שומר…" : f.seen ? "פתיחה מחדש" : "סימון כטופלה"}
+        </button>
+        {to && <a className={styles.linkBtn} href={replyHref(to)}>השיבו במייל</a>}
+        {err && <span className={styles.bad} role="alert">{err}</span>}
+      </div>
+    </div>
   );
 }

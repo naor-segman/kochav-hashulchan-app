@@ -1,0 +1,51 @@
+# The admin panel's own Netlify site (WORKPLAN 176, spec §7). Base directory:
+# admin-site. With that base, Netlify looks for edge functions in
+# admin-site/netlify/edge-functions/, which does not exist — so the Deno
+# bundler that once killed the customer site's builds for eleven days never
+# runs here. The root netlify.toml (the customer site) is not read by this site.
+# netlify/tests/adminSite.test.js pins every value below.
+[build]
+  command = "cd .. && npm ci --no-audit --no-fund && npm run build:admin"
+  publish = "dist"
+[build.environment]
+  NODE_VERSION = "20"
+# force: dist/index.html exists, and Netlify does not apply a non-forced rule
+# to a path a file already answers — `/` would have served index.html (the
+# app's own `*` route then redirects, but the 302 here never ran).
+[[redirects]]
+  from = "/"
+  to = "/admin/dashboard"
+  status = 302
+  force = true
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://dtvumvfeeldhwrsnebsh.supabase.co; font-src 'self'; connect-src 'self' https://dtvumvfeeldhwrsnebsh.supabase.co wss://dtvumvfeeldhwrsnebsh.supabase.co; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow, noarchive"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Strict-Transport-Security = "max-age=31536000"
+# Cache-Control is set by exactly ONE block for any path. With "no-store" in
+# the /* block above, /assets/* matched two blocks with the same key, and
+# Netlify may merge those into "no-store, public, max-age=…" — the hashed
+# assets would never be cached. No path below matches more than one of them
+# (netlify/tests/adminSite.test.js checks it). The pages: the SPA's routes
+# (/admin/*, rewritten to index.html) and index.html itself; `/` is the 302.
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    Cache-Control = "no-store"
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-store"
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

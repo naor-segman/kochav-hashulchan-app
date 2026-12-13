@@ -236,21 +236,24 @@ describe("every gate asks about an EVENT, not about the account", () => {
        until 28.9 that was false: AdminUsersScreen picked
        `subs.find(s => s.status === "active" || s.status === "trialing") ?? subs[0]`
        by hand, under a comment promising "the same rule usePlan() applies, so
-       support and the customer see one plan". Two copies, so the promise held
-       only until one side changed — and one side just did.
+       support and the customer see one plan".
 
-       Asserted on the source because the mapping lives inside the screen's fetch
-       function and is not exported; a mutation putting the hand-rolled version
-       back passes every other test in the suite. */
-    const src = readFileSync("src/admin/screens/AdminUsersScreen.jsx", "utf8");
-    expect(src).toMatch(/bestPlanOnAccount\(subs\)/);
-    expect(src).not.toMatch(/subs\[0\]\?\.plan/);
+       Since 176 the customers list (AdminCustomersScreen, which replaced it)
+       reads `best_plan` from the server: admin_list_users calls
+       account_best_plan(), the SQL port of THIS file's rule, and
+       qa/adminRpcSql.mjs imports bestPlanOnAccount / planForEvent from here and
+       compares them with the SQL over a fixture matrix. So the property is now:
+       the screen shows the server's answer and re-derives nothing, and the
+       parity runner that keeps the two rules one rule is still there. */
+    const src = readFileSync("src/admin/screens/AdminCustomersScreen.jsx", "utf8");
+    expect(src).toMatch(/getPlanLabel\(u\.best_plan\)/);
+    expect(src).not.toMatch(/subs\[0\]/);
     expect(src).not.toMatch(/status === "active"/);
-    // And it has to ask for the columns the rule reads, or it silently resolves
-    // every host to free.
-    // is_manually_managed since 28.9: without it every admin comp reads as an
-    // orphaned purchase and the panel shows the host as free.
-    expect(src).toMatch(/subscriptions\(plan, status, started_at, expires_at, event_id, is_manually_managed\)/);
+    expect(src).not.toMatch(/\.from\("subscriptions"\)/);
+    const sql = readFileSync("supabase/migrations/20261213000100_admin_panel.sql", "utf8");
+    expect(sql).toMatch(/'best_plan', public\.account_best_plan\(p\.id\)/);
+    const parity = readFileSync("qa/adminRpcSql.mjs", "utf8");
+    expect(parity).toMatch(/import \{ planForEvent, bestPlanOnAccount \} from '\.\.\/src\/utils\/entitlement\.js'/);
   });
 
   it("finds the call sites at all, so an empty result cannot pass", () => {

@@ -197,3 +197,52 @@ describe("151 — the ready-made invitation is in the explanations", () => {
     expect(readFileSync("src/screens/AnnouncementScreen.jsx", "utf8")).toContain("פתחו את ההזמנה");
   });
 });
+
+// 138 — the personal guest link, said where the tour and the help page explain
+// the screens that send it and show who opened it.
+describe("tours — the personal guest link (138)", () => {
+  const step = (screen, target) => TOURS[screen].find(s => s.target === target);
+  it("guests, RSVP and messages name the personal link and both view states", () => {
+    for (const [screen, target] of [["guests", "guests.list"], ["rsvps", "rsvps.unanswered"], ["messages", "messages.guests"]]) {
+      const t = step(screen, target).text;
+      expect(t).toContain("צפה בהזמנה");
+      expect(t).toContain("לא פתח");
+    }
+    expect(step("guests", "guests.list").text).toContain("קישור אישי");
+    expect(step("messages", "messages.link").text).toContain("הקישור אישי");
+    expect(step("rsvps", "rsvps.list").text).toContain("בשם אחר");
+  });
+  // Review 13.12: "לא פתח" needs a recorded send; a copy is not one.
+  it("says that a copied link is not counted as sent", () => {
+    expect(TOURS.rsvps.find(s => s.target === "rsvps.unanswered").text).toContain("שרק הועתק");
+    expect(readFileSync("src/screens/HelpScreen.jsx", "utf8")).toContain("שרק העתקתם לא נספר כנשלח");
+  });
+  it("the help page answers it", () => {
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    for (const word of ["קישור אישי", "צפה בהזמנה", "לא פתח", "בשם אחר", "הקישור הכללי ממשיך לעבוד"]) expect(help).toContain(word);
+  });
+});
+
+// Owner 13.12: one guest's link can be replaced — said where it is explained.
+describe("tours — replacing one guest's personal link (138)", () => {
+  it("the guest list step and the help page say it, and what the old link does after", () => {
+    const t = TOURS.guests.find(s => s.target === "guests.list").text;
+    expect(t).toContain("\"החליפו קישור\"");
+    expect(t).toContain("בלי השם");
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain("ב\\\"החליפו קישור\\\": הקודם נפתח מאז כמו ההזמנה הכללית, בלי השם");
+  });
+});
+
+// Owner 13.12: the greeting line is the host's to change — said where it is edited.
+describe("tours — the personal-link greeting (138)", () => {
+  it("the invitation and site editors' steps name the field and {שם}; the help page says where", () => {
+    for (const [screen, target] of [["announce", "announce.content"], ["site", "site.hero"]]) {
+      expect(TOURS[screen].find(s => s.target === target).text).toContain("\"פנייה אישית לאורח\"");
+    }
+    expect(TOURS.announce.find(s => s.target === "announce.content").text).toContain("{שם}");
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain("מחכים לכם! 🎉");
+    expect(help).toContain("ב\\\"פנייה אישית לאורח\\\", בעורך ההזמנה או האתר");
+  });
+});
