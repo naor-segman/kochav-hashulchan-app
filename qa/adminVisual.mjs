@@ -252,6 +252,30 @@ try {
     await ctx.close();
   }
 
+  // Long addresses on a phone (review 13.12): the fixtures' emails are 16–22
+  // characters, and the cards that carry an unbreakable LTR address scrolled
+  // the page sideways only from about 60. Every screen again, every address
+  // lengthened to 62–67 characters with no hyphen, at 320 and on the iPhone 13.
+  for (const [label, opts] of WIDTHS.filter(([, , touch]) => touch)) {
+    const { page: pg, context: ctx, log: lg } = await openPage(browser, { ...(opts.device ? { device: opts.device } : { contextOptions: opts }), longEmails: true });
+    const scroll = [];
+    let shown = 0;
+    for (const path of ROUTES) {
+      await pg.goto(`${server.base}${path}`, { waitUntil: 'networkidle' });
+      await pg.waitForSelector('h1', { timeout: 8000 });
+      await pg.waitForTimeout(150);
+      shown += await pg.evaluate((tail) => document.body.textContent.split(tail).length - 1, '.eventsandcelebrationsteam@');
+      const x = await hScroll(pg);
+      if (x !== 0) scroll.push(`${path} scrollX=${x}`);
+      if (label === '390' && ['/admin/events', '/admin/feedback', '/admin/audit', '/admin/overrides', '/admin/purchases'].includes(path)) {
+        await pg.screenshot({ path: join(SHOTS, `390-long-${path.split('/').slice(2).join('-')}.png`), fullPage: true });
+      }
+    }
+    pass(`${label}, long emails: no horizontal scroll on any of ${ROUTES.length} screens (${shown} long addresses on screen)`, scroll.length === 0 && shown > 20, scroll.join(' | '));
+    pass(`${label}, long emails: no console error`, lg.console.length === 0, lg.console.slice(0, 3).join(' | '));
+    await ctx.close();
+  }
+
   // Every enabled button in <main>, one per fresh load, at 1440: the page survives.
   if (!flag('--no-clicks')) {
     const { page, context, log } = await openPage(browser, { viewport: { width: 1440, height: 900 } });

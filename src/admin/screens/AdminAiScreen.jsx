@@ -79,7 +79,7 @@ export default function AdminAiScreen() {
                   {d.top_events.map((e) => (
                     <li key={e.event_id}>
                       <Link to={`/admin/events/${e.event_id}`} className={s.rowLink}>
-                        <span className={s.stack}><span className={s.rowMain}>{e.name || "אירוע בלי שם"}</span><bdi dir="ltr" className={s.muted}>{e.owner_email || ""}</bdi></span>
+                        <span className={s.stack}><span className={s.rowMain}>{e.name || "אירוע בלי שם"}</span><bdi dir="ltr" className={`${s.muted} ${s.email}`}>{e.owner_email || ""}</bdi></span>
                         <span className={s.rowMeta}>{formatCount(e.calls)} זיהויים</span>
                       </Link>
                     </li>

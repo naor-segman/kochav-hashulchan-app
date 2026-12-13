@@ -118,7 +118,7 @@ export const SESSION = { access_token: TOKEN, token_type: 'bearer', expires_in: 
 
 /** Returns openPage(browser, opts) → { page, context, log, state } for a site served at `base`. */
 export function makeOpenPage(base) {
-  return async function openPage(browser, { session = true, viewport, device, contextOptions, notMigrated = false, whoami = 'admin', stateOpts = {}, profileRole = 'admin' } = {}) {
+  return async function openPage(browser, { session = true, viewport, device, contextOptions, notMigrated = false, whoami = 'admin', stateOpts = {}, profileRole = 'admin', longEmails = false } = {}) {
     const context = await browser.newContext(device ? { ...devices[device] } : contextOptions ?? { viewport });
     if (session) await context.addInitScript((s) => { try { localStorage.setItem('unica-admin-auth', JSON.stringify(s)); } catch { /* private mode */ } }, SESSION);
     await context.addInitScript(() => {
@@ -154,7 +154,7 @@ export function makeOpenPage(base) {
         const a = answerRpc(rpcName, args, state, { notMigrated });
         log.rpc.push({ name: rpcName, args, status: a.status });
         if (a.unmocked) log.unmocked.push(rpcName);
-        return json(a.status, a.body);
+        return json(a.status, longEmails ? lengthenEmails(a.body) : a.body);
       }
       const table = u.pathname.match(/^\/rest\/v1\/([\w]+)$/)?.[1];
       if (table) {
@@ -171,6 +171,20 @@ export function makeOpenPage(base) {
     page.on('pageerror', (e) => log.console.push(String(e)));
     return { page, context, log, state };
   };
+}
+
+/* `longEmails`: every fixture address becomes a real-world long one, 62–67
+   characters ("dana.cohen.eventsandcelebrationsteam@mailexamplecompanyisrael.co.il"),
+   with no hyphen — a hyphen is a line-break opportunity and hides the bug. The
+   fixtures' 16–22-character addresses hid a sideways scroll on four phone
+   screens: an unbreakable LTR address wider than the card (review 13.12; about
+   60 characters was enough). */
+export const LONG_EMAIL_TAIL = '.eventsandcelebrationsteam@mailexamplecompanyisrael.co.il';
+export function lengthenEmails(v) {
+  if (typeof v === 'string') return /^[\w.+-]+@example\.com$/.test(v) ? v.replace(/@example\.com$/, LONG_EMAIL_TAIL) : v;
+  if (Array.isArray(v)) return v.map(lengthenEmails);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lengthenEmails(x)]));
+  return v;
 }
 
 /* Horizontal overflow, the RTL way (CLAUDE.md): try to scroll far left and see

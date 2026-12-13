@@ -43,7 +43,14 @@
 
 .cardLine1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .cardTitle { font-size: var(--step-0); font-weight: 700; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
-.cardLine2 { font-size: var(--step--1); color: var(--text2); line-height: 1.5; }
+/* A card's detail line carries addresses and routes — one unbreakable LTR run
+   each. `anywhere` (not break-word) because the card is a grid: an item's
+   min-content sizes the track, and a 66-character email widened every card on
+   the list past a 390px screen (review 13.12). Tables reset it to break-word
+   (AdminTable.module.css), so this never reaches a cell. */
+.cardLine2 { font-size: var(--step--1); color: var(--text2); line-height: 1.5; overflow-wrap: anywhere; min-width: 0; }
+/* An address inside a line of other words, outside a card: same reason. */
+.email { overflow-wrap: anywhere; }
 
 .errorBox { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; background: var(--red-bg); border: 1px solid var(--red-border); }
 .errorText { margin: 0; flex: 1; min-width: 12em; font-size: var(--step--1); color: var(--red-text); font-weight: 600; }

@@ -284,7 +284,7 @@ function EventAudit({ audit, eventId }) {
             <li key={a.id} className={styles.plainRow}>
               <span className={s.stack}>
                 <span className={s.rowMain}>{auditLabel(a.action)}</span>
-                <span className={s.muted}><bdi dir="ltr">{formatDateTime(a.at)}</bdi> · <bdi dir="ltr">{a.actor_email || "מנהל"}</bdi>{a.note ? ` · ${a.note}` : ""}</span>
+                <span className={s.muted}><bdi dir="ltr">{formatDateTime(a.at)}</bdi> · <bdi dir="ltr" className={s.email}>{a.actor_email || "מנהל"}</bdi>{a.note ? ` · ${a.note}` : ""}</span>
               </span>
             </li>
           ))}
