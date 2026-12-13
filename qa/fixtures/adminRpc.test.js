@@ -65,4 +65,24 @@ describe("qa/fixtures/adminRpc.js", () => {
       .map(n => answerRpc(n, { p_id: n === "admin_user_detail" ? IDS.customers[1] : IDS.events[0], p_q: "דנה" }, s).body));
     expect(text).not.toMatch(/revenue|₪|"price"/i);
   });
+
+  it("pages like the server: a cursor continues after the last row, total only on the first page (176 track 2)", () => {
+    const s = makeAdminState({ bulkCustomers: 120 });
+    const p1 = answerRpc("admin_list_users", { p_limit: 50 }, s).body;
+    expect(p1.rows).toHaveLength(50);
+    expect(p1.total).toBe(125);
+    const p2 = answerRpc("admin_list_users", { p_limit: 50, p_cursor: p1.next_cursor }, s).body;
+    expect(p2.total).toBeNull();
+    expect(p2.rows[0].id).not.toBe(p1.rows[49].id);
+    const p3 = answerRpc("admin_list_users", { p_limit: 50, p_cursor: p2.next_cursor }, s).body;
+    expect(p3.rows).toHaveLength(25);
+    expect(p3.next_cursor).toBeNull();
+    const ids = [...p1.rows, ...p2.rows, ...p3.rows].map((r) => r.id);
+    expect(new Set(ids).size).toBe(125);
+  });
+
+  it("quiet mode leaves nothing in the overview's queue", () => {
+    const q = answerRpc("admin_overview", {}, makeAdminState({ quiet: true })).body.queue;
+    expect([q.errors_unseen_groups, q.feedback_unseen, q.ai_capped_events_7d, q.near_cap_accounts]).toEqual([0, 0, 0, 0]);
+  });
 });

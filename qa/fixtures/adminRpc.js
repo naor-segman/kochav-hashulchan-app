@@ -57,9 +57,23 @@ const FEEDBACK = [
   { id: "f0000000-0000-4000-8000-000000000002", kind: "bug", message: "הדף לא נטען בטלפון", contact: null, route: "/rsvp/abc", created_at: ago(3), seen: true, user_id: null, user_email: null },
 ];
 
-/** The mutable part: what the write fixtures change. */
-export function makeAdminState() {
+/** Generated customers for paging flows ("הצגת עוד 50"): bulk-0 … bulk-(n-1), newest first after the named ones. */
+function bulkCustomers(n) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `b0000000-0000-4000-8000-${String(i).padStart(12, "0")}`, email: `bulk${i}@example.com`, full_name: `לקוח ${i}`, role: "user",
+    created_at: ago(70 + i / 24), last_sign_in_at: null, email_confirmed_at: ago(70), banned_until: null, event_count: 0, best_plan: "free",
+  }));
+}
+
+/**
+ * The mutable part: what the write fixtures change.
+ *   bulkCustomers  n extra customers, so a list has more than one page
+ *   quiet          nothing waits: every error and feedback seen, no AI-capped event
+ */
+export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false } = {}) {
   return {
+    extraCustomers: bulkCustomers(bulk),
+    queuePatch: quiet ? { ai_capped_events_7d: 0, near_cap_accounts: 0 } : {},
     auditSeq: 100,
     audit: [
       { id: 99, at: ago(0, 6), actor: ADMIN_ID, actor_email: ADMIN_EMAIL, action: "package.grant", target_type: "event", target_id: E(1), before: null, after: { plan: "pro", event_id: E(1) }, note: "פיצוי על תקלה" },
@@ -70,13 +84,26 @@ export function makeAdminState() {
     caps: { ai_daily_global_cap: 300, ai_per_event_cap: 30, max_events_per_user: 500, max_event_payload_bytes: 8000000, max_user_payload_bytes: 100000000, system_notes: null },
     capsUpdatedAt: "2026-12-10T08:00:00.123456+00:00",
     admins: [ADMIN_ID],
-    feedbackSeen: Object.fromEntries(FEEDBACK.map((f) => [f.id, f.seen])),
-    errorsSeen: {},
+    feedbackSeen: Object.fromEntries(FEEDBACK.map((f) => [f.id, quiet ? true : f.seen])),
+    errorsSeen: quiet ? Object.fromEntries(ERROR_GROUPS.map((g) => [g.fingerprint, true])) : {},
     purchases: PURCHASES.map((p) => ({ ...p })),
   };
 }
 
-const page = (rows, { limit = 50 } = {}) => ({ rows: rows.slice(0, limit), next_cursor: null, total: rows.length, total_capped: false });
+/* Paging the way the admin_list_* functions do it: a cursor {k, id} names the
+   last row shown; the next page starts after it; `total` only on the first page. */
+const page = (rows, { limit = 50, cursor = null } = {}) => {
+  const lim = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  const start = cursor?.id ? rows.findIndex((r) => r.id === cursor.id) + 1 : 0;
+  const out = rows.slice(start, start + lim);
+  const last = out[out.length - 1];
+  return {
+    rows: out,
+    next_cursor: start + lim < rows.length && last ? { k: last.created_at ?? last.updated_at ?? null, id: last.id } : null,
+    total: cursor ? null : rows.length,
+    total_capped: false,
+  };
+};
 const audit = (state, action, target_type, target_id, before, after, note = null) => {
   const row = { id: ++state.auditSeq, at: new Date().toISOString(), actor: ADMIN_ID, actor_email: ADMIN_EMAIL, action, target_type, target_id, before, after, note };
   state.audit.unshift(row);
@@ -101,6 +128,7 @@ export const FIXTURES = {
       errors_unseen_groups: ERROR_GROUPS.filter((g) => !s.errorsSeen[g.fingerprint]).length,
       feedback_unseen: Object.values(s.feedbackSeen).filter((v) => !v).length,
       ai_today: 41, ai_cap: s.caps.ai_daily_global_cap, ai_capped_events_7d: 1, near_cap_accounts: 0,
+      ...(s.queuePatch ?? {}),
     },
     upcoming: EVENTS.filter((e) => e.days !== null && e.days >= 0).sort((a, b) => a.days - b.days).slice(0, 5)
       .map(({ id, name, date, days }) => ({ id, name, date, days })),
@@ -112,7 +140,7 @@ export const FIXTURES = {
   }),
 
   admin_list_users: (a = {}, s) => {
-    let rows = CUSTOMERS.map((c) => ({ ...c, role: s.admins.includes(c.id) ? "admin" : "user" })).filter(like(a.p_q, "email", "full_name"));
+    let rows = [...CUSTOMERS, ...(s.extraCustomers ?? [])].map((c) => ({ ...c, role: s.admins.includes(c.id) ? "admin" : "user" })).filter(like(a.p_q, "email", "full_name"));
     const f = a.p_filter || "all";
     if (f === "week") rows = rows.filter((r) => Date.parse(r.created_at) > NOW - 7 * 864e5);
     if (f === "with_events") rows = rows.filter((r) => r.event_count > 0);
@@ -120,11 +148,12 @@ export const FIXTURES = {
     if (f === "paid") rows = rows.filter((r) => r.best_plan !== "free");
     if (f === "admins") rows = rows.filter((r) => r.role === "admin");
     if (f === "near_cap") rows = [];
-    return page(rows, { limit: a.p_limit ?? 50 });
+    rows = rows.slice().sort((x, y) => y.created_at.localeCompare(x.created_at) || y.id.localeCompare(x.id));
+    return page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor });
   },
 
   admin_user_detail: (a = {}, s) => {
-    const c = CUSTOMERS.find((x) => x.id === a.p_id);
+    const c = [...CUSTOMERS, ...(s.extraCustomers ?? [])].find((x) => x.id === a.p_id);
     if (!c) notFound();
     const profile = { ...c };
     delete profile.event_count;
@@ -160,7 +189,7 @@ export const FIXTURES = {
     if (a.p_owner) rows = rows.filter((r) => r.owner_id === a.p_owner);
     if (a.p_sort === "date") rows = rows.slice().sort((x, y) => (x.date ?? "9999").localeCompare(y.date ?? "9999"));
     if (a.p_sort === "created") rows = rows.slice().sort((x, y) => y.created_at.localeCompare(x.created_at));
-    return page(rows, { limit: a.p_limit ?? 50 });
+    return page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor });
   },
 
   admin_event_detail: (a = {}, s) => {

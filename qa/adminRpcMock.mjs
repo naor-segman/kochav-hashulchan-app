@@ -1,11 +1,13 @@
 /* The admin site in a real browser, against a mocked server (WORKPLAN 176,
- * spec §10.3). SKELETON — track 1 builds the machinery; tracks 2 and 3 add a
- * flow per screen on top of it.
+ * spec §10.3). Track 1 built the machinery; track 2 added the flows for the
+ * frame, the guard states, סקירה, לקוחות, לקוח and אירועים (section "Track 2
+ * flows" below); track 3 adds one per remaining screen.
  *
  *   node qa/adminRpcMock.mjs                 # build, serve, run the checks
- *   node qa/adminRpcMock.mjs --not-migrated  # every RPC answers PGRST202
- *   node qa/adminRpcMock.mjs --strict        # fail on ANY direct table request
  *   node qa/adminRpcMock.mjs --no-build      # reuse the last mock build
+ *
+ * The not-migrated server (every RPC answers PGRST202) and the guard states
+ * are flows of their own, so one run covers them all.
  *
  * What it does:
  *   1. Builds the admin site with a DUMMY server address
@@ -21,11 +23,9 @@
  *      --not-migrated mode.
  *   5. Records every DIRECT table request (/rest/v1/<table>). Spec §6.2: the
  *      new screens reach data only through rpc(); the allowed exceptions are
- *      `templates` and the guard's `profiles` role read. Today's screens
- *      (until tracks 2 and 3 replace them) still read tables directly, so by
- *      default those are listed as LEGACY and the check only proves the
- *      detector sees them; --strict turns any of them into a failure, and is
- *      what the later tracks run.
+ *      `templates` and the guard's `profiles` role read. Every track-2 screen
+ *      is held to that strictly; the legacy screens track 3 has not rewritten
+ *      yet still read tables, and one check proves the detector sees them.
  *
  * Chromium at /opt/pw-browsers/chromium with --no-proxy-server; Playwright
  * resolved from the main checkout (CLAUDE.md, environment traps).
@@ -47,8 +47,7 @@ const SHOTS = join(REPO, 'qa', 'shots', 'admin-mock');
 const MOCK = 'https://mock.supabase.test';
 const PROD_HOST = 'dtvumvfeeldhwrsnebsh.supabase.co';
 const flag = (f) => process.argv.includes(f);
-const NOT_MIGRATED = flag('--not-migrated');
-const STRICT = flag('--strict');
+const NOT_MIGRATED = false;
 
 const checks = [];
 const pass = (name, good, detail = '') => { checks.push(!!good); console.log(`${good ? '✓' : '✗'} ${name}${detail !== '' ? '  — ' + String(detail).slice(0, 400) : ''}`); };
@@ -98,7 +97,7 @@ const TOKEN = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: ADMIN_ID,
 const SESSION = { access_token: TOKEN, token_type: 'bearer', expires_in: 3600, expires_at: EXP, refresh_token: 'fake-refresh', user: USER };
 
 /** A page wired to the mock. Returns the page and the request log. */
-async function openPage(browser, { session = true, viewport, device, notMigrated = NOT_MIGRATED } = {}) {
+async function openPage(browser, { session = true, viewport, device, notMigrated = NOT_MIGRATED, whoami = 'admin', stateOpts = {}, profileRole = 'admin' } = {}) {
   const context = await browser.newContext(device ? { ...devices[device] } : { viewport });
   if (session) await context.addInitScript((s) => { try { localStorage.setItem('unica-admin-auth', JSON.stringify(s)); } catch { /* private mode */ } }, SESSION);
   await context.addInitScript(() => {
@@ -106,7 +105,7 @@ async function openPage(browser, { session = true, viewport, device, notMigrated
     document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
   });
   const log = { rpc: [], tables: [], auth: [], unmocked: [], outside: [], console: [] };
-  const state = makeAdminState();
+  const state = makeAdminState(stateOpts);
   await context.route('**/*', async (route) => {
     const u = new URL(route.request().url());
     if (u.origin === BASE) return route.continue();
@@ -124,6 +123,13 @@ async function openPage(browser, { session = true, viewport, device, notMigrated
     if (rpcName) {
       let args = {};
       try { args = JSON.parse(route.request().postData() || '{}'); } catch { /* GET rpc */ }
+      // Guard states (spec §4.17): admin_whoami answers as a non-admin, an
+      // MFA-protected account, or a failing server, on request.
+      const WHOAMI = { notAdmin: [403, { code: '42501', message: 'admin only' }], mfa: [403, { code: '42501', message: 'mfa required' }], fail: [500, { code: 'XX000', message: 'boom' }] };
+      if (rpcName === 'admin_whoami' && WHOAMI[whoami] && !notMigrated) {
+        log.rpc.push({ name: rpcName, args, status: WHOAMI[whoami][0] });
+        return json(WHOAMI[whoami][0], { ...WHOAMI[whoami][1], details: null, hint: null });
+      }
       const a = answerRpc(rpcName, args, state, { notMigrated });
       log.rpc.push({ name: rpcName, args, status: a.status });
       if (a.unmocked) log.unmocked.push(rpcName);
@@ -133,7 +139,7 @@ async function openPage(browser, { session = true, viewport, device, notMigrated
     if (table) {
       log.tables.push({ table, method: route.request().method(), select: u.searchParams.get('select') });
       // Enough for today's screens to render: the guard's role read, empty lists, zero counts.
-      if (table === 'profiles' && /role/.test(u.searchParams.get('select') || '')) return json(200, { role: 'admin' });
+      if (table === 'profiles' && /role/.test(u.searchParams.get('select') || '')) return json(200, profileRole ? { role: profileRole } : null);
       return json(200, [], { 'Content-Range': '*/0' });
     }
     log.outside.push(u.href);
@@ -178,39 +184,216 @@ try {
     await context.close();
   }
 
-  // c. signed in with the fake session: the guard lets the admin through.
-  for (const [label, opts] of [['1440×900', { viewport: { width: 1440, height: 900 } }], ['iPhone 13', { device: 'iPhone 13' }]]) {
-    const { page, context, log } = await openPage(browser, opts);
-    await page.goto(`${BASE}/admin/dashboard`, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(300);
-    const body = await page.locator('body').innerText();
-    pass(`${label}: the fake session passes the guard (stays on /admin/dashboard, shows the signed-in email)`,
-      new URL(page.url()).pathname === '/admin/dashboard' && body.includes(ADMIN_EMAIL) && !/בודק הרשאות/.test(body), page.url());
-    pass(`${label}: no horizontal scroll on the dashboard`, (await hScroll(page)) === 0);
-    await page.screenshot({ path: join(SHOTS, `dashboard-${label.replace(/\W+/g, '')}.png`), fullPage: true });
-
-    // Taken BEFORE the probe below: in --not-migrated mode its own 404 is logged
-    // by the browser as a failed resource, and that is the probe, not the app.
-    const appErrors = [...log.console];
-
-    // d. the RPC dispatcher, through the page's own origin rules (CSP connect-src).
-    const viaPage = await page.evaluate(async ([mock, token]) => {
-      const r = await fetch(`${mock}/rest/v1/rpc/admin_overview`, { method: 'POST', headers: { apikey: 'dummy-anon-key', Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' });
-      return { status: r.status, body: await r.json() };
-    }, [MOCK, TOKEN]);
-    if (NOT_MIGRATED) pass(`${label}: --not-migrated → PGRST202 from the dispatcher`, viaPage.status === 404 && viaPage.body.code === 'PGRST202', JSON.stringify(viaPage).slice(0, 120));
-    else pass(`${label}: an RPC from the page reaches the fixture (CSP allows the server)`, viaPage.status === 200 && typeof viaPage.body.queue?.errors_unseen_groups === 'number', JSON.stringify(viaPage).slice(0, 120));
-
-    // e. direct table requests.
+  // ── Track 2 flows (176, spec §12 track 2 step 4) ──────────────────────────
+  const WIDTHS = [
+    ['390 (iPhone 13)', { device: 'iPhone 13' }, 390],
+    ['768', { viewport: { width: 768, height: 1024 } }, 768],
+    ['1024', { viewport: { width: 1024, height: 768 } }, 1024],
+    ['1440', { viewport: { width: 1440, height: 900 } }, 1440],
+  ];
+  const DANA = 'c0000000-0000-4000-8000-000000000001';
+  const ready = async (page, path) => {
+    await page.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('h1', { timeout: 8000 });
+    await page.waitForTimeout(150);
+  };
+  const clean = async (label, page, log) => {
+    const csp = await page.evaluate(() => window.__csp);
     const bad = log.tables.filter((t) => !ALLOWED_TABLE(t));
-    if (STRICT) pass(`${label}: no direct table request outside templates and the guard's role read`, bad.length === 0, bad.map((t) => `${t.method} ${t.table}?select=${t.select}`).join(' | '));
-    else {
-      pass(`${label}: the table-request detector sees today's legacy reads (strict mode fails on them; tracks 2–3 remove them)`, log.tables.length > 0,
-        `legacy: ${[...new Set(bad.map((t) => t.table))].join(', ') || 'none'}`);
+    pass(`${label}: no direct table request, no unmocked RPC, nothing outside the mock, no CSP violation, no console error`,
+      bad.length === 0 && log.unmocked.length === 0 && log.outside.length === 0 && csp.length === 0 && log.console.length === 0,
+      [...bad.map((t) => `${t.method} ${t.table}`), ...log.unmocked, ...log.outside, ...csp, ...log.console].join(' | '));
+  };
+
+  // c. סקירה at four widths: values from the DOM, the frame, no h-scroll.
+  for (const [label, opts, w] of WIDTHS) {
+    const { page, context, log } = await openPage(browser, { ...opts, notMigrated: false });
+    await ready(page, '/admin/dashboard');
+    const d = await page.evaluate(() => {
+      const tile = (l) => [...document.querySelectorAll('main a')].find((a) => a.textContent.startsWith(l));
+      const q = [...document.querySelectorAll('h2')].find((h) => h.textContent.startsWith('מחכה לכם'));
+      const qBox = q?.closest('section')?.getBoundingClientRect();
+      return {
+        h1: document.querySelector('h1')?.textContent,
+        queue: q?.textContent, queueBottom: qBox ? qBox.bottom + window.scrollY : null,
+        queueLinks: [...(q?.closest('section')?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href')),
+        customers: tile('לקוחות')?.textContent, purchases: tile('רכישות החודש')?.textContent,
+        sidebar: !!document.querySelector('aside[aria-label="ניווט בפאנל"]'),
+        menu: [...document.querySelectorAll('button')].some((b) => b.textContent.includes('תפריט')),
+        errorsBadge: [...document.querySelectorAll('aside a')].find((a) => a.textContent.includes('שגיאות'))?.textContent ?? null,
+        ai: [...document.querySelectorAll('li')].find((l) => l.textContent.startsWith('זיהויי AI היום'))?.textContent,
+      };
+    });
+    pass(`${label}: סקירה — h1, "מחכה לכם (3)" with the three real rows`, d.h1 === 'סקירה' && d.queue === 'מחכה לכם (3)'
+      && JSON.stringify(d.queueLinks) === JSON.stringify(['/admin/errors', '/admin/feedback', '/admin/events?flag=ai_capped']), JSON.stringify(d));
+    pass(`${label}: tiles read back from the DOM (5 customers, "התשלומים עוד לא מחוברים"), AI "41 מתוך 300"`,
+      /^לקוחות5/.test(d.customers ?? '') && /התשלומים עוד לא מחוברים/.test(d.purchases ?? '') && d.ai === 'זיהויי AI היום: 41 מתוך 300', `${d.customers} | ${d.purchases} | ${d.ai}`);
+    pass(`${label}: ${w >= 1024 ? 'sidebar with the red counter, no menu button' : '"תפריט" button, no sidebar'}`,
+      w >= 1024 ? d.sidebar && !d.menu && /1$/.test(d.errorsBadge ?? '') : !d.sidebar && d.menu, JSON.stringify({ s: d.sidebar, m: d.menu, b: d.errorsBadge }));
+    if (w === 1440 || w === 390) {
+      // Visual order, measured with Range rects (bug class 7), not the DOM.
+      const order = await page.evaluate(() => {
+        const li = [...document.querySelectorAll('li')].find((l) => l.textContent.startsWith('קבצים שהועלו'));
+        const ai = [...document.querySelectorAll('li')].find((l) => l.textContent.startsWith('זיהויי AI היום'));
+        const x = (root, needle) => {
+          const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let n = w.nextNode(); n; n = w.nextNode()) {
+            const i = n.data.indexOf(needle);
+            if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + needle.length); return r.getBoundingClientRect().left; }
+          }
+          return null;
+        };
+        return { num: x(li, '187.7'), unit: x(li, 'MB'), a41: x(ai, '41'), a300: x(ai, '300') };
+      });
+      pass(`${label}: "187.7 MB" paints number-then-unit, and "41 מתוך 300" reads 41 first (right of 300)`,
+        order.num < order.unit && order.a41 > order.a300, JSON.stringify(order));
     }
-    pass(`${label}: no unmocked RPC, no request outside the mock, no CSP violation`, log.unmocked.length === 0 && log.outside.length === 0 && (await page.evaluate(() => window.__csp)).length === 0,
-      [...log.unmocked, ...log.outside, ...(await page.evaluate(() => window.__csp))].join(' | '));
-    pass(`${label}: no console error on the dashboard`, appErrors.length === 0, appErrors.join(' | '));
+    if (w === 390) pass(`${label}: the queue sits above the fold (bottom ≤ 844)`, d.queueBottom !== null && d.queueBottom <= 844, d.queueBottom);
+    pass(`${label}: no horizontal scroll on סקירה`, (await hScroll(page)) === 0);
+    await page.screenshot({ path: join(SHOTS, `t2-dashboard-${w}.png`), fullPage: true });
+    await clean(`${label} סקירה`, page, log);
+    await context.close();
+  }
+
+  // d. a quiet day.
+  {
+    const { page, context } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false, stateOpts: { quiet: true } });
+    await ready(page, '/admin/dashboard');
+    const t = await page.locator('body').innerText();
+    pass('quiet day: "מחכה לכם (0)" and "הכל בסדר — אין משהו שמחכה לכם."', t.includes('מחכה לכם (0)') && t.includes('הכל בסדר — אין משהו שמחכה לכם.'));
+    await context.close();
+  }
+
+  // e. לקוחות: server search (300 ms, ≥ 2 characters), load more, cards on a phone.
+  {
+    const { page, context, log } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false, stateOpts: { bulkCustomers: 120 } });
+    await ready(page, '/admin/customers');
+    const count = () => page.locator('[data-testid="list-count"]').innerText();
+    pass('לקוחות: "מציגים 50 מתוך 125" on the first page', (await count()) === 'מציגים 50 מתוך 125', await count());
+    const before = log.rpc.filter((r) => r.name === 'admin_list_users').length;
+    await page.locator('input[type="search"]').fill('b');
+    await page.waitForTimeout(500);
+    pass('one character: a hint, no request', (await page.locator('body').innerText()).includes('לפחות 2 תווים') && log.rpc.filter((r) => r.name === 'admin_list_users').length === before);
+    await page.locator('input[type="search"]').fill('bulk11');
+    await page.waitForTimeout(700);
+    const q = log.rpc.filter((r) => r.name === 'admin_list_users').at(-1);
+    pass('search "bulk11" goes to the server and into the URL; 11 matches', q?.args?.p_q === 'bulk11' && new URL(page.url()).searchParams.get('q') === 'bulk11' && (await count()) === 'מציגים 11 מתוך 11', `${JSON.stringify(q?.args)} ${page.url()} ${await count()}`);
+    await page.locator('input[type="search"]').fill('');
+    await page.waitForTimeout(700);
+    await page.getByRole('button', { name: 'הצגת עוד 50' }).click();
+    await page.waitForTimeout(400);
+    const more = log.rpc.filter((r) => r.name === 'admin_list_users').at(-1);
+    pass('"הצגת עוד 50" sends the cursor and appends: "מציגים 100 מתוך 125"', !!more?.args?.p_cursor?.id && (await count()) === 'מציגים 100 מתוך 125'
+      && (await page.locator('tbody tr').count()) === 100, `${JSON.stringify(more?.args)} ${await count()}`);
+    await page.getByRole('button', { name: 'עם חבילה' }).click();
+    await page.waitForTimeout(400);
+    pass('a chip writes ?f= and filters on the server', new URL(page.url()).searchParams.get('f') === 'paid' && log.rpc.at(-1).args.p_filter === 'paid', page.url());
+    await page.screenshot({ path: join(SHOTS, 't2-customers-1440.png'), fullPage: false });
+    await clean('לקוחות 1440', page, log);
+    await context.close();
+  }
+  for (const [label, opts, w] of WIDTHS) {
+    const { page, context, log } = await openPage(browser, { ...opts, notMigrated: false });
+    for (const path of ['/admin/customers', '/admin/events', `/admin/customers/${DANA}`]) {
+      await ready(page, path);
+      const shape = await page.evaluate(() => ({ table: !!document.querySelector('table'), cards: !!document.querySelector('ul li a[href^="/admin/"]') }));
+      const isList = !path.includes(DANA);
+      pass(`${label}: ${path} — ${isList ? (w >= 768 ? 'a table' : 'cards') : 'renders'} and no horizontal scroll`,
+        (await hScroll(page)) === 0 && (!isList || (w >= 768 ? shape.table : !shape.table && shape.cards)), JSON.stringify(shape));
+      if (w === 390 || w === 1440) await page.screenshot({ path: join(SHOTS, `t2-${path.split('/')[2]}${path.includes(DANA) ? '-detail' : ''}-${w}.png`), fullPage: true });
+    }
+    await clean(`${label} lists`, page, log);
+    await context.close();
+  }
+
+  // f. לקוח: grant a package → before/after → אישור → undo; the reset email recorded first.
+  for (const [label, opts] of [['1440', { viewport: { width: 1440, height: 900 } }], ['390 (iPhone 13)', { device: 'iPhone 13' }]]) {
+    const { page, context, log, state } = await openPage(browser, { ...opts, notMigrated: false });
+    const seq = [];
+    page.on('request', (r) => { const u = new URL(r.url()); if (u.origin === MOCK && r.method() === 'POST') seq.push(u.pathname + (u.search || '')); });
+    await ready(page, `/admin/customers/${DANA}`);
+    await page.getByRole('button', { name: 'מתן חבילה ללקוח' }).click();
+    await page.getByRole('combobox', { name: 'למה' }).selectOption({ label: 'בר המצווה של איתי' });
+    await page.getByLabel('הכל עלינו — כולל שיחות').check();
+    await page.getByRole('button', { name: 'המשך' }).click();
+    const ba = [await page.getByTestId('confirm-before').innerText(), await page.getByTestId('confirm-after').innerText()];
+    pass(`${label}: grant — before → after read from the DOM`, ba[0] === 'חינם באהבה' && ba[1] === 'הכל עלינו — כולל שיחות', ba.join(' → '));
+    await page.getByRole('button', { name: 'אישור' }).click();
+    await page.getByText('החבילה ניתנה', { exact: true }).waitFor({ timeout: 5000 });
+    const granted = state.purchases.find((p) => p.event_id === 'e0000000-0000-4000-8000-000000000002');
+    pass(`${label}: the server got admin_grant_package and the purchase row exists`, granted?.plan === 'enterprise' && granted.display_status === 'active');
+    await page.getByRole('button', { name: 'ביטול', exact: true }).click();
+    await page.getByText('הפעולה בוטלה').waitFor({ timeout: 5000 });
+    pass(`${label}: "ביטול" in the toast revoked it (admin_revoke_package)`, state.purchases.find((p) => p.id === granted?.id)?.display_status === 'cancelled'
+      && log.rpc.some((r) => r.name === 'admin_revoke_package'));
+    await page.getByRole('button', { name: 'שליחת קישור לאיפוס סיסמה' }).click();
+    await page.getByRole('button', { name: 'שליחה' }).click();
+    await page.getByText(/הקישור נשלח/).waitFor({ timeout: 5000 });
+    const iRec = seq.findIndex((x) => x.includes('/rpc/admin_record_action'));
+    const iSend = seq.findIndex((x) => x.startsWith('/auth/v1/recover'));
+    pass(`${label}: reset — admin_record_action BEFORE /auth/v1/recover, redirect to the customer site`, iRec >= 0 && iSend > iRec
+      && decodeURIComponent(seq[iSend]).includes('redirect_to=https://plan.unica-events.co.il/reset-password'), seq.filter((x) => /record|recover/.test(x)).join(' , '));
+    pass(`${label}: no horizontal scroll on לקוח after the flows`, (await hScroll(page)) === 0);
+    await page.screenshot({ path: join(SHOTS, `t2-customer-grant-${label.split(' ')[0]}.png`), fullPage: true });
+    await clean(`${label} לקוח`, page, log);
+    await context.close();
+  }
+
+  // g. every guard state, and not-migrated.
+  for (const [mode, expect] of [['notAdmin', 'אינו חשבון מנהל'], ['mfa', 'החשבון מוגן בשני שלבים'], ['fail', 'לא הצלחנו לבדוק הרשאות. נסו שוב.']]) {
+    const { page, context } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false, whoami: mode });
+    await ready(page, '/admin/dashboard');
+    const t = await page.locator('body').innerText();
+    pass(`guard ${mode}: "${expect}", still on /admin/dashboard (never /)`, t.includes(expect) && new URL(page.url()).pathname === '/admin/dashboard', t.slice(0, 120));
+    await page.screenshot({ path: join(SHOTS, `t2-guard-${mode}.png`) });
+    await context.close();
+  }
+  {
+    const { page, context, log } = await openPage(browser, { device: 'iPhone 13', notMigrated: true });
+    await ready(page, '/admin/dashboard');
+    let t = await page.locator('body').innerText();
+    pass('not migrated: profiles.role fallback lets the admin in, with the amber banner and the calm box', t.includes('השרת עוד לא עודכן לגרסה החדשה של הפאנל')
+      && t.includes('החלק הזה יעבוד אחרי עדכון השרת') && log.tables.some((x) => x.table === 'profiles' && x.select === 'role'), t.slice(0, 200));
+    await ready(page, '/admin/customers');
+    t = await page.locator('body').innerText();
+    pass('not migrated: לקוחות shows the calm box, not an error', t.includes('החלק הזה יעבוד אחרי עדכון השרת') && !(await page.locator('[role="alert"]').count()));
+    pass('not migrated: no horizontal scroll at 390', (await hScroll(page)) === 0);
+    await page.screenshot({ path: join(SHOTS, 't2-not-migrated-390.png'), fullPage: true });
+    await context.close();
+  }
+  {
+    const { page, context } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: true, profileRole: 'user' });
+    await ready(page, '/admin/dashboard');
+    pass('not migrated + profiles.role user → "אינו חשבון מנהל"', (await page.locator('body').innerText()).includes('אינו חשבון מנהל'));
+    await context.close();
+  }
+
+  // h. the drawer at 390.
+  {
+    const { page, context } = await openPage(browser, { device: 'iPhone 13', notMigrated: false });
+    await ready(page, '/admin/dashboard');
+    await page.getByRole('button', { name: /תפריט/ }).click();
+    const open = await page.evaluate(() => ({ dialog: !!document.querySelector('[role="dialog"][aria-label="תפריט"]'), overflow: getComputedStyle(document.documentElement).overflow, focusIn: !!document.activeElement?.closest('[role="dialog"]') }));
+    await page.screenshot({ path: join(SHOTS, 't2-drawer-390.png') });
+    await page.keyboard.press('Escape');
+    const closed = await page.evaluate(() => ({ dialog: !!document.querySelector('[role="dialog"]'), overflow: getComputedStyle(document.documentElement).overflow, focus: document.activeElement?.textContent }));
+    pass('drawer: opens with focus inside and the page locked; Esc closes, unlocks, focus back on "תפריט"', open.dialog && open.overflow === 'hidden' && open.focusIn
+      && !closed.dialog && closed.overflow !== 'hidden' && /תפריט/.test(closed.focus ?? ''), JSON.stringify({ open, closed }));
+    await page.getByRole('button', { name: /תפריט/ }).click();
+    await page.mouse.click(20, 400);   // the drawer is on the inline-start (right) side; the scrim is to its left
+    pass('drawer: a tap on the scrim closes it', !(await page.locator('[role="dialog"]').count()));
+    await context.close();
+  }
+
+  // i. legacy addresses, and the detector still sees the not-yet-rewritten screens' table reads.
+  {
+    const { page, context, log } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false });
+    await page.goto(`${BASE}/admin/users?f=week`, { waitUntil: 'networkidle' });
+    pass('/admin/users?f=week → /admin/customers?f=week', new URL(page.url()).pathname === '/admin/customers' && new URL(page.url()).search === '?f=week', page.url());
+    await page.goto(`${BASE}/admin/activity`, { waitUntil: 'networkidle' });
+    pass('/admin/activity → /admin/audit', new URL(page.url()).pathname === '/admin/audit', page.url());
+    await page.goto(`${BASE}/admin/errors`, { waitUntil: 'networkidle' });
+    pass('the table-request detector sees a legacy screen\'s reads (track 3 rewrites /admin/errors)', log.tables.some((t) => t.table === 'error_reports'), [...new Set(log.tables.map((t) => t.table))].join(','));
     await context.close();
   }
 } finally {
