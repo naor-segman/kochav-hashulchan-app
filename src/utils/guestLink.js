@@ -1,0 +1,141 @@
+/**
+ * A personal link for every guest (138, owner 4.10: "חשוב מאד").
+ *
+ * The host sends each guest their own address: the event's ordinary public
+ * link with `?p=<guest token>` on it. The guest's page then greets them by
+ * name and fills the RSVP form in advance; their answer lands on THEIR row in
+ * the list; and the host sees who opened it.
+ *
+ * The token is `linkToken` on the guest row — 128 random bits, NOT the guest
+ * id (ids travel in the entry-card link and are no secret). It is only valid
+ * together with the event's rsvp / invite token, so it means nothing on any
+ * other event. The server side is migration 20261213000300.
+ *
+ * A token is minted the first time the host copies or sends that guest's link
+ * — never in the background — so "has a token" also means "was sent a
+ * personal link", which is what makes "לא פתח" an honest statement.
+ *
+ * Without `p` every page behaves exactly as before: the generic links are
+ * untouched.
+ */
+import { SHARE_LINKS, shareUrl } from "../components/share/shareLinks.js";
+import { uid } from "./uid.js";
+
+/** The query parameter that carries the guest token. */
+export const PERSONAL_PARAM = "p";
+
+const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+/** Is this a well-formed guest token? (Shape only — the server decides.) */
+export const isLinkToken = (t) => typeof t === "string" && TOKEN_RE.test(t);
+
+/**
+ * A fresh guest token: 16 random bytes as 22 URL-safe characters. Falls back
+ * to a dash-less uid (same 122+ random bits) where getRandomValues is missing.
+ */
+export function newGuestLinkToken() {
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    let s = "";
+    for (const x of b) s += String.fromCharCode(x);
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  return uid().replace(/-/g, "");
+}
+
+/** The guest token on a guest page's address, or null. */
+export function readPersonalToken(search) {
+  const t = (new URLSearchParams(search || "").get(PERSONAL_PARAM) || "").trim();
+  return isLinkToken(t) ? t : null;
+}
+
+/** `url` with the guest token on it; `url` unchanged without one. */
+export function withPersonalToken(url, token) {
+  if (!url || !isLinkToken(token)) return url;
+  const [path, hash] = url.split("#");
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}${PERSONAL_PARAM}=${encodeURIComponent(token)}${hash !== undefined ? "#" + hash : ""}`;
+}
+
+/**
+ * The links a personal token can ride: the pages that resolve one (the RSVP
+ * form, and the invite-token pages — save-the-date, invitation, site). The
+ * entry card has its own personal scheme (?g=), the gift and album pages have
+ * nothing personal to show.
+ */
+export const PERSONAL_LINK_KEYS = new Set(["saveTheDate", "invitation", "site", "rsvp"]);
+
+/**
+ * Give every guest in `ids` (all guests when omitted) a token if they have
+ * none. Returns the SAME array when nothing was added, so a caller can skip
+ * the write.
+ *
+ * @param {object[]} guests
+ * @param {Iterable<string>} [ids]
+ * @returns {object[]}
+ */
+export function withLinkTokens(guests, ids) {
+  const list = Array.isArray(guests) ? guests : [];
+  const want = ids ? new Set(ids) : null;
+  let changed = false;
+  const out = list.map(g => {
+    if (!g || (want && !want.has(g.id)) || isLinkToken(g.linkToken)) return g;
+    changed = true;
+    return { ...g, linkToken: newGuestLinkToken() };
+  });
+  return changed ? out : list;
+}
+
+/**
+ * Make sure one guest has a token, writing it through patchEvent when it is
+ * new. Returns the token. The write is a functional update, so a token minted
+ * a moment ago by another click is kept rather than replaced.
+ */
+export function ensureGuestLinkToken(guest, patchEvent) {
+  if (isLinkToken(guest?.linkToken)) return guest.linkToken;
+  const token = newGuestLinkToken();
+  patchEvent(e => {
+    const cur = (e.guests || []).find(g => g.id === guest.id);
+    if (!cur || isLinkToken(cur.linkToken)) return e;
+    return { ...e, guests: e.guests.map(g => (g.id === guest.id ? { ...g, linkToken: token } : g)) };
+  });
+  return token;
+}
+
+/**
+ * One guest's personal address for a link key ("rsvp" by default).
+ * null when the event has no token for that page or the guest has no token.
+ */
+export function personalLinkUrl(ev, guest, origin, key = "rsvp") {
+  if (!PERSONAL_LINK_KEYS.has(key) || !isLinkToken(guest?.linkToken)) return null;
+  const def = SHARE_LINKS.find(l => l.key === key);
+  const token = def && ev?.tokens?.[def.tokenKey];
+  if (!token) return null;
+  return withPersonalToken(shareUrl(def, origin, token), guest.linkToken);
+}
+
+/**
+ * What the host sees about one guest's personal link:
+ *   "viewed"    — the guest opened it ("צפה בהזמנה")
+ *   "notOpened" — a link was sent/copied and not opened yet ("לא פתח")
+ *   ""          — no personal link was ever made for this guest
+ *
+ * @param {object} guest
+ * @param {Map<string, object>|null} views  guest id → view row (null: not loaded)
+ */
+export function linkViewStatus(guest, views) {
+  if (views?.has?.(guest?.id)) return "viewed";
+  if (!isLinkToken(guest?.linkToken) || !views) return "";
+  return "notOpened";
+}
+
+export const VIEW_LABEL = { viewed: "צפה בהזמנה", notOpened: "לא פתח" };
+
+/**
+ * A stage link ({ key, url } from linkForStage) made personal for one guest
+ * token — when that page can take one. Anything else comes back as it was.
+ */
+export function personalize(link, token) {
+  if (!link?.url) return "";
+  return PERSONAL_LINK_KEYS.has(link.key) ? withPersonalToken(link.url, token) : link.url;
+}

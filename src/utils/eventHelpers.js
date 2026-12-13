@@ -508,7 +508,10 @@ export function duplicateEvent(ev) {
     // with it. Stripping only the boolean left the copy with
     // `arrivedSeats: [0,1]` — nobody reads as arrived in the summary while the
     // entrance screen shows two of them already inside.
-    const { arrived, arrivedSeats, arrivedAt, arrivedBy, giftAmount, invitedCount, ...rest } = g;   // eslint-disable-line no-unused-vars
+    // The personal link (138) too: it is that guest's address for THIS event.
+    // The copy's guests have new ids and the copy has its own links; a copied
+    // token would show "לא פתח" for a link that was never sent from it.
+    const { arrived, arrivedSeats, arrivedAt, arrivedBy, giftAmount, invitedCount, linkToken, ...rest } = g;   // eslint-disable-line no-unused-vars
     // The answer to the invitation belongs to that event too (audit 192 SS-03,
     // CD-04). The copy came back with 57 rows already "declined" — left out
     // of auto-seating and of every seat count without the host knowing — and
