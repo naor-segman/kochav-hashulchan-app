@@ -52,7 +52,7 @@ const PURCHASES = [
 const grants = (p) => p.display_status === "active" && (p.event_id || p.is_manually_managed);
 
 const ERROR_GROUPS = [
-  { fingerprint: "9b1d0a3f6c2e4b8a9d7f1e2c3b4a5d6e", message: "Object.hasOwn is not a function", kind: "render", route_norm: "/", count: 3, users: 0, first_at: "2026-08-31T12:35:16Z", last_at: "2026-09-03T21:46:57Z", unseen: 3,
+  { id: "9b1d0a3f6c2e4b8a9d7f1e2c3b4a5d6e", fingerprint: "9b1d0a3f6c2e4b8a9d7f1e2c3b4a5d6e", message: "Object.hasOwn is not a function", kind: "render", route_norm: "/", count: 3, users: 0, first_at: "2026-08-31T12:35:16Z", last_at: "2026-09-03T21:46:57Z", unseen: 3,
     sample_stack: "TypeError: Object.hasOwn is not a function\n    at index-abc.js:1:2345", sample_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.130 Safari/537.36", routes: ["/"] },
 ];
 

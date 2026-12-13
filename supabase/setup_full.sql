@@ -8719,7 +8719,9 @@ begin
      limit v_lim + 1
   )
   select coalesce(jsonb_agg(jsonb_build_object(
-           'fingerprint', pg.fp, 'message', pg.message, 'kind', pg.kind, 'route_norm', pg.route_norm,
+           -- id = the fingerprint: the list contract every admin list keeps
+           -- (the panel's load-more de-duplicates by id).
+           'id', pg.fp, 'fingerprint', pg.fp, 'message', pg.message, 'kind', pg.kind, 'route_norm', pg.route_norm,
            'count', pg.n, 'users', pg.users, 'first_at', pg.first_at, 'last_at', pg.last_at,
            'unseen', pg.unseen, 'sample_stack', pg.sample_stack, 'sample_agent', pg.sample_agent,
            'routes', to_jsonb(pg.routes))
