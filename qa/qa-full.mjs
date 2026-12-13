@@ -1,4 +1,5 @@
 import { createRequire } from 'module';
+import { waitForMount, assertEventSeeded } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -124,7 +125,11 @@ for (const [w, h, label] of [[390, 844, 'mobile 390'], [1280, 900, 'desktop 1280
   });
 
   await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(SEED);
+  await p.waitForTimeout(300);
+  await assertEventSeeded(p, 'e1');
 
   console.log(`\n═══ ${label} ═══`);
   let bad = 0;
