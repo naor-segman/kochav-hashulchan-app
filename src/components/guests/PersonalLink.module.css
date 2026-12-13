@@ -1,0 +1,18 @@
+/* 138 — a guest's personal link on the host's side. */
+
+.chip {
+  margin-inline-start: 6px;
+  vertical-align: middle;
+}
+
+.actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+/* In a dense list row the two buttons may share the row's end. */
+.compact {
+  justify-content: flex-end;
+}

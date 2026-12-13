@@ -21,7 +21,7 @@ describe("RSVPResponsesScreen — the new design", () => {
     expect(screen.getByText("מי ענה, מה ענה, ותחזית מנות.")).toBeTruthy();
     const fold = screen.getByText("איך תשובה נכנסת לרשימת האורחים?").closest("details");
     expect(fold.open).toBe(false);
-    expect(fold.textContent).toMatch(/תשובה שזוהתה לפי טלפון מתעדכנת ברשימה/);
+    expect(fold.textContent).toMatch(/או שזוהתה לפי טלפון, מתעדכנת ברשימה/);
   });
 
   it("no answers yet: the phone drawing above the share link", async () => {

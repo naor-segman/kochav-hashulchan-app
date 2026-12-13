@@ -15,6 +15,7 @@
  */
 import { nameMatchKey, normalizePhone } from "./parseGuestList.js";
 import { remapGuestId } from "./guestRemap.js";
+import { isLinkToken } from "./guestLink.js";
 
 /* One key per NUMBER, however it was written: "+972 54-765-4321" and
    "0547654321" are the same phone (192, G-08 — bare digits kept the 972). */
@@ -119,6 +120,28 @@ export function mergeGuests(ev, keepId, dropId) {
       arrivedBy: keep.arrivedBy || drop.arrivedBy,
     } : {}),
   };
+
+  // The personal link (138, review 13.12). A link already sent under the
+  // dropped row's token must keep working: the kept row keeps its own token
+  // and lists the other in linkTokenAliases, which the server resolves to the
+  // kept guest (migration 20261213000300). What the dropped id collected —
+  // view rows and answers keyed by guest id — counts for the kept row through
+  // formerIds. "Sent" is true if either was sent.
+  const uniq = (xs, cap) => [...new Set(xs.filter(Boolean))].slice(-cap);
+  const kt = isLinkToken(keep.linkToken) ? keep.linkToken : null;
+  const dt = isLinkToken(drop.linkToken) ? drop.linkToken : null;
+  const aliases = uniq([...(keep.linkTokenAliases || []), ...(kt && dt && dt !== kt ? [dt] : []), ...(drop.linkTokenAliases || [])]
+    .filter(isLinkToken), 20);
+  const dropCollected = dt || (drop.linkTokenAliases || []).length || (drop.formerIds || []).length;
+  const formerIds = uniq([...(keep.formerIds || []), ...(dropCollected ? [String(dropId)] : []), ...(drop.formerIds || [])], 50);
+  const sentAt = Math.max(Number(keep.linkSentAt) || 0, Number(drop.linkSentAt) || 0);
+  delete merged.linkTokenAliases; delete merged.formerIds; delete merged.linkSentAt;
+  Object.assign(merged,
+    { linkToken: kt || dt || undefined },
+    aliases.length ? { linkTokenAliases: aliases } : {},
+    formerIds.length ? { formerIds } : {},
+    sentAt ? { linkSentAt: sentAt } : {});
+  if (!merged.linkToken) delete merged.linkToken;
 
   // The kept guest's seat wins; with none, it takes the other's.
   const seat = ev.seating?.[keepId] ?? ev.seating?.[dropId];

@@ -1,0 +1,23 @@
+/* 138 — who has not answered, with their personal-link state. */
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 10px;
+  font-size: var(--step--1);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text2);
+}
+
+/* Name and buttons on one line while they fit; the buttons wrap under the
+   name only when they do not. */
+.row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.more {
+  margin-block-start: 10px;
+}
