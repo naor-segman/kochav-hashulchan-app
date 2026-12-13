@@ -1,10 +1,12 @@
 /* The admin site in a real browser, against a mocked server (WORKPLAN 176,
  * spec §10.3). Track 1 built the machinery; track 2 added the flows for the
  * frame, the guard states, סקירה, לקוחות, לקוח and אירועים (section "Track 2
- * flows" below); track 3 adds one per remaining screen.
+ * flows" below); track 3 added one per remaining screen (track3(), below:
+ * before → after, undo, conflict, invalid bounds, the last-admin refusal).
  *
  *   node qa/adminRpcMock.mjs                 # build, serve, run the checks
  *   node qa/adminRpcMock.mjs --no-build      # reuse the last mock build
+ *   node qa/adminRpcMock.mjs --t3            # only the track-3 flows
  *
  * The not-migrated server (every RPC answers PGRST202) and the guard states
  * are flows of their own, so one run covers them all.
@@ -23,9 +25,8 @@
  *      --not-migrated mode.
  *   5. Records every DIRECT table request (/rest/v1/<table>). Spec §6.2: the
  *      new screens reach data only through rpc(); the allowed exceptions are
- *      `templates` and the guard's `profiles` role read. Every track-2 screen
- *      is held to that strictly; the legacy screens track 3 has not rewritten
- *      yet still read tables, and one check proves the detector sees them.
+ *      `templates` and the guard's `profiles` role read. Every screen is held
+ *      to that; the templates screen's own read proves the detector sees one.
  *
  * Chromium at /opt/pw-browsers/chromium with --no-proxy-server; Playwright
  * resolved from the main checkout (CLAUDE.md, environment traps).
@@ -205,6 +206,8 @@ try {
       [...bad.map((t) => `${t.method} ${t.table}`), ...log.unmocked, ...log.outside, ...csp, ...log.console].join(' | '));
   };
 
+  // `--t3` runs only the track-3 flows below (faster while iterating).
+  if (!flag('--t3')) {
   // c. סקירה at four widths: values from the DOM, the frame, no h-scroll.
   for (const [label, opts, w] of WIDTHS) {
     const { page, context, log } = await openPage(browser, { ...opts, notMigrated: false });
@@ -385,16 +388,238 @@ try {
     await context.close();
   }
 
-  // i. legacy addresses, and the detector still sees the not-yet-rewritten screens' table reads.
+  // i. legacy addresses.
   {
-    const { page, context, log } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false });
+    const { page, context } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false });
     await page.goto(`${BASE}/admin/users?f=week`, { waitUntil: 'networkidle' });
     pass('/admin/users?f=week → /admin/customers?f=week', new URL(page.url()).pathname === '/admin/customers' && new URL(page.url()).search === '?f=week', page.url());
     await page.goto(`${BASE}/admin/activity`, { waitUntil: 'networkidle' });
     pass('/admin/activity → /admin/audit', new URL(page.url()).pathname === '/admin/audit', page.url());
-    await page.goto(`${BASE}/admin/errors`, { waitUntil: 'networkidle' });
-    pass('the table-request detector sees a legacy screen\'s reads (track 3 rewrites /admin/errors)', log.tables.some((t) => t.table === 'error_reports'), [...new Set(log.tables.map((t) => t.table))].join(','));
     await context.close();
+  }
+  } // end of the track-2 flows
+
+  // ── Track 3 flows (176, spec §12 track 3 step 3) ──────────────────────────
+  await track3();
+
+  async function track3() {
+    const WEDDING = 'e0000000-0000-4000-8000-000000000001';
+    const OFFICE = 'c0000000-0000-4000-8000-000000000004';
+    const T3_ROUTES = [`/admin/events/${WEDDING}`, '/admin/limits', '/admin/overrides', '/admin/purchases', '/admin/plans',
+      '/admin/errors', '/admin/feedback', '/admin/ai', '/admin/audit', '/admin/admins', '/admin/templates', '/admin/settings'];
+    const body = (page) => page.locator('body').innerText();
+    const say = (page, text) => page.getByText(text, { exact: false }).first().waitFor({ timeout: 6000 });
+
+    // j. every track-3 screen at four widths: renders, no h-scroll, nothing but RPCs.
+    for (const [label, opts, w] of WIDTHS) {
+      const { page, context, log } = await openPage(browser, { ...opts, notMigrated: false });
+      const bad = [];
+      for (const path of T3_ROUTES) {
+        await ready(page, path);
+        const x = await hScroll(page);
+        if (x !== 0) bad.push(`${path} scrollX=${x}`);
+        if (w === 390 || w === 1440) await page.screenshot({ path: join(SHOTS, `t3-${path.split('/')[2]}-${w}.png`), fullPage: true });
+      }
+      pass(`${label}: all ${T3_ROUTES.length} track-3 screens render with no horizontal scroll`, bad.length === 0, bad.join(' | '));
+      pass(`${label}: the only direct table read is templates (the detector does see it)`, log.tables.length > 0 && log.tables.every((t) => ALLOWED_TABLE(t)),
+        [...new Set(log.tables.map((t) => `${t.method} ${t.table}`))].join(','));
+      await clean(`${label} track-3 screens`, page, log);
+      await context.close();
+    }
+
+    // k. אירוע: the strip in words (Range rects), +10 → before/after → undo, invalid bounds, the logged reveal.
+    for (const [label, opts] of [['1440', { viewport: { width: 1440, height: 900 } }], ['390 (iPhone 13)', { device: 'iPhone 13' }]]) {
+      const { page, context, log, state } = await openPage(browser, { ...opts, notMigrated: false });
+      await ready(page, `/admin/events/${WEDDING}`);
+      const strip = await page.locator('ul[aria-label="מצב האירוע"] li').allInnerTexts();
+      pass(`${label}: event strip read from the DOM`, JSON.stringify(strip) === JSON.stringify(['אורחים: 312', 'אישרו הגעה: 140 מתוך 312', 'הושבו: 82%', 'זיהויי AI: 38 מתוך 40']), JSON.stringify(strip));
+      const order = await page.evaluate(() => {
+        const li = [...document.querySelectorAll('ul[aria-label="מצב האירוע"] li')][1];
+        const at = (needle) => {
+          const w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+          for (let n = w.nextNode(); n; n = w.nextNode()) {
+            const i = n.data.indexOf(needle);
+            if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + needle.length); const b = r.getBoundingClientRect(); return { left: b.left, top: Math.round(b.top) }; }
+          }
+          return null;
+        };
+        return { a: at('140'), b: at('312') };
+      });
+      pass(`${label}: "140 מתוך 312" on one line, 140 first (to the right of 312)`, order.a.top === order.b.top && order.a.left > order.b.left, JSON.stringify(order));
+      const row = page.getByTestId('ai-bonus');
+      await row.getByRole('button', { name: 'הוספת 10 זיהויים' }).click();
+      const ba = [await row.getByTestId('confirm-before').innerText(), await row.getByTestId('confirm-after').innerText()];
+      pass(`${label}: AI +10 — before → after`, ba[0] === '40 זיהויים' && ba[1] === '50 זיהויים', ba.join(' → '));
+      await row.getByRole('button', { name: 'אישור' }).click();
+      await say(page, 'זיהויי AI: 38 מתוך 50');
+      pass(`${label}: the server got it and the strip reads it back`, state.bonus[WEDDING]?.extra === 20);
+      await page.getByRole('button', { name: 'ביטול', exact: true }).click();
+      await say(page, 'הפעולה בוטלה');
+      await say(page, 'זיהויי AI: 38 מתוך 40');
+      pass(`${label}: undo through admin_undo restored 10`, state.bonus[WEDDING]?.extra === 10 && log.rpc.some((r) => r.name === 'admin_undo'));
+      await row.getByLabel(/תוספת כוללת/).fill('1001');
+      await row.getByRole('button', { name: 'המשך' }).click();
+      pass(`${label}: 1001 → "התוספת צריכה להיות בין 0 ל־1000", nothing sent`, (await row.getByRole('alert').innerText()) === 'התוספת צריכה להיות בין 0 ל־1000'
+        && log.rpc.filter((r) => r.name === 'admin_set_ai_bonus').length === 1);
+      pass(`${label}: no guest name on the page before the reveal`, !(await body(page)).includes('טל שוורץ'));
+      await page.getByRole('button', { name: 'הצגת רשימת האורחים (נרשם ביומן)' }).click();
+      await page.getByRole('button', { name: 'הצגה' }).click();
+      await page.getByTestId('guest-list').waitFor();
+      const phones = await page.getByTestId('guest-phone').allInnerTexts();
+      pass(`${label}: the reveal is logged (guests.view) and the phones are masked`, state.audit[0].action === 'guests.view' && JSON.stringify(phones) === JSON.stringify(['05X-XXX-4567', '05X-XXX-6543']), phones.join(','));
+      const gLink = page.getByRole('link', { name: 'פתיחה כמו אורח' }).first();
+      pass(`${label}: "פתיחה כמו אורח" is a customer-site URL in a new tab`, /^https:\/\/plan\.unica-events\.co\.il\/(save-the-date|invitation|card|invite|rsvp)\//.test(await gLink.getAttribute('href')) && (await gLink.getAttribute('target')) === '_blank');
+      pass(`${label}: no horizontal scroll after the flows`, (await hScroll(page)) === 0);
+      await page.screenshot({ path: join(SHOTS, `t3-event-flows-${label.split(' ')[0]}.png`), fullPage: true });
+      await clean(`${label} אירוע`, page, log);
+      await context.close();
+    }
+
+    // l. a catalog switch (fixture key): three positions → פתוח → undo.
+    {
+      const { page, context, state } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false, stateOpts: { catalog: true } });
+      await ready(page, `/admin/events/${WEDDING}`);
+      const f = page.getByTestId('flag-test_switch');
+      const pos = await f.getByRole('button').allInnerTexts();
+      await f.getByRole('button', { name: 'פתוח' }).click();
+      const ba = [await f.getByTestId('confirm-before').innerText(), await f.getByTestId('confirm-after').innerText()];
+      await f.getByRole('button', { name: 'אישור' }).click();
+      await say(page, 'בפועל: פתוח');
+      const set = state.flags[`${WEDDING}:test_switch`]?.value;
+      await page.getByRole('button', { name: 'ביטול', exact: true }).click();
+      await say(page, 'בפועל: סגור (ברירת מחדל)');
+      pass('catalog switch: three positions, before → after, set, undone', JSON.stringify(pos) === JSON.stringify(['ברירת מחדל', 'פתוח', 'סגור'])
+        && ba.join('|') === 'סגור (ברירת מחדל)|פתוח' && set === true && state.flags[`${WEDDING}:test_switch`] === undefined, `${pos} ${ba} ${set}`);
+      await context.close();
+    }
+
+    // m. מגבלות: raise + undo, lower below usage (typed), conflict, invalid bounds.
+    for (const [label, opts] of [['1440', { viewport: { width: 1440, height: 900 } }], ['390 (iPhone 13)', { device: 'iPhone 13' }]]) {
+      const { page, context, log, state } = await openPage(browser, { ...opts, notMigrated: false });
+      await ready(page, '/admin/limits');
+      const unit = await page.evaluate(() => {
+        const dd = [...document.querySelectorAll('[data-testid="cap-max_event_payload_bytes"] dd')][2];
+        const at = (needle) => {
+          const w = document.createTreeWalker(dd, NodeFilter.SHOW_TEXT);
+          for (let n = w.nextNode(); n; n = w.nextNode()) {
+            const i = n.data.indexOf(needle);
+            if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + needle.length); return r.getBoundingClientRect().left; }
+          }
+          return null;
+        };
+        return { n32: at('32'), mb: at('MB'), n1: at('1') };
+      });
+      pass(`${label}: limits — "1 עד 32 MB" paints 32 then MB (number left of its unit), 1 first`, unit.n32 < unit.mb && unit.n1 > unit.mb, JSON.stringify(unit));
+      const cap = (k) => page.getByTestId(`cap-${k}`);
+      const edit = async (k, v) => { await cap(k).getByRole('button', { name: 'שינוי' }).click(); await cap(k).getByLabel(/ערך חדש/).fill(String(v)); await cap(k).getByRole('button', { name: 'המשך' }).click(); };
+      await edit('ai_daily_global_cap', 400);
+      const ba = [await cap('ai_daily_global_cap').getByTestId('confirm-before').innerText(), await cap('ai_daily_global_cap').getByTestId('confirm-after').innerText()];
+      await cap('ai_daily_global_cap').getByRole('button', { name: 'אישור' }).click();
+      await page.getByText('המגבלה עודכנה').waitFor();
+      const raised = state.caps.ai_daily_global_cap;
+      await page.getByRole('button', { name: 'ביטול', exact: true }).click();
+      await page.getByText('הפעולה בוטלה').waitFor();
+      pass(`${label}: limits — raise 300 → 400 (tier 1), undo back to 300`, ba.join('→') === '300→400' && raised === 400 && state.caps.ai_daily_global_cap === 300, ba.join('→'));
+      await edit('ai_per_event_cap', 20);
+      const dlg = page.getByRole('alertdialog');
+      await dlg.waitFor();
+      const dText = await dlg.innerText();
+      const disabled = await dlg.getByRole('button', { name: 'הורדת המגבלה' }).isDisabled();
+      await dlg.getByRole('textbox').fill('מאשר');
+      await dlg.getByRole('button', { name: 'הורדת המגבלה' }).click();
+      await page.getByText('המגבלה עודכנה').waitFor();
+      pass(`${label}: limits — lowering below usage: probe, "אירוע אחד כבר מעל", disabled until מאשר, then written`,
+        dText.includes('אירוע אחד כבר מעל הערך החדש') && disabled && state.caps.ai_per_event_cap === 20
+        && log.rpc.some((r) => r.name === 'admin_caps' && r.args?.p_probe?.ai_per_event_cap === 20), dText.slice(0, 120));
+      await page.waitForTimeout(300);
+      await edit('max_events_per_user', 600);
+      state.caps.max_events_per_user = 700; state.capsUpdatedAt = '2026-12-13T05:00:00Z';   // another tab
+      await cap('max_events_per_user').getByRole('button', { name: 'אישור' }).click();
+      const conflict = await cap('max_events_per_user').getByRole('alert').innerText();
+      await page.waitForTimeout(400);
+      pass(`${label}: limits — a stale tab gets "הערכים השתנו בלשונית אחרת — טענו מחדש." and the screen reloads to 700`,
+        conflict === 'הערכים השתנו בלשונית אחרת — טענו מחדש.' && (await page.getByTestId('cap-max_events_per_user-value').innerText()) === '700' && state.caps.max_events_per_user === 700, conflict);
+      await cap('max_events_per_user').getByRole('button', { name: 'ביטול' }).click();
+      await edit('ai_daily_global_cap', 6000);
+      pass(`${label}: limits — 6000 → the server's sentence, nothing sent`, (await cap('ai_daily_global_cap').getByRole('alert').innerText()) === 'זיהויי AI ביום: בין 1 ל־5000'
+        && log.rpc.filter((r) => r.name === 'admin_set_caps').length === 3);
+      pass(`${label}: limits — no horizontal scroll after the flows`, (await hScroll(page)) === 0);
+      await page.screenshot({ path: join(SHOTS, `t3-limits-flows-${label.split(' ')[0]}.png`), fullPage: true });
+      await clean(`${label} מגבלות`, page, log);
+      await context.close();
+    }
+
+    // n. מנהלים: the server's refusals, as it said them.
+    for (const [admins, want] of [[null, 'אי אפשר להסיר את עצמכם מהניהול'], [[OFFICE], 'זה המנהל האחרון — אי אפשר להסיר אותו']]) {
+      const { page, context, state } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false, stateOpts: admins ? { admins } : {} });
+      await ready(page, '/admin/admins');
+      await page.getByRole('button', { name: 'הסרה' }).first().click();
+      const dlg = page.getByRole('alertdialog');
+      await dlg.getByRole('textbox').fill('מאשר');
+      await dlg.getByRole('button', { name: 'הסרה מהניהול' }).click();
+      const msg = await page.getByTestId('admins-msg').innerText();
+      pass(`admins: removal refused — "${want}"`, msg === want && state.admins.length === 1, msg);
+      await context.close();
+    }
+
+    // o. the remaining controls, one pass each at 1440.
+    {
+      const { page, context, log, state } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false });
+      await ready(page, '/admin/purchases');
+      pass('purchases: the header is the server\'s live count (the orphan is not one)', (await page.getByTestId('purchases-summary').innerText()) === 'חבילות פעילות: רץ אוטומטי — 1 · הכל עלינו — כולל שיחות — 1');
+      const manual = page.locator('tr', { hasText: 'החתונה של דנה ויוסי' });
+      await manual.getByRole('button', { name: 'ביטול החבילה' }).click();
+      await manual.getByRole('button', { name: 'ביטול החבילה' }).click();
+      await page.getByText('החבילה בוטלה.').waitFor();
+      pass('purchases: revoke a manual package → cancelled; paid row says "החזר כספי — דורש קוד (41)"',
+        state.purchases[0].display_status === 'cancelled' && (await page.locator('tr', { hasText: 'כנס לקוחות 2027' }).innerText()).includes('החזר כספי — דורש קוד (41)'));
+      await ready(page, '/admin/overrides');
+      const ov = page.locator('tr', { hasText: 'תוספת של 10 זיהויים' });
+      await ov.getByRole('button', { name: 'החזרה לברירת המחדל' }).click();
+      await ov.getByRole('button', { name: 'אישור' }).click();
+      await page.getByText('אין חריגות — כל האירועים על ברירת המחדל.').waitFor();
+      await page.getByRole('button', { name: 'ביטול', exact: true }).click();
+      await page.getByText('תוספת של 10 זיהויים').waitFor();
+      pass('overrides: reset to default → empty → undo brings it back', state.bonus[WEDDING]?.extra === 10);
+      await ready(page, '/admin/errors');
+      const groups = await page.getByTestId('error-group').count();
+      const gText = await page.getByTestId('error-group').first().innerText();
+      await page.getByRole('button', { name: 'סמנו את כל הקבוצה כנקראה' }).click();
+      await page.getByText('אין שגיאות חדשות — הכל נקרא.').waitFor();
+      pass('errors: the 3 production rows are ONE group (Chrome 79 · Windows); marking the group empties "חדשות"', groups === 1 && /3 פעמים/.test(gText) && /Chrome 79 · Windows/.test(gText)
+        && log.rpc.some((r) => r.name === 'admin_mark_errors'), gText.slice(0, 120));
+      await ready(page, '/admin/feedback');
+      await page.getByRole('button', { name: 'סימון כטופלה' }).click();
+      await page.getByText('אין פניות חדשות — הכל טופל.').waitFor();
+      pass('feedback: mark handled → empty "חדשות"', Object.values(state.feedbackSeen).every(Boolean));
+      await ready(page, '/admin/audit');
+      const rows = await page.getByTestId('audit-row').allInnerTexts();
+      pass('audit: what this session did is in the log, in words', rows.some((r) => r.includes('סימון פניות')) && rows.some((r) => r.includes('ביטול חבילה שניתנה')), rows.slice(0, 3).join(' | '));
+      await ready(page, '/admin/settings');
+      await page.getByRole('textbox').fill('לבדוק את הסליקה');
+      await page.getByRole('button', { name: 'שמירה' }).click();
+      await page.getByText('נשמר.').waitFor();
+      const st = await body(page);
+      pass('settings: notes saved through admin_set_caps; no dead fields on the screen', state.caps.system_notes === 'לבדוק את הסליקה'
+        && !/שם המוצר|אימייל תמיכה|דגלי תכונות|קיבולת שולחן/.test(st));
+      await ready(page, '/admin/plans');
+      pass('plans: the frozen banner says the gates are off', (await page.getByTestId('gates-banner').innerText()).includes('השערים כבויים כרגע'));
+      await clean('1440 the remaining controls', page, log);
+      await context.close();
+    }
+
+    // p. not migrated: every track-3 screen shows the calm box, not an error.
+    {
+      const { page, context } = await openPage(browser, { device: 'iPhone 13', notMigrated: true });
+      const bad = [];
+      for (const path of T3_ROUTES.filter((p) => !['/admin/plans', '/admin/templates'].includes(p))) {
+        await ready(page, path);
+        const t = await body(page);
+        if (!t.includes('החלק הזה יעבוד אחרי עדכון השרת')) bad.push(path);
+      }
+      pass('not migrated: every RPC-backed track-3 screen shows the calm box', bad.length === 0, bad.join(','));
+      await context.close();
+    }
   }
 } finally {
   await browser.close();
