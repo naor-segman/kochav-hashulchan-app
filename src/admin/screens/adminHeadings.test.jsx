@@ -65,7 +65,7 @@ describe("admin screens — each names itself with one h1", () => {
   it("no screen draws its own top bar or h1 — the frame and AdminPageHeader do (track 4)", async () => {
     const { readFileSync, readdirSync } = await import("node:fs");
     const dir = `${process.cwd()}/src/admin/screens/`;   // jsdom: import.meta.url is not a file URL here
-    const screens = readdirSync(dir).filter((f) => /^Admin\w+Screen\.jsx$/.test(f) && f !== "AdminLoginScreen.jsx");
+    const screens = readdirSync(dir).filter((f) => /^Admin\w+Screen\.jsx$/.test(f) && !["AdminLoginScreen.jsx", "AdminResetPasswordScreen.jsx"].includes(f)); // the two doors, before the frame
     expect(screens.length).toBeGreaterThanOrEqual(16);
     const own = screens.filter((f) => { const src = readFileSync(dir + f, "utf8"); return /<h1\b|<header\b|topbar|topBar/.test(src) || !src.includes("AdminPageHeader"); });
     expect(own).toEqual([]);

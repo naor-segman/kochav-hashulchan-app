@@ -33,7 +33,7 @@
  */
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { REPO, MOCK, DEFAULT_OUT, buildAdmin, siteHeaders, serveAdmin, makeOpenPage, hScroll, ALLOWED_TABLE, launch, checklist } from './lib/adminMock.mjs';
+import { REPO, MOCK, DEFAULT_OUT, buildAdmin, siteHeaders, serveAdmin, makeOpenPage, hScroll, ALLOWED_TABLE, launch, checklist, TOKEN } from './lib/adminMock.mjs';
 
 const OUT = DEFAULT_OUT;
 const SHOTS = join(REPO, 'qa', 'shots', 'admin-mock');
@@ -77,6 +77,35 @@ try {
     pass('`/` → /admin/dashboard (the 302 in netlify.toml)', new URL(page.url()).pathname === '/admin/dashboard', page.url());
     await page.goto(`${BASE}/somewhere/else`, { waitUntil: 'networkidle' });
     pass('an unknown path → /admin/…', new URL(page.url()).pathname.startsWith('/admin/'), page.url());
+    await context.close();
+  }
+
+  // c. the admin's own password reset (review 13.12). A recovery link — here
+  // Supabase's default #access_token shape, what the review's probe opened —
+  // used to land on /admin/login, sign in and go to the dashboard with the
+  // password never set. It must reach two new-password fields and send the
+  // new password (PUT /auth/v1/user) before the panel opens.
+  for (const [label, opts] of [['iPhone 13', { device: 'iPhone 13' }], ['1440×900', { viewport: { width: 1440, height: 900 } }]]) {
+    const { page, context, log } = await openPage(browser, { session: false, ...opts });
+    await page.goto(`${BASE}/admin/login#access_token=${TOKEN}&refresh_token=fake-refresh&expires_in=3600&token_type=bearer&type=recovery`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#admin-new-pw, [role="status"]:has-text("לא פעיל")', { timeout: 8000 }).catch(() => {});
+    const h1 = await page.locator('h1').innerText();
+    const fields = await page.locator('input[autocomplete="new-password"]').count();
+    pass(`${label}: a recovery link opened on /admin/login reaches "בחירת סיסמה חדשה" with 2 new-password fields — not the dashboard`,
+      h1 === 'בחירת סיסמה חדשה' && fields === 2 && new URL(page.url()).pathname === '/admin/reset-password', `${h1} · ${fields} · ${page.url()}`);
+    pass(`${label}: no horizontal scroll on the reset screen`, (await hScroll(page)) === 0);
+    await page.screenshot({ path: join(SHOTS, `reset-${label.replace(/\W+/g, '')}.png`), fullPage: true });
+    if (fields === 2) {
+      await page.fill('#admin-new-pw', 'new-secret-1');
+      await page.fill('#admin-new-pw2', 'new-secret-1');
+      await page.click('button[type="submit"]');
+    }
+    await page.waitForURL('**/admin/dashboard', { timeout: 8000 }).catch(() => {});
+    const put = log.auth.find((a) => a.method === 'PUT' && a.path === '/auth/v1/user');
+    pass(`${label}: "שמירת הסיסמה" sends the new password (PUT /auth/v1/user), then the panel opens`,
+      !!put && JSON.parse(put.body || '{}').password === 'new-secret-1' && new URL(page.url()).pathname === '/admin/dashboard', `${JSON.stringify(put ?? null)} · ${page.url()}`);
+    pass(`${label}: reset flow — no console error, no CSP violation, nothing outside the mock`, log.console.length === 0 && (await page.evaluate(() => window.__csp)).length === 0 && log.outside.length === 0,
+      [...log.console, ...log.outside].join(' | '));
     await context.close();
   }
 

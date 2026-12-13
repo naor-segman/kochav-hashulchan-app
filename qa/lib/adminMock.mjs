@@ -81,6 +81,7 @@ const EXP = Math.floor(Date.now() / 1000) + 3600;
 export const USER = { id: ADMIN_ID, aud: 'authenticated', role: 'authenticated', email: ADMIN_EMAIL, email_confirmed_at: '2026-08-01T00:00:00Z',
   app_metadata: { provider: 'email' }, user_metadata: {}, created_at: '2026-08-01T00:00:00Z' };
 const TOKEN = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: ADMIN_ID, role: 'authenticated', aal: 'aal1', exp: EXP, email: ADMIN_EMAIL })}.c2ln`;
+export { TOKEN };
 export const SESSION = { access_token: TOKEN, token_type: 'bearer', expires_in: 3600, expires_at: EXP, refresh_token: 'fake-refresh', user: USER };
 
 /** Returns openPage(browser, opts) → { page, context, log, state } for a site served at `base`. */
@@ -101,7 +102,7 @@ export function makeOpenPage(base) {
       const json = (status, body, headers = {}) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', ...headers }, body: body === undefined ? '' : JSON.stringify(body) });
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
       if (u.pathname.startsWith('/auth/v1/')) {
-        log.auth.push(u.pathname);
+        log.auth.push({ method: route.request().method(), path: u.pathname, body: route.request().postData() });
         if (u.pathname === '/auth/v1/user') return json(200, USER);
         if (u.pathname === '/auth/v1/token') return json(200, SESSION);
         if (u.pathname === '/auth/v1/logout') return json(204);

@@ -71,3 +71,12 @@
 .linkBtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sent { margin: 0; font-size: var(--step--1); color: var(--green); font-weight: 600; }
 .devNote { margin: 0; font-size: var(--step--2); color: var(--text2); line-height: 1.5; }
+/* "חזרה לכניסה" on the reset screen: a link that looks like the footer's
+   text button, a full 44px row. */
+.backLink {
+  display: inline-flex; align-items: center; justify-content: center; justify-self: center;
+  min-height: 44px; padding: 0 8px;
+  font-size: var(--step--1); font-weight: 600; color: var(--accent-text); text-decoration: none;
+}
+.backLink:hover { text-decoration: underline; }
+.backLink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

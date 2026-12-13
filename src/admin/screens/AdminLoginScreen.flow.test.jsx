@@ -69,7 +69,7 @@ describe("admin login", () => {
     expect(await screen.findByText("dashboard")).toBeTruthy();
   });
 
-  it("'שכחתם את הסיסמה?' asks for the email first, then sends with the panel's own login as the redirect", async () => {
+  it("'שכחתם את הסיסמה?' asks for the email first, then sends with the panel's reset screen as the redirect (review 13.12)", async () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: "שכחתם את הסיסמה?" }));
     expect(screen.getByText(/הקלידו את האימייל, ואז לחצו שוב/)).toBeTruthy();
@@ -77,7 +77,7 @@ describe("admin login", () => {
     fireEvent.change(screen.getByLabelText("אימייל"), { target: { value: "owner@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "שכחתם את הסיסמה?" }));
     expect(await screen.findByText(/נשלח אליו קישור לאיפוס/)).toBeTruthy();
-    expect(reset).toHaveBeenCalledWith("owner@example.com", { redirectTo: `${window.location.origin}/admin/login` });
+    expect(reset).toHaveBeenCalledWith("owner@example.com", { redirectTo: `${window.location.origin}/admin/reset-password` });
   });
 
   it("the idle sign-out notice is shown once and cleared from history", async () => {

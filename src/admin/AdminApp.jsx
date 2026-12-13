@@ -2,6 +2,7 @@ import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import AdminGuard             from "./AdminGuard.jsx";
 import AdminLayout            from "./layout/AdminLayout.jsx";
 import AdminLoginScreen       from "./screens/AdminLoginScreen.jsx";
+import AdminResetPasswordScreen from "./screens/AdminResetPasswordScreen.jsx";
 import AdminDashboardScreen   from "./screens/AdminDashboardScreen.jsx";
 import AdminCustomersScreen   from "./screens/AdminCustomersScreen.jsx";
 import AdminCustomerScreen    from "./screens/AdminCustomerScreen.jsx";
@@ -26,6 +27,9 @@ import AdminAdminsScreen      from "./screens/AdminAdminsScreen.jsx";
 // customer app.
 //
 //   /admin/login                     public
+//   /admin/reset-password            public — the "שכחתם את הסיסמה?" link sets
+//                                    a new password here (a recovery session,
+//                                    never just any signed-in browser)
 //   AdminGuard — ONCE, around everything else (spec §6.3)
 //     AdminLayout — top bar, sidebar / drawer, legend, counters
 //       dashboard · customers · customers/:userId · events · events/:eventId
@@ -47,6 +51,7 @@ export default function AdminApp() {
   return (
     <Routes>
       <Route path="login" element={<AdminLoginScreen />} />
+      <Route path="reset-password" element={<AdminResetPasswordScreen />} />
 
       <Route path="users" element={<Moved to="/admin/customers" />} />
       <Route path="subscriptions" element={<Moved to="/admin/purchases" />} />

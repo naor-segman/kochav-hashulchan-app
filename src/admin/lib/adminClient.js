@@ -1,4 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
+// Records the address the page was OPENED with before createClient below reads
+// and wipes an emailed link's fragment — the reset screen needs to know a
+// recovery link brought it (AdminResetPasswordScreen). Only the capture; none
+// of the customer app's redirect addresses.
+import "../../lib/authRedirect.js";
 
 /**
  * The admin site's own Supabase client (WORKPLAN 176, spec §6.1).
@@ -15,8 +20,8 @@ import { createClient } from "@supabase/supabase-js";
  *   • a flat 15-second deadline on every request. The customer client grants
  *     uploads and big event bodies more; the panel sends neither — every call
  *     is a small RPC, and a hung one should become "נסו שוב", not a spinner.
- *   • no authRedirect.js — that keeps a customer's emailed-link address for the
- *     customer app's own screens.
+ *   • authRedirect.js only for its capture of the address the page was opened
+ *     with (the import above); none of the customer app's link addresses.
  *
  * Null when the env vars are missing, like the customer client: every screen
  * already renders its "not configured" branch for that.

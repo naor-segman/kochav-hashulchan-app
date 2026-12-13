@@ -5,6 +5,7 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase.js";
 import Logo from "../../components/brand/Logo.jsx";
 import Icon from "../../components/ui/Icon.jsx";
 import { markAdminActive } from "../lib/useIdleSignOut.js";
+import { ADMIN_RESET_PATH, openedWithRecoveryLink } from "../lib/recoveryLink.js";
 import styles from "./AdminLoginScreen.module.css";
 
 // Raw auth error strings → Hebrew, plural address (spec §0.7).
@@ -42,6 +43,9 @@ export default function AdminLoginScreen() {
   // cause was gone, and the session redirect below stayed off for the life of
   // the tab. It is cleared right after it is read; this mount keeps what it read.
   const [cameWithError] = useState(() => !!location.state?.error);
+  // Back from the reset screen ("חזרה לכניסה"): the address this page was
+  // opened with may still be that recovery link — do not forward to it again.
+  const [backFromReset] = useState(() => !!location.state?.fromReset);
   useEffect(() => {
     if (location.state?.error || location.state?.notice) {
       navigate(location.pathname + location.search, { replace: true, state: null });
@@ -51,12 +55,25 @@ export default function AdminLoginScreen() {
   // Already signed in → the panel (the guard decides the rest). Not when the
   // guard just sent us here with an error: the two used to bounce between each
   // other (96 profile requests in 6 seconds, סב18).
+  //
+  // Opened from a password-reset link (one sent here before the reset screen
+  // existed): the recovery session is NOT a sign-in to forward — it went
+  // straight to the dashboard and the password was never set (review 13.12).
+  // It goes to the screen that sets one.
   useEffect(() => {
-    if (!supabase || cameWithError) return;
+    // The query and fragment go along: the Supabase client reads the
+    // address only once its lock is taken — after this effect — and a bare
+    // navigate dropped the #access_token it had not read yet (seen in the
+    // browser harness: the reset screen came up "expired").
+    if (!backFromReset && openedWithRecoveryLink()) {
+      navigate({ pathname: ADMIN_RESET_PATH, search: window.location.search, hash: window.location.hash }, { replace: true });
+      return;
+    }
+    if (!supabase || cameWithError || backFromReset) return;
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) navigate(from, { replace: true });
     });
-  }, [navigate, cameWithError, from]);
+  }, [navigate, cameWithError, backFromReset, from]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -75,7 +92,9 @@ export default function AdminLoginScreen() {
     setError(""); setNotice(""); setEmailError("");
     if (!supabase) { setError("המערכת לא זמינה כרגע."); return; }
     if (!email.trim()) { setEmailError("הקלידו את האימייל, ואז לחצו שוב על „שכחתם את הסיסמה?”."); return; }
-    const { error: e2 } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/admin/login` });
+    // To the screen that sets the new password — not to /admin/login, where
+    // the link only signed in (review 13.12).
+    const { error: e2 } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}${ADMIN_RESET_PATH}` });
     if (e2) { setError(friendlyAuthError(e2.message)); return; }
     setResetSent(true);
   };

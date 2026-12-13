@@ -208,7 +208,7 @@ try {
     const { page: pg, context: ctx, log: lg } = await openPage(browser, opts.device ? { device: opts.device } : { contextOptions: opts });
     const fails = { scroll: [], cover: [], contrast: [], bidi: [], slash: [], targets: [], undef: [], broken: [] };
     let checked = { text: 0, pairs: 0, targets: 0 };
-    for (const path of ['/admin/login', ...ROUTES]) {
+    for (const path of ['/admin/login', '/admin/reset-password?token_hash=x&type=recovery', ...ROUTES]) {
       await pg.goto(`${server.base}${path}`, { waitUntil: 'networkidle' });
       await pg.waitForSelector('h1', { timeout: 8000 });
       await pg.waitForTimeout(200);
