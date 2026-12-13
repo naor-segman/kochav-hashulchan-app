@@ -69,6 +69,23 @@ describe("יומן פעולות", () => {
     expect(calls("admin_list_audit")[0].args).toMatchObject({ p_target_type: "event", p_target_id: IDS.E(1) });
     expect(screen.getByRole("button", { name: "כל היומן" })).toBeTruthy();
   });
+  // Replaces AdminActivityScreen.setup.test.jsx (C5, deleted with the screen in
+  // track 4): a log the server does not have yet is a calm box, never a raw
+  // PostgREST sentence — and any OTHER failure is still an error, not that box.
+  it("before the migration: the calm box, no raw server text", async () => {
+    forced.admin_list_audit = { status: 404, body: { code: "PGRST202", message: "Could not find the function public.admin_list_audit" } };
+    open(AdminAuditScreen, "/admin/audit");
+    expect(await screen.findByText("החלק הזה יעבוד אחרי עדכון השרת (מחכה לאישור שלכם).")).toBeTruthy();
+    expect(screen.queryByText(/Could not find/)).toBeNull();
+    expect(screen.queryByText(/משהו השתבש/)).toBeNull();
+  });
+  it("any other failure is an error with a retry, not the calm box", async () => {
+    forced.admin_list_audit = { status: 500, body: { code: "XX000", message: "boom" } };
+    open(AdminAuditScreen, "/admin/audit");
+    expect(await screen.findByText(/משהו השתבש/)).toBeTruthy();
+    expect(screen.queryByText(/מחכה לאישור שלכם/)).toBeNull();
+    expect(screen.getByRole("button", { name: /נסו שוב/ })).toBeTruthy();
+  });
 });
 
 describe("מנהלים — tier 2, and the server's refusals as it said them", () => {

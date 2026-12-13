@@ -55,3 +55,20 @@ describe("auditChange — before → after in words, never a bare number line", 
     expect(auditTargetLink({ target_type: "nope" })).toBeNull();
   });
 });
+
+// Replaces activityConfig.test.js's metaSummary (WORKPLAN 114, deleted with the
+// activity screen in track 4): a row that changed many fields must not show
+// three and drop the rest silently.
+describe("auditChange — a change to many fields names every one", async () => {
+  const { auditChange } = await import("./auditLabels.js");
+  const { CAPS } = await import("./capsConfig.js");
+  it("caps.update touching all five caps and the notes reads all six", () => {
+    const before = Object.fromEntries(CAPS.map((c) => [c.key, 1]));
+    const after = Object.fromEntries(CAPS.map((c) => [c.key, 2]));
+    const line = auditChange({ action: "caps.update", before: { ...before, system_notes: "" }, after: { ...after, system_notes: "x" } });
+    for (const c of CAPS) expect(line, c.key).toContain(c.label);
+    expect(line).toContain("ההערות לעצמכם עודכנו");
+    expect(line.split(" · ")).toHaveLength(CAPS.length + 1);
+  });
+});
+

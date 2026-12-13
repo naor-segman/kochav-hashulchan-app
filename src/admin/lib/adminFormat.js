@@ -35,8 +35,8 @@ export function formatDate(iso) {
   return d.toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-/** `DD.MM.YYYY, HH:MM`. Always render inside dir="ltr" — see formatDateTime's
- *  note in AdminActivityScreen. */
+/** `DD.MM.YYYY, HH:MM`. Always render inside dir="ltr" — a numeric date and
+ *  time is an LTR expression; keep it out of the RTL line's ordering. */
 export function formatDateTime(iso) {
   if (!iso) return "—";
   const d = new Date(iso);

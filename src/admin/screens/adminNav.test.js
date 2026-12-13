@@ -142,18 +142,13 @@ describe("a live nav item has data behind it", () => {
     expect(TABLES.has("activity_logs"), "activity_logs now exists — revisit the redirect").toBe(false);
   });
 
-  it("stops the old activity screen sending the operator after a missing migration", () => {
-    // Unreachable since the redirect, and deleted in track 4; until then its
-    // text must stay honest. Comments stripped: the comment left in place of
-    // the old sentence QUOTES it.
-    const file = here("./AdminActivityScreen.jsx");
-    if (!existsSync(file)) return;
-    const screen = SRC("./AdminActivityScreen.jsx");
-    const box = screen
-      .slice(screen.indexOf("styles.setupBox"), screen.indexOf("actionTypeGrid"))
-      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-    expect(box).not.toContain("הפעל את מיגרציית");
-    expect(box).toContain("טרם נבנה");
+  it("the old activity screen is deleted, and its address lands on the audit log", () => {
+    // Deleted in track 4 (176): it read activity_logs, which no migration
+    // creates. Its replacement is the audit log, which a migration does create.
+    expect(existsSync(here("./AdminActivityScreen.jsx"))).toBe(false);
+    expect(existsSync(here("../lib/activityConfig.js"))).toBe(false);
+    expect(MOVED.get("activity")).toBe("/admin/audit");
+    expect(TABLES.has("admin_audit_log")).toBe(true);
   });
 
   it("a planned item renders the badge it carries and is not a link", () => {

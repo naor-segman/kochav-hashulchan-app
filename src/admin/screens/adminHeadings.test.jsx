@@ -7,8 +7,9 @@ import { OverviewContext } from "../lib/adminSession.js";
 /* AX9. Seven admin screens had no <h1> at all — the title was a styled span
  * in the top bar, so a screen-reader user jumping by heading landed on a
  * section h2 with nothing naming the page. Every screen names itself with
- * exactly one h1: the legacy screens in their own top bar, the new ones (176)
- * through AdminPageHeader. */
+ * exactly one h1, through AdminPageHeader (176). The last legacy screen with
+ * its own top bar (the activity log) was deleted in track 4; the test below
+ * keeps a per-screen top bar from coming back. */
 function builder() {
   const b = {
     select: () => b, order: () => b, limit: () => b, range: () => b, in: () => b, eq: () => b,
@@ -31,9 +32,6 @@ vi.mock("../../lib/supabase.js", () => ({
   },
 }));
 
-const LEGACY = {
-  Activity:      "יומן פעילות",
-};
 const NEW = {
   Dashboard: "סקירה",
   Customers: "לקוחות",
@@ -53,7 +51,7 @@ const NEW = {
 const OVERVIEW = { loading: false, data: { users: { total: 1, week: 0 }, events: { total: 0, week_new: 0, next30: 0, this_week: 0 }, purchases: { month: 0, past_due: 0 }, queue: {}, upcoming: [], recent_users: [] }, error: null, updatedAt: new Date(), reload: () => {} };
 
 describe("admin screens — each names itself with one h1", () => {
-  for (const [name, title] of Object.entries({ ...LEGACY, ...NEW })) {
+  for (const [name, title] of Object.entries(NEW)) {
     it(name, async () => {
       const { default: Screen } = await import(`./Admin${name}Screen.jsx`);
       render(
@@ -64,6 +62,14 @@ describe("admin screens — each names itself with one h1", () => {
       expect(h1s.map(h => h.textContent)).toEqual([title]);
     });
   }
+  it("no screen draws its own top bar or h1 — the frame and AdminPageHeader do (track 4)", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const dir = `${process.cwd()}/src/admin/screens/`;   // jsdom: import.meta.url is not a file URL here
+    const screens = readdirSync(dir).filter((f) => /^Admin\w+Screen\.jsx$/.test(f) && f !== "AdminLoginScreen.jsx");
+    expect(screens.length).toBeGreaterThanOrEqual(16);
+    const own = screens.filter((f) => { const src = readFileSync(dir + f, "utf8"); return /<h1\b|<header\b|topbar|topBar/.test(src) || !src.includes("AdminPageHeader"); });
+    expect(own).toEqual([]);
+  });
   it("the customer screen names itself after the customer", async () => {
     const { default: Screen } = await import("./AdminCustomerScreen.jsx");
     render(<MemoryRouter initialEntries={["/admin/customers/u1"]}><Routes><Route path="/admin/customers/:userId" element={<Screen />} /></Routes></MemoryRouter>);
