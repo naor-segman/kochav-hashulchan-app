@@ -170,7 +170,13 @@ ok(seats >= 8, `${seats} seats across them — count is being saved, not default
 head('build tables');
 await page.goto(`${BASE}/events/${EID}/tables`, { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(1400);
-for (let i = 0; i < 3; i++) {
+// An event with no tables now opens on the hall builder ("כמה שולחנות צריך?",
+// HallBuilder.jsx) — it sizes the hall from the guest list in one tap. The
+// "+ שולחן" buttons this step used to look for only exist after that, so the
+// step found nothing, built 0 tables, and failed the seating step with it.
+const build = page.locator('button:not([disabled])').filter({ hasText: /בנו לי את האולם/ }).first();
+if (await build.count()) { await build.click(); await page.waitForTimeout(900); }
+for (let i = 0; i < 3 && !(await ev()).tables.length; i++) {
   const add = page.locator('button:not([disabled])').filter({ hasText: /הוסיפו שולחן|\+ שולחן|שולחן חדש/ }).first();
   if (!(await add.count())) break;
   await add.click(); await page.waitForTimeout(700);

@@ -1,7 +1,7 @@
 import { createRequire } from 'module';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
-const BASE = 'http://127.0.0.1:5188';
+const BASE = process.env.APP_BASE || 'http://127.0.0.1:5188';
 
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 950 } });
@@ -119,16 +119,20 @@ console.log('\n── vendors: CRUD and delete-while-editing ──');
 await load(seed());
 await p.goto(BASE + '/events/e1/vendors', { waitUntil: 'domcontentloaded' });
 await p.waitForTimeout(800);
-await p.locator('button', { hasText: 'ספק חדש' }).first().click();
+// The vendors screen is two lists now — booked vendors and open quotes — and
+// its add button names the list ("ספק שסגרתם" / "הצעה חדשה"); "ספק חדש" is
+// gone. The name field is found by its placeholder, not as "the first input".
+await p.locator('button', { hasText: /ספק שסגרתם|הצעה חדשה|ספק חדש/ }).first().click();
 await p.waitForTimeout(300);
-await p.locator('input').first().fill('אולמי הגן');
+await p.locator('input[placeholder="למשל: אולמי הגן"]').first().fill('אולמי הגן');
 await p.locator('button', { hasText: /^הוסיפו$/ }).first().click();
 await p.waitForTimeout(600);
 let ev5 = await readEvent();
 check('vendor added', (ev5.vendors || []).length === 1, JSON.stringify((ev5.vendors || [])[0]?.name));
-await p.locator('button[aria-label=עריכה]').first().click();
+// The row buttons name the vendor: "עריכת אולמי הגן" / "מחיקת אולמי הגן".
+await p.locator('button[aria-label^="עריכת"]').first().click();
 await p.waitForTimeout(300);
-await p.locator('button[aria-label=מחיקה]').first().click();
+await p.locator('button[aria-label^="מחיקת"]').first().click();
 await p.waitForTimeout(300);
 // Destructive actions no longer hand off to the browser's native confirm() —
 // they open the product's own dialog, so the flow has to answer it. The old

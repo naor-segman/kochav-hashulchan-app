@@ -54,6 +54,12 @@ const click = (p, re) => p.evaluate((src) => {
   b.click();
 }, re.source);
 const hasText = (p, re, timeout = 10000) => p.waitForFunction((src) => new RegExp(src).test(document.body.innerText), re.source, { timeout });
+// The guests screen's "from contacts" way, found by its accessible name. Under
+// 480px its long title is display:none and only "מאנשי הקשר" shows (192 r3,
+// M-03), so waiting for the long words in innerText timed out on a phone
+// while the button was on screen. (click() matches textContent, which keeps
+// the hidden title, so it still finds it.)
+const WAY_CONTACTS = 'button[aria-label="לבחור מאנשי הקשר בטלפון"]';
 const noHScroll = (p) => p.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); const x = window.scrollX; window.scrollTo({ left: 0, behavior: 'instant' }); return x === 0; });
 
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
@@ -69,7 +75,7 @@ try {
       await p.goto(`${base}/app`, { waitUntil: 'domcontentloaded' });
       await p.evaluate((e) => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
       await p.goto(`${base}/events/e1/guests`, { waitUntil: 'domcontentloaded' });
-      await hasText(p, /לבחור מאנשי הקשר בטלפון/, 30000);
+      await p.waitForSelector(WAY_CONTACTS, { timeout: 30000 });
       await p.keyboard.press('Escape');
       await click(p, /לבחור מאנשי הקשר בטלפון/);
       await hasText(p, /העלו קובץ אנשי קשר/);
@@ -169,7 +175,7 @@ try {
     await hasText(p, /4 מתוך 40/);
     ok(/^נבחרו 3 · 5 מקומות$/.test(await picksNow() || ''), 'another way and back: the same card and picks');
     await p.reload({ waitUntil: 'domcontentloaded' });
-    await hasText(p, /לבחור מאנשי הקשר בטלפון/, 30000);
+    await p.waitForSelector(WAY_CONTACTS, { timeout: 30000 });
     await p.keyboard.press('Escape');
     await click(p, /לבחור מאנשי הקשר בטלפון/);
     await hasText(p, /4 מתוך 40/);
@@ -254,6 +260,16 @@ try {
     await p.goto(server.base + '/collab/tok12345');
     await hasText(p, /טבלת האורחים השיתופית/, 20000);
     await click(p, /מאנשי הקשר בטלפון/);
+    // 192 r3: the side and group are asked BEFORE the contacts, not in the
+    // picker's footer after them (CollabScreen — the footer took 299px of a
+    // 568px screen while names were being ticked). The old order — pick, then
+    // "cannot add before choosing a side", then choose — waited for a file
+    // input that is not on the page until the question is answered.
+    await hasText(p, /קודם, מאיזה צד אתם ולאיזו קבוצה/);
+    ok(await p.locator('input[aria-label="קובץ אנשי קשר (vcf)"]').count() === 0,
+      'the side and group are asked before any contact is offered');
+    await p.click('button:text-is("צד יוסי")');
+    await p.selectOption('select[aria-label="הקבוצה של מי שתבחרו"]', 'חברים');
     await p.setInputFiles('input[aria-label="קובץ אנשי קשר (vcf)"]', VCF);
     await hasText(p, /40 אנשי קשר/);
     ok(await p.evaluate(() => [...document.querySelectorAll('li')].some(li => /שרה כהן/.test(li.textContent) && /כבר ברשימה/.test(li.textContent))),
@@ -262,10 +278,8 @@ try {
     const boxes = p.locator('ul input[type="checkbox"]');
     await boxes.nth(0).check();
     await boxes.nth(1).check();
-    ok(await p.evaluate(() => [...document.querySelectorAll('button')].find(b => /הוסיפו לטבלה/.test(b.textContent))?.disabled === true),
-      'cannot add before choosing a side');
-    await p.click('button:text-is("צד יוסי")');
-    await p.selectOption('select[aria-label="הקבוצה של מי שתבחרו"]', 'חברים');
+    await hasText(p, /יתווספו לצד יוסי · חברים/);
+    ok(true, 'the footer says where they will go, in one line');
     ok(await noHScroll(p), 'no sideways scroll at 390 (shared table, contacts open)');
     await click(p, /הוסיפו לטבלה/);
     await p.waitForFunction(() => true);

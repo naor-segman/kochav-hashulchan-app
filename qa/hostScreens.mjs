@@ -257,10 +257,13 @@ const CHECKS = {
       const top = (el) => Math.round(el.getBoundingClientRect().top + scrollY);
       const waiting = document.querySelector('[data-tour="seating.waiting"]');
       const rows = waiting.querySelectorAll('select[data-seat-select]').length;
-      return { rows, waitingTop: top(waiting), waitingH: Math.round(waiting.getBoundingClientRect().height),
+      const total = Number(waiting.textContent.match(/(\d+) רשומות/)?.[1] || 0);
+      return { rows, total, waitingTop: top(waiting), waitingH: Math.round(waiting.getBoundingClientRect().height),
         tablesTop: top(document.querySelector('[data-tour="seating.tables"]')), vh: innerHeight };
     });
-    ok(m.rows >= 50, 'the fixture has a long waiting list', `${m.rows} rows`);
+    // The list is paged since 192 SEAT-01 (WaitingList pageSize: 12 on a desk,
+    // 6 on a phone), so a long list shows its first page, not every row.
+    ok(m.total >= 50 && m.rows === 12, 'the fixture has a long waiting list, shown a page of 12', `${m.rows} rows of ${m.total}`);
     ok(m.tablesTop - m.waitingTop <= m.vh, 'the tables follow the waiting list within one screen',
       `list ${m.waitingH}px tall, tables ${m.tablesTop - m.waitingTop}px below its top (at ${m.tablesTop}px)`);
     ok(await hscroll(p) === 0, 'no sideways scroll');
@@ -270,12 +273,22 @@ const CHECKS = {
     // at the bottom edge, and read the result back from storage. Once from the
     // bottom of the list (scrolled to inside it) and once from its top.
     await p.evaluate(() => { document.documentElement.style.scrollBehavior = 'auto'; });
+    // The target cards are found by their TABLE, not by position: the board is
+    // in table-number order since "Tables list in number order", and t1
+    // ("שולחן המשפחה המורחבת…", no number) sorts last — so nth(13)/nth(14),
+    // meant as t14/t15, were t15/t1 and both drags "failed" onto the very
+    // card they were aimed at.
+    const cardIndex = (id) => p.evaluate((label) => [...document.querySelector('[data-tour="seating.tables"]').children]
+      .findIndex(c => c.querySelector('[class*=tCardToggle]')?.getAttribute('aria-label')?.replace(/^(סגרו|פתחו) את /, '') === label),
+      id === 't14' ? 'שולחן 14' : 'שולחן 15');
     for (const [which, tableIndex] of [['last', 13], ['first', 14]]) {
       await p.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
       const row = p.locator('[data-tour="seating.waiting"] [class*=gRow]')[which]();
       await row.scrollIntoViewIfNeeded();
       const guestName = (await row.locator('[class*=gName]').textContent()).trim();
-      const target = p.locator('[data-tour="seating.tables"] > *').nth(tableIndex);   // tables 14, 15: empty
+      const at = await cardIndex('t' + (tableIndex + 1));
+      ok(at >= 0, `the card of table ${tableIndex + 1} is on the board`, String(at));
+      const target = p.locator('[data-tour="seating.tables"] > *').nth(at);   // tables 14, 15: empty
       // Pressed on the NAME: a press on the row's select is the select's (rowSensors.js).
       const from = await row.locator('[class*=gName]').boundingBox();
       const x = from.x + from.width / 2;
@@ -362,7 +375,11 @@ const CHECKS = {
   // V10: the dashboard card and the event's map count the same guest rows.
   async counts(b, base) {
     const { ctx, p } = await page(b, base, { width: 1280, height: 900 });
-    const rows = async () => Number((await p.locator('main').textContent()).match(/(\d+) רשומות/)?.[1]);
+    // The ALL-rows count, not the first "N רשומות" on the page: since 192 the
+    // event map also says "92 רשומות אישרו" (confirmed) and "N רשומות לא
+    // מגיעות" (declined), and the confirmed line comes first — the check read
+    // 92 against the dashboard's 138 on a hub that said 138.
+    const rows = async () => Number((await p.locator('main').textContent()).match(/(\d+) רשומות(?!\s*(אישרו|לא מגיעות))/)?.[1]);
     await p.goto(base + '/app', { waitUntil: 'domcontentloaded' });
     await p.getByText(/\d+ רשומות/).first().waitFor({ timeout: 15000 });
     const dash = await rows();
@@ -378,6 +395,11 @@ const CHECKS = {
   async seatingWaRows(b, base) {
     const { ctx, p } = await page(b, base, { width: 390, height: 844, touch: true });
     await p.goto(base + '/events/e1/seating', { waitUntil: 'domcontentloaded' });
+    // The WhatsApp list is folded behind its own heading since 192 (waOpen
+    // starts false) — the rows are not on the page until it is opened.
+    const toggle = p.locator('[class*=waNotifyToggle]').first();
+    await toggle.waitFor({ timeout: 15000 });
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
     await p.locator('[class*=waNotifyItem]').first().waitFor({ timeout: 15000 });
     const m = await p.evaluate(() => {
       document.documentElement.style.scrollBehavior = 'auto';
