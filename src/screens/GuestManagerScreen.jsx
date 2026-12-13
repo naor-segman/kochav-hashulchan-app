@@ -893,7 +893,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
               <ViewChip status={linkViewStatus(g, linkViews)} view={linkViews?.get(g.id)} />
             </span>
             <span className={base.fieldHint}>
-              ההזמנה תיפתח אצל {g.name} עם השם שלו, הטופס כבר ממולא, והתשובה תיכנס לשורה הזאת.
+              הקישור פותח את ההזמנה עם השם „<bdi>{g.name}</bdi>”, הטופס כבר ממולא, והתשובה נכנסת לשורה הזאת.
             </span>
             <PersonalLinkActions ev={ev} guest={g} patchEvent={patchEvent} showToast={showToast} guard={guard} />
           </div>

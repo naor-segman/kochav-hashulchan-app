@@ -57,12 +57,13 @@ export function PersonalLinkActions({ ev, guest, patchEvent, showToast, guard, c
     <span className={[styles.actions, compact ? styles.compact : ""].filter(Boolean).join(" ")}>
       <button type="button" className={[base.btnSm, base.btnGhost].join(" ")}
         aria-label={`העתיקו קישור אישי: ${guest.name}`} onClick={copy}>
-        העתיקו קישור אישי
+        {/* In a list the row already says whose link it is (138). */}
+        {compact ? "העתיקו" : "העתיקו קישור אישי"}
       </button>
       {canWa && (
         <button type="button" className={[base.btnSm, base.btnGhost].join(" ")}
           aria-label={`שלחו קישור אישי בוואטסאפ: ${guest.name}`} onClick={send}>
-          שלחו בוואטסאפ
+          {compact ? "וואטסאפ" : "שלחו בוואטסאפ"}
         </button>
       )}
     </span>

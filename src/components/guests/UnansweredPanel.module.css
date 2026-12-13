@@ -10,8 +10,11 @@
   color: var(--text2);
 }
 
+/* Name and buttons on one line while they fit; the buttons wrap under the
+   name only when they do not. */
 .row {
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
