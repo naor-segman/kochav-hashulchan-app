@@ -19,6 +19,7 @@ import { COMPANY } from "../data/company.js";
 import { track, EVENTS } from "../lib/analytics.js";
 import GuestPrivacyNote from "../components/guest/GuestPrivacyNote.jsx";
 import HebrewDate from "../components/guest/HebrewDate.jsx";
+import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
 
 // DEV-only preview fallback — used only when import.meta.env.DEV and Supabase
 // returns no event, so the page can be designed without a live token.
@@ -59,6 +60,14 @@ function formatHebrewDate(isoDate) {
   }
 }
 
+// What the host's list already says about this guest (138) — so a guest who
+// answered before knows this page updates that answer rather than adding one.
+const PREVIOUS_ANSWER = {
+  yes:   "כבר אישרתם הגעה — אפשר לעדכן כאן.",
+  no:    "כבר עניתם שלא תגיעו — אפשר לעדכן כאן.",
+  maybe: "סימנתם ״אולי״ — נשמח לתשובה סופית.",
+};
+
 function PageHeader() {
   return (
     <header className={styles.header} role="banner">
@@ -76,17 +85,27 @@ export default function RSVPScreen() {
   const [loadState, setLoadState] = useState("loading"); // "loading" | "error" | "unreachable" | "ready"
   const [step, setStep] = useState("choice"); // "choice" | "yes-details" | "no-confirm" | "submitted"
 
-  const [name, setName] = useState("");
+  // Opened from the guest's personal link (138): the page greets them, the
+  // form starts filled with what the host has for them, and the answer is
+  // filed under their row. Each field below is null until the guest types in
+  // it, and until then shows the host's value — derived, so the guest's data
+  // arriving a moment after the page never overwrites what they typed.
+  const { guestToken, guest } = usePersonalGuest("rsvp", token);
+  const [nameInput, setName] = useState(null);
+  const name = nameInput ?? guest?.name ?? "";
   const [phone, setPhone] = useState("");
   // What the guest is TYPING, kept apart from the number it means. Clamping
   // on every keystroke turned an emptied field straight back into "1", so a
   // guest who deleted the 1 to type 3 got 13 (106, 28.9). The field may be
   // empty while typing; the count it means is always 1–20.
-  const [countText, setCountText] = useState("1");
+  const [countInput, setCountText] = useState(null);
+  const countText = countInput ?? String(guest?.count ?? 1);
   const guestsCount = Math.max(1, Math.min(20, Number(countText) || 1));
-  const [companions, setCompanions] = useState([]);
+  const [companionsInput, setCompanions] = useState(null);
+  const companions = companionsInput ?? guest?.companions ?? [];
   const [shuttleId, setShuttleId] = useState("");
-  const [meal, setMeal] = useState("");
+  const [mealInput, setMeal] = useState(null);
+  const meal = mealInput ?? guest?.meal ?? "";
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [answer, setAnswer] = useState(null); // "yes" | "maybe" | "no"
@@ -163,6 +182,7 @@ export default function RSVPScreen() {
             : [],
           shuttleId,
           meal: answer === "yes" ? meal : "",
+          guestToken,
         });
       } else if (isSupabaseConfigured) {
         // Production with no cloud target — don't fake success and lose the RSVP.
@@ -198,6 +218,7 @@ export default function RSVPScreen() {
           status: "no",
           attending: false,
           guestsCount: 0,
+          guestToken,
         });
       } else if (isSupabaseConfigured) {
         setSubmitError("לא ניתן לשלוח כרגע. אנא פנו לבעלי האירוע לקבלת קישור מעודכן.");
@@ -351,6 +372,12 @@ export default function RSVPScreen() {
             <div className={styles.divider} role="separator" />
 
             <div className={styles.questionBlock}>
+              {guest?.name && (
+                <p className={styles.personalHello}>
+                  היי <bdi>{guest.name}</bdi> 👋
+                  {guest.status && <span className={styles.personalPrev}>{PREVIOUS_ANSWER[guest.status]}</span>}
+                </p>
+              )}
               <h2 className={styles.questionTitle}>האם תגיע/י לאירוע?</h2>
               {/* One control, three options — so it is a real pressed-state
                   group. `aria-pressed` was missing entirely: a screen reader

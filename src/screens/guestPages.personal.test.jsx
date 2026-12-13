@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { render, screen, waitFor, fireEvent } from "../test/dom.js";
+
+/* 138 — the guest's side of the personal link. Opened with ?p=<guest token>:
+ * the invitation, the site and the RSVP form greet the guest by name, the RSVP
+ * form starts filled with what the host has for them, the answer carries the
+ * token, the token rides on to the RSVP button, and the open is stamped. Opened
+ * without it — or with a token the server does not know — every page is
+ * exactly the general one. */
+
+const T = "pA1b2C3d4E5f6G7h8I9j0K";
+const submitRSVP = vi.fn(async () => {});
+const markPersonalLinkViewed = vi.fn(async () => {});
+let PERSONAL = null;
+const fetchPersonalGuest = vi.fn(async () => PERSONAL);
+const EVENT = {
+  cloudId: "c1", name: "החתונה של דנה ויוסי", type: "חתונה", brideName: "דנה", groomName: "יוסי",
+  date: "2099-06-01", venue: "אולמי הגן", rsvpToken: "rsvptok1", inviteToken: "invtok01",
+  site: { enabled: true, sections: {} },
+  announcements: { invitation: { enabled: true, showRsvp: true, showSite: true, headline: "מתחתנים!" } },
+};
+vi.mock("../utils/publicTokens.js", async (orig) => ({
+  ...(await orig()),
+  submitRSVP: (...a) => submitRSVP(...a),
+  fetchEventByToken: async () => EVENT,
+  fetchPersonalGuest: (...a) => fetchPersonalGuest(...a),
+  markPersonalLinkViewed: (...a) => markPersonalLinkViewed(...a),
+  fetchGiftWall: async () => [],
+}));
+const { default: RSVPScreen } = await import("./RSVPScreen.jsx");
+const { default: AnnouncementScreen } = await import("./AnnouncementScreen.jsx");
+const { default: EventSiteScreen } = await import("./EventSiteScreen.jsx");
+
+beforeEach(() => {
+  PERSONAL = null; submitRSVP.mockClear(); markPersonalLinkViewed.mockClear(); fetchPersonalGuest.mockClear();
+});
+
+const at = (path, el, route) => render(<MemoryRouter initialEntries={[path]}><Routes>
+  <Route path={route} element={el} />
+</Routes></MemoryRouter>);
+const rsvp = (q = "") => at(`/rsvp/rsvptok1${q}`, <RSVPScreen />, "/rsvp/:token");
+
+describe("the RSVP form from a personal link", () => {
+  beforeEach(() => { PERSONAL = { name: "משפחת לוי", count: 4, status: null, meal: "", companions: ["רותי", "נועם"] }; });
+
+  it("greets the guest and asks the server with the page's own token", async () => {
+    rsvp(`?p=${T}`);
+    expect(await screen.findByText(/משפחת לוי/)).toBeInTheDocument();
+    expect(fetchPersonalGuest).toHaveBeenCalledWith("rsvp", "rsvptok1", T);
+    expect(markPersonalLinkViewed).toHaveBeenCalledWith("rsvp", "rsvptok1", T);
+  });
+
+  it("the form starts filled — name, party size, companions — and the answer carries the token", async () => {
+    rsvp(`?p=${T}`);
+    await screen.findByText(/משפחת לוי/);
+    fireEvent.click(screen.getByRole("button", { name: /כן, אגיע בשמחה/ }));
+    expect(screen.getByLabelText(/שם מלא/).value).toBe("משפחת לוי");
+    expect(screen.getByLabelText("כמה מגיעים?").value).toBe("4");
+    expect(screen.getByDisplayValue("רותי")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /שליחה|אישור|שלחו/ }));
+    await waitFor(() => expect(submitRSVP).toHaveBeenCalled());
+    const [tok, resp] = submitRSVP.mock.calls[0];
+    expect(tok).toBe("rsvptok1");
+    expect(resp).toMatchObject({ name: "משפחת לוי", guestsCount: 4, guestToken: T, companions: ["רותי", "נועם"] });
+  });
+
+  it("what the guest types wins over the prefill", async () => {
+    rsvp(`?p=${T}`);
+    await screen.findByText(/משפחת לוי/);
+    fireEvent.click(screen.getByRole("button", { name: /כן, אגיע בשמחה/ }));
+    fireEvent.change(screen.getByLabelText(/שם מלא/), { target: { value: "יוסי לוי" } });
+    fireEvent.change(screen.getByLabelText("כמה מגיעים?"), { target: { value: "2" } });
+    expect(screen.getByLabelText(/שם מלא/).value).toBe("יוסי לוי");
+    expect(screen.getByLabelText("כמה מגיעים?").value).toBe("2");
+  });
+
+  it("a guest who answered before is told this page updates it", async () => {
+    PERSONAL = { ...PERSONAL, status: "yes" };
+    rsvp(`?p=${T}`);
+    expect(await screen.findByText("כבר אישרתם הגעה — אפשר לעדכן כאן.")).toBeInTheDocument();
+  });
+});
+
+describe("the RSVP form without a personal link is the general one", () => {
+  it("no p: nothing asked, nothing stamped, an empty form, no token in the answer", async () => {
+    rsvp();
+    await screen.findByText("החתונה של דנה ויוסי");
+    expect(fetchPersonalGuest).not.toHaveBeenCalled();
+    expect(markPersonalLinkViewed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /לא אוכל להגיע/ }));
+    const nameField = screen.getByLabelText(/שם/);
+    expect(nameField.value).toBe("");
+    fireEvent.change(nameField, { target: { value: "אורח" } });
+    fireEvent.submit(nameField.closest("form"));
+    await waitFor(() => expect(submitRSVP).toHaveBeenCalled());
+    expect(submitRSVP.mock.calls[0][1].guestToken).toBeNull();
+  });
+  it("an unknown token: the general page, no greeting", async () => {
+    PERSONAL = null;
+    rsvp(`?p=${T}`);
+    await screen.findByText("החתונה של דנה ויוסי");
+    await waitFor(() => expect(fetchPersonalGuest).toHaveBeenCalled());
+    expect(screen.queryByText(/^היי/)).toBeNull();
+  });
+});
+
+describe("the invitation and the site", () => {
+  beforeEach(() => { PERSONAL = { name: "משפחת לוי", count: 4, status: null, meal: "", companions: [] }; });
+
+  it("the invitation is addressed to the guest, and its buttons carry the token on", async () => {
+    at(`/invitation/invtok01?p=${T}`, <AnnouncementScreen kind="invitation" />, "/invitation/:token");
+    expect(await screen.findByText("משפחת לוי")).toBeInTheDocument();
+    expect(screen.getByText(/לכבוד/)).toBeInTheDocument();
+    expect(fetchPersonalGuest).toHaveBeenCalledWith("invite", "invtok01", T);
+    expect(markPersonalLinkViewed).toHaveBeenCalledWith("invite", "invtok01", T);
+    expect(screen.getByRole("link", { name: /אישור הגעה/ }).getAttribute("href")).toBe(`/rsvp/rsvptok1?p=${T}`);
+    expect(screen.getByRole("link", { name: /לאתר האירוע/ }).getAttribute("href")).toBe(`/invite/invtok01?p=${T}`);
+  });
+  it("the general invitation: no addressee, plain buttons", async () => {
+    at("/invitation/invtok01", <AnnouncementScreen kind="invitation" />, "/invitation/:token");
+    await screen.findByText("מתחתנים!");
+    expect(screen.queryByText(/לכבוד/)).toBeNull();
+    expect(screen.getByRole("link", { name: /אישור הגעה/ }).getAttribute("href")).toBe("/rsvp/rsvptok1");
+  });
+  it("the host's in-app preview never stamps a view", async () => {
+    render(<MemoryRouter initialEntries={[`/x?p=${T}`]}><AnnouncementScreen kind="invitation"
+      localEvent={{ name: "א", date: "2099-06-01", tokens: { rsvp: "r", invite: "i" }, announcements: EVENT.announcements }} /></MemoryRouter>);
+    await screen.findByText("מתחתנים!");
+    expect(markPersonalLinkViewed).not.toHaveBeenCalled();
+  });
+  it("the site greets the guest and its RSVP button carries the token", async () => {
+    at(`/invite/invtok01?p=${T}`, <EventSiteScreen />, "/invite/:token");
+    expect(await screen.findByText("משפחת לוי")).toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: /אישור הגעה/ });
+    expect(links.every(a => a.getAttribute("href") === `/rsvp/rsvptok1?p=${T}`)).toBe(true);
+  });
+});

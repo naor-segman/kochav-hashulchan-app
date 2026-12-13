@@ -102,3 +102,12 @@ describe("what the host sees", () => {
     expect(linkViewStatus({ id: "b", linkToken: "pB1b2C3d4E5f6G7h8I9j0K" }, null)).toBe("");
   });
 });
+
+describe("the token never leaves in analytics or error reports", () => {
+  it("scrubRoute replaces p= like every other query value", async () => {
+    const { scrubRoute } = await import("./errorReport.js");
+    const out = scrubRoute("/rsvp/8f3c0000-0000-0000-0000-000000000000?p=pA1b2C3d4E5f6G7h8I9j0K");
+    expect(out).not.toContain("pA1b2C3d4E5f6G7h8I9j0K");
+    expect(out).toContain("p=:v");
+  });
+});

@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useId, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
+import { usePersonalGuest } from "../hooks/usePersonalGuest.js";
+import { withPersonalToken } from "../utils/guestLink.js";
 import { fetchEventByToken, fetchGiftWall, UNREACHABLE_TEXT, INVALID_LINK_TEXT } from "../utils/publicTokens.js";
 import { guestEventType, guestHosts } from "../utils/guestRoutes.js";
 import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitle.js";
@@ -104,6 +106,9 @@ export default function EventSiteScreen({ localEvent }) {
   const [wishes, setWishes] = useState([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [attempt, retryLoad] = useGuestRetry(state === "unreachable");
+  // Opened from a guest's personal link (138): their name in the hero, and
+  // the token passed on to the RSVP form.
+  const { guestToken, guest } = usePersonalGuest("invite", token, { skip: isPreview });
   const [photo, setPhoto] = useState(null);         // the gallery photo open full size (192 G-22)
   const closePhoto = useCallback(() => setPhoto(null), []);
   // Not in the host's in-app preview: that tab is the host's app.
@@ -224,7 +229,7 @@ export default function EventSiteScreen({ localEvent }) {
   const sec = site?.sections || {};
   const refByKey = { schedule: scheduleRef, location: locationRef, shuttles: shuttlesRef, blessings: blessingsRef, faq: faqRef };
   const scrollTo = (key) => { setMenuOpen(false); refByKey[key]?.current?.scrollIntoView({ behavior: "smooth" }); };
-  const rsvpUrl = ev.rsvpToken ? `/rsvp/${ev.rsvpToken}` : null;
+  const rsvpUrl = ev.rsvpToken ? withPersonalToken(`/rsvp/${ev.rsvpToken}`, guestToken) : null;
   const giftUrl = ev.giftToken ? `/gift/${ev.giftToken}` : null;
   // The shared album, from the day of the event on (WORKPLAN פ). Before then
   // there is nothing to upload, and a link to an empty album on a site guests
@@ -285,6 +290,7 @@ export default function EventSiteScreen({ localEvent }) {
           )}
           <div className={styles.heroInner}>
             {guestEventType(ev.type) && <span className={styles.heroTag}>{guestEventType(ev.type)}</span>}
+            {guest?.name && <p className={styles.heroTo}>לכבוד <bdi>{guest.name}</bdi></p>}
             <h1 className={styles.heroNames}>{hosts}</h1>
             {/* The English line, marked as English (108): in a he/rtl page a
                 screen reader read "OUR WEDDING DAY" with Hebrew phonetics, and

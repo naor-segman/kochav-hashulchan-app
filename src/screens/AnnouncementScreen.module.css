@@ -104,6 +104,15 @@
 .layout_bottom:has(.photo) .countdown b { color: var(--white); }
 
 /* ── Type ────────────────────────────────────────────────────────────────── */
+/* 138 — the guest's own name, from their personal link. */
+.personalTo {
+  margin: 0 0 6px;
+  font-family: var(--a-font);
+  font-size: var(--step-1);
+  font-weight: 600;
+  color: var(--a-ink);
+}
+
 .eyebrow {
   margin: 0;
   font-size: var(--step--1);
