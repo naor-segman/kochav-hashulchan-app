@@ -15,6 +15,7 @@
 //   node qa/albumModerationUi.mjs      (starts and stops its own dev server)
 import { createRequire } from 'module';
 import { startDev } from './lib/preview.mjs';
+import { ALBUM_ENABLED } from '../src/data/features.js';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -108,6 +109,22 @@ try {
     }
     await p.goto(`${base}/events/e1/album`, { waitUntil: 'domcontentloaded' });
     await p.waitForTimeout(3000);
+
+    // The album is switched off (src/data/features.js, owner 7.12 — 172): its
+    // route sends an old bookmark to the event's front page and the screen is
+    // never mounted. Until 13.12 this harness drove the screen anyway and
+    // reported 16 failures against a door that is closed on purpose. While
+    // it is off, what is checked is that the door IS closed.
+    if (!ALBUM_ENABLED) {
+      console.log('── the album is switched off (ALBUM_ENABLED = false)');
+      const path = await p.evaluate(() => location.pathname);
+      ok(path === '/events/e1', 'an old /album bookmark lands on the event', path);
+      ok(!net.some(n => n[0] === 'GET'), 'and no album_photos request is made');
+      ok(errs.length === 0, 'no page errors', errs.join(' | '));
+      console.log('  ··   the album screen itself is not exercised while it is off');
+      await p.close();
+      continue;
+    }
 
     const read = () => p.evaluate(() => {
       const tiles = [...document.querySelectorAll('ul li')].filter(li => li.querySelector('img'));
