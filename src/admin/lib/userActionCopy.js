@@ -9,7 +9,7 @@ export const UNBAN_COPY = "הלקוח יוכל להתחבר שוב מיד, עם 
 export const ADMIN_TARGET_COPY = "לא ניתן לחסום או למחוק מנהל — קודם מורידים אותו מניהול במסך מנהלים.";
 export const SELF_TARGET_COPY = "לא ניתן לחסום או למחוק את החשבון שלכם.";
 export const FAILED_COPY = "הפעולה לא הושלמה — מה שנרשם מופיע ביומן הפעולות.";
-export const MFA_COPY = "הפעולה דורשת כניסה בשני שלבים — הקלידו את הקוד מאפליקציית האימות.";
+export const MFA_COPY = "הפעולה דורשת כניסה בשני שלבים — מעבירים אתכם להקלדת הקוד מאפליקציית האימות.";
 
 /** The confirm text for deleting an account: three lines, then the typed email. */
 export function deleteMessage(user) {

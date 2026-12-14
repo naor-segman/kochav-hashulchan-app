@@ -5,13 +5,14 @@ import ModeTag from "../components/ModeTag.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
 import { useUndo, UNDO_MS } from "../lib/undoContext.js";
+import MfaSetup from "../components/MfaSetup.jsx";
 import s from "./adminScreen.module.css";
 import c from "../components/ControlRows.module.css";
 import styles from "./AdminSettingsScreen.module.css";
 
 const HELP = {
   see: ["מה מחובר למערכת ומה עוד לא"],
-  change: ["הערות לעצמכם — רק מנהלים רואים אותן, וכל שינוי נרשם ביומן"],
+  change: ["כניסה בשני שלבים — קוד מאפליקציה בטלפון אחרי הסיסמה (מומלץ בשני מכשירים)", "הערות לעצמכם — רק מנהלים רואים אותן, וכל שינוי נרשם ביומן"],
   code: ["חיבור תשלומים (41), עיצוב המיילים, הדומיין של הפאנל — דורשים קוד או הגדרה מחוץ לפאנל"],
 };
 /* What is connected, as of this build (spec §4.16). Static on purpose: the
@@ -40,6 +41,10 @@ export default function AdminSettingsScreen() {
         explainer="הערות לעצמכם, ומה מחובר למערכת."
         updatedAt={q.updatedAt} onRefresh={q.reload} refreshing={q.refreshing} help={HELP} />
       <div className={styles.cols}>
+        <section className={s.section} aria-labelledby="mfa-h" id="mfa">
+          <div className={styles.head}><h2 id="mfa-h" className={s.sectionTitle}>כניסה בשני שלבים</h2><ModeTag mode="control" /></div>
+          <MfaSetup />
+        </section>
         <section className={s.section} aria-labelledby="notes-h">
           <div className={styles.head}><h2 id="notes-h" className={s.sectionTitle}>הערות לעצמי</h2><ModeTag mode="control" /></div>
           {q.loading && <p className={s.loading} role="status">טוענים…</p>}

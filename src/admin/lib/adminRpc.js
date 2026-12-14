@@ -95,7 +95,7 @@ export function rpcErrorMessage(err) {
     case "notMigrated": return "החלק הזה יעבוד אחרי עדכון השרת (מחכה לאישור שלכם).";
     case "notDeployed": return "הפעולה הזאת תעבוד אחרי הפעלת הפונקציה בשרת (מחכה לאישור שלכם).";
     case "forbidden":   return "לחשבון הזה אין הרשאת ניהול.";
-    case "mfa":         return "החשבון מוגן בשני שלבים — הכניסה עם קוד תתווסף בקרוב.";
+    case "mfa":         return "החשבון מוגן בשני שלבים — צריך להקליד את הקוד מאפליקציית האימות.";
     case "conflict":    return "הערכים השתנו בלשונית אחרת — טענו מחדש.";
     case "invalid":     return err.message || "הערך לא תקין.";
     case "notFound":    return "לא נמצא — ייתכן שנמחק.";

@@ -227,6 +227,7 @@ function AuthEmail({ user, action, title, confirm, send, sent }) {
  * re-reads the customer — the server is the truth about what happened.
  */
 function BlockRow({ user, banned, onChanged }) {
+  const me = useAdminSession();
   const [step, setStep] = useState("closed");
   const [msg, setMsg] = useState("");
   const action = banned ? "unban" : "ban";
@@ -248,7 +249,10 @@ function BlockRow({ user, banned, onChanged }) {
             try {
               return await invokeAdminAction(action, { user_id: user.id, confirm_email: user.email, note });
             } catch (e) {
-              onChanged();
+              // An aal1 session on an account with a verified factor: the guard
+              // re-reads whoami and shows the code screen (spec night2 §5.2).
+              if (e?.kind === "mfa") me.refresh?.();
+              else onChanged();
               throw e;
             }
           }}
@@ -265,6 +269,7 @@ function BlockRow({ user, banned, onChanged }) {
  * may have removed files and not the account).
  */
 function DeleteRow({ user, onChanged }) {
+  const me = useAdminSession();
   const { confirm, dialog } = useConfirm();
   const navigate = useNavigate();
   const showUndo = useUndo();
@@ -283,7 +288,7 @@ function DeleteRow({ user, onChanged }) {
     } catch (e) {
       setBusy(false);
       setErr(userActionError(e));
-      onChanged();
+      if (e?.kind === "mfa") me.refresh?.(); else onChanged();
       return;
     }
     showUndo({ message: "החשבון נמחק", ms: UNDO_MS.tier1 });

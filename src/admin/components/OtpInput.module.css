@@ -1,0 +1,10 @@
+/* The one-time code (176, spec night2 §5). Square, LTR, wide-spaced digits. */
+.field { display: grid; gap: 4px; min-width: 0; }
+.label { font-size: var(--step--1); color: var(--text2); }
+.input {
+  font: inherit; font-size: var(--step-2); font-variant-numeric: tabular-nums; letter-spacing: .3em;
+  min-height: 52px; padding: 6px 12px; inline-size: 100%; max-inline-size: 14ch; text-align: center;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border2); border-radius: 0;
+}
+.input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.input[aria-invalid="true"] { border-color: var(--red-text); }

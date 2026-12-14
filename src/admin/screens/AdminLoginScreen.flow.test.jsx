@@ -7,9 +7,21 @@ import { COMPANY } from "../../data/company.js";
 /* The login card (176, spec §4.17). */
 const signIn = vi.fn(async () => ({ error: null }));
 const reset = vi.fn(async () => ({ error: null }));
+// MFA (spec night2 §5.2 a): aal1 → aal1 by default (no factor), so the older cases are unchanged.
+let levels = { currentLevel: "aal1", nextLevel: "aal1" };
+const verify = vi.fn(async ({ code }) => (code === "123456" ? { data: {}, error: null } : { data: null, error: { code: "mfa_verification_failed" } }));
+const mfaSignOut = vi.fn(async () => ({ error: null }));
 vi.mock("../../lib/supabase.js", () => ({
   isSupabaseConfigured: true,
-  supabase: { auth: { getSession: async () => ({ data: { session: null } }), signInWithPassword: (...a) => signIn(...a), resetPasswordForEmail: (...a) => reset(...a) } },
+  supabase: { auth: {
+    getSession: async () => ({ data: { session: null } }), signInWithPassword: (...a) => signIn(...a), resetPasswordForEmail: (...a) => reset(...a),
+    signOut: (...a) => mfaSignOut(...a),
+    mfa: {
+      getAuthenticatorAssuranceLevel: async () => ({ data: levels, error: null }),
+      listFactors: async () => ({ data: { all: [{ id: "f1", status: "verified", friendly_name: "מכשיר 1" }], totp: [{ id: "f1", status: "verified", friendly_name: "מכשיר 1" }] }, error: null }),
+      challengeAndVerify: (...a) => verify(...a),
+    },
+  } },
 }));
 const { default: AdminLoginScreen } = await import("./AdminLoginScreen.jsx");
 const { IDLE_KEY } = await import("../lib/useIdleSignOut.js");
@@ -21,7 +33,7 @@ const open = (entry = { pathname: "/admin/login" }) => render(
       <Route path="/admin/customers" element={<p>customers</p>} />
     </Routes>
   </MemoryRouter>);
-beforeEach(() => { signIn.mockClear(); reset.mockClear(); localStorage.clear(); });
+beforeEach(() => { signIn.mockClear(); reset.mockClear(); verify.mockClear(); mfaSignOut.mockClear(); localStorage.clear(); levels = { currentLevel: "aal1", nextLevel: "aal1" }; });
 
 describe("admin login", () => {
   it("names the product and who it is for; email is LTR with autocomplete=username", () => {
@@ -83,5 +95,38 @@ describe("admin login", () => {
   it("the idle sign-out notice is shown once and cleared from history", async () => {
     open({ pathname: "/admin/login", state: { notice: "נותקתם אחרי 8 שעות בלי פעילות. התחברו שוב." } });
     expect(screen.getByText(/נותקתם אחרי 8 שעות/)).toBeTruthy();
+  });
+});
+
+describe("admin login — the second factor (spec night2 §5.2)", () => {
+  const signInWith = () => {
+    fireEvent.change(screen.getByLabelText("אימייל"), { target: { value: "owner@example.com" } });
+    fireEvent.change(screen.getByLabelText("סיסמה"), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: "כניסה" }));
+  };
+  it("password → aal1 with aal2 next → the code, in the same card; a right code → the panel", async () => {
+    levels = { currentLevel: "aal1", nextLevel: "aal2" };
+    open();
+    signInWith();
+    expect(await screen.findByText("הקלידו את הקוד מאפליקציית האימות")).toBeTruthy();
+    expect(screen.queryByText("dashboard")).toBeNull();
+    expect(screen.queryByLabelText("סיסמה")).toBeNull();
+    fireEvent.change(await screen.findByLabelText("הקוד מהאפליקציה"), { target: { value: "123456" } });
+    expect(await screen.findByText("dashboard")).toBeTruthy();
+    expect(verify).toHaveBeenCalledWith({ factorId: "f1", code: "123456" });
+  });
+  it("no factor: straight to the panel, no code asked", async () => {
+    open();
+    signInWith();
+    expect(await screen.findByText("dashboard")).toBeTruthy();
+    expect(verify).not.toHaveBeenCalled();
+  });
+  it("'יציאה' from the code step signs out this device and brings the form back", async () => {
+    levels = { currentLevel: "aal1", nextLevel: "aal2" };
+    open();
+    signInWith();
+    fireEvent.click(await screen.findByRole("button", { name: "יציאה" }));
+    expect(await screen.findByLabelText("סיסמה")).toBeTruthy();
+    expect(mfaSignOut).toHaveBeenCalledWith({ scope: "local" });
   });
 });

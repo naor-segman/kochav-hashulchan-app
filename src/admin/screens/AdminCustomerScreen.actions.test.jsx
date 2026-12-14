@@ -36,10 +36,11 @@ const { UndoProvider } = await import("../components/UndoToast.jsx");
 
 const DANA = IDS.U(1);
 const YOSSI = IDS.U(2);
+const refresh = vi.fn(async () => null);
 function open(id, { self = IDS.ADMIN_ID } = {}) {
   return render(
     <MemoryRouter initialEntries={[`/admin/customers/${id}`]}>
-      <AdminSessionContext.Provider value={{ userId: self, email: "owner@example.com", role: "admin", migrated: true, signOut: async () => {} }}>
+      <AdminSessionContext.Provider value={{ userId: self, email: "owner@example.com", role: "admin", migrated: true, signOut: async () => {}, refresh }}>
         <UndoProvider>
           <Routes>
             <Route path="/admin/customers/:userId" element={<AdminCustomerScreen />} />
@@ -49,7 +50,7 @@ function open(id, { self = IDS.ADMIN_ID } = {}) {
       </AdminSessionContext.Provider>
     </MemoryRouter>);
 }
-beforeEach(() => { state = makeAdminState(); fnMode = "ok"; fnCalls.length = 0; rpcCalls.length = 0; });
+beforeEach(() => { state = makeAdminState(); fnMode = "ok"; fnCalls.length = 0; rpcCalls.length = 0; refresh.mockClear(); });
 const actions = () => screen.getByRole("heading", { name: "מה אפשר לעשות" }).closest("section");
 const row = (id) => screen.getByTestId(id);
 const detailReads = () => rpcCalls.filter((n) => n === "admin_user_detail").length;
@@ -99,6 +100,18 @@ describe("block and unblock — tier 1", () => {
       expect(await within(row("row-ban")).findByRole("alert"), mode).toHaveTextContent(text);
       unmount();
     }
+  });
+});
+
+describe("mfa from the function → the guard's code screen", () => {
+  it("an aal1 session: the line says so and the guard is asked to re-check (which shows the challenge)", async () => {
+    fnMode = "mfa";
+    open(DANA);
+    await screen.findByRole("heading", { level: 1 });
+    fireEvent.click(within(row("row-ban")).getByRole("button", { name: "חסימת החשבון" }));
+    fireEvent.click(within(row("row-ban")).getByRole("button", { name: "חסימה" }));
+    expect(await within(row("row-ban")).findByRole("alert")).toHaveTextContent(MFA_COPY);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });
 
