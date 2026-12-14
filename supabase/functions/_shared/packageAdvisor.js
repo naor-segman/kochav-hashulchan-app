@@ -115,6 +115,14 @@ export function sizesInConversation(messages) {
   return out;
 }
 
+/* A number of PEOPLE in the visitor's words — "180 איש", "ל-400 אורחים",
+   "300 شخص" — as opposed to records ("470 רשומות") or families. The form's
+   field is a number of records, so it never counts. */
+const PEOPLE = /\d[\d,]*\s*(?:[^\s\d]+\s+)?(?:איש|אנשים|אורחים|מוזמנים|נפשות|people|guests|persons|человек|гостей|شخص|أشخاص|ضيف)/i;
+export function countedPeople(messages) {
+  return Array.isArray(messages) && messages.some(m => m?.role === "user" && typeof m.text === "string" && PEOPLE.test(m.text));
+}
+
 /** What we know about THIS visitor, as the prompt states it: the form's two
  *  fields, and the prices of every size they wrote in the chat — computed
  *  here, never by the model (it rounded 180 DOWN to the 150 step, 14.12). */
@@ -143,7 +151,11 @@ export function visitorLine(context, facts = ADVISOR_FACTS, messages = []) {
         : `- "${n}" → the ${p.step}-record step: "${auto.name}" ${shekel(p.auto)}, "${calls.name}" ${shekel(p.calls)}.`);
     }
   }
-  out.push("If the visitor counted PEOPLE (איש, אנשים, אורחים, מוזמנים) and not records, the records are usually fewer — a family with one phone is one record — so give that price as at most (לכל היותר) and say it may be lower.");
+  // Only when THEY counted people (re-test 15.12: said always, the model
+  // hedged "470 רשומות" and the form's record count too).
+  if (countedPeople(messages)) {
+    out.push("The visitor counted PEOPLE (איש, אנשים, אורחים, מוזמנים) and not records: the records are usually fewer — a family with one phone is one record — so give that price as at most (לכל היותר) and say it may be lower.");
+  }
   return out.join("\n");
 }
 

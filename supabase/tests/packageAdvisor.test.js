@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   validateAdvisorRequest, readContext, priceFor, visitorLine, advisorSystemPrompt,
-  normalizeAdvisorAnswer, sizesInConversation, advisorSystemBlocks, MAX_TURNS, MAX_INPUT, MAX_ANSWER,
+  normalizeAdvisorAnswer, sizesInConversation, advisorSystemBlocks, advisorRules, MAX_TURNS, MAX_INPUT, MAX_ANSWER,
 } from "../functions/_shared/packageAdvisor.js";
 import { ADVISOR_FACTS } from "../functions/_shared/advisorFacts.js";
 import { priceFor as curvePrice, stepFor } from "../../src/data/pricingCurve.js";
@@ -146,7 +146,7 @@ describe("package-help chat: sizes written in the chat are priced in code (181, 
     const p = advisorSystemPrompt({});
     expect(p).toMatch(/Quote a price ONLY from VISITOR/);
     expect(p).toMatch(/never look one up in FACTS\.prices/);
-    expect(p).toMatch(/counted PEOPLE .* at most/);
+    expect(visitorLine({}, ADVISOR_FACTS, [turn("חתונה של 180 איש")])).toMatch(/counted PEOPLE .* at most/);
   });
 });
 
@@ -241,6 +241,19 @@ describe("package-help chat: the re-test of v2 (181, 15.12)", () => {
     expect(p).toMatch(/Never dodge it: no "we don't get into that", no "we can't say what this is"/);
     expect(p).toMatch(/do not answer yes or no/);
     expect(p).toMatch(/Never say you are AI, a bot, a model or an assistant/);
+  });
+
+  it("the 'may be fewer records' line only when the visitor counted PEOPLE", () => {
+    // v2 added it to "470 רשומות" and to the form's 320 and 1000 records.
+    const people = (t, ctx = {}) => /counted PEOPLE/.test(visitorLine(ctx, ADVISOR_FACTS, [turn(t)]));
+    for (const t of ["חתונה של 180 איש", "ואם נגיע ל-400 אורחים?", "250 אנשים", "כ-90 נפשות", "120 מוזמנים בערך", "عرس 300 شخص", "свадьба на 200 человек", "a wedding for 150 guests"]) {
+      expect(people(t)).toBe(true);
+    }
+    for (const t of ["470 רשומות כמה עולה", "בדיוק 1000 רשומות", "יש לנו 150 משפחות", "האורחים צריכים לשלם?", "כמה?"]) {
+      expect(people(t)).toBe(false);
+    }
+    expect(people("כמה?", { type: "חתונה", records: "320" })).toBe(false);
+    expect(advisorRules()).not.toMatch(/counted PEOPLE/);
   });
 
   it("a complete answer ends without a WhatsApp line", () => {
