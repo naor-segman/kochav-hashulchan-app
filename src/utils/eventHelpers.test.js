@@ -609,7 +609,12 @@ describe("ברית and בריתה are real event types, not 'אחר'", () => {
     expect(tasks).not.toEqual(starterTasks(OTHER));
     expect(Math.max(...tasks.map(t => t.offset))).toBeLessThanOrEqual(14);
     expect(tasks.some(t => t.title.includes("מוהל"))).toBe(true);
-    expect(starterTasks("בריתה")).toEqual(tasks);
+    // בריתה has the same days-not-months shape but its own list — sharing
+    // the brit's opened with "לתאם מוהל" (183 finding, 14.12).
+    const brita = starterTasks("בריתה");
+    expect(brita).not.toEqual(starterTasks(OTHER));
+    expect(Math.max(...brita.map(t => t.offset))).toBeLessThanOrEqual(14);
+    expect(brita.some(t => /מוהל|סנדק/.test(t.title))).toBe(false);
   });
 });
 
