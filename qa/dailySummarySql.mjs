@@ -28,6 +28,7 @@ const PGBIN = '/usr/lib/postgresql/16/bin';
 const PORT  = process.env.PGPORT || '5836';
 const DIR   = mkdtempSync(join(tmpdir(), 'pgsummary-'));
 const MIG   = join(ROOT, 'supabase/migrations/20261214100300_host_daily_summary.sql');
+const MIG_KEYS = join(ROOT, 'supabase/migrations/20261214300100_push_keys_in_vault.sql');
 let fails = 0;
 const ok = (c, what, detail = '') => {
   if (!c) fails++;
@@ -65,6 +66,8 @@ create function net.http_post(url text, body jsonb default '{}'::jsonb, params j
 create schema vault;
 create table vault.secrets (name text primary key, secret text);
 create view vault.decrypted_secrets as select name, secret as decrypted_secret from vault.secrets;
+create function vault.create_secret(new_secret text, new_name text) returns uuid language sql as $$
+  insert into vault.secrets values (new_name, new_secret); select gen_random_uuid() $$;
 `;
 
 try {
@@ -110,6 +113,9 @@ try {
   ok(psql(`select count(*) from net.calls`) === '0', 'nothing was called while Vault was empty');
 
   console.log('── 3. the call');
+  // setup_full.sql now includes 20261214300100, which made a random secret
+  // (section 9 checks that); this section pins the tick with a known one.
+  psql(`delete from vault.secrets where name = 'daily_summary_secret'`);
   psql(`insert into vault.secrets values ('daily_summary_url', 'https://proj.supabase.co/functions/v1/send-daily-summary')`);
   ok(tick('2026-12-14 18:00:00+00') === 'not_configured', 'the URL alone is not enough');
   psql(`insert into vault.secrets values ('daily_summary_secret', 'a-long-test-secret-0123456789')`);
@@ -195,6 +201,33 @@ try {
      && /authenticated:public\.save_push_subscription\(text,text,text,text\):true/.test(execs),
     'anon executes none; a signed-in host cannot fire the tick (and the secret call with it)', execs);
   ok(/permission denied/.test(err(as(U2, `select public.daily_summary_tick('2026-12-14 18:00:00+00')`)) || ''), '…tried: refused');
+  console.log('── 9. the keys live in Vault, made by the server (20261214300100)');
+  psql(`delete from vault.secrets`);
+  psql(readFileSync(MIG_KEYS, 'utf8'));
+  const sec = psql(`select decrypted_secret from vault.decrypted_secrets where name = 'daily_summary_secret'`);
+  ok(/^[0-9a-f]{64}$/.test(sec), 'the migration made a 64-hex-character secret', String(sec?.length));
+  psql(readFileSync(MIG_KEYS, 'utf8'));
+  ok(psql(`select decrypted_secret from vault.decrypted_secrets where name = 'daily_summary_secret'`) === sec
+     && psql(`select count(*) from vault.secrets where name = 'daily_summary_secret'`) === '1', 'run again: the same secret, never a second one');
+  ok(psql(svc(`select public.daily_summary_secret_ok('${sec}')`)) === 't', 'the right secret: ok');
+  ok(psql(svc(`select public.daily_summary_secret_ok('${sec.slice(0, -1)}x')`)) === 'f'
+     && psql(svc(`select public.daily_summary_secret_ok('')`)) === 'f'
+     && psql(svc(`select public.daily_summary_secret_ok(null)`)) === 'f', 'a wrong, empty or null secret: refused');
+  ok(psql(svc(`select public.push_vapid_keys() is null`)) === 't' && psql(anon(`select public.push_public_key() is null`)) === 't',
+    'no pair yet: nothing to read');
+  const PUB = 'B' + 'a'.repeat(86), PRIV = 'c'.repeat(43);
+  ok(/bad_keys/.test(err(svc(`select public.push_store_vapid_keys('short', '${PRIV}')`)) || ''), 'a malformed pair is refused');
+  const first = JSON.parse(psql(svc(`select public.push_store_vapid_keys('${PUB}', '${PRIV}')`)));
+  ok(first.public === PUB && first.private === PRIV, 'the first pair is stored');
+  const second = JSON.parse(psql(svc(`select public.push_store_vapid_keys('${'D' + 'e'.repeat(86)}', '${'f'.repeat(43)}')`)));
+  ok(second.public === PUB && second.private === PRIV && psql(`select count(*) from vault.secrets where name like 'vapid_%'`) === '2',
+    'a second pair (a racing run) is thrown away; the stored one comes back');
+  ok(psql(anon(`select public.push_public_key()`)) === PUB, 'anyone reads the PUBLIC half (it is public)');
+  const kx = psql(`select string_agg(r || ':' || f || ':' || has_function_privilege(r, f, 'execute'), ' ')
+    from (values ('anon'), ('authenticated')) as rr(r),
+         (values ('public.daily_summary_secret_ok(text)'), ('public.push_vapid_keys()'), ('public.push_store_vapid_keys(text,text)')) as ff(f)`);
+  ok(!/:true/.test(kx), 'the secret check, the private key and the store: service role only', kx);
+  ok(/permission denied/.test(err(as(U1, `select public.push_vapid_keys()`)) || ''), '…a signed-in host asking for the private key: refused');
 } finally {
   spawnSync('su', ['postgres', '-c', `${PGBIN}/pg_ctl -D ${DIR} -m immediate stop`]);
   rmSync(DIR, { recursive: true, force: true });

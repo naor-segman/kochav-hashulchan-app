@@ -104,6 +104,23 @@ export async function encryptPayload({ p256dh, auth, payload, salt, local }) {
 }
 
 /**
+ * A fresh VAPID key pair, made with WebCrypto (166, 14.12: the server makes
+ * its own keys and keeps them in Vault — nobody pastes one). The shapes
+ * vapidAuthorization and the browser take: the public key is the raw 65-byte
+ * point base64url (87 characters), the private key the 32-byte scalar (43).
+ * @returns {Promise<{publicKey: string, privateKey: string}>}
+ */
+export async function generateVapidKeys() {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  const raw = new Uint8Array(65);
+  raw[0] = 4;
+  raw.set(b64uDecode(jwk.x), 1);
+  raw.set(b64uDecode(jwk.y), 33);
+  return { publicKey: b64uEncode(raw), privateKey: jwk.d };
+}
+
+/**
  * The VAPID Authorization header for one push service (RFC 8292):
  * `vapid t=<ES256 JWT>, k=<public key>`.
  *

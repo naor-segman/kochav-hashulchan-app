@@ -4,6 +4,11 @@
 
 [build.environment]
   NODE_VERSION = "20"
+  # 166 — the evening summary's Web Push PUBLIC key (public by design: every
+  # subscribing browser receives it). Made by the server on 14.12 and kept in
+  # Vault with its private half (migration 20261214300100); read back with
+  # `select public.push_public_key()`. Change both together, never by hand.
+  VITE_VAPID_PUBLIC_KEY = "BN8ZIabAIQKsH-4IkxFdTrssr3MJWEX0TfLbDFO8wf5XjF6jiT1VJ1_q55ed5tB9vbFDH4pzhhJ1cjmD36or_RU"
 
 # Per-event OG tags for every guest link the message sequence sends (WhatsApp
 # previews). Until 28.9 only /invite/* was listed, so the other five previewed
