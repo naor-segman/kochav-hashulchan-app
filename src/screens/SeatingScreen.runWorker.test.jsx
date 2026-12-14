@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { useState } from "react";
-import { render, act } from "../test/dom.js";
+import { render, act, waitFor } from "../test/dom.js";
 import { autoAssign } from "../logic/seating.js";
 
 /* 192 P-04 (verifier): the run was one 2.4s main-thread task at 4x with
@@ -38,13 +38,15 @@ describe("the run works off the main thread (P-04)", () => {
     }
     render(<MemoryRouter><Host /></MemoryRouter>);
     const runBtn = [...document.querySelectorAll("button")].find(b => /הושבה אוטומטית/.test(b.textContent));
-    await act(async () => { runBtn.click(); await new Promise(r => setTimeout(r, 30)); });
-    expect(calls).toHaveLength(1);                       // through the worker wrapper
+    // Waited for, not slept: the run starts after a paint (requestAnimationFrame
+    // + setTimeout), and a fixed 30ms lost that race on a loaded machine.
+    await act(async () => { runBtn.click(); });
+    await waitFor(() => expect(calls).toHaveLength(1));  // through the worker wrapper
     expect(runBtn.textContent).toMatch(/מחשב הושבה/);
     const waiting = document.querySelector('[data-tour="seating.waiting"]');
     expect(waiting.closest("[inert]")).not.toBeNull();   // the board cannot be edited now
-    await act(async () => { release(); await new Promise(r => setTimeout(r, 30)); });
-    expect(Object.keys(states[states.length - 1].seating)).toHaveLength(4);
-    expect(document.querySelector("[inert]")).toBeNull();
+    await act(async () => { release(); });
+    await waitFor(() => expect(Object.keys(states[states.length - 1].seating)).toHaveLength(4));
+    await waitFor(() => expect(document.querySelector("[inert]")).toBeNull());
   });
 });
