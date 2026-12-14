@@ -28,6 +28,7 @@ export const NAV_GROUPS = [
   { label: "שליטה", items: [
     { key: "limits",    label: "מגבלות שימוש",   path: "/admin/limits",    icon: "scale",     mode: "control", live: true },
     { key: "overrides", label: "חריגות לאירועים", path: "/admin/overrides", icon: "bolt",      mode: "control", live: true },
+    { key: "notice",    label: "הודעה ללקוחות",  path: "/admin/notice",    icon: "bell",      mode: "control", live: true },
   ] },
   { label: "מה קורה במערכת", items: [
     { key: "errors",    label: "שגיאות",         path: "/admin/errors",    icon: "alert",     mode: "view",    live: true, counter: "errors" },

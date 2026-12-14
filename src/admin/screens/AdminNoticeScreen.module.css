@@ -1,0 +1,32 @@
+/* הודעה ללקוחות (176, spec night2 §2.2). Square, V1 tokens, logical sides. */
+.grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1024px) { .grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+
+.status {
+  margin: 0 0 12px; padding: 8px 12px;
+  font-size: var(--step-0); font-weight: 700; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border2);
+}
+.statusOn { background: var(--green-bg); border-color: var(--green-border); }
+
+.toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--step-0); font-weight: 700; color: var(--text); cursor: pointer; }
+.toggle input { inline-size: 20px; block-size: 20px; accent-color: var(--text); }
+
+.count { font-size: var(--step--1); color: var(--text2); font-variant-numeric: tabular-nums; }
+
+.prefixed { display: flex; align-items: stretch; min-width: 0; }
+.prefix {
+  display: inline-flex; align-items: center; padding-inline: 8px;
+  font-size: var(--step--1); color: var(--text2); background: var(--bg);
+  border: 1px solid var(--border2); border-inline-end: 0; white-space: nowrap;
+  max-inline-size: 60%; overflow: hidden; text-overflow: ellipsis;
+}
+
+.when { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 8px 12px; }
+.when legend { grid-column: 1 / -1; }
+
+.preview { border: 1px dashed var(--border2); min-height: 48px; display: grid; align-content: center; }
+.preview > p { margin: 0; padding: 12px; }
+
+.summary { display: grid; gap: 2px; min-width: 0; }
+.summaryText { overflow-wrap: anywhere; font-weight: 400; }
