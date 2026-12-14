@@ -238,6 +238,17 @@ try {
           ok(!(await state(p)), `entrance(${kind}): does NOT open by itself`);
           await p.getByRole('button', { name: 'סיור במסך הזה' }).click();
         }
+        // This build has no Supabase (env above), so an EMPTY event's RSVP
+        // screen is "offline" with nothing to point at: "rsvps.offline" needs
+        // Supabase, "rsvps.pending" carries its key only with Supabase (192
+        // verifier), and share/stats need answers loaded. No step → no tour —
+        // correct, and production always has Supabase. Measured 14.12: the
+        // old expectation failed here since 192, not the product.
+        if (key === 'rsvps' && kind === 'empty') {
+          await p.waitForTimeout(2500);
+          ok(!(await state(p)), 'rsvps(empty, no Supabase): no step on screen, so no tour');
+          continue;
+        }
         await walk(p, `${key}(${kind})`, w, w === 390 && kind === 'full');
         ok(await seen(p, key), `${key}(${kind}): remembered`);
       }
