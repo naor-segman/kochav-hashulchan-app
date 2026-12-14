@@ -103,6 +103,19 @@ const BRIT = [
   { title: "לסדר ישיבה למבוגרים ולהורים",        offset: 1, priority: "normal", category: "guests" },
 ];
 
+// A בריתה is not a brit: there is no mohel and no sandak, and no eighth-day
+// clock — it is usually held a few weeks after the birth. It used to share
+// BRIT and opened with "לתאם מוהל" (found 14.12, WORKPLAN 183). Still a small
+// home-sized event planned in days, not months.
+const BRITA = [
+  { title: "לסגור מקום — בית / בית כנסת / אולם", offset: 14, priority: "high"  , category: "venue" },
+  { title: "להודיע למשפחה ולחברים",              offset: 10, priority: "high"  , category: "invites" },
+  { title: "להזמין כיבוד / קייטרינג",            offset:  7, priority: "high"  , category: "vendors" },
+  { title: "לתכנן את הטקס — ברכות ומי מדבר",     offset:  5, priority: "normal", category: "personal" },
+  { title: "לאסוף אישורי הגעה",                  offset:  4, priority: "normal", category: "guests" },
+  { title: "לסדר ישיבה למבוגרים ולהורים",        offset:  2, priority: "normal", category: "guests" },
+];
+
 const BY_TYPE = {
   "חתונה":         WEDDING,
   "חינה":          WEDDING,
@@ -110,7 +123,7 @@ const BY_TYPE = {
   "בר מצווה":      MITZVAH,
   "בת מצווה":      MITZVAH,
   "ברית":          BRIT,
-  "בריתה":         BRIT,
+  "בריתה":         BRITA,
   "אירוע עסקי":    BUSINESS,
   "יום הולדת":     SOCIAL,
   "אירוע משפחתי":  SOCIAL,
@@ -120,7 +133,7 @@ const BY_TYPE = {
 // Every starter title → its category, so tasks loaded before 170 (which have
 // no category field) still land in the right group.
 const CATEGORY_BY_TITLE = new Map(
-  [WEDDING, MITZVAH, BUSINESS, SOCIAL, BRIT].flat().map(r => [r.title, r.category]),
+  [WEDDING, MITZVAH, BUSINESS, SOCIAL, BRIT, BRITA].flat().map(r => [r.title, r.category]),
 );
 
 /** The category a task is shown under: its own, else its starter row's, else "general". */
