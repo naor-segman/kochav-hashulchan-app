@@ -6,18 +6,17 @@ import { render, screen, fireEvent, waitFor } from "../../test/dom.js";
 /* AX8. The template form was a modal in name only: no role, no aria-modal,
  * Escape did nothing, focus stayed on the button behind the overlay and Tab
  * walked out into the table. */
-function builder() {
-  const b = {
-    select: () => b, order: () => b,
-    then: (res, rej) => Promise.resolve({ data: [
-      { id: "t1", name: "חתונה קלאסית", type: "חתונה", sort_order: 0, is_active: true, created_at: "2026-09-01T00:00:00Z" },
-    ], error: null }).then(res, rej),
-  };
-  return b;
-}
+// Through admin_list_templates (spec night2 §2.7) — no direct table access.
+const ROWS = [
+  { id: "t1", name: "חתונה קלאסית", type: "חתונה", sort_order: 0, is_active: true, created_at: "2026-09-01T00:00:00Z", updated_at: "2026-09-01T00:00:00Z" },
+];
 vi.mock("../../lib/supabase.js", () => ({
   isSupabaseConfigured: true,
-  supabase: { from: () => builder(), auth: { getUser: async () => ({ data: { user: { email: "admin@x.test" } } }), signOut: async () => ({}) } },
+  supabase: {
+    rpc: async (name) => (name === "admin_list_templates" ? { data: ROWS, error: null, status: 200 } : { data: null, error: { code: "PGRST202" }, status: 404 }),
+    from: () => { throw new Error("no direct table access from the admin templates screen"); },
+    auth: { getUser: async () => ({ data: { user: { email: "admin@x.test" } } }), signOut: async () => ({}) },
+  },
 }));
 vi.mock("../../utils/templateHelpers.js", () => ({ invalidateTemplateCache: () => {} }));
 const { default: AdminTemplatesScreen } = await import("./AdminTemplatesScreen.jsx");

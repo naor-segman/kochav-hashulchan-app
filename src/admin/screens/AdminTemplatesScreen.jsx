@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "../../lib/supabase.js";
+import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
 import { invalidateTemplateCache } from "../../utils/templateHelpers.js";
 import { EVENT_TYPES } from "../../data/constants.js";
 import styles from "./AdminTemplatesScreen.module.css";
@@ -34,15 +35,19 @@ function templateToForm(t) {
 
 // ── Data fetching ─────────────────────────────────────────────────────────────
 
+/* Every read and write goes through an audited admin_* function (spec night2
+   §2.7, D11) — admin_list_templates / admin_save_template. No direct table
+   access is left in the panel: migration C drops the admin table policies. */
 async function loadTemplatesData() {
-  const { data, error } = await supabase
-    .from("templates")
-    .select("id, name, type, icon, description, sort_order, is_active, created_at, updated_at")
-    .order("sort_order", { ascending: true })
-    .order("created_at",  { ascending: true });
+  const data = await rpc("admin_list_templates");
+  return Array.isArray(data) ? data : [];
+}
 
-  if (error) throw error;
-  return data || [];
+/** The conflict in the template's words; otherwise the panel's sentence (for
+ *  `invalid` that is the server's own Hebrew bound, as it said it). */
+function saveError(e) {
+  if (e?.kind === "conflict") return "התבנית השתנתה בלשונית אחרת — טענו מחדש.";
+  return rpcErrorMessage(e);
 }
 
 // ── TemplateForm modal ────────────────────────────────────────────────────────
@@ -227,9 +232,9 @@ const HELP = {
 };
 
 /**
- * תבניות פתיחה (spec §4.15). The data path is unchanged — the templates table,
- * on its existing admin policy (writes through an RPC are later debt, §11) —
- * only the frame is the panel's now: no top bar of its own, the page header,
+ * תבניות פתיחה (spec §4.15). Reads and writes go through admin_list_templates /
+ * admin_save_template (spec night2 §2.7) — audited, with an updated_at
+ * conflict check; the panel's frame: no top bar of its own, the page header,
  * V1 tokens, square corners.
  */
 export default function AdminTemplatesScreen() {
@@ -254,7 +259,7 @@ export default function AdminTemplatesScreen() {
     try {
       setTemplates(await loadTemplatesData());
     } catch (err) {
-      setError(err.message || "טעינת התבניות נכשלה.");
+      setError(rpcErrorMessage(err));
       setTemplates((prev) => prev ?? []);
     }
   }, []);
@@ -271,7 +276,7 @@ export default function AdminTemplatesScreen() {
 
   const openEdit = (template) => {
     setFormError(null);
-    setEditTarget({ id: template.id, ...templateToForm(template) });
+    setEditTarget({ id: template.id, updated_at: template.updated_at, ...templateToForm(template) });
   };
 
   const handleClose = () => {
@@ -295,27 +300,19 @@ export default function AdminTemplatesScreen() {
       description: form.description.trim() || null,
       sort_order:  Math.max(0, parseInt(form.sort_order) || 0),
       is_active:   form.is_active,
-      updated_at:  new Date().toISOString(),
     };
 
-    let err;
-    if (editTarget.id) {
-      ({ error: err } = await supabase
-        .from("templates")
-        .update(payload)
-        .eq("id", editTarget.id));
-    } else {
-      ({ error: err } = await supabase
-        .from("templates")
-        .insert(payload));
-    }
-
-    setSaving(false);
-
-    if (err) {
-      setFormError(err.message || "שמירה נכשלה.");
+    try {
+      await rpc("admin_save_template", {
+        p: editTarget.id ? { id: editTarget.id, ...payload } : payload,
+        p_expected_updated_at: editTarget.id ? (editTarget.updated_at ?? null) : null,
+      });
+    } catch (err) {
+      setSaving(false);
+      setFormError(saveError(err));
       return;
     }
+    setSaving(false);
 
     invalidateTemplateCache();
     handleClose();
@@ -336,27 +333,26 @@ export default function AdminTemplatesScreen() {
 
     setToggling(template.id);
     setActionError(null);
-    const { error: err } = await supabase
-      .from("templates")
-      .update({ is_active: !template.is_active, updated_at: new Date().toISOString() })
-      .eq("id", template.id);
-    setToggling(null);
-
-    // On failure this used to do NOTHING AT ALL — no toast, no revert, no
-    // banner — so the operator could not tell whether the template was still
-    // live for customers. The row is only updated when the write succeeded.
-    if (err) {
-      setActionError(
-        `${template.is_active ? "השבתת" : "הפעלת"} התבנית "${template.name}" נכשלה: ${err.message || "שגיאה לא ידועה"}`
-      );
+    let res;
+    try {
+      res = await rpc("admin_save_template", { p: { id: template.id, is_active: !template.is_active }, p_expected_updated_at: template.updated_at ?? null });
+    } catch (err) {
+      setToggling(null);
+      // On failure this used to do NOTHING AT ALL — no toast, no revert, no
+      // banner — so the operator could not tell whether the template was still
+      // live for customers. The row is only updated when the write succeeded.
+      setActionError(`${template.is_active ? "השבתת" : "הפעלת"} התבנית "${template.name}" נכשלה: ${saveError(err)}`);
       return;
     }
+    setToggling(null);
 
     invalidateTemplateCache();
-    // Optimistic update to avoid full reload flash
+    // The server's row, with its NEW updated_at — the next write's conflict
+    // check needs it (no full reload flash).
+    const saved = res?.template;
     setTemplates((prev) =>
       (prev || []).map((t) =>
-        t.id === template.id ? { ...t, is_active: !template.is_active } : t
+        t.id === template.id ? (saved ? { ...t, ...saved } : { ...t, is_active: !template.is_active }) : t
       )
     );
   };

@@ -24,9 +24,10 @@
  *      state per page, so writes are read back), or PGRST202 in
  *      --not-migrated mode.
  *   5. Records every DIRECT table request (/rest/v1/<table>). Spec §6.2: the
- *      new screens reach data only through rpc(); the allowed exceptions are
- *      `templates` and the guard's `profiles` role read. Every screen is held
- *      to that; the templates screen's own read proves the detector sees one.
+ *      new screens reach data only through rpc(); the one allowed exception is
+ *      the guard's `profiles` role read (the templates screen moved to RPCs,
+ *      night2 §2.7). Every screen is held to that; the guard's fallback read in
+ *      --not-migrated mode proves the detector sees one.
  *
  * Chromium at /opt/pw-browsers/chromium with --no-proxy-server; Playwright
  * resolved from the main checkout (CLAUDE.md, environment traps).
@@ -439,7 +440,7 @@ try {
         if (w === 390 || w === 1440) await page.screenshot({ path: join(SHOTS, `t3-${path.split('/')[2]}-${w}.png`), fullPage: true });
       }
       pass(`${label}: all ${T3_ROUTES.length} track-3 screens render with no horizontal scroll`, bad.length === 0, bad.join(' | '));
-      pass(`${label}: the only direct table read is templates (the detector does see it)`, log.tables.length > 0 && log.tables.every((t) => ALLOWED_TABLE(t)),
+      pass(`${label}: no direct table read at all — the templates screen is on RPCs (night2 §2.7)`, log.tables.length === 0,
         [...new Set(log.tables.map((t) => `${t.method} ${t.table}`))].join(','));
       await clean(`${label} track-3 screens`, page, log);
       await context.close();
@@ -630,7 +631,7 @@ try {
     {
       const { page, context } = await openPage(browser, { device: 'iPhone 13', notMigrated: true });
       const bad = [];
-      for (const path of T3_ROUTES.filter((p) => !['/admin/plans', '/admin/templates'].includes(p))) {
+      for (const path of T3_ROUTES.filter((p) => p !== '/admin/plans')) {
         await ready(page, path);
         const t = await body(page);
         if (!t.includes('החלק הזה יעבוד אחרי עדכון השרת')) bad.push(path);

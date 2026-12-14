@@ -158,6 +158,43 @@ describe("a live nav item has data behind it", () => {
   });
 });
 
+describe("every admin access is audited — no direct table calls (spec night2 §2.7, D11)", () => {
+  /** Every non-test .js/.jsx under src/admin, as [relative path, source]. */
+  function adminSources() {
+    const out = [];
+    const root = new URL("../", import.meta.url).pathname;
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const full = `${dir}/${e.name}`;
+        if (e.isDirectory()) walk(full);
+        else if (/\.(js|jsx)$/.test(e.name) && !/\.test\./.test(e.name)) out.push([full.slice(root.length), readFileSync(full, "utf8")]);
+      }
+    };
+    walk(root.replace(/\/$/, ""));
+    return out;
+  }
+  it("read the panel's code — an empty walk would pass everything", () => {
+    const files = adminSources();
+    expect(files.length).toBeGreaterThan(40);
+    expect(files.some(([f]) => f.endsWith("AdminTemplatesScreen.jsx"))).toBe(true);
+  });
+  it("no admin file calls .from(\"<table>\") — except adminAccess.js's profiles.role fallback", () => {
+    const hits = [];
+    for (const [file, src] of adminSources()) {
+      for (const m of src.matchAll(/(?<![\w.]Array)\.from\(\s*["'`](\w+)["'`]/g)) {
+        if (/storage\s*$/.test(src.slice(Math.max(0, m.index - 12), m.index))) continue;
+        hits.push(`${file} → ${m[1]}`);
+      }
+    }
+    expect(hits).toEqual(["lib/adminAccess.js → profiles"]);
+  });
+  it("the templates screen in particular: its four table calls are RPCs now", () => {
+    const src = SRC("./AdminTemplatesScreen.jsx");
+    expect(src).not.toMatch(/\.from\(\s*["']templates["']/);
+    for (const fn of ["admin_list_templates", "admin_save_template"]) expect(src).toContain(`rpc("${fn}"`);
+  });
+});
+
 describe("navCounter", () => {
   const ov = { queue: { errors_unseen_groups: 3, feedback_unseen: 2 } };
   it("errors and feedback carry the overview's unseen counts; others none", () => {

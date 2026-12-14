@@ -200,8 +200,9 @@ export function lengthenEmails(v) {
    whether the page moved. scrollWidth lies; scrollTo(9999) is blind in RTL. */
 export const hScroll = (page) => page.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); const x = window.scrollX; window.scrollTo({ left: 0, behavior: 'instant' }); return x; });
 
-/** The spec's rule: no direct table request except these. */
-export const ALLOWED_TABLE = (t) => t.table === 'templates' || (t.table === 'profiles' && t.method === 'GET' && t.select === 'role');
+/** The spec's rule: no direct table request except the guard's profiles.role
+ *  fallback (night2 §2.7: the templates screen is on RPCs now). */
+export const ALLOWED_TABLE = (t) => t.table === 'profiles' && t.method === 'GET' && t.select === 'role';
 
 export const launch = () => chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 
