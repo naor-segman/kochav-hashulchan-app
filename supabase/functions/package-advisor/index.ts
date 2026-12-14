@@ -2,7 +2,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 import { corsHeaders } from "../_shared/cors.js";
 import {
-  ADVISOR_MODEL, ADVISOR_SCHEMA, advisorSystemPrompt, modelMessages,
+  ADVISOR_MODEL, ADVISOR_SCHEMA, advisorSystemBlocks, modelMessages,
   normalizeAdvisorAnswer, validateAdvisorRequest,
 } from "../_shared/packageAdvisor.js";
 // =============================================================================
@@ -116,7 +116,9 @@ Deno.serve(async (req: Request) => {
         // A short answer from a page of facts: no thinking, low effort.
         thinking: { type: "disabled" },
         output_config: { effort: "low", format: { type: "json_schema", schema: ADVISOR_SCHEMA } },
-        system: advisorSystemPrompt(v.context, undefined, v.messages),
+        // Two blocks: rules + facts (cached, the same for everyone), then this
+        // visitor (after the breakpoint). See advisorSystemBlocks.
+        system: advisorSystemBlocks(v.context, undefined, v.messages),
         messages: modelMessages(v.messages),
       }),
     });
@@ -127,7 +129,10 @@ Deno.serve(async (req: Request) => {
     }
     const result = await res.json() as any;
     const u = result.usage ?? {};
-    console.log("package-advisor usage:", JSON.stringify({ input: u.input_tokens ?? null, output: u.output_tokens ?? null }));
+    console.log("package-advisor usage:", JSON.stringify({
+      input: u.input_tokens ?? null, output: u.output_tokens ?? null,
+      cache_read: u.cache_read_input_tokens ?? null, cache_write: u.cache_creation_input_tokens ?? null,
+    }));
     if (result.stop_reason === "refusal") {
       console.error("package-advisor refused:", JSON.stringify(result.stop_details?.category ?? null));
       return reply({ error: "refused", note: WHATSAPP }, 422);

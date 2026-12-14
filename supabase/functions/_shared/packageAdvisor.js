@@ -147,8 +147,10 @@ export function visitorLine(context, facts = ADVISOR_FACTS, messages = []) {
   return out.join("\n");
 }
 
-/** The system prompt: rules, then the facts, then this visitor. */
-export function advisorSystemPrompt(context, facts = ADVISOR_FACTS, messages = []) {
+/** The rules and the facts — the same bytes for every visitor and every
+ *  turn, so it is the cached block (advisorSystemBlocks). Nothing about the
+ *  visitor may go in here: the prompt cache is a prefix match on exact bytes. */
+export function advisorRules(facts = ADVISOR_FACTS) {
   const [auto, calls] = facts.packages;
   return [
     `You answer visitors on the website of ${facts.brand}, a Hebrew service for planning events in Israel (digital invitation and event site, RSVP, guest list, automatic seating, WhatsApp messages). The visitor opened "צריכים עזרה בבחירת החבילה?" on the home or pricing page.`,
@@ -177,10 +179,28 @@ export function advisorSystemPrompt(context, facts = ADVISOR_FACTS, messages = [
     "",
     "FACTS (JSON):",
     JSON.stringify(facts),
-    "",
-    "VISITOR (from the form, may be empty):",
-    visitorLine(context, facts, messages),
   ].join("\n");
+}
+
+/**
+ * The `system` of the Messages request: two text blocks (14.12).
+ *   1. the rules and the facts (~7k tokens), with the cache breakpoint —
+ *      byte-identical for every visitor, so after the first turn in five
+ *      minutes it is read from the cache at a tenth of the input price;
+ *   2. VISITOR — the form's two fields and the prices of the sizes they
+ *      wrote — after the breakpoint, never cached.
+ * claude-haiku-5-5 caches a prefix of 512 tokens or more; block 1 is far over.
+ */
+export function advisorSystemBlocks(context, facts = ADVISOR_FACTS, messages = []) {
+  return [
+    { type: "text", text: advisorRules(facts), cache_control: { type: "ephemeral" } },
+    { type: "text", text: ["VISITOR (from the form and the conversation; may be empty):", visitorLine(context, facts, messages)].join("\n") },
+  ];
+}
+
+/** The whole system prompt as one text — the two blocks, in order. */
+export function advisorSystemPrompt(context, facts = ADVISOR_FACTS, messages = []) {
+  return advisorSystemBlocks(context, facts, messages).map(b => b.text).join("\n\n");
 }
 
 /* An answer that sends the visitor to WhatsApp ("כתבו לנו בוואטסאפ", "נשמח

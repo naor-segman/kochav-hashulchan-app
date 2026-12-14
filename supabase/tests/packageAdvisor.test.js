@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   validateAdvisorRequest, readContext, priceFor, visitorLine, advisorSystemPrompt,
-  normalizeAdvisorAnswer, sizesInConversation, MAX_TURNS, MAX_INPUT, MAX_ANSWER,
+  normalizeAdvisorAnswer, sizesInConversation, advisorSystemBlocks, MAX_TURNS, MAX_INPUT, MAX_ANSWER,
 } from "../functions/_shared/packageAdvisor.js";
 import { ADVISOR_FACTS } from "../functions/_shared/advisorFacts.js";
 import { priceFor as curvePrice, stepFor } from "../../src/data/pricingCurve.js";
@@ -201,5 +201,33 @@ describe("package-help chat: an answer that sends the visitor to WhatsApp shows 
       "שליחה אוטומטית בוואטסאפ עוד בבנייה ולא זמינה היום.",
       "האורחים מאשרים הגעה בקישור אחד בוואטסאפ, בלי הרשמה.",
     ]) expect(normalizeAdvisorAnswer({ answer: a, package: "free", handoff: false }).handoff).toBe(false);
+  });
+});
+
+/* Prompt caching (181, 14.12): the rules + facts are ~7k tokens and the same
+ * for every visitor; only the VISITOR part differs. The cache is a prefix
+ * match on exact bytes, so ONE byte of a visitor in the cached block and
+ * every turn pays full price again — silently, no error. */
+describe("package-help chat: the cached system block is the same for every visitor (181)", () => {
+  const a = advisorSystemBlocks({ type: "חתונה", records: "320" }, ADVISOR_FACTS, [turn("יהיו בערך 180 איש VISITOR-A")]);
+  const b = advisorSystemBlocks({ type: "ברית", records: "" }, ADVISOR_FACTS, [turn("כמה? 777"), turn("…", "assistant"), turn("ו-1200?")]);
+  it("two different visitors → a byte-identical first block, marked for caching", () => {
+    expect(a[0]).toEqual(b[0]);
+    expect(a[0].cache_control).toEqual({ type: "ephemeral" });
+    expect(a[0].text).toContain(JSON.stringify(ADVISOR_FACTS));
+    expect(a[0].text).toMatch(/State ONLY what is in FACTS/);
+  });
+  it("everything about the visitor is in the second block, after the breakpoint", () => {
+    for (const s of ["VISITOR (", "Event type: חתונה", "350-record step", "\"180\" →"]) {
+      expect(a[0].text).not.toContain(s);
+      expect(a[1].text).toContain(s);
+    }
+    expect(a[0].text).not.toContain("VISITOR-A"); // the visitor's words never reach the system prompt at all
+    expect(a[1].cache_control).toBeUndefined();
+    expect(a[1].text).not.toEqual(b[1].text);
+  });
+  it("the whole prompt reads as before: the two blocks in order", () => {
+    expect(advisorSystemPrompt({ type: "חתונה", records: "320" }, ADVISOR_FACTS, [turn("x")]))
+      .toBe(advisorSystemBlocks({ type: "חתונה", records: "320" }, ADVISOR_FACTS, [turn("x")]).map(x => x.text).join("\n\n"));
   });
 });
