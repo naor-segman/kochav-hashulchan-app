@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   parseNotice, isAllowedNoticeLink, isDismissed, dismissNotice, isDismissible,
   readNoticeCache, writeNoticeCache, NOTICE_CACHE_KEY, NOTICE_DISMISS_KEY, NOTICE_CACHE_MS,
@@ -110,5 +110,20 @@ describe("the five-minute cache", () => {
     expect(readNoticeCache(throwing)).toEqual({ fresh: false, data: null });
     expect(readNoticeCache(null)).toEqual({ fresh: false, data: null });
     expect(() => writeNoticeCache(N(), throwing)).not.toThrow();
+  });
+});
+
+describe("the support link is the one the server accepts (review 14.12)", () => {
+  it("equals the literal in the migration's CHECK, and ignores VITE_SUPPORT_EMAIL", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync(`${process.cwd()}/supabase/migrations/20261214200100_admin_ops_2.sql`, "utf8");
+    const literals = [...sql.matchAll(/'(mailto:[^']+)'/g)].map((m) => m[1]);
+    expect(literals.length).toBeGreaterThanOrEqual(2);
+    vi.stubEnv("VITE_SUPPORT_EMAIL", "someone@example.com");
+    vi.resetModules();
+    const mod = await import("./siteNotice.js");
+    vi.unstubAllEnvs();
+    for (const l of literals) expect(mod.NOTICE_SUPPORT_MAILTO).toBe(l);
+    expect(mod.isAllowedNoticeLink(literals[0])).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   israelLocalToIso, isoToIsraelLocal, israelWhen, draftFromNotice, draftError, payloadFromDraft,
-  payloadFromNotice, previewNotice, noticeStatus, draftExpired, noticeSummary, NOTICE_KEYS,
+  payloadFromNotice, previewNotice, samePayload, noticeStatus, draftExpired, noticeSummary, NOTICE_KEYS,
   NOTICE_SITE_PREFIX, NOTICE_SUPPORT_MAILTO,
 } from "./noticeForm.js";
 
@@ -109,5 +109,18 @@ describe("status", () => {
     expect(noticeSummary({ active: true, kind: "maintenance", message: "x", starts_at: "2026-12-14T07:00:00Z", ends_at: null }))
       .toEqual({ shown: "מוצגת", kind: "עבודות תחזוקה", text: "x", win: " · מ־14.12.2026 09:00" });
     expect(noticeSummary({ active: false, kind: "info", message: "" }).shown).toBe("לא מוצגת");
+  });
+});
+
+describe("samePayload (review 14.12)", () => {
+  const base = { active: true, kind: "info", message: "x", link_url: null, link_label: null, starts_at: null, ends_at: null };
+  it("the server's +00:00 and the draft's .000Z are the same instant", () => {
+    expect(samePayload({ ...base, ends_at: "2030-01-02T07:00:00+00:00" }, { ...base, ends_at: "2030-01-02T07:00:00.000Z" })).toBe(true);
+  });
+  it("a different instant, a cleared window or a changed field is a change", () => {
+    expect(samePayload({ ...base, ends_at: "2030-01-02T07:00:00+00:00" }, { ...base, ends_at: "2030-01-02T07:01:00.000Z" })).toBe(false);
+    expect(samePayload({ ...base, ends_at: "2030-01-02T07:00:00+00:00" }, base)).toBe(false);
+    expect(samePayload(base, { ...base, message: "y" })).toBe(false);
+    expect(samePayload(base, { ...base })).toBe(true);
   });
 });

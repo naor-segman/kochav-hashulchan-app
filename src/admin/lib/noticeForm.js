@@ -130,6 +130,25 @@ export function payloadFromNotice(n) {
   return Object.fromEntries(NOTICE_KEYS.map((k) => [k, k === "active" ? !!n?.[k] : (n?.[k] ?? (k === "message" ? "" : null))]));
 }
 
+/**
+ * Two payloads say the same thing. The window is compared as instants: the
+ * server sends "2026-12-14T07:00:00+00:00", the draft builds
+ * "2026-12-14T07:00:00.000Z" — as strings they differ, and a notice with a
+ * window looked edited the moment the screen opened ("שמירה" lit, a save
+ * bumped the version and re-showed it to every customer who had closed it;
+ * review 14.12).
+ */
+export function samePayload(a, b) {
+  return NOTICE_KEYS.every((k) => {
+    const x = a?.[k] ?? null, y = b?.[k] ?? null;
+    if (k === "starts_at" || k === "ends_at") {
+      if (x === null || y === null) return x === y;
+      return Date.parse(x) === Date.parse(y);
+    }
+    return x === y;
+  });
+}
+
 /** What the customers would get from this draft — for the live preview. */
 export function previewNotice(d) {
   const link = draftLinkUrl(d);

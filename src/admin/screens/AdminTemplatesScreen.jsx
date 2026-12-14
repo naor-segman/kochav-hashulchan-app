@@ -123,6 +123,7 @@ function TemplateForm({ initial, onSave, onClose, saving, formError }) {
                 type="text"
                 value={form.name}
                 onChange={set("name")}
+                maxLength={80}
                 placeholder="למשל: חתונה קלאסית"
                 required
                 dir="auto"
@@ -173,6 +174,7 @@ function TemplateForm({ initial, onSave, onClose, saving, formError }) {
               className={styles.textarea}
               value={form.description}
               onChange={set("description")}
+              maxLength={300}
               placeholder="תיאור קצר של התבנית…"
               rows={3}
               dir="auto"

@@ -9,6 +9,11 @@ export const UNBAN_COPY = "הלקוח יוכל להתחבר שוב מיד, עם 
 export const ADMIN_TARGET_COPY = "לא ניתן לחסום או למחוק מנהל — קודם מורידים אותו מניהול במסך מנהלים.";
 export const SELF_TARGET_COPY = "לא ניתן לחסום או למחוק את החשבון שלכם.";
 export const FAILED_COPY = "הפעולה לא הושלמה — מה שנרשם מופיע ביומן הפעולות.";
+/* The function refuses a malformed, oversized or wrong-method request BEFORE
+   admin_user_action_begin writes the audit row — so pointing at the log sent
+   the owner to look for a row that does not exist (review 14.12). */
+export const NOT_SENT_COPY = "הבקשה לא התקבלה ולא נעשה כלום. אם כתבתם הערה ארוכה — קצרו אותה ונסו שוב.";
+const BEFORE_AUDIT = new Set(["bad_request", "too_large", "method"]);
 export const MFA_COPY = "הפעולה דורשת כניסה בשני שלבים — מעבירים אתכם להקלדת הקוד מאפליקציית האימות.";
 
 /** The confirm text for deleting an account: three lines, then the typed email. */
@@ -31,13 +36,15 @@ export function deleteMessage(user) {
  *   mfa          the second-factor line
  *   invalid      the server's own Hebrew, as it said it
  *   other        "הפעולה לא הושלמה — מה שנרשם מופיע ביומן הפעולות."
+ *                (a refusal before the audit row — 400 / 405 / 413 — says
+ *                nothing was done instead)
  *   the rest     the panel's sentence for that kind
  */
 export function userActionError(e) {
   const kind = e instanceof AdminRpcError ? e.kind : "other";
   if (kind === "mfa") return MFA_COPY;
   if (kind === "invalid") return e.message || rpcErrorMessage(e);
-  if (kind === "other") return FAILED_COPY;
+  if (kind === "other") return BEFORE_AUDIT.has(e?.code) ? NOT_SENT_COPY : FAILED_COPY;
   return rpcErrorMessage(e);
 }
 

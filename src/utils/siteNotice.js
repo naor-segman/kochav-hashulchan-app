@@ -1,4 +1,4 @@
-import { COMPANY, supportMailto } from "../data/company.js";
+import { COMPANY } from "../data/company.js";
 
 /**
  * The site-wide notice the owner sets in the admin panel (WORKPLAN 176, spec
@@ -21,7 +21,11 @@ export const NOTICE_LABEL_MAX = 40;
 // Checked again here — defence in depth — so a bad row can never put a
 // foreign link in front of a customer.
 export const NOTICE_SITE_PREFIX = `https://${COMPANY.host}/`;
-export const NOTICE_SUPPORT_MAILTO = supportMailto();
+// Built from COMPANY's fixed fields — NOT supportMailto(), which follows
+// VITE_SUPPORT_EMAIL when a site sets it: the table CHECK and
+// admin_set_site_notice accept exactly this string, so an env override made
+// the server refuse "מייל לתמיכה" and the bar drop a saved link (review, 14.12).
+export const NOTICE_SUPPORT_MAILTO = `mailto:${COMPANY.supportMailbox}@${COMPANY.domain}`;
 
 export const NOTICE_CACHE_KEY = "unica_notice_cache";
 export const NOTICE_DISMISS_KEY = "unica_notice_dismissed";

@@ -11,7 +11,7 @@ import { useNow } from "../lib/adminHooks.js";
 import {
   KIND_LABELS, NOTICE_MAX, NOTICE_LABEL_MAX, NOTICE_SITE_PREFIX, NOTICE_SUPPORT_MAILTO,
   draftFromNotice, draftError, payloadFromDraft, payloadFromNotice, previewNotice,
-  noticeStatus, draftExpired, noticeSummary, israelWhen,
+  noticeStatus, draftExpired, noticeSummary, israelWhen, samePayload,
 } from "../lib/noticeForm.js";
 import s from "./adminScreen.module.css";
 import c from "../components/ControlRows.module.css";
@@ -72,6 +72,10 @@ export default function AdminNoticeScreen() {
   const q = useAdminQuery("admin_site_notice", {}, { pollMs: 0 });
   const now = useNow(30_000);
   const d = q.data;
+  // The form is keyed by the version, so a save (which bumps it) remounts the
+  // form — its own "ההודעה נשמרה." died with it (review 14.12; the same shape
+  // as the customer screen's block line). The line lives here.
+  const [saved, setSaved] = useState("");
   return (
     <>
       <AdminPageHeader title="הודעה ללקוחות" modes="control"
@@ -87,24 +91,23 @@ export default function AdminNoticeScreen() {
       {d && (
         <>
           <StatusLine notice={d} now={now} />
-          <NoticeForm key={d.version} notice={d} now={now} onChanged={q.reload} />
+          <NoticeForm key={d.version} notice={d} now={now} onChanged={q.reload} done={saved} setDone={setSaved} />
         </>
       )}
     </>
   );
 }
 
-function NoticeForm({ notice, now, onChanged }) {
+function NoticeForm({ notice, now, onChanged, done, setDone }) {
   const showUndo = useUndo();
   const [draft, setDraft] = useState(() => draftFromNotice(notice));
   const [step, setStep] = useState("edit");     // edit | confirm
   const [err, setErr] = useState(null);
-  const [done, setDone] = useState("");
   const set = (k) => (v) => { setDraft((x) => ({ ...x, [k]: v })); setErr(null); setDone(""); };
 
   const before = payloadFromNotice(notice);
   const after = payloadFromDraft(draft);
-  const unchanged = JSON.stringify(before) === JSON.stringify(after);
+  const unchanged = samePayload(before, after);
   const n = chars(draft.message.trim());
 
   function proceed() {

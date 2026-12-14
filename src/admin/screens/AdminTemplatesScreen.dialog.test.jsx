@@ -64,3 +64,16 @@ describe("admin templates — the form is a real modal dialog", () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });
+
+describe("admin templates — the form stops where the server stops (review 14.12)", () => {
+  it("name 80 and description 300 characters, the bounds admin_save_template enforces", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sql = readFileSync(`${process.cwd()}/supabase/migrations/20261214200100_admin_ops_2.sql`, "utf8");
+    expect(sql).toMatch(/char_length\(v_name\) > 80/);
+    expect(sql).toMatch(/char_length\(v_desc\) > 300/);
+    await openForm();
+    const dlg = screen.getByRole("dialog", { name: "תבנית חדשה" });
+    expect(dlg.querySelector("#tpl-name").getAttribute("maxlength")).toBe("80");
+    expect(dlg.querySelector("#tpl-desc").getAttribute("maxlength")).toBe("300");
+  });
+});

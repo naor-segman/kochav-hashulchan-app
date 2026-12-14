@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { AdminRpcError } from "./adminRpc.js";
-import { userActionError, targetRefusal, deleteMessage, FAILED_COPY, MFA_COPY, SELF_TARGET_COPY, ADMIN_TARGET_COPY } from "./userActionCopy.js";
+import { userActionError, targetRefusal, deleteMessage, FAILED_COPY, NOT_SENT_COPY, MFA_COPY, SELF_TARGET_COPY, ADMIN_TARGET_COPY } from "./userActionCopy.js";
+import { classifyFunctionError } from "./adminFunctions.js";
 
 /* The words around block / unblock / delete (176, spec night2 §2.1). */
 describe("userActionError", () => {
@@ -28,5 +29,16 @@ describe("deleteMessage", () => {
     const m = deleteMessage({ email: "x@example.com", events: [] }).split("\n");
     expect(m).toEqual(["למחוק את החשבון x@example.com?", "יימחקו: החשבון (אין לו אירועים).", "רכישות נשמרות בלי פרטים מזהים (הנהלת חשבונות).", "לא ניתן לבטל."]);
     expect(deleteMessage({ email: "x", events: [1, 2, 3] })).toMatch(/3 אירועים/);
+  });
+});
+
+describe("a refusal before the audit row does not point at the log (review 14.12)", () => {
+  it("400 / 405 / 413 say nothing was done; a 500 after the audit row still points at the log", () => {
+    for (const [status, code] of [[400, "bad_request"], [405, "method"], [413, "too_large"]]) {
+      const e = new AdminRpcError(classifyFunctionError(status, { code }), { code });
+      expect(userActionError(e), code).toBe(NOT_SENT_COPY);
+    }
+    expect(userActionError(new AdminRpcError(classifyFunctionError(500, { code: "failed" }), { code: "failed" }))).toBe(FAILED_COPY);
+    expect(NOT_SENT_COPY).not.toMatch(/יומן/);
   });
 });

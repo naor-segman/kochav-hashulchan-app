@@ -524,7 +524,9 @@ export const FIXTURES = {
       if (k in p) {
         const v = String(p[k] ?? "").trim();
         if (v && Number.isNaN(Date.parse(v))) invalid("תאריך לא תקין");
-        n[k] = v ? new Date(v).toISOString() : null;
+        // As PostgREST renders a timestamptz: "+00:00", not ".000Z" — the
+        // screen once compared the two as strings (review 14.12).
+        n[k] = v ? new Date(v).toISOString().replace(/\.\d{3}Z$/, "+00:00") : null;
       }
     }
     if (n.starts_at && n.ends_at && Date.parse(n.ends_at) <= Date.parse(n.starts_at)) invalid("מועד הסיום צריך להיות אחרי מועד ההתחלה");

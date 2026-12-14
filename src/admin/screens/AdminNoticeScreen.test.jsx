@@ -100,6 +100,11 @@ describe("הודעה ללקוחות — saving is tier 1", () => {
     expect(calls("admin_set_site_notice")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "אישור" }));
     await waitFor(() => expect(screen.getByTestId("notice-status").dataset.state).toBe("shown"));
+    // The form remounts on the new version; the success line must survive it,
+    // and the saved row (the server writes "+00:00") must not read as edited.
+    expect(screen.getByText("ההודעה נשמרה.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "שמירה" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "חזרה למה שנשמר" })).toBeNull();
     const sent = calls("admin_set_site_notice")[0].args;
     expect(sent.p_expected_version).toBe(0);
     expect(Object.keys(sent.p).sort()).toEqual(["active", "ends_at", "kind", "link_label", "link_url", "message", "starts_at"]);
@@ -136,6 +141,14 @@ describe("הודעה ללקוחות — saving is tier 1", () => {
 });
 
 describe("הודעה ללקוחות — the status line", () => {
+  it("a saved window, as the server writes it, does not read as an edit (review 14.12)", async () => {
+    state = makeAdminState({ notice: { active: true, message: "x", starts_at: "2030-01-02T07:00:00+00:00", ends_at: "2030-01-03T07:00:00+00:00", version: 4 } });
+    open();
+    await screen.findByTestId("notice-status");
+    expect(screen.getByRole("button", { name: "שמירה" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "חזרה למה שנשמר" })).toBeNull();
+  });
+
   it("scheduled and active-with-end", async () => {
     state = makeAdminState({ notice: { active: true, message: "x", starts_at: "2030-01-02T07:00:00.000Z", version: 3 } });
     const { unmount } = open();
