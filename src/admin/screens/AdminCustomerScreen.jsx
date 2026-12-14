@@ -14,6 +14,7 @@ import { BAN_COPY, UNBAN_COPY, deleteMessage, userActionError, targetRefusal } f
 import { useUndo, UNDO_MS } from "../lib/undoContext.js";
 import { PLAN_META, getPlanLabel, getStatusLabel } from "../lib/planConfig.js";
 import { auditLabel } from "../lib/auditLabels.js";
+import { buildCustomerTimeline, TIMELINE_KIND } from "../lib/customerTimeline.js";
 import { CUSTOMER_RESET_URL } from "../lib/adminUrls.js";
 import { daysPhrase, formatCount, formatDate, formatDateTime, signInPhrase } from "../lib/adminFormat.js";
 import { customerState } from "./adminLabels.js";
@@ -104,6 +105,7 @@ export default function AdminCustomerScreen() {
         </aside>
 
         <div className={styles.main}>
+          <TimelineSection detail={u} />
           <EventsSection events={u.events} ownerId={u.id} />
           <PurchasesSection purchases={u.purchases} />
           <ContactsSection feedback={u.feedback} errors={u.errors} />
@@ -336,6 +338,45 @@ function CopyId({ id }) {
 }
 
 // ── sections ────────────────────────────────────────────────────────────────
+
+const TIMELINE_FIRST = 12;
+
+/**
+ * ציר זמן (spec night2 D17): what happened in the account, newest first — for
+ * a phone call with the customer. From the detail already loaded; the long
+ * sections below keep the full text.
+ */
+function TimelineSection({ detail }) {
+  const [all, setAll] = useState(false);
+  const rows = buildCustomerTimeline(detail);
+  const shown = all ? rows : rows.slice(0, TIMELINE_FIRST);
+  return (
+    <section className={s.section} aria-labelledby="tl-h" data-testid="timeline">
+      <h2 id="tl-h" className={s.sectionTitle}>מה קרה בחשבון</h2>
+      {rows.length === 0 ? <p className={s.muted}>אין עדיין מה להציג.</p> : (
+        <>
+          <ol className={`${s.list} ${styles.timeline}`}>
+            {shown.map((r) => (
+              <li key={r.id} className={styles.tlRow}>
+                <span className={`${s.tag} ${styles.tlKind}`}>{TIMELINE_KIND[r.kind]}</span>
+                <span className={s.stack}>
+                  {r.to ? <Link to={r.to} className={styles.tlLink}>{r.title}</Link> : <span className={styles.tlTitle}>{r.title}</span>}
+                  {r.text ? <span className={styles.tlText}>{r.text}</span> : null}
+                  <span className={s.muted}><bdi dir="ltr">{formatDateTime(r.at)}</bdi></span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          {rows.length > TIMELINE_FIRST && (
+            <button type="button" className={styles.textBtn} onClick={() => setAll((v) => !v)} aria-expanded={all}>
+              {all ? "פחות שורות" : `הצגת כל ${formatCount(rows.length)} השורות`}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 function EventsSection({ events, ownerId }) {
   const list = events ?? [];
