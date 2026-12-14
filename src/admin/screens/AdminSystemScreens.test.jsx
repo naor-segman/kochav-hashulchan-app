@@ -143,7 +143,28 @@ describe("הגדרות — notes and what is connected; the dead fields are gone
     expect(container.querySelectorAll("input")).toHaveLength(0);
     const st = screen.getByRole("heading", { name: "מה מחובר" }).closest("section");
     expect(st.textContent).toMatch(/תשלומים.*לא מחובר — דורש קוד \(41\)/);
-    expect(st.textContent).toMatch(/מחכה להגדרת DNS/);
+    // Real state now (spec night2 §2.5): jsdom runs on localhost, not the panel domain.
+    expect(st.textContent).toMatch(/דומיין לפאנל.*פועל בכתובת הזמנית — הדומיין מחכה להגדרה/);
+    expect(within(st).getByText("localhost").closest("bdi").getAttribute("dir")).toBe("ltr");
+  });
+  it("what is connected reads whoami's MFA and admin_site_notice (spec night2 §2.5)", async () => {
+    const { AdminSessionContext } = await import("../lib/adminSession.js");
+    state = makeAdminState({ notice: { active: true, kind: "maintenance", message: "עבודות הלילה" } });
+    const { unmount } = render(<MemoryRouter><AdminSessionContext.Provider value={{ userId: IDS.ADMIN_ID, mfaEnrolled: false }}>
+      <UndoProvider><AdminSettingsScreen /></UndoProvider></AdminSessionContext.Provider></MemoryRouter>);
+    const list = await screen.findByTestId("connections");
+    await waitFor(() => expect(list.querySelector('[data-row="notice"]')).not.toBeNull());
+    expect(list.querySelector('[data-row="mfa"]').textContent).toMatch(/לא מופעלת/);
+    expect(list.querySelector('[data-row="notice"]').textContent).toMatch(/מוצגת עכשיו ללקוחות/);
+    expect(within(list.querySelector('[data-row="notice"]')).getByRole("link").getAttribute("href")).toBe("/admin/notice");
+    unmount();
+    // A server without admin_site_notice: the row is not shown; unknown MFA: no row either.
+    forced.admin_site_notice = { status: 404, body: { code: "PGRST202", message: "Could not find the function public.admin_site_notice" } };
+    open(AdminSettingsScreen);
+    const list2 = await screen.findByTestId("connections");
+    await waitFor(() => expect(calls("admin_site_notice").length).toBeGreaterThanOrEqual(2));
+    expect(list2.querySelector('[data-row="notice"]')).toBeNull();
+    expect(list2.querySelector('[data-row="mfa"]')).toBeNull();
   });
   it("saving the notes goes through admin_set_caps with the updated_at it read; a stale tab gets the conflict message", async () => {
     open(AdminSettingsScreen);

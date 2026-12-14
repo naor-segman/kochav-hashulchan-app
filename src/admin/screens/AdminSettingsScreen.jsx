@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
 import ModeTag from "../components/ModeTag.jsx";
@@ -6,6 +7,8 @@ import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
 import { useUndo, UNDO_MS } from "../lib/undoContext.js";
 import MfaSetup from "../components/MfaSetup.jsx";
+import { useAdminSession } from "../lib/adminSession.js";
+import { connectionRows } from "../lib/connectionStatus.js";
 import s from "./adminScreen.module.css";
 import c from "../components/ControlRows.module.css";
 import styles from "./AdminSettingsScreen.module.css";
@@ -15,14 +18,10 @@ const HELP = {
   change: ["כניסה בשני שלבים — קוד מאפליקציה בטלפון אחרי הסיסמה (מומלץ בשני מכשירים)", "הערות לעצמכם — רק מנהלים רואים אותן, וכל שינוי נרשם ביומן"],
   code: ["חיבור תשלומים (41), עיצוב המיילים, הדומיין של הפאנל — דורשים קוד או הגדרה מחוץ לפאנל"],
 };
-/* What is connected, as of this build (spec §4.16). Static on purpose: the
-   panel cannot see the payment provider or DNS, so it does not pretend to. */
-const STATUS = [
-  { name: "מסד הנתונים והחשבונות", state: "מחובר", ok: true, why: "הלקוחות, האירועים והפאנל הזה עובדים עליו." },
-  { name: "תשלומים", state: "לא מחובר — דורש קוד (41)", ok: false, why: "כפתורי הקנייה באתר כבויים עד שספק הסליקה יחובר. היום חבילות ניתנות רק ידנית." },
-  { name: "מיילים ללקוחות", state: "נשלחים מהשרת", ok: true, why: "אישור הרשמה ואיפוס סיסמה יוצאים אוטומטית. שינוי העיצוב והנוסח שלהם דורש קוד." },
-  { name: "דומיין לפאנל", state: "מחכה להגדרת DNS", ok: false, why: "כתובת משלו לפאנל — אחרי שתגדירו את הרשומה אצל ספק הדומיין." },
-];
+/* What is connected (spec §4.16, night2 §2.5): connectionRows() reads the
+   three things the panel can see — its own address, the second sign-in step,
+   the customer notice — and keeps payments and emails as stated facts. */
+const TONE = { ok: s.tagOk, warn: s.tagWarn, info: "" };
 
 /**
  * הגדרות (spec §4.16, D18): the owner's notes, and what is connected.
@@ -35,6 +34,13 @@ const STATUS = [
  */
 export default function AdminSettingsScreen() {
   const q = useAdminQuery("admin_caps", {}, { pollMs: 0 });
+  const me = useAdminSession();
+  const notice = useAdminQuery("admin_site_notice", {}, { pollMs: 0 });
+  const status = connectionRows({
+    hostname: typeof location === "undefined" ? "" : location.hostname,
+    mfaEnrolled: me.mfaEnrolled,
+    notice: { data: notice.data, error: notice.error },
+  });
   return (
     <>
       <AdminPageHeader title="הגדרות" modes={["control", "view"]}
@@ -55,14 +61,19 @@ export default function AdminSettingsScreen() {
         </section>
         <section className={s.section} aria-labelledby="status-h">
           <div className={styles.head}><h2 id="status-h" className={s.sectionTitle}>מה מחובר</h2><ModeTag mode="view" /></div>
-          <ul className={s.list}>
-            {STATUS.map((x) => (
-              <li key={x.name} className={styles.status}>
+          <ul className={s.list} data-testid="connections">
+            {status.map((x) => (
+              <li key={x.key} className={styles.status} data-row={x.key}>
                 <span className={s.stack}>
                   <span className={s.rowMain}>{x.name}</span>
-                  <span className={s.muted}>{x.why}</span>
+                  <span className={s.muted}>
+                    {x.why}{x.host ? <> <bdi dir="ltr" className={styles.host}>{x.host}</bdi></> : null}
+                  </span>
+                  {x.to && (x.to.startsWith("#")
+                    ? <a href={x.to} className={s.sectionMore}>למעבר</a>
+                    : <Link to={x.to} className={s.sectionMore}>למסך</Link>)}
                 </span>
-                <span className={`${s.tag} ${x.ok ? s.tagOk : s.tagWarn}`}>{x.state}</span>
+                <span className={`${s.tag} ${TONE[x.tone]}`}>{x.state}</span>
               </li>
             ))}
           </ul>
