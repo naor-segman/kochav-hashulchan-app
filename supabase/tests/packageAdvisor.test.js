@@ -149,3 +149,38 @@ describe("package-help chat: sizes written in the chat are priced in code (181, 
     expect(p).toMatch(/counted PEOPLE .* at most/);
   });
 });
+
+/* Live test 14.12 — what the deployed bot said, and the rule that answers it. */
+describe("package-help chat: the rules the live test showed missing (181, 14.12)", () => {
+  const p = advisorSystemPrompt({});
+  it("a feature still being built is answered 'עוד לא', never 'כן, אבל…'", () => {
+    // "יש לכם וואצאפ אוטומתי?" → "כן, אבל כרגע זה עוד בבנייה"
+    expect(p).toMatch(/start with "עוד לא" — never "כן"/);
+  });
+  it("the automatic WhatsApp belongs to auto — never 'only with calls'", () => {
+    // "אם תרצו שההודעות יישלחו בוואטסאפ בשבילכם, הבחירה תהיה הכל עלינו"
+    expect(p).toMatch(/automatic WhatsApp .* is part of "רץ אוטומטי" .* never say it comes only with "הכל עלינו/);
+    expect(p).toMatch(/want WhatsApp sent for them → auto/);
+  });
+  it("paying only the difference on an upgrade is not built either", () => {
+    // "שדרוג בתשלום ההפרש הוא כבר כלול בחבילה"
+    expect(p).toMatch(/upgrading and paying only the difference .* is ⏳/);
+  });
+  it("'is this AI?' gets neither yes nor no — an automatic answer, a person on WhatsApp (164)", () => {
+    // "אז זה בינה מלאכותית?" → "כן, זו תשובה אוטומטית."
+    expect(p).toMatch(/do not answer yes or no/);
+  });
+  it("answers in Hebrew even to another language, and speaks as 'we'", () => {
+    // Arabic in → Arabic out; "אין לי מידע", "אשמח", "לא אוכל"
+    expect(p).toMatch(/even when the visitor writes in another language/);
+    expect(p).toMatch(/Speak as the team: אנחנו, לנו, נשמח — never אני, לי, אשמח, אוכל/);
+  });
+  it("off-topic is declined, not sent to WhatsApp", () => {
+    // "על המלצות לאולמות נשמח לענות לכם בוואטסאפ"
+    expect(p).toMatch(/do not offer WhatsApp for it either/);
+  });
+  it("an answer that sends the visitor to WhatsApp sets handoff — and a full answer gets no WhatsApp tail", () => {
+    expect(p).toMatch(/Whenever the answer tells the visitor to write on WhatsApp, handoff is true/);
+    expect(p).toMatch(/Do not end an answer that fully answered with a WhatsApp line/);
+  });
+});
