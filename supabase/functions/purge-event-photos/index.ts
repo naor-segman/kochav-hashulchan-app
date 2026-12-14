@@ -1,6 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
-import { ownedPaths } from "../_shared/purgePaths.js";
+import { ownedPaths, purgeHeartbeat } from "../_shared/purgePaths.js";
 
 // =============================================================================
 // purge-event-photos — Supabase Edge Function
@@ -94,6 +94,20 @@ Deno.serve(async (req) => {
     { auth: { persistSession: false } },
   );
 
+  // The admin panel's "did it really run" (176, D14): one system_heartbeat row,
+  // written ONLY here — after the secret check, so an unauthenticated request
+  // cannot fake a red row — and never allowed to change the purge or its
+  // response (e.g. the table is not migrated yet).
+  const beat = async (summary: unknown, error: string | null) => {
+    try {
+      const { error: hbErr } = await supabase.from("system_heartbeat")
+        .upsert(purgeHeartbeat(summary, error), { onConflict: "key" });
+      if (hbErr) console.error("purge-event-photos heartbeat failed", hbErr.message);
+    } catch (e) {
+      console.error("purge-event-photos heartbeat failed", String(e));
+    }
+  };
+
   const { data: dueRows, error: dueErr } = await supabase
     .rpc("photo_purge_due", { batch_limit: BATCH });
   // The database's own words go to the log, not the response (audit 3.10,
@@ -102,6 +116,7 @@ Deno.serve(async (req) => {
   // and shows; the log is where the detail belongs.
   if (dueErr) {
     console.error("photo_purge_due failed", dueErr);
+    await beat(null, "purge_due_failed");
     return json({ error: "purge_due_failed" }, 500);
   }
 
@@ -147,5 +162,6 @@ Deno.serve(async (req) => {
 
   const summary = { scanned: rows.length, purged, objectsRemoved, failures };
   console.log("purge-event-photos", JSON.stringify(summary));
+  await beat(summary, null);
   return json(summary);
 });

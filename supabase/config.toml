@@ -42,3 +42,10 @@ verify_jwt = false
 # own reader cannot. Signed-in only, like detect-floor-plan.
 [functions.read-guest-sheet]
 verify_jwt = true
+
+# 176 — block / unblock / delete a customer and remove orphaned files, from the
+# admin panel. Signed-in only: the caller's JWT is verified here AND checked
+# against Auth in the handler, then admin_user_action_begin decides in SQL
+# (admin_assert) whether this caller may act. CORS comes from ADMIN_ORIGINS.
+[functions.admin-user-action]
+verify_jwt = true

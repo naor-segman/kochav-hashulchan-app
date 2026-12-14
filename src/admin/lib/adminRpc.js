@@ -23,13 +23,16 @@ import { supabase } from "../../lib/supabase.js";
  *   notFound      P0002 — the customer or event is gone             "לא נמצא"
  *   auth          PGRST301/302/303, HTTP 401 — the session lapsed   "התחברו שוב"
  *   network       no answer (offline, the 15 s deadline, DNS)       "אין חיבור — נסו שוב"
+ *   notDeployed   an edge function answered 404 with none of our    "תעבוד אחרי הפעלת הפונקציה"
+ *                 codes — it is not deployed yet (adminFunctions.js,
+ *                 spec night2 §0.2); never from rpc() itself
  *   other         anything else; code and message kept              "משהו השתבש"
  *
  * notFound and auth are two more than the spec's list: a detail screen needs
  * the first, and the guard must tell a lapsed session from "not an admin".
  */
 
-export const RPC_KINDS = ["notMigrated", "forbidden", "mfa", "conflict", "invalid", "notFound", "auth", "network", "other"];
+export const RPC_KINDS = ["notMigrated", "notDeployed", "forbidden", "mfa", "conflict", "invalid", "notFound", "auth", "network", "other"];
 
 export class AdminRpcError extends Error {
   constructor(kind, { code = null, message = "", details = null, data = null, fn = null } = {}) {
@@ -90,6 +93,7 @@ export function rpcErrorMessage(err) {
   const kind = err instanceof AdminRpcError ? err.kind : "other";
   switch (kind) {
     case "notMigrated": return "החלק הזה יעבוד אחרי עדכון השרת (מחכה לאישור שלכם).";
+    case "notDeployed": return "הפעולה הזאת תעבוד אחרי הפעלת הפונקציה בשרת (מחכה לאישור שלכם).";
     case "forbidden":   return "לחשבון הזה אין הרשאת ניהול.";
     case "mfa":         return "החשבון מוגן בשני שלבים — הכניסה עם קוד תתווסף בקרוב.";
     case "conflict":    return "הערכים השתנו בלשונית אחרת — טענו מחדש.";
