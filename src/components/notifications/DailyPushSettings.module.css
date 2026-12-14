@@ -106,3 +106,91 @@
   font-size: var(--step--2);
   color: var(--muted);
 }
+
+/* "גם במייל" (SummaryEmailSwitch) — a switch the size of a row: the whole
+   row is the 44px target, the track only shows the state. */
+.mail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border);
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  inline-size: 100%;
+  max-inline-size: 420px;
+  min-height: 44px;
+  padding-block: 6px;
+  padding-inline: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: var(--font-weight-bold);
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.switch:hover { background: var(--bg); }
+
+.switch:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.switch[aria-busy="true"] { cursor: progress; }
+
+.switchText { min-inline-size: 0; }
+
+/* The track: square, as every corner on the host's screens, and as the
+   shared-table switch (CollabReviewScreen): on is --green, "done and
+   working". Off is --muted, not --border2, so the control itself still reads
+   at ≥ 3:1 on the surface (WCAG 1.4.11; qa/summaryEmail166.mjs measures it). */
+.track {
+  position: relative;
+  flex-shrink: 0;
+  inline-size: 40px;
+  block-size: 24px;
+  border-radius: 0;
+  background: var(--muted);
+  transition: background var(--transition);
+}
+
+.thumb {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  background: var(--on-accent);
+  transition: inset-inline-start var(--transition);
+}
+
+/* RTL: "on" moves the knob toward the logical end, which is visually left. */
+.switch[aria-checked="true"] .track { background: var(--green); }
+.switch[aria-checked="true"] .thumb { inset-inline-start: 19px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .thumb { transition: none; }
+}
+
+.mailTo {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+.address {
+  unicode-bidi: isolate;
+  color: var(--text);
+}

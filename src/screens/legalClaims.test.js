@@ -19,7 +19,9 @@ describe("legal pages match the product", () => {
     // the current processor. The assertion encoded the wrong fact — the payment
     // processor is now named by role, and Stripe must NOT appear. MyInbox (C12)
     // sends the auth emails since 3.10; the page credited Supabase with it.
-    for (const p of ["Supabase", "Netlify", "Google Fonts", "Anthropic", "Google Analytics", "MyInbox", "חברת הסליקה"]) expect(t).toContain(p);
+    // Resend (166, 14.12) sends the evening summary to a host who chose email.
+    for (const p of ["Supabase", "Netlify", "Google Fonts", "Anthropic", "Google Analytics", "MyInbox", "Resend", "חברת הסליקה"]) expect(t).toContain(p);
+    expect(t).toMatch(/<strong>Resend<\/strong> — שליחת הסיכום היומי במייל, רק אם בחרתם/);
     expect(t).not.toMatch(/Stripe/);
     expect(t).not.toMatch(/Supabase<\/strong> — [^<]*שליחת מיילי/);
     expect(t).toMatch(/<strong>טבלה שיתופית<\/strong> — כל השורות שבה, כולל טלפונים/);
