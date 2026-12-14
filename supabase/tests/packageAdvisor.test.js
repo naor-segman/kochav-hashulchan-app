@@ -231,3 +231,21 @@ describe("package-help chat: the cached system block is the same for every visit
       .toBe(advisorSystemBlocks({ type: "חתונה", records: "320" }, ADVISOR_FACTS, [turn("x")]).map(x => x.text).join("\n\n"));
   });
 });
+
+/* Re-test of v2, 15.12 — three things it still did. */
+describe("package-help chat: the re-test of v2 (181, 15.12)", () => {
+  const p = advisorSystemPrompt({});
+  it("'is this AI / a bot / a person?' gets a warm, plain answer — not a dodge (164)", () => {
+    // v2 said "אנחנו לא נכנסים לשאלה איזה סוג של מערכת זו" and "לא יכולים להגיד בדיוק איך לקרוא לה".
+    expect(p).toContain("זו תשובה אוטומטית מהאתר, שעונה מתוך המחירים והחבילות שלנו. בוואטסאפ עונה לכם אדם.");
+    expect(p).toMatch(/Never dodge it: no "we don't get into that", no "we can't say what this is"/);
+    expect(p).toMatch(/do not answer yes or no/);
+    expect(p).toMatch(/Never say you are AI, a bot, a model or an assistant/);
+  });
+
+  it("a complete answer ends without a WhatsApp line", () => {
+    // v2: 9 of 59 complete answers still ended "לפרטים נוספים נשמח לענות בוואטסאפ".
+    expect(p).toMatch(/Mention WhatsApp ONLY when this answer leaves something open/);
+    expect(p).toMatch(/never as a closing line \("לפרטים נוספים…", "לשאלות נוספות…"\)/);
+  });
+});
