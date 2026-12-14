@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   validateAdvisorRequest, readContext, priceFor, visitorLine, advisorSystemPrompt,
-  normalizeAdvisorAnswer, MAX_TURNS, MAX_INPUT, MAX_ANSWER,
+  normalizeAdvisorAnswer, sizesInConversation, MAX_TURNS, MAX_INPUT, MAX_ANSWER,
 } from "../functions/_shared/packageAdvisor.js";
 import { ADVISOR_FACTS } from "../functions/_shared/advisorFacts.js";
 import { priceFor as curvePrice, stepFor } from "../../src/data/pricingCurve.js";
@@ -117,5 +117,35 @@ describe("package-help chat: the answer (181)", () => {
     const a = normalizeAdvisorAnswer({ answer: long, package: "none", handoff: false }).answer;
     expect(a.length).toBeLessThanOrEqual(MAX_ANSWER);
     expect(a.endsWith(".")).toBe(true);
+  });
+});
+
+/* Live test 14.12 (30 conversations against the deployed function): a size
+ * the visitor TYPED in the chat — not in the form — was priced by the model
+ * reading FACTS.prices itself, and it rounded DOWN: "180 איש" got the
+ * 150-step prices (₪169/₪349, right: ₪219/₪459) and "250" got the 300-step
+ * (₪299/₪659, right: ₪259/₪559). Now every number the visitor wrote is priced
+ * HERE, like the form's. */
+describe("package-help chat: sizes written in the chat are priced in code (181, live test 14.12)", () => {
+  it("reads the numbers the visitor wrote — newest first, not money, not a phone", () => {
+    const m = [turn("חתונה של 180 איש"), turn("…", "assistant"), turn("ראיתי ב-300 שקל ובעוד אתר ב-₪400, אולי 250? 050-1234567 · 90% · 1,200")];
+    expect(sizesInConversation(m)).toEqual([250, 1200, 180]);
+    expect(sizesInConversation([turn("שלום")])).toEqual([]);
+    expect(sizesInConversation([turn("כמה זה עולה?", "assistant")])).toEqual([]);
+  });
+
+  it("puts the computed prices of those sizes — step rounded UP — into the prompt", () => {
+    const p = advisorSystemPrompt({}, ADVISOR_FACTS, [turn("יהיו בערך 180 איש, כמה זה יעלה?")]);
+    expect(p).toContain(`"180" → the 200-record step: "רץ אוטומטי" ₪${curvePrice("auto", 200)}, "הכל עלינו — כולל שיחות" ₪${curvePrice("calls", 200).toLocaleString("en-US")}`);
+    expect(p).not.toContain(`₪${curvePrice("auto", 150)},`);
+    const q = visitorLine({}, ADVISOR_FACTS, [turn("1200 רשומות")]);
+    expect(q).toMatch(/"1200" → above 1000: by quote/);
+  });
+
+  it("tells the model to quote only those lines, never to look a price up itself", () => {
+    const p = advisorSystemPrompt({});
+    expect(p).toMatch(/Quote a price ONLY from VISITOR/);
+    expect(p).toMatch(/never look one up in FACTS\.prices/);
+    expect(p).toMatch(/counted PEOPLE .* at most/);
   });
 });

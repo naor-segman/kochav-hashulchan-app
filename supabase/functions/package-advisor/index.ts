@@ -116,7 +116,7 @@ Deno.serve(async (req: Request) => {
         // A short answer from a page of facts: no thinking, low effort.
         thinking: { type: "disabled" },
         output_config: { effort: "low", format: { type: "json_schema", schema: ADVISOR_SCHEMA } },
-        system: advisorSystemPrompt(v.context),
+        system: advisorSystemPrompt(v.context, undefined, v.messages),
         messages: modelMessages(v.messages),
       }),
     });
