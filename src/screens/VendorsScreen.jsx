@@ -13,6 +13,7 @@ import SectionLabel from "../components/ui/SectionLabel.jsx";
 import StatPill from "../components/ui/StatPill.jsx";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 import VendorFiles from "../components/vendors/VendorFiles.jsx";
+import UnicaCard from "../components/unica/UnicaCard.jsx";
 import { isSupabaseConfigured } from "../lib/supabase.js";
 import { vendorFileRefs, deleteVendorFiles } from "../utils/vendorFiles.js";
 import base from "../styles/screenBase.module.css";
@@ -29,6 +30,9 @@ const ils = n => "₪" + Math.round(n).toLocaleString("he-IL");
 const ownCategory = f => (f.category === "other" ? (f.categoryText || "").trim() : "");
 
 const isOpen = v => v.status !== "booked" && v.status !== "declined";
+
+// The photography group's heading — where the Unica suggestion is filed (175).
+const PHOTO_LABEL = VENDOR_CATEGORIES.find(c => c.value === "photographer").label;
 
 /**
  * Suppliers — two tabs over ONE list (167, owner 7.12: "במקום העמודה של
@@ -395,10 +399,14 @@ export default function VendorsScreen({ activeEvent: ev, patchEvent, showToast, 
                         );
                       })}
                     </div>
+                    {/* 175 — a suggested supplier, filed with photography
+                        when the host already collects offers there. */}
+                    {g.label === PHOTO_LABEL && <UnicaCard screen="quotes" ev={ev} level={4} />}
                   </section>
                 );
               })}
             </div>
+            {!groups.some(g => g.label === PHOTO_LABEL) && <UnicaCard screen="quotes" ev={ev} />}
 
             {declined.length > 0 && (
               <div className={styles.declined}>
