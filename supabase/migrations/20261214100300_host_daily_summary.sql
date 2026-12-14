@@ -75,6 +75,14 @@ begin
   if p_endpoint is null or char_length(p_endpoint) not between 12 and 1000 or p_endpoint not like 'https://%' then
     raise exception 'bad_endpoint' using errcode = '22023';
   end if;
+  -- Only the push services browsers hand out (FCM, Mozilla, Apple, WNS) — the
+  -- evening run POSTs to this address, so any other host would make our server
+  -- a relay (review 14.12). Mirrors isPushEndpoint in _shared/webPush.js.
+  if substring(p_endpoint from '^https://([^/:?#@]+)(/|$)') !~*
+     '^([a-z0-9-]+\.)*(fcm\.googleapis\.com|android\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)$'
+     or substring(p_endpoint from '^https://([^/:?#@]+)(/|$)') is null then
+    raise exception 'bad_endpoint' using errcode = '22023';
+  end if;
   -- The device moves to this account (see the header): whoever held it lets go.
   delete from public.push_subscriptions where endpoint = p_endpoint;
   insert into public.push_subscriptions (user_id, endpoint, p256dh, auth, user_agent)

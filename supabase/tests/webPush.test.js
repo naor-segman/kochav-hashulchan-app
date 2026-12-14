@@ -106,7 +106,7 @@ describe("sendWebPush", () => {
   const sub = () => {
     const ecdh = createECDH("prime256v1");
     ecdh.generateKeys();
-    return { endpoint: "https://push.example.net/s/1", p256dh: b64uEncode(ecdh.getPublicKey()), auth: "BTBZMqHH6r4Tts7J_aSIgg", priv: ecdh.getPrivateKey() };
+    return { endpoint: "https://fcm.googleapis.com/fcm/send/abc123", p256dh: b64uEncode(ecdh.getPublicKey()), auth: "BTBZMqHH6r4Tts7J_aSIgg", priv: ecdh.getPrivateKey() };
   };
 
   it("POSTs the encrypted body with the protocol's headers", async () => {
@@ -125,6 +125,31 @@ describe("sendWebPush", () => {
   it("404 and 410 mean the subscription is gone; 500 is kept", async () => {
     for (const [status, gone, ok] of [[410, true, false], [404, true, false], [500, false, false], [429, false, false]]) {
       expect(await sendWebPush(sub(), "x", vapidKeys(), { fetch: async () => ({ status }) })).toEqual({ status, gone, ok });
+    }
+  });
+
+  it("a stored address that is not a push service is never fetched, and reported gone", async () => {
+    let called = 0;
+    const s = { ...sub(), endpoint: "https://evil.example/collect" };
+    const r = await sendWebPush(s, "x", vapidKeys(), { fetch: async () => { called++; return { status: 201 }; } });
+    expect(called).toBe(0);
+    expect(r).toEqual({ status: 0, gone: true, ok: false });
+  });
+
+  it("the push request carries a timeout signal", async () => {
+    let init;
+    await sendWebPush(sub(), "x", vapidKeys(), { fetch: async (_u, i) => { init = i; return { status: 201 }; } });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("only known push services", () => {
+    for (const ok of ["https://fcm.googleapis.com/fcm/send/x", "https://updates.push.services.mozilla.com/wpush/v2/x",
+                      "https://web.push.apple.com/QX", "https://wns2-db5p.notify.windows.com/w/?token=x"]) {
+      expect(isPushEndpoint(ok)).toBe(true);
+    }
+    for (const bad of ["https://evil.example/x", "https://fcm.googleapis.com.evil.example/x", "https://evilfcm.googleapis.com/x",
+                       "https://fcm.googleapis.com:8443/x", "https://u:p@fcm.googleapis.com/x", "https://localhost/x", "https://127.0.0.1/x"]) {
+      expect(isPushEndpoint(bad)).toBe(false);
     }
   });
 

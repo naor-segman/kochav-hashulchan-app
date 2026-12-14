@@ -138,6 +138,14 @@ try {
   ok(/bad_endpoint/.test(err(as(U1, save('http://insecure.example/x'))) || ''), 'an http endpoint is refused');
   ok(/bad_endpoint/.test(err(as(U1, save('javascript:alert(1)'))) || ''), 'a javascript: "endpoint" is refused');
   ok(/bad_endpoint/.test(err(as(U1, save('https://x/' + 'a'.repeat(1000)))) || ''), 'an endpoint over 1000 characters is refused');
+  // review 14.12: the evening run POSTs here — only real push services.
+  for (const bad of ['https://evil.example/collect', 'https://fcm.googleapis.com.evil.example/x', 'https://evilfcm.googleapis.com/x',
+                     'https://fcm.googleapis.com:8443/x', 'https://u@fcm.googleapis.com/x', 'https://127.0.0.1/x']) {
+    ok(/bad_endpoint/.test(err(as(U1, save(bad))) || ''), `a non-push-service endpoint is refused: ${bad}`);
+  }
+  for (const good of ['https://updates.push.services.mozilla.com/wpush/v2/x', 'https://wns2-db5p.notify.windows.com/w/?token=x']) {
+    ok(!err(as(U1, save(good))), `a real push service is accepted: ${good}`);
+  }
   ok(/check/.test(err(as(U1, save('https://fcm.googleapis.com/x', 'short'))) || ''), 'a malformed p256dh is refused');
   ok(/check/.test(err(as(U1, save('https://fcm.googleapis.com/x', P256, 'not base64url at all!'))) || ''), 'a malformed auth secret is refused');
   ok(/check/.test(err(as(U1, save('https://fcm.googleapis.com/x', P256, 'abc'))) || ''), 'a too-short auth secret is refused');

@@ -136,11 +136,13 @@ export async function vapidAuthorization({ endpoint, publicKey, privateKey, subj
  * @param {{endpoint: string, p256dh: string, auth: string}} sub
  * @param {string} payload
  * @param {{publicKey: string, privateKey: string, subject: string}} vapid
- * @param {{ttl?: number, fetch?: typeof fetch}} [opts]
+ * @param {{ttl?: number, fetch?: typeof fetch, timeoutMs?: number}} [opts]
  * @returns {Promise<{status: number, gone: boolean, ok: boolean}>}
  */
 export async function sendWebPush(sub, payload, vapid, opts = {}) {
   const doFetch = opts.fetch || fetch;
+  // Not a push service: never sent, and reported gone so the row is deleted.
+  if (!isPushEndpoint(sub?.endpoint)) return { status: 0, gone: true, ok: false };
   const body = await encryptPayload({ p256dh: sub.p256dh, auth: sub.auth, payload });
   const res = await doFetch(sub.endpoint, {
     method: "POST",
@@ -153,13 +155,32 @@ export async function sendWebPush(sub, payload, vapid, opts = {}) {
       Urgency: "normal",
     },
     body,
+    // One slow push service must not hold the whole evening run (review 14.12).
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
   });
   const status = res.status;
   return { status, gone: status === 404 || status === 410, ok: status >= 200 && status < 300 };
 }
 
-/** Is this a push endpoint we will POST to? https only, a sane length. */
+// The push services browsers actually hand out (Chrome/Edge/Android → FCM,
+// Firefox → Mozilla autopush, Safari/iOS → Apple, legacy Edge → WNS). The
+// endpoint is written by a signed-in user through save_push_subscription, so
+// without this list the evening run POSTs to any https address a user stores —
+// our server as a request relay (review 14.12; the check existed and was never
+// called).
+const PUSH_HOST_SUFFIXES = [
+  "fcm.googleapis.com", "android.googleapis.com",
+  "push.services.mozilla.com",
+  "push.apple.com",
+  "notify.windows.com",
+];
+
+/** Is this a push endpoint we will POST to? https, a known push service, a sane length. */
 export function isPushEndpoint(url) {
   if (typeof url !== "string" || url.length > 1000) return false;
-  try { return new URL(url).protocol === "https:"; } catch { return false; }
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (u.protocol !== "https:" || u.port !== "" || u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
+  return PUSH_HOST_SUFFIXES.some(h => host === h || host.endsWith("." + h));
 }
