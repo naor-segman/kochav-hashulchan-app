@@ -253,6 +253,10 @@ export const EVENTS = {
   // GA shows a parameter in reports only once it is registered as a custom
   // dimension (type, source, answer, amount_band, …) — WORKPLAN 127.
   GIFT_DECLARED:  "gift_declared",
+  // 175 — a Unica card on a host screen: { moment: planning|vendors|weekBefore,
+  // action: site|instagram|whatsapp|dismiss }. Not a funnel step; it answers
+  // "does anyone press it, or only close it".
+  UNICA_CARD:     "unica_card",
 };
 
 /** A declared gift amount as a coarse band — the funnel needs the shape of

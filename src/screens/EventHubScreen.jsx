@@ -14,6 +14,7 @@ import { makeOpenScreen, isNameGated } from "../utils/eventNameGate.js";
 import { seatingTotals } from "../utils/eventHelpers.js";
 import { markDraftCarry } from "../utils/draftCarry.js";
 import Illustration from "../components/brand/Illustration.jsx";
+import UnicaCard from "../components/unica/UnicaCard.jsx";
 
 /* ── The event's own front page ───────────────────────────────────────────────
  *
@@ -281,6 +282,11 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
           </section>
         ))}
       </div>
+
+      {/* 175 — Unica, at most one quiet card, after everything the host came
+          to do: once suppliers are being closed, or in the last week. Never on
+          the visit the event was created. */}
+      <UnicaCard screen="hub" ev={ev} justCreated={justCreated} />
 
       {/* The event's package, and the only place it can be bought — a purchase
           unlocks ONE event, so the checkout has to be opened from inside one.
