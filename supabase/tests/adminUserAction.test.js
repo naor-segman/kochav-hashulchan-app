@@ -245,6 +245,13 @@ describe("the Deno wrapper", () => {
     expect(src).toMatch(/ADMIN_ORIGINS/);
     expect(src).not.toMatch(/APP_ORIGINS/);
   });
+  it("with no ADMIN_ORIGINS secret it falls back to the panel's own origins (14.12)", () => {
+    expect(src).toMatch(/Deno\.env\.get\("ADMIN_ORIGINS"\) \|\| DEFAULT_ADMIN_ORIGINS/);
+    const m = src.match(/DEFAULT_ADMIN_ORIGINS =\s*"([^"]+)"/);
+    expect(m && m[1].split(",")).toEqual([
+      "https://unica-plan-admin.netlify.app", "https://admin.plan.unica-events.co.il", "https://plan.unica-events.co.il",
+    ]);
+  });
   it("config.toml verifies the JWT for it", () => {
     const toml = readFileSync(new URL("../config.toml", import.meta.url), "utf8");
     expect(toml).toMatch(/\[functions\.admin-user-action\]\s*\nverify_jwt = true/);

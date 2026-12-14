@@ -23,7 +23,11 @@ import { handleAdminUserAction } from "../_shared/adminUserAction.js";
 // `verify_jwt = true` in supabase/config.toml.
 //
 // Secrets:
-//   ADMIN_ORIGINS              — comma-separated origins allowed by CORS (D6)
+//   ADMIN_ORIGINS              — comma-separated origins allowed by CORS (D6).
+//                                Optional since 14.12: unset → DEFAULT_ADMIN_ORIGINS
+//                                below. The origins are public (CORS is not the
+//                                guard here — the JWT + admin_assert are), and the
+//                                dashboard's secret form failed for the owner.
 //   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY — auto-injected
 // =============================================================================
 
@@ -32,8 +36,13 @@ const ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const NO_SESSION = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
 
+// The panel's own site, its domain-to-be, and /admin on the customer site
+// (removed from here once the panel's domain works — spec D6 phase C).
+const DEFAULT_ADMIN_ORIGINS =
+  "https://unica-plan-admin.netlify.app,https://admin.plan.unica-events.co.il,https://plan.unica-events.co.il";
+
 Deno.serve((req: Request) => handleAdminUserAction(req, {
-  env: { ADMIN_ORIGINS: Deno.env.get("ADMIN_ORIGINS") ?? "" },
+  env: { ADMIN_ORIGINS: Deno.env.get("ADMIN_ORIGINS") || DEFAULT_ADMIN_ORIGINS },
   userClient: (authHeader: string) => createClient(URL_, ANON, {
     global: { headers: { Authorization: authHeader } },
     auth: NO_SESSION,
