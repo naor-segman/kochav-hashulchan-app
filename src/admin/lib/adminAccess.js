@@ -3,7 +3,9 @@ import { rpc } from "./adminRpc.js";
 /**
  * Who is signed in, and may they use the panel? (spec §4.17 / §6.3)
  *
- *   { state: "allowed",  userId, email, role, migrated }
+ *   { state: "allowed",  userId, email, role, migrated, aal, mfaEnrolled }
+ *                         aal / mfaEnrolled from admin_whoami (null on the
+ *                         profiles.role fallback — unknown, never "off")
  *   { state: "signedOut" }                 → the login screen
  *   { state: "notAdmin", email }           → "החשבון x אינו חשבון מנהל" — never a redirect to /
  *   { state: "mfa", email }                → a verified second factor and an aal1 session (D15)
@@ -31,7 +33,8 @@ export async function resolveAdminAccess(client) {
   try {
     const me = await rpc("admin_whoami", {}, { client });
     if (me?.role !== "admin") return { state: "notAdmin", email };
-    return { state: "allowed", userId, email: me.email ?? email, role: me.role, migrated: true };
+    return { state: "allowed", userId, email: me.email ?? email, role: me.role, migrated: true,
+      aal: me.aal ?? null, mfaEnrolled: typeof me.mfa_enrolled === "boolean" ? me.mfa_enrolled : null };
   } catch (e) {
     if (e.kind === "forbidden") return { state: "notAdmin", email };
     if (e.kind === "mfa") return { state: "mfa", email };

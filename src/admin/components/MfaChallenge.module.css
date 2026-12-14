@@ -1,0 +1,24 @@
+/* The code after the password (176, spec night2 §5.2). Square, V1 tokens. */
+.box { display: grid; gap: 12px; min-width: 0; }
+.lead { margin: 0; font-size: var(--step-0); font-weight: 700; color: var(--text); }
+.muted { margin: 0; font-size: var(--step--1); color: var(--text2); }
+.choice { border: 0; margin: 0; padding: 0; display: grid; gap: 0; }
+.choice legend { padding: 0; margin-block-end: 4px; font-size: var(--step--1); color: var(--text2); }
+.radio { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--step-0); color: var(--text); cursor: pointer; }
+.radio input { inline-size: 18px; block-size: 18px; accent-color: var(--text); }
+.form { display: grid; gap: 10px; }
+.primary {
+  min-height: 48px; padding: 0 20px; font: inherit; font-weight: 700; font-size: var(--step-0);
+  color: var(--on-accent); background: var(--cta); border: 0; border-radius: 0; cursor: pointer;
+}
+.primary:disabled { opacity: .6; cursor: default; }
+.secondary, .link {
+  min-height: 44px; padding: 0 12px; font: inherit; font-size: var(--step--1); font-weight: 600; cursor: pointer; border-radius: 0;
+}
+.secondary { color: var(--text); background: var(--surface); border: 1px solid var(--border2); }
+.link { color: var(--text2); background: none; border: 0; text-decoration: underline; padding-inline: 0; }
+.primary:focus-visible, .secondary:focus-visible, .link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.error { margin: 0; font-size: var(--step--1); font-weight: 600; color: var(--red-text); }
+.lost { display: grid; gap: 6px; padding: 10px 12px; font-size: var(--step--1); color: var(--text); background: var(--bg); border: 1px solid var(--border2); }
+.lost p { margin: 0; line-height: 1.5; }

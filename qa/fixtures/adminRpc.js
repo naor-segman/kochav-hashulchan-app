@@ -83,8 +83,29 @@ const TEST_CATALOG = [
   { key: "test_number", kind: "int", default_value: 10, label_he: "מספר בדיקה", help_he: "מספר שקיים רק בבדיקות.", guest_visible: false, min_int: 0, max_int: 50 },
 ];
 
-export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog = false, admins = null } = {}) {
+/* admin_health in the four states the health screen judges (spec night2
+   §2.3): ok (a fresh ok heartbeat, 200 from pg_net), failed (a 500 newer than
+   the last ok heartbeat), stale (the heartbeat is two days old), unknown (no
+   heartbeat, no cron, no pg_net). `notMigrated` is answerRpc's option. */
+export const HEALTH_VARIANTS = ["ok", "failed", "stale", "unknown"];
+const ORPHANS = { folders: 1, objects: 7, bytes: 377000 };
+
+export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog = false, admins = null,
+  health = "ok", mfaEnrolled = [], notice = null, templates = null } = {}) {
   return {
+    // 20261214200100_admin_ops_2
+    health: HEALTH_VARIANTS.includes(health) ? health : "ok",
+    // A quiet day is quiet everywhere: the owner has MFA and no orphaned files.
+    mfaEnrolled: quiet ? [...new Set([...mfaEnrolled, ADMIN_ID])] : [...mfaEnrolled],
+    banned: {},
+    deleted: [],
+    orphans: quiet ? { folders: 0, objects: 0, bytes: 0 } : { ...ORPHANS },
+    notice: { id: 1, active: false, kind: "info", message: "", link_url: null, link_label: null, starts_at: null, ends_at: null,
+      version: 0, updated_at: ago(10), updated_by: null, ...(notice ?? {}) },
+    templates: (templates ?? [
+      { id: "70000000-0000-4000-8000-000000000001", name: "חתונה קלאסית", type: "חתונה", icon: "💍", description: "שולחנות עגולים של 10", sort_order: 1, is_active: true, created_at: ago(40), updated_at: ago(40) },
+      { id: "70000000-0000-4000-8000-000000000002", name: "בר מצווה", type: "בר מצווה", icon: null, description: null, sort_order: 2, is_active: false, created_at: ago(30), updated_at: ago(5) },
+    ]).map((t) => ({ ...t })),
     catalog: catalog ? TEST_CATALOG.map((c) => ({ ...c })) : [],
     extraCustomers: bulkCustomers(bulk),
     queuePatch: quiet ? { ai_capped_events_7d: 0, near_cap_accounts: 0 } : {},
@@ -132,7 +153,8 @@ const usedFor = (eventId) => (eventId === E(1) ? 38 : eventId === E(2) ? 4 : 0);
 
 export const FIXTURES = {
   // ── reads ──────────────────────────────────────────────────────────────────
-  admin_whoami: () => ({ user_id: ADMIN_ID, role: "admin", email: ADMIN_EMAIL, aal: "aal1", mfa_enrolled: false }),
+  // mfa_enrolled follows the state (night2 §2.4: MFA off is a red queue row).
+  admin_whoami: (_a, s) => ({ user_id: ADMIN_ID, role: "admin", email: ADMIN_EMAIL, aal: "aal1", mfa_enrolled: !!s?.mfaEnrolled?.includes(ADMIN_ID) }),
 
   admin_overview: (_a, s) => ({
     users: { total: CUSTOMERS.length, week: 1, month: 2 },
@@ -154,7 +176,8 @@ export const FIXTURES = {
   }),
 
   admin_list_users: (a = {}, s) => {
-    let rows = [...CUSTOMERS, ...(s.extraCustomers ?? [])].map((c) => ({ ...c, role: s.admins.includes(c.id) ? "admin" : "user" })).filter(like(a.p_q, "email", "full_name"));
+    let rows = [...CUSTOMERS, ...(s.extraCustomers ?? [])].filter((c) => !s.deleted.includes(c.id))
+      .map((c) => ({ ...c, role: s.admins.includes(c.id) ? "admin" : "user", banned_until: s.banned[c.id] ?? c.banned_until })).filter(like(a.p_q, "email", "full_name"));
     const f = a.p_filter || "all";
     if (f === "week") rows = rows.filter((r) => Date.parse(r.created_at) > NOW - 7 * 864e5);
     if (f === "with_events") rows = rows.filter((r) => r.event_count > 0);
@@ -167,9 +190,9 @@ export const FIXTURES = {
   },
 
   admin_user_detail: (a = {}, s) => {
-    const c = [...CUSTOMERS, ...(s.extraCustomers ?? [])].find((x) => x.id === a.p_id);
+    const c = [...CUSTOMERS, ...(s.extraCustomers ?? [])].find((x) => x.id === a.p_id && !s.deleted.includes(x.id));
     if (!c) notFound();
-    const profile = { ...c };
+    const profile = { ...c, banned_until: s.banned[c.id] ?? c.banned_until };
     delete profile.event_count;
     return {
       ...profile,
@@ -184,7 +207,11 @@ export const FIXTURES = {
         is_manually_managed: p.is_manually_managed, payment_past_due: p.payment_past_due,
         created_at: p.created_at, expires_at: p.expires_at, live: p.display_status === "active" })),
       feedback: FEEDBACK.filter((f) => f.user_id === c.id).map(({ id, kind, message, route, created_at }) => ({ id, kind, message, route, created_at, seen: s.feedbackSeen[id] })),
-      errors: [],
+      // The keys admin_user_detail's errors arm sends (checked against
+      // production read-only, 14.12): one row for Dana so the screens and the
+      // timeline have an error line to draw.
+      errors: c.id === U(1) ? [{ id: "e1000000-0000-4000-8000-000000000001", kind: "render", message: "Object.hasOwn is not a function",
+        route: "/events/x/tables", created_at: ago(1, 3), seen: false, fingerprint: ERROR_GROUPS[0].fingerprint }] : [],
       audit: s.audit.filter((r) => (r.target_type === "user" && r.target_id === c.id) || EVENTS.some((e) => e.owner_id === c.id && r.target_id === e.id)).slice(0, 20),
       note: s.notes[`user:${c.id}`] ?? null,
     };
@@ -321,7 +348,9 @@ export const FIXTURES = {
   },
 
   admin_list_admins: (_a, s) => CUSTOMERS.filter((c) => s.admins.includes(c.id))
-    .map(({ id, email, full_name, created_at, last_sign_in_at }) => ({ id, email, full_name, created_at, last_sign_in_at, is_me: id === ADMIN_ID })),
+    .map(({ id, email, full_name, created_at, last_sign_in_at }) => ({ id, email, full_name, created_at, last_sign_in_at, is_me: id === ADMIN_ID,
+      // 20261214200100: a verified MFA factor exists (s.mfaEnrolled lists them).
+      mfa_enrolled: (s.mfaEnrolled ?? []).includes(id) })),
 
   admin_search: (a = {}) => {
     const q = String(a.p_q ?? "");
@@ -472,7 +501,192 @@ export const FIXTURES = {
     }
     return { conflict: false, audit_id: audit(s, "undo", row.target_type, row.target_id, row.after, { of: row.id, action: row.action, restored: row.before }) };
   },
+
+  // ── 20261214200100_admin_ops_2 ────────────────────────────────────────────
+  admin_site_notice: (_a, s) => ({ ...s.notice, shown_now: noticeShown(s.notice) }),
+
+  admin_set_site_notice: (a = {}, s) => {
+    const p = a.p ?? {};
+    if (typeof p !== "object" || Array.isArray(p)) invalid("לא נשלחו ערכים");
+    if (a.p_expected_version === null || a.p_expected_version === undefined) invalid("חסרה גרסת ההודעה — טענו מחדש");
+    for (const k of Object.keys(p)) if (!NOTICE_KEYS.includes(k)) invalid(`שדה לא מוכר: ${k}`);
+    if (s.notice.version !== a.p_expected_version) return { conflict: true, version: s.notice.version };
+    const n = { ...s.notice };
+    if ("active" in p) { if (typeof p.active !== "boolean") invalid("פעילה: כן או לא"); n.active = p.active; }
+    if ("kind" in p) { if (!["info", "warning", "maintenance"].includes(p.kind)) invalid("סוג ההודעה לא מוכר"); n.kind = p.kind; }
+    if ("message" in p) { n.message = String(p.message ?? "").trim(); if ([...n.message].length > 240) invalid("ההודעה ארוכה מדי: עד 240 תווים"); }
+    if ("link_url" in p) {
+      n.link_url = String(p.link_url ?? "").trim() || null;
+      if (n.link_url && !(n.link_url.startsWith("https://plan.unica-events.co.il/") || n.link_url === "mailto:plansupport@unica-events.co.il")) invalid("קישור רק לדף באתר או למייל התמיכה");
+    }
+    if ("link_label" in p) { n.link_label = String(p.link_label ?? "").trim() || null; if (n.link_label && [...n.link_label].length > 40) invalid("טקסט הקישור: עד 40 תווים"); }
+    for (const k of ["starts_at", "ends_at"]) {
+      if (k in p) {
+        const v = String(p[k] ?? "").trim();
+        if (v && Number.isNaN(Date.parse(v))) invalid("תאריך לא תקין");
+        // As PostgREST renders a timestamptz: "+00:00", not ".000Z" — the
+        // screen once compared the two as strings (review 14.12).
+        n[k] = v ? new Date(v).toISOString().replace(/\.\d{3}Z$/, "+00:00") : null;
+      }
+    }
+    if (n.starts_at && n.ends_at && Date.parse(n.ends_at) <= Date.parse(n.starts_at)) invalid("מועד הסיום צריך להיות אחרי מועד ההתחלה");
+    if (!n.link_url) n.link_label = null;
+    if (n.active && !n.message) invalid("הודעה פעילה צריכה טקסט");
+    const pub = ({ id: _i, updated_at: _u, updated_by: _b, ...rest }) => rest;
+    const before = pub(s.notice);
+    Object.assign(n, { version: s.notice.version + 1, updated_at: new Date().toISOString(), updated_by: ADMIN_ID });
+    s.notice = n;
+    const id = audit(s, "notice.set", "notice", "1", before, pub(n));
+    return { conflict: false, notice: { ...n, shown_now: noticeShown(n) }, audit_id: id };
+  },
+
+  // The edge function calls this one, under the admin's JWT; the browser
+  // never does. It is here because the migration grants it to authenticated.
+  admin_user_action_begin: (a = {}, s) => {
+    const r = beginGuards(a.p_action, a.p_user, a.p_confirm_email, s);
+    if (r.error) r.error();
+    return r.ok;
+  },
+
+  admin_health: (_a, s) => healthFixture(s),
+
+  admin_list_templates: (_a, s) => s.templates.slice()
+    .sort((x, y) => x.sort_order - y.sort_order || x.created_at.localeCompare(y.created_at) || x.id.localeCompare(y.id))
+    .map((t) => ({ ...t })),
+
+  admin_save_template: (a = {}, s) => {
+    const p = a.p ?? {};
+    for (const k of Object.keys(p)) if (!["id", "name", "type", "icon", "description", "sort_order", "is_active"].includes(k)) invalid(`שדה לא מוכר: ${k}`);
+    const cur = p.id ? s.templates.find((t) => t.id === p.id) : null;
+    if (p.id && !cur) notFound();
+    if (cur && !a.p_expected_updated_at) invalid("חסר זמן העדכון האחרון — טענו מחדש");
+    if (cur && cur.updated_at !== a.p_expected_updated_at) return { conflict: true, updated_at: cur.updated_at };
+    const t = cur ? { ...cur } : { id: `70000000-0000-4000-8000-${String(s.templates.length + 100).padStart(12, "0")}`, name: null, type: "חתונה", icon: null, description: null, sort_order: 0, is_active: true, created_at: new Date().toISOString() };
+    if ("name" in p) t.name = String(p.name ?? "").trim();
+    if (!t.name || [...t.name].length > 80) invalid("שם התבנית: בין 1 ל־80 תווים");
+    if ("type" in p) t.type = String(p.type ?? "").trim();
+    if (!t.type || [...t.type].length > 40) invalid("סוג האירוע: בין 1 ל־40 תווים");
+    if ("icon" in p) t.icon = String(p.icon ?? "").trim() || null;
+    if (t.icon && [...t.icon].length > 4) invalid("סמל: עד 4 תווים");
+    if ("description" in p) t.description = String(p.description ?? "").trim() || null;
+    if (t.description && [...t.description].length > 300) invalid("תיאור: עד 300 תווים");
+    if ("sort_order" in p) {
+      if (!Number.isInteger(p.sort_order) || p.sort_order < 0 || p.sort_order > 9999) invalid("סדר הצגה: מספר שלם בין 0 ל־9999");
+      t.sort_order = p.sort_order;
+    }
+    if ("is_active" in p) { if (typeof p.is_active !== "boolean") invalid("פעילה: כן או לא"); t.is_active = p.is_active; }
+    t.updated_at = new Date(Math.max(Date.now(), Date.parse(cur?.updated_at ?? 0) + 1)).toISOString();
+    if (!cur) t.created_at = t.updated_at;
+    s.templates = cur ? s.templates.map((x) => (x.id === t.id ? t : x)) : [...s.templates, t];
+    const id = audit(s, "template.save", "template", t.id, cur ? { ...cur } : null, { ...t });
+    return { conflict: false, template: { ...t }, audit_id: id };
+  },
+
+  admin_delete_template: (a = {}, s) => {
+    const cur = s.templates.find((t) => t.id === a.p_id);
+    if (!cur) notFound();
+    s.templates = s.templates.filter((t) => t.id !== a.p_id);
+    return { audit_id: audit(s, "template.delete", "template", cur.id, { ...cur }, null) };
+  },
 };
+
+const NOTICE_KEYS = ["active", "kind", "message", "link_url", "link_label", "starts_at", "ends_at"];
+const noticeShown = (n, now = Date.now()) => !!(n.active && n.message.trim() &&
+  (!n.starts_at || Date.parse(n.starts_at) <= now) && (!n.ends_at || Date.parse(n.ends_at) > now));
+
+function healthFixture(s) {
+  // The purge verdict is judged against the BROWSER's clock (purgeHealth(h,
+  // Date.now())), so these times run on the live clock, not the fixed NOW:
+  // anchored to NOW, "ok" turned "stale" 26 h after 13.12 09:00 and the
+  // dashboard flows went red on the morning of the 14th with no code change
+  // (qa/adminRpcMock.mjs, found 14.12 03:00).
+  const ago = (days, hours = 0) => new Date(Date.now() - days * 864e5 - hours * 36e5).toISOString();
+  const v = s.health;
+  const unknown = v === "unknown";
+  const heartbeat = unknown ? null
+    : v === "stale" ? { ok: true, at: ago(2, 1), detail: { files_removed: 3, events: 1, scanned: 1, failures: 0 } }
+      : { ok: true, at: v === "failed" ? ago(1, 8) : ago(0, 8), detail: { files_removed: 12, events: 2, scanned: 2, failures: 0 } };
+  const http = unknown ? null
+    : v === "failed" ? [{ at: ago(0, 8), status_code: 500, error: null }, { at: ago(1, 8), status_code: 200, error: null }]
+      : v === "stale" ? [] : [{ at: ago(0, 8), status_code: 200, error: null }, { at: ago(1, 8), status_code: 200, error: null }];
+  return {
+    purge: { heartbeat, cron_last: unknown ? null : { at: ago(0, 8), status: "succeeded" }, http },
+    storage: [
+      { bucket: "event-album", objects: 0, bytes: 0 },
+      { bucket: "event-site", objects: 214, bytes: 187654321 },
+      { bucket: "vendor-files", objects: 3, bytes: 912000 },
+    ],
+    orphans: { ...s.orphans },
+    db_bytes: 13421772,
+    accounts: { unconfirmed_48h: 1, last_customer_sign_in: ago(0, 3) },
+    notice: { active_now: noticeShown(s.notice), kind: s.notice.active ? s.notice.kind : null, ends_at: s.notice.active ? s.notice.ends_at : null },
+    generated_at: new Date(NOW).toISOString(),
+  };
+}
+
+const findCustomer = (id, s) => [...CUSTOMERS, ...(s.extraCustomers ?? [])].find((c) => c.id === id && !s.deleted.includes(c.id));
+const bannedNow = (c, s) => { const b = s.banned[c.id] ?? c.banned_until; return !!b && Date.parse(b) > Date.now(); };
+
+/* admin_user_action_begin's refusals, in the server's words (20261214200100).
+   {ok} is the begin answer; {error} throws the matching PostgREST error. */
+function beginGuards(action, user, email, s) {
+  if (!["ban", "unban", "delete", "cleanup_orphans"].includes(action)) return { error: () => invalid("פעולה לא מוכרת") };
+  if (action === "cleanup_orphans") {
+    if (user) return { error: () => invalid("ניקוי קבצים לא שייך ללקוח מסוים") };
+    return { ok: { audit_id: audit(s, "storage.cleanup_orphans", "storage", null, { objects: s.orphans.objects, bytes: s.orphans.bytes }, null), email: null, event_ids: [], feedback_ids: [] } };
+  }
+  const c = user ? findCustomer(user, s) : null;
+  if (!user) return { error: () => invalid("חסר הלקוח") };
+  if (!c) return { error: () => notFound() };
+  if (c.id === ADMIN_ID) return { error: () => invalid("לא ניתן לבצע את הפעולה על החשבון שלכם") };
+  if (s.admins.includes(c.id)) return { error: () => invalid("לא ניתן לחסום או למחוק מנהל — קודם מורידים אותו מניהול") };
+  if (String(email ?? "").trim().toLowerCase() !== c.email.toLowerCase()) return { error: () => invalid("האימייל שהוקלד לא תואם") };
+  if (action === "ban" && bannedNow(c, s)) return { error: () => invalid("החשבון כבר חסום") };
+  if (action === "unban" && !bannedNow(c, s)) return { error: () => invalid("החשבון לא חסום") };
+  if (action === "delete" && s.purchases.some((p) => p.user_id === c.id && !p.is_manually_managed && p.display_status === "active" && (!p.expires_at || Date.parse(p.expires_at) > Date.now()))) {
+    return { error: () => invalid("ללקוח יש רכישה פעילה בתשלום — לא מוחקים חשבון עם רכישה פעילה") };
+  }
+  const events = EVENTS.filter((e) => e.owner_id === c.id);
+  const feedback = FEEDBACK.filter((f) => f.user_id === c.id).map((f) => f.id);
+  const before = { email: c.email, role: "user", banned_until: s.banned[c.id] ?? c.banned_until, created_at: c.created_at,
+    events: events.map(({ id, name, date }) => ({ id, name, date })), counts: { events: events.length, rsvp: events.reduce((n, e) => n + (e.rsvp_count ?? 0), 0), files: 0 },
+    feedback_count: feedback.length, feedback_ids: feedback };
+  return { ok: { audit_id: audit(s, `user.${action}`, "user", c.id, before, null), email: c.email, event_ids: events.map((e) => e.id), feedback_ids: feedback } };
+}
+
+/* The admin-user-action edge function (spec night2 §4.1), answered like the
+   real one for the browser harness's route stub on functions/v1/admin-user-action.
+   Modes: ok (the real behaviour: guards, then the state change and the two
+   audit rows) · notDeployed (the platform's 404) · mfa · forbidden · invalid ·
+   notMigrated · failed. Returns {status, body}; never 404 except notDeployed. */
+export const FUNCTION_MODES = ["ok", "notDeployed", "mfa", "forbidden", "invalid", "notMigrated", "failed"];
+
+export function answerAdminFunction(body, state, { mode = "ok" } = {}) {
+  if (mode === "notDeployed") return { status: 404, body: { code: "NOT_FOUND", message: "Requested function was not found" } };
+  if (mode === "mfa") return { status: 403, body: { code: "mfa" } };
+  if (mode === "forbidden") return { status: 403, body: { code: "forbidden" } };
+  if (mode === "invalid") return { status: 422, body: { code: "invalid", message: "האימייל שהוקלד לא תואם" } };
+  if (mode === "notMigrated") return { status: 503, body: { code: "not_migrated" } };
+  if (mode === "failed") return { status: 500, body: { code: "failed", message: "הפעולה לא הושלמה", files_removed: 0 } };
+  const b = body && typeof body === "object" ? body : {};
+  if (!["ban", "unban", "delete", "cleanup_orphans"].includes(b.action)) return { status: 400, body: { code: "bad_request" } };
+  const r = beginGuards(b.action, b.user_id ?? null, b.confirm_email, state);
+  if (r.error) {
+    try { r.error(); } catch (e) {
+      const code = e.rpc?.body?.code;
+      return code === "P0002" ? { status: 422, body: { code: "not_found" } } : { status: 422, body: { code: "invalid", message: e.rpc?.body?.message ?? "" } };
+    }
+  }
+  const auditId = r.ok.audit_id;
+  let files = 0;
+  if (b.action === "ban") state.banned[b.user_id] = new Date(Date.now() + 876000 * 36e5).toISOString();
+  if (b.action === "unban") state.banned[b.user_id] = null;
+  if (b.action === "delete") state.deleted.push(b.user_id);
+  if (b.action === "cleanup_orphans") { files = state.orphans.objects; state.orphans = { folders: 0, objects: 0, bytes: 0 }; }
+  const begin = state.audit.find((x) => x.id === auditId);
+  audit(state, `${begin.action}.done`, begin.target_type, begin.target_id, null, { of: auditId, ok: true, files_removed: files, error: null });
+  return { status: 200, body: { ok: true, action: b.action, files_removed: files } };
+}
 
 /** The body PostgREST sends when a function is not on the server yet. */
 export function notMigratedBody(name) {

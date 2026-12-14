@@ -1,0 +1,29 @@
+/* מצב המערכת (176, spec night2 §2.3). Square, V1 tokens, logical sides. */
+.grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1024px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wide { grid-column: 1 / -1; } }
+
+.headRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.verdict { margin: 0 0 10px; padding: 10px 12px; font-size: var(--step-0); font-weight: 700; color: var(--text); border: 1px solid var(--border2); background: var(--surface); }
+.ok { background: var(--green-bg); border-color: var(--green-border); }
+.failed, .stale { background: var(--red-bg); border-color: var(--red-border); }
+.unknown { background: var(--surface); }
+
+.table { inline-size: 100%; border-collapse: collapse; margin-block-start: 10px; font-size: var(--step--1); }
+.table th, .table td { text-align: start; padding: 6px 8px; border-block-end: 1px solid var(--border); color: var(--text); }
+.table th { font-weight: 700; color: var(--text2); }
+.caption { caption-side: top; text-align: start; padding-block-end: 4px; font-size: var(--step--1); color: var(--text2); }
+
+.facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--step--1); color: var(--text); }
+.line { margin: 8px 0; font-size: var(--step--1); color: var(--text); }
+.big { margin: 0; font-size: var(--step-1); font-weight: 700; color: var(--text); }
+
+.links { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) { .links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.link {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-height: 44px; padding: 8px 4px;
+  border-block-end: 1px solid var(--border); color: var(--text); text-decoration: none;
+}
+.link:hover .linkLabel { text-decoration: underline; }
+.link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.linkLabel { font-size: var(--step-0); font-weight: 700; color: var(--accent-text); }
+.linkService { font-size: var(--step--1); color: var(--text2); overflow-wrap: anywhere; }

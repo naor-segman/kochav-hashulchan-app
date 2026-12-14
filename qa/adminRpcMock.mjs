@@ -24,9 +24,10 @@
  *      state per page, so writes are read back), or PGRST202 in
  *      --not-migrated mode.
  *   5. Records every DIRECT table request (/rest/v1/<table>). Spec §6.2: the
- *      new screens reach data only through rpc(); the allowed exceptions are
- *      `templates` and the guard's `profiles` role read. Every screen is held
- *      to that; the templates screen's own read proves the detector sees one.
+ *      new screens reach data only through rpc(); the one allowed exception is
+ *      the guard's `profiles` role read (the templates screen moved to RPCs,
+ *      night2 §2.7). Every screen is held to that; the guard's fallback read in
+ *      --not-migrated mode proves the detector sees one.
  *
  * Chromium at /opt/pw-browsers/chromium with --no-proxy-server; Playwright
  * resolved from the main checkout (CLAUDE.md, environment traps).
@@ -34,6 +35,8 @@
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { REPO, MOCK, DEFAULT_OUT, buildAdmin, siteHeaders, serveAdmin, makeOpenPage, hScroll, ALLOWED_TABLE, launch, checklist, TOKEN } from './lib/adminMock.mjs';
+import { night2Track2 } from './lib/adminNight2Flows.mjs';
+import { night2Track3 } from './lib/adminNight2Track3Flows.mjs';
 
 const OUT = DEFAULT_OUT;
 const SHOTS = join(REPO, 'qa', 'shots', 'admin-mock');
@@ -130,6 +133,12 @@ try {
       [...bad.map((t) => `${t.method} ${t.table}`), ...log.unmocked, ...log.outside, ...csp, ...log.console].join(' | '));
   };
 
+  // `--n2` / `--n3` run only night 2's track-2 / track-3 flows (qa/lib/adminNight2*Flows.mjs).
+  if (flag('--n2')) {
+    await night2Track2({ browser, openPage, BASE, pass, SHOTS });
+  } else if (flag('--n3')) {
+    await night2Track3({ browser, openPage, BASE, pass, SHOTS });
+  } else {
   // `--t3` runs only the track-3 flows below (faster while iterating).
   if (!flag('--t3') && !flag('--t4')) {
   // c. סקירה at four widths: values from the DOM, the frame, no h-scroll.
@@ -151,8 +160,9 @@ try {
         ai: [...document.querySelectorAll('li')].find((l) => l.textContent.startsWith('זיהויי AI היום'))?.textContent,
       };
     });
-    pass(`${label}: סקירה — h1, "מחכה לכם (3)" with the three real rows`, d.h1 === 'סקירה' && d.queue === 'מחכה לכם (3)'
-      && JSON.stringify(d.queueLinks) === JSON.stringify(['/admin/errors', '/admin/feedback', '/admin/events?flag=ai_capped']), JSON.stringify(d));
+    // Night 2 (§2.4): MFA off is a red row first; the fixture's 7 orphaned files a normal row last.
+    pass(`${label}: סקירה — h1, "מחכה לכם (5)" with the five real rows`, d.h1 === 'סקירה' && d.queue === 'מחכה לכם (5)'
+      && JSON.stringify(d.queueLinks) === JSON.stringify(['/admin/settings#mfa', '/admin/errors', '/admin/feedback', '/admin/events?flag=ai_capped', '/admin/health']), JSON.stringify(d));
     pass(`${label}: tiles read back from the DOM (5 customers, "התשלומים עוד לא מחוברים"), AI "41 מתוך 300"`,
       /^לקוחות5/.test(d.customers ?? '') && /התשלומים עוד לא מחוברים/.test(d.purchases ?? '') && d.ai === 'זיהויי AI היום: 41 מתוך 300', `${d.customers} | ${d.purchases} | ${d.ai}`);
     pass(`${label}: ${w >= 1024 ? 'sidebar with the red counter, no menu button' : '"תפריט" button, no sidebar'}`,
@@ -267,7 +277,7 @@ try {
   }
 
   // g. every guard state, and not-migrated.
-  for (const [mode, expect] of [['notAdmin', 'אינו חשבון מנהל'], ['mfa', 'החשבון מוגן בשני שלבים'], ['fail', 'לא הצלחנו לבדוק הרשאות. נסו שוב.']]) {
+  for (const [mode, expect] of [['notAdmin', 'אינו חשבון מנהל'], ['mfa', 'הקלידו את הקוד מאפליקציית האימות'], ['fail', 'לא הצלחנו לבדוק הרשאות. נסו שוב.']]) {
     const { page, context } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false, whoami: mode });
     await ready(page, '/admin/dashboard');
     const t = await page.locator('body').innerText();
@@ -328,6 +338,43 @@ try {
 
   // ── Track 4 flows (176, spec §12 track 4 step 1): the top-bar search ──────
   if (!flag('--t3')) await track4();
+
+  // ── Night 2, track 1: the admin-user-action stub and the CSP ─────────────
+  // The screens that call it are track 2's; this pins the plumbing they rely
+  // on: the admin site's CSP lets the page reach /functions/v1/ on the server
+  // origin, the stub answers each mode with the real function's status, the
+  // signed-in token rides along, and an ok ban shows on admin_user_detail.
+  if (!flag('--t3') && !flag('--t4')) await night2Track1();
+
+  // ── Night 2, track 2: the screens on top of it (spec night2 §8.5) ─────────
+  if (!flag('--t3') && !flag('--t4')) await night2Track2({ browser, openPage, BASE, pass, SHOTS });
+
+  // ── Night 2, track 3: timeline, guide, real "מה מחובר" (spec night2 §8.6) ─
+  if (!flag('--t3') && !flag('--t4')) await night2Track3({ browser, openPage, BASE, pass, SHOTS });
+  }
+
+  async function night2Track1() {
+    const DANA = 'c0000000-0000-4000-8000-000000000001';
+    const want = { ok: 200, notDeployed: 404, mfa: 403, invalid: 422, notMigrated: 503, failed: 500 };
+    for (const [label, opts] of [['1440×900', { viewport: { width: 1440, height: 900 } }], ['iPhone 13', { device: 'iPhone 13' }]]) {
+      for (const [mode, status] of Object.entries(want)) {
+        const { page, context, log, state } = await openPage(browser, { ...opts, fnMode: mode });
+        await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
+        const got = await page.evaluate(async ({ mock, token, user }) => {
+          const r = await fetch(`${mock}/functions/v1/admin-user-action`, { method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: 'dummy-anon-key' },
+            body: JSON.stringify({ action: 'ban', user_id: user, confirm_email: 'dana.cohen@example.com' }) });
+          return { status: r.status, body: await r.json().catch(() => null) };
+        }, { mock: MOCK, token: TOKEN, user: DANA });
+        const csp = await page.evaluate(() => window.__csp);
+        const okBan = mode !== 'ok' || Date.parse(state.banned[DANA]) > Date.now();
+        pass(`${label} · ${mode}: the function stub answers ${status}, the CSP lets it through, the token rides along`,
+          got.status === status && csp.length === 0 && log.functions.length === 1 && log.functions[0].auth === `Bearer ${TOKEN}` && okBan && log.outside.length === 0,
+          JSON.stringify({ got, csp, fn: log.functions.length, outside: log.outside }));
+        await context.close();
+      }
+    }
+  }
 
   async function track4() {
     const DANA = 'c0000000-0000-4000-8000-000000000001';
@@ -409,7 +456,7 @@ try {
         if (w === 390 || w === 1440) await page.screenshot({ path: join(SHOTS, `t3-${path.split('/')[2]}-${w}.png`), fullPage: true });
       }
       pass(`${label}: all ${T3_ROUTES.length} track-3 screens render with no horizontal scroll`, bad.length === 0, bad.join(' | '));
-      pass(`${label}: the only direct table read is templates (the detector does see it)`, log.tables.length > 0 && log.tables.every((t) => ALLOWED_TABLE(t)),
+      pass(`${label}: no direct table read at all — the templates screen is on RPCs (night2 §2.7)`, log.tables.length === 0,
         [...new Set(log.tables.map((t) => `${t.method} ${t.table}`))].join(','));
       await clean(`${label} track-3 screens`, page, log);
       await context.close();
@@ -600,7 +647,7 @@ try {
     {
       const { page, context } = await openPage(browser, { device: 'iPhone 13', notMigrated: true });
       const bad = [];
-      for (const path of T3_ROUTES.filter((p) => !['/admin/plans', '/admin/templates'].includes(p))) {
+      for (const path of T3_ROUTES.filter((p) => p !== '/admin/plans')) {
         await ready(page, path);
         const t = await body(page);
         if (!t.includes('החלק הזה יעבוד אחרי עדכון השרת')) bad.push(path);

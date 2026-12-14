@@ -3,8 +3,10 @@ import { readFileSync, readdirSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
-export const HOST = '/tmp/r3mig-pg';
-export const PORT = '7200';
+// QA_PG_DIR / QA_PG_PORT let two workflows run their own clusters side by side
+// (pgstart.sh honours the same two variables). Defaults unchanged.
+export const HOST = process.env.QA_PG_DIR || '/tmp/r3mig-pg';
+export const PORT = process.env.QA_PG_PORT || '7200';
 export const SCR = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(SCR, '../..');
 export const MIGDIR = `${REPO}/supabase/migrations`;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase.js";
 import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import InlineConfirm from "../components/InlineConfirm.jsx";
@@ -7,19 +7,26 @@ import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.j
 import NotMigrated from "../components/NotMigrated.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
+import { invokeAdminAction } from "../lib/adminFunctions.js";
+import { useAdminSession } from "../lib/adminSession.js";
+import { useConfirm } from "../../components/ui/useConfirm.jsx";
+import { BAN_COPY, UNBAN_COPY, deleteMessage, userActionError, targetRefusal } from "../lib/userActionCopy.js";
 import { useUndo, UNDO_MS } from "../lib/undoContext.js";
 import { PLAN_META, getPlanLabel, getStatusLabel } from "../lib/planConfig.js";
 import { auditLabel } from "../lib/auditLabels.js";
+import { buildCustomerTimeline, TIMELINE_KIND } from "../lib/customerTimeline.js";
 import { CUSTOMER_RESET_URL } from "../lib/adminUrls.js";
 import { daysPhrase, formatCount, formatDate, formatDateTime, signInPhrase } from "../lib/adminFormat.js";
 import { customerState } from "./adminLabels.js";
 import s from "./adminScreen.module.css";
+import c from "../components/ControlRows.module.css";
 import styles from "./AdminCustomerScreen.module.css";
 
 const HELP = {
   see: ["פרטי החשבון, האירועים, הרכישות, הפניות ופעולות המנהל על הלקוח הזה"],
-  change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור", "הערה פנימית — רק מנהלים רואים אותה"],
-  code: ["חסימת חשבון ומחיקת חשבון — דורשות פונקציה בשרת שעוד לא הופעלה"],
+  change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור", "הערה פנימית — רק מנהלים רואים אותה",
+    "חסימת חשבון וביטול חסימה (אישור אחד)", "מחיקת חשבון — מקלידים את המייל של הלקוח לאישור. לא ניתן לבטל"],
+  code: ["לא ניתן לחסום או למחוק מנהל או את החשבון שלכם", "חשבון עם רכישה פעילה בתשלום לא נמחק — השרת מסרב ואומר למה"],
 };
 const TAG = { admin: s.tagAdmin, banned: s.tagRed, unconfirmed: s.tagWarn, active: s.tagOk };
 const GRANTABLE = ["pro", "enterprise"];
@@ -30,8 +37,13 @@ const GRANTABLE = ["pro", "enterprise"];
  */
 export default function AdminCustomerScreen() {
   const { userId } = useParams();
+  const me = useAdminSession();
   const q = useAdminQuery("admin_user_detail", { p_id: userId }, { pollMs: 0 });
   const u = q.data;
+  // The block row is re-keyed when the state flips (ban → unban), which
+  // remounts it — its own "החשבון נחסם." died with it, so the owner never saw
+  // it (found by qa/adminCsp.mjs, 14.12). The line lives here instead.
+  const [blockMsg, setBlockMsg] = useState("");
 
   if (q.loading) return <p className={s.loading} role="status">טוענים…</p>;
   if (!u) {
@@ -50,6 +62,7 @@ export default function AdminCustomerScreen() {
   }
 
   const st = customerState(u);
+  const refusal = targetRefusal(u, me.userId);
   return (
     <>
       <AdminPageHeader title={u.full_name || u.email} modes={["control", "view"]}
@@ -80,13 +93,24 @@ export default function AdminCustomerScreen() {
               )}
               <NoteEditor type="user" id={u.id} note={u.note} onChanged={q.reload} srLabel="הערה פנימית על הלקוח" />
               <CopyId id={u.id} />
-              <DisabledRow label="דורש הפעלה בשרת" title="חסימת חשבון" why="דורש פונקציה בצד השרת עם מפתח מיוחד — תופעל אחרי שתאשרו." />
-              <DisabledRow label="דורש הפעלה בשרת" title="מחיקת חשבון" why="מוחקת גם את האירועים של הלקוח. תיבנה עם פונקציה בשרת ואישור כפול." />
+              {refusal ? (
+                <>
+                  <DisabledRow label="לא זמין" title="חסימת חשבון" why={refusal} />
+                  <DisabledRow label="לא זמין" title="מחיקת חשבון" why={refusal} />
+                </>
+              ) : (
+                <>
+                  <BlockRow key={st.key === "banned" ? "unban" : "ban"} user={u} banned={st.key === "banned"} onChanged={q.reload}
+                    msg={blockMsg} onMsg={setBlockMsg} />
+                  <DeleteRow user={u} onChanged={q.reload} />
+                </>
+              )}
             </div>
           </section>
         </aside>
 
         <div className={styles.main}>
+          <TimelineSection detail={u} />
           <EventsSection events={u.events} ownerId={u.id} />
           <PurchasesSection purchases={u.purchases} />
           <ContactsSection feedback={u.feedback} errors={u.errors} />
@@ -203,6 +227,103 @@ function AuthEmail({ user, action, title, confirm, send, sent }) {
   );
 }
 
+/**
+ * Block / unblock (spec night2 §2.1) — tier 1: before → after, an optional
+ * note, then the admin-user-action function. The client sends the email it
+ * already knows (the function checks it); nothing is typed. Any failure
+ * re-reads the customer — the server is the truth about what happened.
+ */
+function BlockRow({ user, banned, onChanged, msg, onMsg: setMsg }) {
+  const me = useAdminSession();
+  const [step, setStep] = useState("closed");
+  const action = banned ? "unban" : "ban";
+  const label = banned ? "ביטול החסימה" : "חסימת החשבון";
+  return (
+    <ControlRow title={banned ? "ביטול חסימה" : "חסימת חשבון"} open={step !== "closed"} testId="row-ban">
+      <p className={c.why}>{banned ? UNBAN_COPY : BAN_COPY}</p>
+      {msg && step === "closed" && <p className={styles.ok} role="status">{msg}</p>}
+      {step === "closed" ? (
+        <button type="button" className={s.btn} onClick={() => { setMsg(""); setStep("confirm"); }}>{label}</button>
+      ) : (
+        <InlineConfirm
+          title={<>{banned ? "לבטל את החסימה של" : "לחסום את"} <bdi dir="ltr">{user.email}</bdi>?</>}
+          before={banned ? "חסום" : "פעיל"} after={banned ? "פעיל" : "חסום"}
+          note noteLabel="למה (לא חובה, נשמר ביומן)" confirmLabel={banned ? "ביטול החסימה" : "חסימה"}
+          errorMessage={userActionError}
+          onCancel={() => setStep("closed")}
+          onConfirm={async (note) => {
+            try {
+              return await invokeAdminAction(action, { user_id: user.id, confirm_email: user.email, note });
+            } catch (e) {
+              // An aal1 session on an account with a verified factor: the guard
+              // re-reads whoami and shows the code screen (spec night2 §5.2).
+              if (e?.kind === "mfa") me.refresh?.();
+              else onChanged();
+              throw e;
+            }
+          }}
+          onDone={() => { setStep("closed"); setMsg(banned ? "החסימה בוטלה." : "החשבון נחסם."); onChanged(); }} />
+      )}
+    </ControlRow>
+  );
+}
+
+/**
+ * Delete (spec night2 §2.1) — tier 2: a dialog that needs the customer's email
+ * typed. Success goes back to the list with "החשבון נמחק"; a failure stays
+ * here, says what the server said, and re-reads the customer (a failed delete
+ * may have removed files and not the account).
+ */
+function DeleteRow({ user, onChanged }) {
+  const me = useAdminSession();
+  const { confirm, dialog } = useConfirm();
+  const navigate = useNavigate();
+  const showUndo = useUndo();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+
+  async function go() {
+    setErr(null);
+    const ok = await confirm(deleteMessage(user), { danger: true, confirmLabel: "מחיקה לצמיתות", requireText: user.email });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await invokeAdminAction("delete", { user_id: user.id, confirm_email: user.email, note: note.trim() || null });
+    } catch (e) {
+      setBusy(false);
+      setErr(userActionError(e));
+      if (e?.kind === "mfa") me.refresh?.(); else onChanged();
+      return;
+    }
+    showUndo({ message: "החשבון נמחק", ms: UNDO_MS.tier1 });
+    navigate("/admin/customers", { replace: true });
+  }
+
+  return (
+    <ControlRow title="מחיקת חשבון" open={open} testId="row-delete">
+      <p className={c.why}>מוחקת את החשבון, האירועים וכל מה שבהם. רכישות נשמרות בלי פרטים מזהים. לא ניתן לבטל.</p>
+      {!open ? (
+        <button type="button" className={s.btn} onClick={() => setOpen(true)}>מחיקת החשבון…</button>
+      ) : (
+        <div className={c.form}>
+          <label className={c.field}>
+            <span>למה (לא חובה, נשמר ביומן)</span>
+            <textarea className={c.note} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} />
+          </label>
+          <div className={c.row}>
+            <button type="button" className={styles.danger} onClick={go} disabled={busy}>{busy ? "מוחק…" : "מחיקה…"}</button>
+            <button type="button" className={c.textBtn} onClick={() => { setOpen(false); setErr(null); }} disabled={busy}>ביטול</button>
+          </div>
+        </div>
+      )}
+      {err && <p className={c.bad} role="alert">{err}</p>}
+      {dialog}
+    </ControlRow>
+  );
+}
+
 function CopyId({ id }) {
   const [copied, setCopied] = useState(null);
   async function copy() {
@@ -221,6 +342,45 @@ function CopyId({ id }) {
 }
 
 // ── sections ────────────────────────────────────────────────────────────────
+
+const TIMELINE_FIRST = 12;
+
+/**
+ * ציר זמן (spec night2 D17): what happened in the account, newest first — for
+ * a phone call with the customer. From the detail already loaded; the long
+ * sections below keep the full text.
+ */
+function TimelineSection({ detail }) {
+  const [all, setAll] = useState(false);
+  const rows = buildCustomerTimeline(detail);
+  const shown = all ? rows : rows.slice(0, TIMELINE_FIRST);
+  return (
+    <section className={s.section} aria-labelledby="tl-h" data-testid="timeline">
+      <h2 id="tl-h" className={s.sectionTitle}>מה קרה בחשבון</h2>
+      {rows.length === 0 ? <p className={s.muted}>אין עדיין מה להציג.</p> : (
+        <>
+          <ol className={`${s.list} ${styles.timeline}`}>
+            {shown.map((r) => (
+              <li key={r.id} className={styles.tlRow}>
+                <span className={`${s.tag} ${styles.tlKind}`}>{TIMELINE_KIND[r.kind]}</span>
+                <span className={s.stack}>
+                  {r.to ? <Link to={r.to} className={styles.tlLink}>{r.title}</Link> : <span className={styles.tlTitle}>{r.title}</span>}
+                  {r.text ? <span className={styles.tlText}>{r.text}</span> : null}
+                  <span className={s.muted}><bdi dir="ltr">{formatDateTime(r.at)}</bdi></span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          {rows.length > TIMELINE_FIRST && (
+            <button type="button" className={styles.textBtn} onClick={() => setAll((v) => !v)} aria-expanded={all}>
+              {all ? "פחות שורות" : `הצגת כל ${formatCount(rows.length)} השורות`}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 function EventsSection({ events, ownerId }) {
   const list = events ?? [];

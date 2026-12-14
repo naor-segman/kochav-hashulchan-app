@@ -10,16 +10,35 @@
    colour: "red" = something is broken or money is stuck, "warn" = needs a
    look soon. The sentence carries the meaning; the dot only repeats it. */
 
+import { purgeHealth } from "./health.js";
+import { israelWhen } from "./noticeForm.js";
+
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const he = (v) => Number(v).toLocaleString("he-IL");
 
 /** AI calls today at or above this share of the daily cap → a row. */
 export const AI_NEAR_CAP = 0.8;
 
-export function buildAttentionItems(overview) {
+/**
+ * `extra` (spec night2 §2.4), both optional:
+ *   health  admin_health() — the nightly purge, orphaned files, the notice
+ *           (absent while the migration waits: those rows are simply skipped)
+ *   whoami  the guard's session — { mfaEnrolled } (null = unknown, no row)
+ */
+export function buildAttentionItems(overview, { health = null, whoami = null, now = Date.now() } = {}) {
   if (!overview || typeof overview !== "object") return [];
   const q = overview.queue ?? {};
   const items = [];
+
+  if (health && typeof health === "object") {
+    const v = purgeHealth(health, now).verdict;
+    if (v === "failed") items.push({ id: "purge", severity: "red", to: "/admin/health", text: "הניקוי הלילי של התמונות נכשל" });
+    if (v === "stale") items.push({ id: "purge", severity: "red", to: "/admin/health", text: "הניקוי הלילי לא רץ יותר מיממה" });
+  }
+  if (whoami?.mfaEnrolled === false) {
+    items.push({ id: "mfa", severity: "red", to: "/admin/settings#mfa",
+      text: "הכניסה לפאנל לא מוגנת בשני שלבים — מפעילים בהגדרות (2 דקות)" });
+  }
 
   const errors = n(q.errors_unseen_groups);
   if (errors > 0) {
@@ -58,6 +77,19 @@ export function buildAttentionItems(overview) {
   if (near > 0) {
     items.push({ id: "near_cap", severity: "warn", to: "/admin/customers?f=near_cap",
       text: near === 1 ? "חשבון אחד קרוב למגבלת השימוש" : `${he(near)} חשבונות קרובים למגבלת השימוש` });
+  }
+
+  if (health && typeof health === "object") {
+    const orphans = n(health.orphans?.objects);
+    if (orphans > 0) {
+      items.push({ id: "orphans", severity: "warn", to: "/admin/health",
+        text: orphans === 1 ? "קובץ אחד שלא שייך לאף אירוע" : `${he(orphans)} קבצים שלא שייכים לאף אירוע` });
+    }
+    if (health.notice?.active_now) {
+      const end = israelWhen(health.notice.ends_at);
+      items.push({ id: "notice", severity: "warn", to: "/admin/notice",
+        text: `הודעה מוצגת ללקוחות${end ? ` עד ${end.date} בשעה ${end.time}` : ""}` });
+    }
   }
 
   return items;

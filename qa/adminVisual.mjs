@@ -14,6 +14,11 @@
  *      exempt, WCAG 2.5.8's inline exception);
  *   6. no `class="undefined"` (bug class 9) and no console error.
  *
+ * Night 2 (spec §8.6): the notice, health and guide screens joined the list,
+ * and STATES adds what a plain load never shows — the MFA enrolment with its
+ * QR, the guard's code screen, the device list, a failed / stale nightly
+ * purge, a notice on air, a just-blocked customer — measured the same way.
+ *
  * Then, at 1440, every enabled button in <main> is clicked, one per fresh
  * load, and the page must survive it: no thrown error, a heading still on
  * screen. That is the property qa/adminFlow.mjs held for the old panel.
@@ -50,6 +55,30 @@ const ROUTES = [
   '/admin/dashboard', '/admin/customers', `/admin/customers/${IDS.U(1)}`, '/admin/events', `/admin/events/${IDS.E(1)}`,
   '/admin/purchases', '/admin/plans', '/admin/limits', '/admin/overrides', '/admin/errors', '/admin/feedback',
   '/admin/ai', '/admin/audit', '/admin/admins', '/admin/templates', '/admin/settings',
+  // night 2 (spec §8.6)
+  '/admin/notice', '/admin/health', '/admin/guide',
+];
+/* States a plain load never shows (spec night2 §8.6): the MFA enrolment with
+   its QR, the code screen the guard shows an aal1 session, the device list,
+   a failed nightly purge, a notice on air, a just-blocked customer. Each is a
+   fresh context with its own fixture state, measured like any screen. */
+const FAR = new Date(Date.now() + 3 * 864e5).toISOString();
+const STATES = [
+  { name: 'mfa-enrol', open: { mfa: { factors: [], aal: 'aal1' } }, paths: ['/admin/settings'],
+    act: async (pg) => { await pg.getByRole('button', { name: 'הפעלה' }).click(); await pg.getByAltText('קוד QR לסריקה באפליקציה').waitFor(); } },
+  { name: 'mfa-challenge', open: { mfa: { factors: [{ id: 'f-a', friendly_name: 'מכשיר 1 · 2026-12-01', status: 'verified' }, { id: 'f-b', friendly_name: 'מכשיר 2 · 2026-12-01', status: 'verified' }], aal: 'aal1' } },
+    paths: ['/admin/dashboard'], ready: 'text=הקלידו את הקוד מאפליקציית האימות',
+    // admin_whoami answers 403 "mfa required" by design here — that is the
+    // state; Chromium logs every 403 as a console error.
+    expectConsole: /status of 403/ },
+  { name: 'mfa-devices', open: { mfa: { factors: [{ id: 'f-a', friendly_name: 'מכשיר 1 · 2026-12-01', status: 'verified' }, { id: 'f-b', friendly_name: 'מכשיר 2 · 2026-12-02', status: 'verified' }], aal: 'aal2' } },
+    paths: ['/admin/settings', '/admin/admins'] },
+  { name: 'health-failed', open: { stateOpts: { health: 'failed' } }, paths: ['/admin/dashboard', '/admin/health'] },
+  { name: 'health-stale', open: { stateOpts: { health: 'stale' } }, paths: ['/admin/dashboard', '/admin/health'] },
+  { name: 'notice-on', open: { stateOpts: { notice: { active: true, kind: 'maintenance', message: 'עבודות תחזוקה הלילה בין 01:00 ל־02:00 — מה שתעשו נשמר', ends_at: FAR, version: 3 } } },
+    paths: ['/admin/dashboard', '/admin/notice', '/admin/settings', '/admin/health'] },
+  { name: 'banned', open: {}, paths: [`/admin/customers/${IDS.U(1)}`],
+    act: async (pg) => { await pg.getByRole('button', { name: 'חסימת החשבון' }).click(); await pg.getByRole('button', { name: 'חסימה', exact: true }).click(); await pg.getByText('החשבון נחסם.').waitFor(); } },
 ];
 const WIDTHS = [
   ['320', { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, true],
@@ -218,26 +247,67 @@ try {
     const { page: pg, context: ctx, log: lg } = await openPage(browser, opts.device ? { device: opts.device } : { contextOptions: opts });
     const fails = { scroll: [], cover: [], contrast: [], bidi: [], slash: [], targets: [], undef: [], broken: [] };
     let checked = { text: 0, pairs: 0, targets: 0 };
+    async function measureHere(pg, path, label2 = path) {
+      // Chromium's touch emulation can answer (pointer: fine) on the first
+      // loads of a fresh context; a real phone never does. Measure only once
+      // the page sees the pointer it is emulating.
+      for (let i = 0; i < 3 && touch && !(await pg.evaluate(() => matchMedia('(pointer: coarse)').matches)); i++) {
+        await pg.reload({ waitUntil: 'networkidle' }); await pg.waitForSelector('h1, [role="heading"]').catch(() => {}); await pg.waitForTimeout(200);
+      }
+      if (touch && !(await pg.evaluate(() => matchMedia('(pointer: coarse)').matches))) fails.targets.push(`${label2}: the page never saw a coarse pointer`);
+      const name = label2.split('/').slice(2).join('-').slice(0, 28) || label2;
+      const x = await hScroll(pg);
+      if (x !== 0) fails.scroll.push(`${label2} scrollX=${x}`);
+      // An act (a click that opened a form) may have scrolled the page; the
+      // question is whether the bar covers the title, not whether it is in view.
+      await pg.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      const cover = await pg.evaluate(() => { const h = document.querySelector('header'); const t = document.querySelector('main h1, h1'); if (!h || !t || !t.closest('main')) return null; return { bar: h.getBoundingClientRect().bottom, title: t.getBoundingClientRect().top }; });
+      if (cover && cover.title < cover.bar) fails.cover.push(`${label2} title ${cover.title} under bar ${cover.bar}`);
+      const m = await pg.evaluate(measure, touch);
+      checked = { text: checked.text + m.checked.text, pairs: checked.pairs + m.checked.pairs, targets: checked.targets + m.checked.targets };
+      for (const k of ['contrast', 'bidi', 'slash', 'targets', 'broken']) for (const f of m[k]) fails[k].push(`${name}: ${f}`);
+      if (m.undef) fails.undef.push(`${label2}: ${m.undef}`);
+    }
     for (const path of ['/admin/login', '/admin/reset-password?token_hash=x&type=recovery', ...ROUTES]) {
       await pg.goto(`${server.base}${path}`, { waitUntil: 'networkidle' });
       await pg.waitForSelector('h1', { timeout: 8000 });
       await pg.waitForTimeout(200);
-      // Chromium's touch emulation can answer (pointer: fine) on the first
-      // loads of a fresh context; a real phone never does. Measure only once
-      // the page sees the pointer it is emulating.
-      if (touch && !(await pg.evaluate(() => matchMedia('(pointer: coarse)').matches))) {
-        await pg.reload({ waitUntil: 'networkidle' }); await pg.waitForSelector('h1'); await pg.waitForTimeout(200);
+      await measureHere(pg, path);
+    }
+    let states = 0;
+    const stateLogs = [];
+    for (const st of STATES) {
+      const o = await openPage(browser, { ...(opts.device ? { device: opts.device } : { contextOptions: opts }), ...st.open });
+      for (const path of st.paths) {
+        try {
+          await o.page.goto(`${server.base}${path}`, { waitUntil: 'networkidle' });
+          await o.page.waitForSelector(st.ready ?? 'h1', { timeout: 8000 });
+          // The coarse-pointer settle (see measureHere) BEFORE acting: a reload
+          // after the act would throw the state away.
+          for (let i = 0; i < 3 && touch && !(await o.page.evaluate(() => matchMedia('(pointer: coarse)').matches)); i++) {
+            await o.page.reload({ waitUntil: 'networkidle' }); await o.page.waitForSelector(st.ready ?? 'h1', { timeout: 8000 }); await o.page.waitForTimeout(200);
+          }
+          if (st.act) await st.act(o.page);
+          await o.page.waitForTimeout(200);
+          await measureHere(o.page, path, `${st.name}${path}`);
+          states++;
+        } catch (e) { fails.scroll.push(`${st.name}${path}: could not reach the state (${String(e.message).split('\n')[0].slice(0, 80)})`); }
       }
-      if (touch && !(await pg.evaluate(() => matchMedia('(pointer: coarse)').matches))) fails.targets.push(`${path}: the page never saw a coarse pointer`);
-      const name = path.split('/').slice(2).join('-').slice(0, 20) || 'root';
-      const x = await hScroll(pg);
-      if (x !== 0) fails.scroll.push(`${path} scrollX=${x}`);
-      const cover = await pg.evaluate(() => { const h = document.querySelector('header'); const t = document.querySelector('main h1, h1'); if (!h || !t || !t.closest('main')) return null; return { bar: h.getBoundingClientRect().bottom, title: t.getBoundingClientRect().top }; });
-      if (cover && cover.title < cover.bar) fails.cover.push(`${path} title ${cover.title} under bar ${cover.bar}`);
-      const m = await pg.evaluate(measure, touch);
-      checked = { text: checked.text + m.checked.text, pairs: checked.pairs + m.checked.pairs, targets: checked.targets + m.checked.targets };
-      for (const k of ['contrast', 'bidi', 'slash', 'targets', 'broken']) for (const f of m[k]) fails[k].push(`${name}: ${f}`);
-      if (m.undef) fails.undef.push(`${path}: ${m.undef}`);
+      // Photographs last: a fullPage capture re-sets the device metrics and the
+      // emulated phone's NEXT page answered (pointer: fine) — observed again
+      // here on 14.12, which is why this loop is separate.
+      if (label === '390' || label === '1440') {
+        for (const path of st.paths) {
+          try {
+            await o.page.goto(`${server.base}${path}`, { waitUntil: 'networkidle' });
+            await o.page.waitForSelector(st.ready ?? 'h1', { timeout: 8000 });
+            if (st.act) await st.act(o.page);
+            await o.page.screenshot({ path: join(SHOTS, `${label}-state-${st.name}-${path.split('/').slice(2).join('-').slice(0, 16)}.png`), fullPage: true });
+          } catch { /* the measurement above already reported an unreachable state */ }
+        }
+      }
+      stateLogs.push(...o.log.console.filter((c) => !(st.expectConsole && st.expectConsole.test(c))).map((c) => `${st.name}: ${c}`));
+      await o.context.close();
     }
     // Screenshots after every measurement: a fullPage capture re-sets the
     // device metrics, and on the emulated phone the next page then answered
@@ -250,7 +320,7 @@ try {
       }
     }
     const uniq = (a) => [...new Set(a)];
-    pass(`${label}: no horizontal scroll on any of ${ROUTES.length + 1} screens`, fails.scroll.length === 0, fails.scroll.join(' | '));
+    pass(`${label}: no horizontal scroll on any of ${ROUTES.length + 2} screens and ${states} states`, fails.scroll.length === 0 && states === STATES.reduce((n, x) => n + x.paths.length, 0), fails.scroll.join(' | '));
     pass(`${label}: the top bar never covers a page title`, fails.cover.length === 0, fails.cover.join(' | '));
     pass(`${label}: contrast on each text's own ground (${checked.text} runs)`, fails.contrast.length === 0 && checked.text > 200, uniq(fails.contrast).slice(0, 8).join(' | '));
     pass(`${label}: number pairs paint in reading order (${checked.pairs} measured)`, fails.bidi.length === 0 && checked.pairs > 5, uniq(fails.bidi).slice(0, 8).join(' | '));
@@ -258,7 +328,7 @@ try {
     if (touch) pass(`${label}: every control is at least 44×44 (${checked.targets} measured)`, fails.targets.length === 0 && checked.targets > 50, uniq(fails.targets.map((f) => f.replace(/^[^:]+: /, ""))).slice(0, process.env.ALL ? 999 : 12).join(' | '));
     pass(`${label}: in tables, no word broken mid-letter and the naming column readable`, fails.broken.length === 0, uniq(fails.broken).slice(0, 8).join(' | '));
     pass(`${label}: no class="undefined"`, fails.undef.length === 0, fails.undef.join(' | '));
-    pass(`${label}: no console error on any screen`, lg.console.length === 0, lg.console.slice(0, 3).join(' | '));
+    pass(`${label}: no console error on any screen or state`, lg.console.length === 0 && stateLogs.length === 0, [...lg.console, ...stateLogs].slice(0, 3).join(' | '));
     await ctx.close();
   }
 

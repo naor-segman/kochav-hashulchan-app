@@ -7,7 +7,7 @@ import { COMPANY } from "../data/company.js";
 
 /* AdminGuard (176, spec §4.17 / §6.3 / §10.5): every login state, the
  * admin_whoami → profiles.role fallback, and never a redirect to `/`. */
-let session, whoami, profile, signOut, rpcCalls, fromCalls;
+let session, whoami, profile, signOut, rpcCalls, fromCalls, verify;
 const err = (code, message = "") => ({ data: null, error: { code, message }, status: code === "PGRST202" ? 404 : 403 });
 vi.mock("../lib/supabase.js", () => ({
   supabase: {
@@ -15,6 +15,10 @@ vi.mock("../lib/supabase.js", () => ({
       getSession: async () => ({ data: { session }, error: null }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
       signOut: (...a) => signOut(...a),
+      mfa: {
+        listFactors: async () => ({ data: { all: [{ id: "f1", status: "verified", friendly_name: "מכשיר 1" }], totp: [{ id: "f1", status: "verified", friendly_name: "מכשיר 1" }] }, error: null }),
+        challengeAndVerify: (...a) => verify(...a),
+      },
     },
     rpc: async (name) => { rpcCalls.push(name); return whoami(); },
     from: (table) => {
@@ -93,10 +97,34 @@ describe("AdminGuard — the states of §4.17", () => {
     expect(await screen.findByText(/אינו חשבון מנהל/)).toBeTruthy();
   });
 
-  it("mfa required → the second-factor message", async () => {
+  it("mfa required → the code from the app (replaces the 'בקרוב' dead end); a right code lets them in", async () => {
+    let n = 0;
+    whoami = async () => (++n === 1 ? err("42501", "mfa required") : { data: { role: "admin", email: "owner@example.com", aal: "aal2", mfa_enrolled: true }, error: null, status: 200 });
+    verify = vi.fn(async () => ({ data: { access_token: "x" }, error: null }));
+    open();
+    expect(await screen.findByText("הקלידו את הקוד מאפליקציית האימות")).toBeTruthy();
+    expect(screen.queryByText(/בקרוב/)).toBeNull();
+    fireEvent.change(await screen.findByLabelText("הקוד מהאפליקציה"), { target: { value: "123456" } });
+    expect(await screen.findByText(/^inside/)).toBeTruthy();
+    expect(verify).toHaveBeenCalledWith({ factorId: "f1", code: "123456" });
+    expect(rpcCalls).toHaveLength(2);
+  });
+
+  it("mfa required → 'יציאה' signs out this device only", async () => {
     whoami = async () => err("42501", "mfa required");
     open();
-    expect(await screen.findByText("החשבון מוגן בשני שלבים — הכניסה עם קוד תתווסף בקרוב.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "יציאה" }));
+    expect(await screen.findByText("login page")).toBeTruthy();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("the session carries aal and mfa_enrolled from whoami", async () => {
+    let seen;
+    function Peek() { seen = useAdminSession(); return <p>peek</p>; }
+    render(<MemoryRouter initialEntries={["/admin/dashboard"]}><Routes><Route path="/admin" element={<AdminGuard />}><Route path="dashboard" element={<Peek />} /></Route></Routes></MemoryRouter>);
+    await screen.findByText("peek");
+    expect(seen).toMatchObject({ aal: "aal1", mfaEnrolled: false });
+    expect(typeof seen.refresh).toBe("function");
   });
 
   it("the check failed → 'נסו שוב' retries WITHOUT signing out", async () => {

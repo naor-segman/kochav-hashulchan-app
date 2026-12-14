@@ -1,0 +1,32 @@
+/* מדריך (176, spec night2 §2.8). Plain reading: one column, short lines. */
+.sections { display: grid; gap: 14px; margin-block-start: 14px; }
+.tocTitle { margin: 0 0 6px; font-size: var(--step-0); font-weight: 700; color: var(--text); }
+.toc { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 18px; }
+.tocLink {
+  display: inline-flex; align-items: center; min-height: 32px;
+  font-size: var(--step--1); font-weight: 600; color: var(--accent-text); text-decoration: none;
+}
+.tocLink:hover { text-decoration: underline; }
+.tocLink:focus-visible, .link:focus-visible, .summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) { .tocLink { min-height: 44px; } }
+
+.body { display: grid; gap: 10px; margin-block-start: 8px; font-size: var(--step-0); color: var(--text); line-height: 1.6; }
+.p { margin: 0; }
+.steps, .bullets { margin: 0; padding-inline-start: 22px; display: grid; gap: 6px; }
+.steps li::marker { font-weight: 700; color: var(--text2); }
+.link { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+/* Links stay inline inside the sentence: WCAG 2.5.8's inline exception. An
+   inline-block 44px box made "סקירה" a 40-wide target of its own and pulled
+   the lines apart (qa/adminVisual.mjs, 14.12). */
+
+.details { border: 1px solid var(--border); background: var(--bg); padding: 0 12px; }
+.details[open] { padding-block-end: 12px; }
+.summary {
+  display: flex; align-items: center; min-height: 44px; cursor: pointer;
+  font-size: var(--step--1); font-weight: 700; color: var(--text2);
+}
+
+.modes { margin: 0; display: grid; gap: 8px; }
+.modeRow { display: flex; align-items: baseline; gap: 10px; }
+.modeRow dt { flex-shrink: 0; min-inline-size: 72px; }
+.modeRow dd { margin: 0; }

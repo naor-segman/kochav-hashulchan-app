@@ -41,3 +41,28 @@
 .tags { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
 .plainRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px; min-width: 0; }
 .msg { font-size: var(--step-0); color: var(--text); overflow-wrap: anywhere; line-height: 1.45; }
+
+/* "מחיקה…" — the one destructive button (spec night2 §2.1): red text on the
+   red tint, measured on the tint (bug class 5). */
+.danger {
+  min-height: 44px; padding: 0 16px;
+  font: inherit; font-size: var(--step--1); font-weight: 700;
+  color: var(--red-text); background: var(--red-bg); border: 1px solid var(--red-border); border-radius: 0; cursor: pointer;
+}
+.danger:disabled { opacity: .6; cursor: default; }
+.danger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* מה קרה בחשבון (spec night2 D17): a kind tag at the inline-start, then the
+   line. Dates sit in <bdi dir="ltr">; the customer's own text wraps. */
+.timeline { margin-block-start: 6px; }
+.tlRow { display: flex; align-items: flex-start; gap: 10px; padding: 8px 2px; min-width: 0; }
+.tlKind { flex-shrink: 0; min-inline-size: 52px; justify-content: center; margin-block-start: 2px; }
+.tlTitle { font-size: var(--step-0); font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.tlLink {
+  font-size: var(--step-0); font-weight: 600; color: var(--accent-text); text-decoration: none;
+  overflow-wrap: anywhere; min-height: 32px; display: inline-flex; align-items: center;
+}
+.tlLink:hover { text-decoration: underline; }
+.tlLink:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) { .tlLink { min-height: 44px; } }
+.tlText { font-size: var(--step--1); color: var(--text); overflow-wrap: anywhere; line-height: 1.45; }

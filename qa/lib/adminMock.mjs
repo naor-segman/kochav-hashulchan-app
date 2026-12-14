@@ -26,7 +26,7 @@ import { spawnSync } from 'child_process';
 import { existsSync, readFileSync, statSync } from 'fs';
 import { dirname, extname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { answerRpc, makeAdminState, ADMIN_ID, ADMIN_EMAIL } from '../fixtures/adminRpc.js';
+import { answerRpc, answerAdminFunction, makeAdminState, ADMIN_ID, ADMIN_EMAIL } from '../fixtures/adminRpc.js';
 
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 export const { chromium, devices } = require('playwright');
@@ -112,21 +112,32 @@ const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const EXP = Math.floor(Date.now() / 1000) + 3600;
 export const USER = { id: ADMIN_ID, aud: 'authenticated', role: 'authenticated', email: ADMIN_EMAIL, email_confirmed_at: '2026-08-01T00:00:00Z',
   app_metadata: { provider: 'email' }, user_metadata: {}, created_at: '2026-08-01T00:00:00Z' };
-const TOKEN = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: ADMIN_ID, role: 'authenticated', aal: 'aal1', exp: EXP, email: ADMIN_EMAIL })}.c2ln`;
+const tokenFor = (aal) => `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: ADMIN_ID, role: 'authenticated', aal, exp: EXP, email: ADMIN_EMAIL })}.c2ln`;
+const TOKEN = tokenFor('aal1');
 export { TOKEN };
 export const SESSION = { access_token: TOKEN, token_type: 'bearer', expires_in: 3600, expires_at: EXP, refresh_token: 'fake-refresh', user: USER };
 
 /** Returns openPage(browser, opts) → { page, context, log, state } for a site served at `base`. */
 export function makeOpenPage(base) {
-  return async function openPage(browser, { session = true, viewport, device, contextOptions, notMigrated = false, whoami = 'admin', stateOpts = {}, profileRole = 'admin', longEmails = false } = {}) {
+  return async function openPage(browser, { session = true, viewport, device, contextOptions, notMigrated = false, whoami = 'admin', stateOpts = {}, profileRole = 'admin', longEmails = false, fnMode = 'ok', mfa: mfaOpts = null } = {}) {
     const context = await browser.newContext(device ? { ...devices[device] } : contextOptions ?? { viewport });
     if (session) await context.addInitScript((s) => { try { localStorage.setItem('unica-admin-auth', JSON.stringify(s)); } catch { /* private mode */ } }, SESSION);
     await context.addInitScript(() => {
       window.__csp = [];
       document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
     });
-    const log = { rpc: [], tables: [], auth: [], unmocked: [], outside: [], console: [] };
+    const log = { rpc: [], tables: [], auth: [], unmocked: [], outside: [], console: [], functions: [] };
     const state = makeAdminState(stateOpts);
+    // GoTrue's MFA endpoints (spec night2 §8.5), stateful, only when asked for:
+    //   mfa: { factors: [{ id, friendly_name, status: 'verified' }], aal: 'aal1' }
+    // enrol adds an unverified factor; a verify with code 123456 marks it
+    // verified and answers a session whose (unsigned) token says aal2. With
+    // mfa set, admin_whoami follows it: a verified factor and an aal1 token →
+    // 42501 "mfa required", like admin_assert.
+    const mfa = mfaOpts ? { factors: (mfaOpts.factors ?? []).map((f) => ({ factor_type: 'totp', created_at: '2026-12-01T07:00:00Z', updated_at: '2026-12-01T07:00:00Z', ...f })), aal: mfaOpts.aal ?? 'aal1', seq: 0 } : null;
+    state.mfa = mfa;
+    const verifiedNow = () => !!mfa && mfa.factors.some((f) => f.status === 'verified');
+    const sessionNow = () => (mfa ? { ...SESSION, access_token: tokenFor(mfa.aal), user: { ...USER, factors: mfa.factors } } : SESSION);
     await context.route('**/*', async (route) => {
       const u = new URL(route.request().url());
       if (u.origin === base) return route.continue();
@@ -135,10 +146,40 @@ export function makeOpenPage(base) {
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
       if (u.pathname.startsWith('/auth/v1/')) {
         log.auth.push({ method: route.request().method(), path: u.pathname, body: route.request().postData() });
-        if (u.pathname === '/auth/v1/user') return json(200, USER);
-        if (u.pathname === '/auth/v1/token') return json(200, SESSION);
+        if (u.pathname === '/auth/v1/user') return json(200, mfa ? { ...USER, factors: mfa.factors } : USER);
+        if (u.pathname === '/auth/v1/token') return json(200, sessionNow());
         if (u.pathname === '/auth/v1/logout') return json(204);
+        if (mfa && u.pathname.startsWith('/auth/v1/factors')) {
+          const method = route.request().method();
+          let body = {};
+          try { body = JSON.parse(route.request().postData() || '{}'); } catch { /* none */ }
+          const [, id, verb] = u.pathname.match(/^\/auth\/v1\/factors(?:\/([\w-]+))?(?:\/(\w+))?$/) ?? [];
+          if (!id && method === 'POST') {
+            const fid = `f-${++mfa.seq}`;
+            mfa.factors = mfa.factors.filter((f) => f.status === 'verified');
+            mfa.factors.push({ id: fid, friendly_name: body.friendly_name, factor_type: 'totp', status: 'unverified', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+            return json(200, { id: fid, type: 'totp', friendly_name: body.friendly_name,
+              totp: { qr_code: "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><rect width='120' height='120' fill='white'/><rect x='10' y='10' width='30' height='30'/></svg>", secret: 'JBSWY3DPEHPK3PXP', uri: 'otpauth://totp/x' } });
+          }
+          if (id && verb === 'challenge') return json(200, { id: `ch-${id}`, type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 });
+          if (id && verb === 'verify') {
+            if (body.code !== '123456') return json(422, { code: 'mfa_verification_failed', error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered', message: 'Invalid TOTP code entered' });
+            mfa.factors = mfa.factors.map((f) => (f.id === id ? { ...f, status: 'verified' } : f));
+            mfa.aal = 'aal2';
+            return json(200, sessionNow());
+          }
+          if (id && method === 'DELETE') { mfa.factors = mfa.factors.filter((f) => f.id !== id); return json(200, { id }); }
+        }
         return json(200, {});
+      }
+      // The admin-user-action edge function (spec night2 §4.1), in `fnMode`:
+      // ok | notDeployed | mfa | forbidden | invalid | notMigrated | failed.
+      if (u.pathname === '/functions/v1/admin-user-action') {
+        let body = null;
+        try { body = JSON.parse(route.request().postData() || 'null'); } catch { /* not JSON */ }
+        const a = answerAdminFunction(body, state, { mode: fnMode });
+        log.functions.push({ body, mode: fnMode, status: a.status, auth: route.request().headers().authorization ?? null });
+        return json(a.status, a.body);
       }
       const rpcName = u.pathname.match(/^\/rest\/v1\/rpc\/([\w]+)$/)?.[1];
       if (rpcName) {
@@ -147,6 +188,11 @@ export function makeOpenPage(base) {
         // Guard states (spec §4.17): admin_whoami answers as a non-admin, an
         // MFA-protected account, or a failing server, on request.
         const WHOAMI = { notAdmin: [403, { code: '42501', message: 'admin only' }], mfa: [403, { code: '42501', message: 'mfa required' }], fail: [500, { code: 'XX000', message: 'boom' }] };
+        if (rpcName === 'admin_whoami' && mfa && !notMigrated) {
+          log.rpc.push({ name: rpcName, args, status: verifiedNow() && mfa.aal !== 'aal2' ? 403 : 200 });
+          if (verifiedNow() && mfa.aal !== 'aal2') return json(403, { code: '42501', message: 'mfa required', details: null, hint: null });
+          return json(200, { user_id: ADMIN_ID, role: 'admin', email: ADMIN_EMAIL, aal: mfa.aal, mfa_enrolled: verifiedNow() });
+        }
         if (rpcName === 'admin_whoami' && WHOAMI[whoami] && !notMigrated) {
           log.rpc.push({ name: rpcName, args, status: WHOAMI[whoami][0] });
           return json(WHOAMI[whoami][0], { ...WHOAMI[whoami][1], details: null, hint: null });
@@ -191,8 +237,9 @@ export function lengthenEmails(v) {
    whether the page moved. scrollWidth lies; scrollTo(9999) is blind in RTL. */
 export const hScroll = (page) => page.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); const x = window.scrollX; window.scrollTo({ left: 0, behavior: 'instant' }); return x; });
 
-/** The spec's rule: no direct table request except these. */
-export const ALLOWED_TABLE = (t) => t.table === 'templates' || (t.table === 'profiles' && t.method === 'GET' && t.select === 'role');
+/** The spec's rule: no direct table request except the guard's profiles.role
+ *  fallback (night2 §2.7: the templates screen is on RPCs now). */
+export const ALLOWED_TABLE = (t) => t.table === 'profiles' && t.method === 'GET' && t.select === 'role';
 
 export const launch = () => chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
 

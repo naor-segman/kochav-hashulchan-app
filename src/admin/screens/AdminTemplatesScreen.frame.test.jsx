@@ -7,11 +7,10 @@ import { render, screen } from "../../test/dom.js";
 /* תבניות פתיחה (176, spec §4.15): restyled into the panel's frame — its own
  * top bar is gone (the layout has one), the header says honestly what the
  * customer app takes from a template, and the stylesheet is on V1 tokens. */
-function builder() {
-  const b = { select: () => b, order: () => b, then: (res, rej) => Promise.resolve({ data: [], error: null }).then(res, rej) };
-  return b;
-}
-vi.mock("../../lib/supabase.js", () => ({ isSupabaseConfigured: true, supabase: { from: () => builder() } }));
+vi.mock("../../lib/supabase.js", () => ({ isSupabaseConfigured: true, supabase: {
+  rpc: async () => ({ data: [], error: null, status: 200 }),
+  from: () => { throw new Error("no direct table access from the admin templates screen"); },
+} }));
 vi.mock("../../utils/templateHelpers.js", () => ({ invalidateTemplateCache: () => {} }));
 const { default: AdminTemplatesScreen } = await import("./AdminTemplatesScreen.jsx");
 

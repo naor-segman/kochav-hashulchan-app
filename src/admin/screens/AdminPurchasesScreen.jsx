@@ -37,13 +37,20 @@ const TAG = { active: s.tagOk, trialing: s.tagOk, past_due: s.tagRed, cancelled:
  * Revoke exists only on a manual row; a paid row is refunded through the
  * payment provider, which is not connected (41).
  */
+/** The purchase's customer — or "חשבון שנמחק": a deleted account leaves its
+ *  purchases with user_id NULL (bookkeeping, spec night2 §2.1, D3). */
+function Customer({ p, className }) {
+  if (!p.user_id) return <span className={s.muted}>חשבון שנמחק</span>;
+  return <Link to={`/admin/customers/${p.user_id}`} className={className}><bdi dir="ltr">{p.email || "לקוח"}</bdi></Link>;
+}
+
 export default function AdminPurchasesScreen() {
   const [params, set, filtered] = useListParams(DEFAULTS);
   const list = useAdminList("admin_list_purchases", { p_filter: params.f });
   const summary = list.summary;
 
   const columns = [
-    { key: "customer", label: "לקוח", render: (p) => <Link to={`/admin/customers/${p.user_id}`} className={styles.link}><bdi dir="ltr">{p.email || "לקוח"}</bdi></Link> },
+    { key: "customer", label: "לקוח", render: (p) => <Customer p={p} className={styles.link} /> },
     { key: "event", label: "אירוע", render: (p) => p.event_id
       ? <Link to={`/admin/events/${p.event_id}`} className={styles.link}>{purchaseTarget(p)}</Link> : purchaseTarget(p) },
     { key: "plan", label: "חבילה", render: (p) => getPlanLabel(p.plan) },
@@ -60,7 +67,7 @@ export default function AdminPurchasesScreen() {
         <span className={`${s.tag} ${TAG[p.display_status] ?? ""}`}>{getStatusLabel(p.display_status)}</span>
       </span>
       <span className={s.cardLine2}>{getPlanLabel(p.plan)} · {p.is_manually_managed ? "ניתן ידנית" : "תשלום"} · נוצר <bdi dir="ltr">{formatDate(p.created_at)}</bdi></span>
-      <span className={s.cardLine2}><Link to={`/admin/customers/${p.user_id}`} className={`${styles.link} ${s.lineLink}`}><bdi dir="ltr">{p.email || "לקוח"}</bdi></Link></span>
+      <span className={s.cardLine2}><Customer p={p} className={`${styles.link} ${s.lineLink}`} /></span>
       <RowAction p={p} onDone={list.reload} />
     </>
   );

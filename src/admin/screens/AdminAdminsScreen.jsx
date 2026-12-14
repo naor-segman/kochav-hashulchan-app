@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
 import { useConfirm } from "../../components/ui/useConfirm.jsx";
@@ -12,7 +13,7 @@ import styles from "./AdminAdminsScreen.module.css";
 const HELP = {
   see: ["מי יכול להיכנס לפאנל, ומתי נכנס לאחרונה"],
   change: ["הוספת מנהל — למי שכבר נרשם לאתר (מקלידים את המייל לאישור)", "הסרת מנהל (מקלידים „מאשר”)"],
-  code: ["השרת לא מאפשר להסיר את עצמכם או את המנהל האחרון — כדי שאף פעם לא יישאר פאנל בלי מנהל", "כניסה עם קוד בשני שלבים — תתווסף בהמשך"],
+  code: ["השרת לא מאפשר להסיר את עצמכם או את המנהל האחרון — כדי שאף פעם לא יישאר פאנל בלי מנהל", "כל מנהל מפעיל כניסה בשני שלבים בעצמו, בהגדרות"],
 };
 
 /** The server's own refusal, as it said it (spec §4.14): admin_set_role
@@ -91,6 +92,12 @@ export default function AdminAdminsScreen() {
                   <span className={s.stack}>
                     <span className={s.rowMain}><bdi dir="ltr">{a.email}</bdi>{a.is_me ? <span className={`${s.tag} ${styles.me}`}>אתם</span> : null}</span>
                     <span className={s.muted}>{a.full_name ? `${a.full_name} · ` : ""}מנהל מאז <bdi dir="ltr">{formatDate(a.created_at)}</bdi> · {a.last_sign_in_at ? `נכנס ${signInPhrase(a.last_sign_in_at)}` : "לא נכנס עדיין"}</span>
+                    {typeof a.mfa_enrolled === "boolean" && (
+                      <span className={s.muted} data-testid="admin-mfa">
+                        כניסה בשני שלבים: <span className={`${s.tag} ${a.mfa_enrolled ? s.tagOk : s.tagWarn}`}>{a.mfa_enrolled ? "מופעלת" : "לא מופעלת"}</span>
+                        {!a.mfa_enrolled && a.is_me && <> · <Link to="/admin/settings#mfa" className={s.lineLink}>להפעלה</Link></>}
+                      </span>
+                    )}
                   </span>
                   <button type="button" className={s.btn} onClick={() => remove(a)} disabled={busy}>הסרה</button>
                 </li>

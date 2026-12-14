@@ -47,6 +47,7 @@ const NEW = {
   Admins:    "מנהלים",
   Templates: "תבניות פתיחה",
   Settings:  "הגדרות",
+  Guide:     "מדריך",
 };
 const OVERVIEW = { loading: false, data: { users: { total: 1, week: 0 }, events: { total: 0, week_new: 0, next30: 0, this_week: 0 }, purchases: { month: 0, past_due: 0 }, queue: {}, upcoming: [], recent_users: [] }, error: null, updatedAt: new Date(), reload: () => {} };
 

@@ -50,13 +50,20 @@ describe("לקוח — what the owner sees", () => {
     expect(screen.getByRole("link", { name: "לרשימת הלקוחות" })).toBeTruthy();
   });
 
-  it("block and delete are disabled rows marked 'דורש הפעלה בשרת', with a reason", async () => {
-    open(DANA);
+  it("block and delete are live for a customer, and disabled with the reason for an admin (spec night2 §2.1)", async () => {
+    // Replaces "disabled rows marked 'דורש הפעלה בשרת'": the function exists now.
+    const { unmount } = open(DANA);
+    await screen.findByRole("heading", { level: 1 });
+    expect(within(actions()).getByRole("button", { name: "חסימת החשבון" })).toBeTruthy();
+    expect(within(actions()).getByRole("button", { name: "מחיקת החשבון…" })).toBeTruthy();
+    expect(within(actions()).queryByText("דורש הפעלה בשרת")).toBeNull();
+    unmount();
+    open(IDS.ADMIN_ID);
     await screen.findByRole("heading", { level: 1 });
     for (const t of ["חסימת חשבון", "מחיקת חשבון"]) {
       const row = within(actions()).getByText(t).closest("[aria-disabled]");
       expect(row.getAttribute("aria-disabled")).toBe("true");
-      expect(within(row).getByText("דורש הפעלה בשרת")).toBeTruthy();
+      expect(within(row).getByText(/לא ניתן לחסום או למחוק מנהל/)).toBeTruthy();
       expect(within(row).queryByRole("button")).toBeNull();
     }
   });
@@ -184,5 +191,22 @@ describe("לקוח — note and id", () => {
     fireEvent.click(within(actions()).getByRole("button", { name: "העתקת המזהה" }));
     expect(await within(actions()).findByText("הועתק")).toBeTruthy();
     expect(writeText).toHaveBeenCalledWith(DANA);
+  });
+});
+
+describe("לקוח — מה קרה בחשבון (spec night2 D17)", () => {
+  it("the timeline: newest first, from the detail already loaded, events linked", async () => {
+    open(DANA);
+    await screen.findByRole("heading", { level: 1 });
+    const tl = screen.getByRole("heading", { name: "מה קרה בחשבון" }).closest("section");
+    const items = within(tl).getAllByRole("listitem");
+    // Fixture: the wedding was edited 2 h ago, the last sign-in was 3 h ago.
+    expect(items[0].textContent).toMatch(/עדכון אחרון באירוע „החתונה של דנה ויוסי”/);
+    expect(items[1].textContent).toMatch(/הכניסה האחרונה לאתר/);
+    expect(items[items.length - 1].textContent).toMatch(/נרשם לאתר/);
+    expect(within(tl).getByRole("link", { name: "פתח אירוע „החתונה של דנה ויוסי”" }).getAttribute("href")).toBe(`/admin/events/${IDS.E(1)}`);
+    for (const b of tl.querySelectorAll("bdi")) expect(b.getAttribute("dir")).toBe("ltr");
+    // No second request: the timeline reads admin_user_detail's answer.
+    expect(log.filter((n) => n === "admin_user_detail")).toHaveLength(1);
   });
 });

@@ -4,7 +4,9 @@ import AttentionQueue from "../components/AttentionQueue.jsx";
 import StatTile from "../components/StatTile.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
 import ModeLegend from "../components/ModeLegend.jsx";
-import { useOverview } from "../lib/adminSession.js";
+import { useOverview, useAdminSession } from "../lib/adminSession.js";
+import { useAdminQuery } from "../lib/useAdminQuery.js";
+import { PurgeVerdict } from "./AdminHealthScreen.jsx";
 import { buildAttentionItems } from "../lib/attention.js";
 import { rpcErrorMessage } from "../lib/adminRpc.js";
 import { daysPhrase, formatAgo, formatBytes, formatCount, formatDate, formatDateTime } from "../lib/adminFormat.js";
@@ -30,6 +32,12 @@ const weekPhrase = (n) => (n === 1 ? "אחד חדש השבוע" : n > 1 ? `${for
 export default function AdminDashboardScreen() {
   const q = useOverview() ?? { loading: true };
   const d = q.data;
+  // admin_health (spec night2 §2.4): the purge verdict, orphans and the notice
+  // for the queue and the footer. A server without it (notMigrated) or a
+  // failed read is simply no health — the rows are skipped, never guessed.
+  const hq = useAdminQuery("admin_health", {}, { pollMs: 120_000 });
+  const health = hq.data && typeof hq.data === "object" ? hq.data : null;
+  const me = useAdminSession();
   const head = (
     <AdminPageHeader title="סקירה" modes="view" explainer="מה קורה במערכת עכשיו, ומה מחכה לכם."
       updatedAt={q.updatedAt} onRefresh={q.reload} refreshing={q.refreshing} help={HELP} />
@@ -51,7 +59,7 @@ export default function AdminDashboardScreen() {
     );
   }
 
-  const items = buildAttentionItems(d);
+  const items = buildAttentionItems(d, { health, whoami: me });
   const ai = d.queue ?? {};
   return (
     <>
@@ -110,9 +118,14 @@ export default function AdminDashboardScreen() {
       <ul className={styles.facts} aria-label="מצב המערכת">
         <li>זיהויי AI היום: {formatCount(ai.ai_today)} מתוך {formatCount(ai.ai_cap)}</li>
         <li>קבצים שהועלו: {d.storage ? <>{formatCount(d.storage.objects)} קבצים · <bdi dir="ltr">{formatBytes(d.storage.bytes)}</bdi></> : "לא ידוע"}</li>
-        <li>הניקוי הלילי של תמונות: {d.photo_purge?.last_run_at
-          ? <>רץ לאחרונה <bdi dir="ltr">{formatDateTime(d.photo_purge.last_run_at)}</bdi>{d.photo_purge.last_status && d.photo_purge.last_status !== "succeeded" ? " — לא הצליח" : ""}</>
-          : "לא ידוע"}</li>
+        {/* Never "הצליח" from cron's status — cron only queued the request.
+            With admin_health: the verdict from the function's own heartbeat.
+            Without it: the run time alone, no status word at all. */}
+        <li data-testid="purge-footer">הניקוי הלילי של תמונות: {health
+          ? <><PurgeVerdict health={health} /> · <Link to="/admin/health" className={s.lineLink}>מצב המערכת</Link></>
+          : d.photo_purge?.last_run_at
+            ? <>רץ לאחרונה <bdi dir="ltr">{formatDateTime(d.photo_purge.last_run_at)}</bdi></>
+            : "לא ידוע"}</li>
       </ul>
       <div className={styles.legendBox}><ModeLegend /></div>
     </>
