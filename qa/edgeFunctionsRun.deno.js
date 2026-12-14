@@ -231,6 +231,14 @@ if (fnName === "package-advisor") {
   await scenario("claim-missing", { body: conv(), headers: fwd, routes: (k) => k.includes("claim_advisor_turn")
     ? json({ code: "PGRST202", message: `Could not find the function ${SECRET}` }, 404) : null });
   await scenario("limit", { body: conv(), headers: fwd, routes: (k) => k.includes("claim_advisor_turn") ? json({ ok: false, reason: "ip_hour" }) : null });
+  // 15.12 — live, twice in ~180 turns: the first claim after a pause came
+  // back 401 PGRST303 "JWT issued at future" (a clock a moment apart). The
+  // function retries that one code once; anything else is not retried.
+  const jwtFuture = () => json({ code: "PGRST303", details: null, hint: null, message: "JWT issued at future" }, 401);
+  let jwtFails = 0;
+  await scenario("claim-jwt-once", { body: conv(), headers: fwd, routes: (k) => k.includes("claim_advisor_turn") && jwtFails++ === 0 ? jwtFuture()
+    : k.includes("anthropic") ? anthropicOk(answer) : null });
+  await scenario("claim-jwt-twice", { body: conv(), headers: fwd, routes: (k) => k.includes("claim_advisor_turn") ? jwtFuture() : null });
   await scenario("refusal", { body: conv(), routes: (k) => k.includes("anthropic")
     ? json({ content: [], stop_reason: "refusal", stop_details: { type: "refusal", category: null, explanation: SECRET }, usage: {} }) : null });
   await scenario("model-garbage", { body: conv(), routes: (k) => k.includes("anthropic") ? anthropicOk(`not json ${SECRET}`) : null });

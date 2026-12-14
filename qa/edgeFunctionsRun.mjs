@@ -174,6 +174,14 @@ try {
      'the answer: text, package key, hand-off — nothing else', a.ok?.body);
   ok(a['claim-missing']?.status === 503 && !modeled(a['claim-missing']) && !a['claim-missing'].leaked && /וואטסאפ/.test(note(a['claim-missing'])),
      'the claim function not deployed yet: 503 → WhatsApp, no model call, nothing of the database\'s words', a['claim-missing']?.body);
+  const claims = (x) => (x?.calls ?? []).filter(c => c.includes('claim_advisor_turn')).length;
+  ok(claims(a['claim-missing']) === 1, 'another claim error is not retried', String(claims(a['claim-missing'])));
+  const j1 = a['claim-jwt-once'], j2 = a['claim-jwt-twice'];
+  ok(j1?.status === 200 && claims(j1) === 2 && modeled(j1) && j1.ms >= 250,
+     'PGRST303 "JWT issued at future" once: the claim is retried after a short wait, and the visitor gets the answer',
+     `${j1?.status} claims=${claims(j1)} ${j1?.ms} ms`);
+  ok(j2?.status === 503 && claims(j2) === 2 && !modeled(j2) && !j2.leaked && /וואטסאפ/.test(note(j2)),
+     'PGRST303 twice: one retry only, then 503 → WhatsApp, no model call', `${j2?.status} claims=${claims(j2)} ${j2?.body}`);
   ok(a.limit?.status === 429 && !modeled(a.limit) && JSON.parse(a.limit.body).error === 'limit' && /וואטסאפ/.test(note(a.limit)),
      'past a ceiling: 429 "limit" → WhatsApp, no model call', a.limit?.body);
   for (const [n, st] of [['refusal', 422], ['model-garbage', 502], ['model-empty', 502], ['model-down', 502], ['throws', 500]]) {
