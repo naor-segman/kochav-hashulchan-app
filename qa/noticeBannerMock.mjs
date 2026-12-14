@@ -5,7 +5,8 @@
  *     fallback; every request to the mock host answered here
  *   - POST /rest/v1/rpc/site_notice stubbed: a notice | a 500 | a hang
  *   - the bar on the landing page and on a signed-in screen (/app, inside the
- *     Shell); absent on /admin and on a guest route (/rsvp/<token>)
+ *     Shell); absent on /admin, on a guest route (/rsvp/<token>), on the
+ *     event-day door (/entrance, /checkin) and on the host's guest previews
  *   - "סגירה" persists across a reload; maintenance has no close
  *   - a 500 or a 5 s hang: no bar, no console error (the browser's own
  *     "Failed to load resource" line for the 500 is the network, not the page)
@@ -48,6 +49,15 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}`;
 
 const NOTICE = { version: 3, kind: 'info', message: 'גרסה חדשה עלתה — סידור הושבה מהיר יותר', link_url: 'https://plan.unica-events.co.il/pricing', link_label: 'לפרטים', ends_at: null };
+// A local event for the door and preview paths (no cloudId: nothing to fetch).
+const DOOR_EVENT = {
+  id: 'e1', name: 'החתונה של דנה ויוסי', type: 'חתונה', date: '2027-06-01',
+  guests: [{ id: 'g1', name: 'יעל כהן', count: 2, rsvp: 'confirmed', side: 'bride' }],
+  tables: [{ id: 't1', name: 'שולחן 1', capacity: 10, type: 'regular', shape: 'round' }],
+  seating: { g1: 't1' }, constraints: [], tasks: [], vendors: [],
+  tokens: { rsvp: 'r', invite: 'i', gift: 'g', album: 'a', hostess: 'h', collab: 'c' },
+  createdAt: 1, updatedAt: 1,
+};
 const year = Math.floor(Date.now() / 1000) + 31_536_000;
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const JWT = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'u-host', role: 'authenticated', aal: 'aal1', exp: year, email: 'host@example.com' })}.c2ln`;
@@ -149,6 +159,34 @@ try {
       await settle(page, 4000);
       pass(`${label}: ${path} — no bar${path.startsWith('/rsvp') ? ', and site_notice is never asked' : ''}`,
         (await bar(page).count()) === 0 && (path.startsWith('/admin') || log.notice.length === 0), `asked ${log.notice.length}×`);
+      await context.close();
+    }
+    // the event-day door, its printed alias and the host's guest previews:
+    // signed in, the same uncloseable maintenance notice that shows on /app
+    // above — and here no bar and no request (review, 14.12)
+    // /events/e1/site is the control: the same seed, an event screen that
+    // KEEPS the bar — so "no bar" above is the path rule, not a broken seed.
+    for (const path of ['/events/e1/entrance', '/events/e1/checkin', '/events/e1/preview-site', '/events/e1/preview-announce/rsvp', '/events/e1/site']) {
+      const want = path.endsWith('/site');
+      const { page, context, log } = await open(browser, { ...sz, signedIn: true, notice: { ...NOTICE, kind: 'maintenance', version: 9, link_url: null } });
+      // The event must exist, or the app sends an unknown id to /app — where
+      // the bar rightly shows. Seeded before the app's first read, only when
+      // the store does not hold it yet; the page's URL is checked below so a
+      // redirect cannot pass as "no bar".
+      await context.addInitScript((e) => {
+        try {
+          for (const k of ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1']) {
+            const cur = JSON.parse(localStorage.getItem(k) || '{}');
+            if (!cur.events?.some((x) => x.id === e.id)) localStorage.setItem(k, JSON.stringify({ events: [e], activeEventId: e.id }));
+          }
+        } catch { /* private */ }
+      }, DOOR_EVENT);
+      await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
+      await settle(page, 4000);
+      const at = new URL(page.url()).pathname;
+      const n = await bar(page).count();
+      if (want) pass(`${label}: ${path} (control) — the bar shows, on the page`, at === path && n === 1 && log.notice.length >= 1, `bars ${n}, asked ${log.notice.length}× at ${at}`);
+      else pass(`${label}: ${path} — no bar, site_notice never asked (stayed on the page)`, at === path && n === 0 && log.notice.length === 0, `asked ${log.notice.length}× at ${at}`);
       await context.close();
     }
     // a 500 and a hang

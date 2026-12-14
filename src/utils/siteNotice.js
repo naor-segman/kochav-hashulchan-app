@@ -33,6 +33,25 @@ export const NOTICE_CACHE_KEY = "unica_notice_cache";
 export const NOTICE_DISMISS_KEY = "unica_notice_dismissed";
 export const NOTICE_CACHE_MS = 5 * 60 * 1000;
 
+/**
+ * Where the bar must NOT show. /admin has its own preview. The event-day door
+ * (/events/:id/entrance and its printed alias /checkin) is a full-height
+ * screen run on a phone at the door, and a maintenance notice cannot be
+ * closed. The host's previews (/preview-site, /preview-announce/:kind) show
+ * what GUESTS see — and guests never get the bar (review, 14.12).
+ */
+const NOTICE_HIDDEN = [
+  /^\/admin(\/|$)/,
+  /^\/events\/[^/]+\/(entrance|checkin|preview-site)\/?$/,
+  /^\/events\/[^/]+\/preview-announce(\/|$)/,
+];
+
+/** True when the customer bar may appear on this pathname. */
+export function noticeShowsOn(pathname) {
+  if (typeof pathname !== "string") return false;
+  return !NOTICE_HIDDEN.some((re) => re.test(pathname));
+}
+
 /** True for a link the bar may render: a page on the site, or the support mailto. */
 export function isAllowedNoticeLink(url) {
   if (typeof url !== "string") return false;

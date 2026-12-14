@@ -86,6 +86,23 @@ describe("SiteNoticeGate — where it shows", () => {
     at("/admin");
     expect(hook.calls).toBe(0);
   });
+  it("not on the event-day door or the host's previews of what guests see", () => {
+    hook.value = N();
+    for (const p of ["/events/e1/entrance", "/events/e1/checkin", "/events/e1/preview-site", "/events/e1/preview-announce/rsvp"]) {
+      const { container, unmount } = at(p);
+      expect(container.innerHTML, p).toBe("");
+      unmount();
+    }
+    expect(hook.calls).toBe(0);
+  });
+  it("still on the event's working screens, including the site editor", () => {
+    hook.value = N();
+    for (const p of ["/events/e1", "/events/e1/site", "/events/e1/seating", "/events/e1/announce"]) {
+      const { unmount } = at(p);
+      expect(screen.getByRole("status"), p).toBeInTheDocument();
+      unmount();
+    }
+  });
   it("a path that only starts with the letters is still a customer page", () => {
     hook.value = N();
     at("/administration-help");

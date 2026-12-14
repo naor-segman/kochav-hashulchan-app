@@ -127,3 +127,18 @@ describe("the support link is the one the server accepts (review 14.12)", () => 
     expect(mod.isAllowedNoticeLink(literals[0])).toBe(true);
   });
 });
+
+describe("noticeShowsOn — the paths the bar stays off (review, 14.12)", async () => {
+  const { noticeShowsOn } = await import("./siteNotice.js");
+  it("off on /admin, the door, its alias and the guest previews", () => {
+    for (const p of ["/admin", "/admin/notice", "/events/x/entrance", "/events/x/checkin/", "/events/x/preview-site", "/events/x/preview-announce/rsvp"]) {
+      expect(noticeShowsOn(p), p).toBe(false);
+    }
+  });
+  it("on everywhere else, including look-alike paths", () => {
+    for (const p of ["/", "/app", "/administration-help", "/events/x", "/events/x/site", "/events/x/entrance-guide", "/events/x/announce"]) {
+      expect(noticeShowsOn(p), p).toBe(true);
+    }
+    expect(noticeShowsOn(undefined)).toBe(false);
+  });
+});
