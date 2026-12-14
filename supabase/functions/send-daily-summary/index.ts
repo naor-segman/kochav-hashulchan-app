@@ -20,7 +20,7 @@ import { sendWebPush } from "../_shared/webPush.js";
 // Request  (POST): body optional — {"dryRun": true} computes and reports the
 //   messages it WOULD send, and writes and sends nothing.
 //   Header `x-summary-secret` must equal DAILY_SUMMARY_SECRET.
-// Response (JSON): { day, hosts, sent, skippedToday, nothingNew, sameAsLast,
+// Response (JSON): { day, hosts, sent, skippedToday, nothingNew, sameAsLast, batchErrors,
 //   expired, failed } (+ messages on a dry run).
 //
 // Required Edge Function secrets:

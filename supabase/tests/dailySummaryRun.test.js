@@ -2,19 +2,19 @@
 // once a day, only when something is new, never the same words twice, a gone
 // device deleted, the day recorded only when a device took it.
 import { describe, it, expect } from "vitest";
-import { runDailySummary, USER_BATCH } from "../functions/_shared/dailySummaryRun.js";
+import { runDailySummary, USER_BATCH, EVENT_ID_CHUNK } from "../functions/_shared/dailySummaryRun.js";
 
 const NOW = new Date("2026-12-14T18:00:00Z");   // 20:00 Israel
 
 function fakeDb({ subs = [], states = [], events = [], responses = [], views = [] } = {}) {
   const db = {
     subs: subs.map((s) => ({ ...s })), stateRows: states.map((s) => ({ ...s })),
-    deleted: [], touched: [], marked: [], calls: { events: [] },
+    deleted: [], touched: [], marked: [], calls: { events: [], responses: [], views: [] },
     subscriptions: async () => db.subs,
     states: async (users) => db.stateRows.filter((s) => users.includes(s.user_id)),
     events: async (users) => { db.calls.events.push(users); return events.filter((e) => users.includes(e.user_id)); },
-    responses: async (ids) => responses.filter((r) => ids.includes(r.event_id)),
-    views: async (ids, since) => views.filter((v) => ids.includes(v.event_id) && v.first_viewed_at >= since),
+    responses: async (ids) => { db.calls.responses.push(ids); return responses.filter((r) => ids.includes(r.event_id)); },
+    views: async (ids, since) => { db.calls.views.push(ids); return views.filter((v) => ids.includes(v.event_id) && v.first_viewed_at >= since); },
     deleteSubscription: async (id) => { db.deleted.push(id); db.subs = db.subs.filter((s) => s.id !== id); },
     touchSubscription: async (id) => { db.touched.push(id); },
     markSent: async (user_id, day, last_fingerprint) => {
@@ -144,5 +144,44 @@ describe("runDailySummary", () => {
     const { send, sent } = sender();
     await runDailySummary({ db, send, now: NOW });
     expect(sent[0].message.body).toBe("1 פתחו את ההזמנה · 1 עוד לא ענו");
+  });
+  it("answers and views are read in chunks of event ids, never one list of every host's events (166 review)", async () => {
+    // Five hosts with 50 events each: 250 ids, one batch of hosts.
+    const events = [];
+    for (let u = 0; u < 5; u++) for (let k = 0; k < 50; k++) events.push(ev(`e${u}-${k}`, "u" + u));
+    const db = fakeDb({ subs: Array.from({ length: 5 }, (_, u) => sub("s" + u, "u" + u)), events,
+      responses: [yes("e4-49")] });
+    const { send, sent } = sender();
+    const r = await runDailySummary({ db, send, now: NOW });
+    expect(db.calls.events.length).toBe(1);
+    expect(db.calls.responses.map((c) => c.length)).toEqual([EVENT_ID_CHUNK, EVENT_ID_CHUNK, 50]);
+    expect(db.calls.views.map((c) => c.length)).toEqual([EVENT_ID_CHUNK, EVENT_ID_CHUNK, 50]);
+    expect(Math.max(...db.calls.responses.map((c) => c.length))).toBeLessThanOrEqual(100);
+    // The answer in the last chunk still reaches its host.
+    expect(r.sent).toBe(1);
+    expect(sent[0].endpoint).toBe("https://push.example/s4");
+  });
+
+  it("a batch whose reads fail is skipped and counted; the next batch still gets its summaries", async () => {
+    const n = USER_BATCH + 1;
+    const db = fakeDb({ subs: Array.from({ length: n }, (_, i) => sub("s" + i, "u" + i)),
+      events: [ev("e0", "u0"), ev("eLast", "u" + USER_BATCH)], responses: [yes("e0"), yes("eLast")] });
+    let first = true;
+    const realResponses = db.responses;
+    db.responses = async (ids) => { if (first) { first = false; throw new Error("URI too long"); } return realResponses(ids); };
+    const { send, sent } = sender();
+    const r = await runDailySummary({ db, send, now: NOW });
+    expect(r.batchErrors).toBe(1);
+    expect(r.sent).toBe(1);
+    expect(sent.map((s) => s.endpoint)).toEqual([`https://push.example/s${USER_BATCH}`]);
+    expect(db.marked.map((m) => m.user_id)).toEqual(["u" + USER_BATCH]);
+  });
+
+  it("no upcoming events: no answers or views query at all", async () => {
+    const db = fakeDb({ subs: [sub("s1", "u1")], events: [ev("past", "u1", { date: "2026-01-01" })] });
+    const { send } = sender();
+    await runDailySummary({ db, send, now: NOW });
+    expect(db.calls.responses).toEqual([]);
+    expect(db.calls.views).toEqual([]);
   });
 });
