@@ -62,7 +62,7 @@ grant select, insert, update, delete on table public.push_subscriptions to servi
 drop policy if exists push_subscriptions_owner_select on public.push_subscriptions;
 create policy push_subscriptions_owner_select on public.push_subscriptions
   for select to authenticated
-  using (user_id = auth.uid());
+  using (user_id = (select auth.uid()));  -- wrapped: once per query, not per row (migration C's rule)
 
 -- ── 2. Saving and removing a device ──────────────────────────────────────────
 create or replace function public.save_push_subscription(

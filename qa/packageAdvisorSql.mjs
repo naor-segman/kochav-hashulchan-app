@@ -147,9 +147,11 @@ for (const t of ['advisor_salt', 'advisor_throttle']) {
   pass(`${t}: anon and hosts cannot read it`, !a.ok && !h.ok, `${a.err} / ${h.err}`);
 }
 const hostDaily = as(HOSTU, `select count(*) from public.advisor_daily`);
-pass('advisor_daily: a host reads nothing', hostDaily.ok && hostDaily.out === '0', hostDaily.out ?? hostDaily.err);
+pass('advisor_daily: a host reads nothing (no grant at all since 14.12)', /permission denied/.test(hostDaily.err || '') || (hostDaily.ok && hostDaily.out === '0'), hostDaily.out ?? hostDaily.err);
+// No direct-table admin policy (migration C's rule, review 14.12): an admin
+// reads nothing here either; the counts go to the panel through an RPC.
 const adminDaily = as(ADMIN, `select count(*) from public.advisor_daily`);
-pass('advisor_daily: an admin reads the counts', adminDaily.ok && +adminDaily.out >= 1, adminDaily.out ?? adminDaily.err);
+pass('advisor_daily: an admin has no direct-table read either', !adminDaily.ok || adminDaily.out === '0', adminDaily.out ?? adminDaily.err);
 pass('advisor_daily: nobody but the function writes it', !as(ADMIN, `insert into public.advisor_daily (day) values ('2020-01-01')`).ok);
 pass('the function is SECURITY DEFINER with search_path public, pg_temp',
   q(`select prosecdef::text || ' ' || array_to_string(proconfig, ',') from pg_proc where proname = 'claim_advisor_turn'`) === 'true search_path=public, pg_temp');

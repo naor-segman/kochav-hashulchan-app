@@ -9951,7 +9951,7 @@ end $$;
 -- claim, so they happen on the first question after midnight / after 24 h —
 -- not by a timer. On a quiet day they wait for the next visitor; the privacy
 -- page says "בדרך כלל תוך יום" for that reason.) What stays is advisor_daily: two counts a
--- day (turns answered, turns refused), readable by admins.
+-- day (turns answered, turns refused), service role only (an admin RPC later).
 --
 -- THE CEILINGS ARE SETTINGS — raise one with an UPDATE:
 --   update public.app_settings set advisor_daily_global_cap = 800
@@ -9994,11 +9994,11 @@ revoke all on table public.advisor_salt     from public, anon, authenticated;
 revoke all on table public.advisor_throttle from public, anon, authenticated;
 revoke all on table public.advisor_daily    from public, anon, authenticated;
 
--- The two daily counts, for the admin panel.
-grant select on table public.advisor_daily to authenticated;
+-- The two daily counts are for the admin panel — read through an admin RPC,
+-- never a direct-table admin policy: migration C (20261214200300) removes every
+-- such policy and asserts none is left (integration review 14.12). No RPC
+-- reads them yet (WORKPLAN 181); until then only the service role sees them.
 drop policy if exists advisor_daily_admin_read on public.advisor_daily;
-create policy advisor_daily_admin_read on public.advisor_daily
-  for select to authenticated using (public.is_admin());
 
 create or replace function public.claim_advisor_turn(p_ip text, p_session text)
 returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
@@ -10139,7 +10139,7 @@ grant select, insert, update, delete on table public.push_subscriptions to servi
 drop policy if exists push_subscriptions_owner_select on public.push_subscriptions;
 create policy push_subscriptions_owner_select on public.push_subscriptions
   for select to authenticated
-  using (user_id = auth.uid());
+  using (user_id = (select auth.uid()));  -- wrapped: once per query, not per row (migration C's rule)
 
 -- ── 2. Saving and removing a device ──────────────────────────────────────────
 create or replace function public.save_push_subscription(

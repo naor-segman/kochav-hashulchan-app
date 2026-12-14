@@ -305,7 +305,8 @@ const bare = pol.filter(p => p.s === 'public' && !BARE_OK.has(`${p.t}.${p.p}`) &
 pass('no public-schema policy calls a bare auth.uid() (all wrapped in a select), but the one documented exception', bare.length === 0, bare.map(p => `${p.t}.${p.p}`).join(', '));
 const readOwn = pol.find(p => p.t === 'profiles' && p.p === 'profiles: users read own');
 pass('— the exception: "profiles: users read own" holds no sublink (else profile updates recurse)', readOwn && !/SELECT/i.test(readOwn.qual), readOwn?.qual);
-pass('public has 21 policies (35 − 12 admin − 2 merged into 1 − 1 duplicate)', pol.filter(p => p.s === 'public').length === 21, String(pol.filter(p => p.s === 'public').length));
+// +1 since 14.12: push_subscriptions_owner_select (166), an owner policy in C's wrapped form.
+pass('public has 22 policies (35 − 12 admin − 2 merged into 1 − 1 duplicate + 1 push_subscriptions)', pol.filter(p => p.s === 'public').length === 22, String(pol.filter(p => p.s === 'public').length));
 pass('storage.objects policies untouched (10)', pol.filter(p => p.s === 'storage').length === 10);
 const isAdm = JSON.parse(q(`select json_build_object('anon', has_function_privilege('anon', 'public.is_admin()', 'execute'),
    'auth', has_function_privilege('authenticated', 'public.is_admin()', 'execute'))`));
