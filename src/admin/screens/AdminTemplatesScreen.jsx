@@ -426,7 +426,6 @@ export default function AdminTemplatesScreen() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th className={styles.iconCol}></th>
                   <th>שם</th>
                   <th>סוג</th>
                   <th>תיאור</th>
@@ -439,8 +438,7 @@ export default function AdminTemplatesScreen() {
               <tbody>
                 {templates.map((t) => (
                   <tr key={t.id} className={!t.is_active ? styles.rowInactive : undefined}>
-                    <td className={styles.iconCell}>{t.icon || <span className={styles.muted}>—</span>}</td>
-                    <td className={styles.nameCell}>{t.name}</td>
+                    <td className={styles.nameCell}>{t.icon && <span className={styles.icon} aria-hidden="true">{t.icon}</span>}{t.name}</td>
                     <td className={styles.typeCell}>{t.type}</td>
                     <td className={styles.descCell}>
                       {t.description

@@ -15,9 +15,9 @@
 .steps, .bullets { margin: 0; padding-inline-start: 22px; display: grid; gap: 6px; }
 .steps li::marker { font-weight: 700; color: var(--text2); }
 .link { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
-/* An inline link in running text: a taller hit area on a finger without
-   breaking the line (spec §6.4 — 44px targets on coarse pointers). */
-@media (pointer: coarse) { .link { display: inline-block; min-height: 44px; line-height: 44px; } }
+/* Links stay inline inside the sentence: WCAG 2.5.8's inline exception. An
+   inline-block 44px box made "סקירה" a 40-wide target of its own and pulled
+   the lines apart (qa/adminVisual.mjs, 14.12). */
 
 .details { border: 1px solid var(--border); background: var(--bg); padding: 0 12px; }
 .details[open] { padding-block-end: 12px; }

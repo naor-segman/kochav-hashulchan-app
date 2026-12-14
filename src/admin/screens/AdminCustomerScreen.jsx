@@ -40,6 +40,10 @@ export default function AdminCustomerScreen() {
   const me = useAdminSession();
   const q = useAdminQuery("admin_user_detail", { p_id: userId }, { pollMs: 0 });
   const u = q.data;
+  // The block row is re-keyed when the state flips (ban → unban), which
+  // remounts it — its own "החשבון נחסם." died with it, so the owner never saw
+  // it (found by qa/adminCsp.mjs, 14.12). The line lives here instead.
+  const [blockMsg, setBlockMsg] = useState("");
 
   if (q.loading) return <p className={s.loading} role="status">טוענים…</p>;
   if (!u) {
@@ -96,7 +100,8 @@ export default function AdminCustomerScreen() {
                 </>
               ) : (
                 <>
-                  <BlockRow key={st.key === "banned" ? "unban" : "ban"} user={u} banned={st.key === "banned"} onChanged={q.reload} />
+                  <BlockRow key={st.key === "banned" ? "unban" : "ban"} user={u} banned={st.key === "banned"} onChanged={q.reload}
+                    msg={blockMsg} onMsg={setBlockMsg} />
                   <DeleteRow user={u} onChanged={q.reload} />
                 </>
               )}
@@ -228,10 +233,9 @@ function AuthEmail({ user, action, title, confirm, send, sent }) {
  * already knows (the function checks it); nothing is typed. Any failure
  * re-reads the customer — the server is the truth about what happened.
  */
-function BlockRow({ user, banned, onChanged }) {
+function BlockRow({ user, banned, onChanged, msg, onMsg: setMsg }) {
   const me = useAdminSession();
   const [step, setStep] = useState("closed");
-  const [msg, setMsg] = useState("");
   const action = banned ? "unban" : "ban";
   const label = banned ? "ביטול החסימה" : "חסימת החשבון";
   return (

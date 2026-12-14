@@ -72,11 +72,14 @@ describe("block and unblock — tier 1", () => {
     // The row turned into "ביטול חסימה".
     const r = await screen.findByTestId("row-ban");
     expect(within(r).getByText("ביטול חסימה")).toBeTruthy();
+    // …and still says it worked: the row remounts on the flip, the line must survive it.
+    expect(within(r).getByRole("status")).toHaveTextContent("החשבון נחסם.");
     fireEvent.click(within(r).getByRole("button", { name: "ביטול החסימה" }));
     fireEvent.click(within(screen.getByTestId("row-ban")).getAllByRole("button", { name: "ביטול החסימה" }).at(-1));
     await waitFor(() => expect(fnCalls).toHaveLength(2));
     expect(fnCalls[1].body.action).toBe("unban");
     await waitFor(() => expect(within(screen.getByTestId("row-ban")).getByText("חסימת חשבון")).toBeTruthy());
+    expect(within(screen.getByTestId("row-ban")).getByRole("status")).toHaveTextContent("החסימה בוטלה.");
   });
 
   it("not deployed: the §0.2 sentence, the box stays open, the customer is re-read", async () => {

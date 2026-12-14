@@ -25,7 +25,10 @@
 .when { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 8px 12px; }
 .when legend { grid-column: 1 / -1; }
 
-.preview { border: 1px dashed var(--border2); min-height: 48px; display: grid; align-content: center; }
+/* minmax(0, 1fr): a grid item's automatic minimum is its min-content, and the
+   maintenance bar's one nowrap line made the column — and the page — as wide
+   as the whole sentence (320: scrollX -80, qa/adminVisual.mjs 14.12). */
+.preview { border: 1px dashed var(--border2); min-height: 48px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
 .preview > p { margin: 0; padding: 12px; }
 
 .summary { display: grid; gap: 2px; min-width: 0; }

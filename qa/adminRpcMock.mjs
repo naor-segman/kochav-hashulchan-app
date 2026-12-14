@@ -36,6 +36,7 @@ import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { REPO, MOCK, DEFAULT_OUT, buildAdmin, siteHeaders, serveAdmin, makeOpenPage, hScroll, ALLOWED_TABLE, launch, checklist, TOKEN } from './lib/adminMock.mjs';
 import { night2Track2 } from './lib/adminNight2Flows.mjs';
+import { night2Track3 } from './lib/adminNight2Track3Flows.mjs';
 
 const OUT = DEFAULT_OUT;
 const SHOTS = join(REPO, 'qa', 'shots', 'admin-mock');
@@ -132,9 +133,11 @@ try {
       [...bad.map((t) => `${t.method} ${t.table}`), ...log.unmocked, ...log.outside, ...csp, ...log.console].join(' | '));
   };
 
-  // `--n2` runs only night 2's track-2 flows (qa/lib/adminNight2Flows.mjs).
+  // `--n2` / `--n3` run only night 2's track-2 / track-3 flows (qa/lib/adminNight2*Flows.mjs).
   if (flag('--n2')) {
     await night2Track2({ browser, openPage, BASE, pass, SHOTS });
+  } else if (flag('--n3')) {
+    await night2Track3({ browser, openPage, BASE, pass, SHOTS });
   } else {
   // `--t3` runs only the track-3 flows below (faster while iterating).
   if (!flag('--t3') && !flag('--t4')) {
@@ -345,6 +348,9 @@ try {
 
   // ── Night 2, track 2: the screens on top of it (spec night2 §8.5) ─────────
   if (!flag('--t3') && !flag('--t4')) await night2Track2({ browser, openPage, BASE, pass, SHOTS });
+
+  // ── Night 2, track 3: timeline, guide, real "מה מחובר" (spec night2 §8.6) ─
+  if (!flag('--t3') && !flag('--t4')) await night2Track3({ browser, openPage, BASE, pass, SHOTS });
   }
 
   async function night2Track1() {

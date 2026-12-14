@@ -593,6 +593,12 @@ const noticeShown = (n, now = Date.now()) => !!(n.active && n.message.trim() &&
   (!n.starts_at || Date.parse(n.starts_at) <= now) && (!n.ends_at || Date.parse(n.ends_at) > now));
 
 function healthFixture(s) {
+  // The purge verdict is judged against the BROWSER's clock (purgeHealth(h,
+  // Date.now())), so these times run on the live clock, not the fixed NOW:
+  // anchored to NOW, "ok" turned "stale" 26 h after 13.12 09:00 and the
+  // dashboard flows went red on the morning of the 14th with no code change
+  // (qa/adminRpcMock.mjs, found 14.12 03:00).
+  const ago = (days, hours = 0) => new Date(Date.now() - days * 864e5 - hours * 36e5).toISOString();
   const v = s.health;
   const unknown = v === "unknown";
   const heartbeat = unknown ? null

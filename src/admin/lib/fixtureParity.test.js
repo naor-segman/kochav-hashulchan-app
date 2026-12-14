@@ -1,6 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
-import { answerRpc, makeAdminState, IDS } from "../../../qa/fixtures/adminRpc.js";
+import { answerRpc, makeAdminState, IDS, HEALTH_VARIANTS } from "../../../qa/fixtures/adminRpc.js";
+import { purgeHealth } from "./health.js";
 
 /* Fixture parity (spec night2 D20, §8.6; 176). The mock fixtures were written
  * from the spec and had never been compared with what the live server sends.
@@ -52,6 +53,23 @@ describe("admin fixtures have the shape production sends", () => {
       const sampled = (parent) => prodPaths.some((q) => q !== parent && parentOf(q) === parent);
       const invented = [...F].filter((p) => !P.has(p) && sampled(parentOf(p)) && !(NOT_YET_APPLIED[fn] ?? []).includes(p));
       expect(invented, "the fixture has these; the server never sends them").toEqual([]);
+    });
+  }
+});
+
+/* The health variants are judged against the browser's clock. Anchored to the
+ * fixtures' fixed NOW, "ok" turned "stale" 26 h later and the dashboard flows
+ * went red overnight with no code change (14.12). Whatever the date, each
+ * variant must read as its name. */
+describe("admin_health fixture variants do not age", () => {
+  afterEach(() => vi.useRealTimers());
+  for (const days of [0, 3, 40]) {
+    it(`${days} days after the fixtures were written`, () => {
+      vi.useFakeTimers({ now: Date.parse("2026-12-13T09:00:00Z") + days * 864e5 });
+      for (const v of HEALTH_VARIANTS) {
+        const h = answerRpc("admin_health", {}, makeAdminState({ health: v })).body;
+        expect(purgeHealth(h, Date.now()).verdict, v).toBe(v);
+      }
     });
   }
 });
