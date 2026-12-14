@@ -3,7 +3,8 @@
  * function send-daily-summary does except talk to the network, so it can be
  * driven by vitest with fakes (supabase/tests/dailySummaryRun.test.js).
  *
- * For every host with at least one device subscribed:
+ * For every host with at least one device subscribed, or who asked for the
+ * summary by email (summary_prefs, 20261214300200):
  *   • skip when a summary already went out on Israel's date today;
  *   • compute each upcoming event's summary (dailySummary.js — the same code
  *     as the card in the app);
@@ -11,14 +12,20 @@
  *     words sent last time;
  *   • send ONE notification to each of the host's devices; a device the push
  *     service calls gone (404/410) is deleted;
- *   • record the day only when at least one device took it — a host whose
- *     every device failed for another reason is tried again at the next run;
+ *   • and, for a host who chose email, ONE email from the same computation —
+ *     the same day and the same words decide both channels (one
+ *     daily_summary_state row). A host with email and no device still gets
+ *     it. With no email key (`sendEmail` null) email is skipped and the
+ *     hosts who asked for it are counted (`emailUnconfigured`);
+ *   • record the day only when at least one channel took it — a host whose
+ *     every device and email failed is tried again at the next run;
  *   • a batch whose reads fail is counted (`batchErrors`) and skipped — the
  *     other hosts of the evening still get theirs.
  *
  * Plain JavaScript, no imports beyond its neighbour.
  */
 import { computeDailySummary, daysBetween, jerusalemDay, pushMessage, shouldNotify, summaryFingerprint, summaryWindow } from "./dailySummary.js";
+import { summaryEmail, ACCOUNT_URL } from "./summaryEmail.js";
 
 /** Hosts per round of queries — bounds the `.in("user_id", …)` lists. */
 export const USER_BATCH = 50;
@@ -40,13 +47,16 @@ async function inChunks(ids, read) {
  * @param {object} a
  * @param {object} a.db     data access (see the function for the methods)
  * @param {(sub: object, payload: string) => Promise<{ok: boolean, gone: boolean, status: number}>} a.send
+ * @param {((mail: {to: string, subject: string, html: string, text: string, headers?: object}, idempotencyKey: string) => Promise<{ok: boolean, status: number}>) | null} [a.sendEmail]
+ *        null when no email key is configured
  * @param {Date}   [a.now]
  * @param {boolean} [a.dryRun]  compute and report, write and send nothing
  */
-export async function runDailySummary({ db, send, now = new Date(), dryRun = false }) {
+export async function runDailySummary({ db, send, sendEmail = null, now = new Date(), dryRun = false }) {
   const { since, day } = summaryWindow(now);
   const today = jerusalemDay(now);
-  const report = { day, hosts: 0, sent: 0, skippedToday: 0, nothingNew: 0, sameAsLast: 0, expired: 0, failed: 0, batchErrors: 0, messages: dryRun ? [] : undefined };
+  const report = { day, hosts: 0, sent: 0, skippedToday: 0, nothingNew: 0, sameAsLast: 0, expired: 0, failed: 0, batchErrors: 0,
+    emailed: 0, emailFailed: 0, emailUnconfigured: 0, messages: dryRun ? [] : undefined };
 
   const subs = await db.subscriptions();
   const byUser = new Map();
@@ -54,7 +64,19 @@ export async function runDailySummary({ db, send, now = new Date(), dryRun = fal
     if (!byUser.has(s.user_id)) byUser.set(s.user_id, []);
     byUser.get(s.user_id).push(s);
   }
+  // The hosts who chose email, with their address. Without a key nobody is
+  // emailed: they are counted, and a host with email only is left out.
+  // A failed read costs the email channel only: push still goes out tonight.
+  let emailRows = [];
+  try { emailRows = db.emailHosts ? await db.emailHosts() : []; } catch { report.emailReadFailed = true; }
+  const emailOf = new Map();
+  if (sendEmail) {
+    for (const r of emailRows) if (r?.user_id && typeof r.email === "string" && r.email.includes("@")) emailOf.set(r.user_id, r.email);
+  } else {
+    report.emailUnconfigured = emailRows.length;
+  }
   const users = [...byUser.keys()];
+  for (const u of emailOf.keys()) if (!byUser.has(u)) users.push(u);
   report.hosts = users.length;
 
   for (let i = 0; i < users.length; i += USER_BATCH) {
@@ -98,21 +120,30 @@ export async function runDailySummary({ db, send, now = new Date(), dryRun = fal
       if (!message) { report.nothingNew++; continue; }
       const fingerprint = summaryFingerprint(message);
       if (fingerprint === states.get(u)?.last_fingerprint) { report.sameAsLast++; continue; }
-      if (dryRun) { report.messages.push({ user: u, message }); continue; }
+      const devices = byUser.get(u) || [];
+      const to = emailOf.get(u);
+      if (dryRun) { report.messages.push({ user: u, message, devices: devices.length, email: !!to }); continue; }
 
       let delivered = 0;
       const payload = JSON.stringify(message);
-      for (const sub of byUser.get(u)) {
+      for (const sub of devices) {
         let r;
         try { r = await send(sub, payload); } catch { r = { ok: false, gone: false, status: 0 }; }
         if (r.gone) { report.expired++; await db.deleteSubscription(sub.id); continue; }
         if (r.ok) { delivered++; await db.touchSubscription(sub.id, now.toISOString()); }
         else report.failed++;
       }
-      if (delivered > 0) {
-        report.sent++;
-        await db.markSent(u, day, fingerprint, now.toISOString());
+      let emailed = false;
+      if (to) {
+        let r;
+        try {
+          const mail = summaryEmail(items, { subject: message.title });
+          r = await sendEmail({ ...mail, to, headers: { "List-Unsubscribe": `<${ACCOUNT_URL}>` } }, `daily-summary/${u}/${day}`);
+        } catch { r = { ok: false, status: 0 }; }
+        if (r?.ok) { emailed = true; report.emailed++; } else report.emailFailed++;
       }
+      if (delivered > 0) report.sent++;
+      if (delivered > 0 || emailed) await db.markSent(u, day, fingerprint, now.toISOString());
     }
   }
   return report;

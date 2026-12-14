@@ -13,6 +13,11 @@ vi.mock("../../utils/pushSubscription.js", () => ({
   unsubscribeDailySummary: (...a) => m.unsubscribeDailySummary(...a),
   resyncSubscription: (...a) => m.resyncSubscription(...a),
 }));
+// Email is not on offer in these (SummaryEmailSwitch.test.jsx covers it).
+vi.mock("../../utils/summaryEmail.js", () => ({
+  loadSummaryEmail: async () => ({ available: false, on: false }),
+  setSummaryEmail: async () => false,
+}));
 const { default: DailyPushSettings } = await import("./DailyPushSettings.jsx");
 
 beforeEach(() => {

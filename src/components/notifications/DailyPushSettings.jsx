@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import Icon from "../ui/Icon.jsx";
 import styles from "./DailyPushSettings.module.css";
+import SummaryEmailSwitch from "./SummaryEmailSwitch.jsx";
+import { loadSummaryEmail } from "../../utils/summaryEmail.js";
 import {
   pushSupport, subscribeDailySummary, unsubscribeDailySummary, resyncSubscription,
 } from "../../utils/pushSubscription.js";
@@ -14,6 +16,12 @@ import {
  * adding the site to the home screen first, which is the only way Safari
  * delivers a notification at all. Nothing here is offered in a build without
  * the VAPID public key (pushSubscription.js).
+ *
+ * EMAIL (owner 14.12: "כן, עם אופציה לבחירה אם הם רוצים גם למייל"): per
+ * account, "גם במייל" (SummaryEmailSwitch), offered only while the server can
+ * send email. It stands on its own: on an iPhone in a Safari tab, in a browser
+ * with no push, or in a build without the VAPID key, the email choice is still
+ * there — the section then exists for it alone.
  * ─────────────────────────────────────────────────────────────────────────── */
 
 const ERRORS = {
@@ -22,11 +30,18 @@ const ERRORS = {
   default: "לא הצלחנו להפעיל את הסיכום כרגע. נסו שוב בעוד רגע.",
 };
 
-export default function DailyPushSettings({ userId, sectionClassName, labelClassName }) {
+export default function DailyPushSettings({ userId, email, sectionClassName, labelClassName }) {
   const [support, setSupport] = useState(() => pushSupport());
   const [on, setOn] = useState(null);        // null: still checking
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [mail, setMail] = useState(null);    // null: still asking the server; then { available, on }
+
+  useEffect(() => {
+    let cancelled = false;
+    loadSummaryEmail().then((r) => { if (!cancelled) setMail(r); });
+    return () => { cancelled = true; };
+  }, [userId]);
 
   useEffect(() => {
     if (support !== "ok") return undefined;
@@ -40,7 +55,9 @@ export default function DailyPushSettings({ userId, sectionClassName, labelClass
     return () => { cancelled = true; };
   }, [support, userId]);
 
-  if (support === "unconfigured") return null;
+  const pushOffered = support !== "unconfigured";
+  const mailOffered = mail?.available === true;
+  if (!pushOffered && !mailOffered) return null;
 
   const turnOn = async () => {
     setBusy(true); setError("");
@@ -68,9 +85,11 @@ export default function DailyPushSettings({ userId, sectionClassName, labelClass
 
   return (
     <section className={sectionClassName} aria-labelledby="daily-push-title" data-testid="daily-push">
-      <h2 id="daily-push-title" className={labelClassName}>סיכום יומי לטלפון</h2>
+      <h2 id="daily-push-title" className={labelClassName}>
+        {!mailOffered ? "סיכום יומי לטלפון" : pushOffered ? "סיכום יומי לטלפון ולמייל" : "סיכום יומי במייל"}
+      </h2>
       <p className={styles.lead}>
-        כל ערב בשמונה נשלח לטלפון סיכום קצר: מי אישר הגעה, מי פתח את הקישור האישי ומה מחכה מחר.
+        כל ערב בשמונה נשלח {mailOffered ? "" : "לטלפון "}סיכום קצר: מי אישר הגעה, מי פתח את הקישור האישי ומה מחכה מחר.
         רק כשיש משהו חדש, ולא יותר מפעם ביום.
       </p>
 
@@ -115,6 +134,15 @@ export default function DailyPushSettings({ userId, sectionClassName, labelClass
       )}
 
       {error && <p role="alert" className={styles.error}>{error}</p>}
+
+      {mailOffered && (
+        <SummaryEmailSwitch
+          key={userId}
+          initialOn={mail.on}
+          email={email}
+          label={pushOffered ? "גם במייל" : "שלחו לי את הסיכום במייל"}
+        />
+      )}
 
       <p className={styles.hint}>גם בלי התראות, הסיכום מחכה לכם בעמוד של כל אירוע.</p>
     </section>
