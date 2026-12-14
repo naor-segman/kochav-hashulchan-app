@@ -15,7 +15,7 @@ function helpBlock(src) {
 }
 
 describe("every admin screen has a help block with all three parts", () => {
-  it("found the screens", () => expect(screens.length).toBeGreaterThanOrEqual(18));
+  it("found the screens", () => expect(screens.length).toBeGreaterThanOrEqual(19));
   for (const f of screens) {
     it(f, () => {
       const src = readFileSync(dir + f, "utf8");

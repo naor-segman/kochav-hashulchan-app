@@ -41,6 +41,7 @@ export const NAV_GROUPS = [
     { key: "admins",    label: "מנהלים",         path: "/admin/admins",    icon: "key",       mode: "control", live: true },
     { key: "templates", label: "תבניות פתיחה",   path: "/admin/templates", icon: "cards",     mode: "control", live: true },
     { key: "settings",  label: "הגדרות",         path: "/admin/settings",  icon: "settings",  mode: "control", live: true },
+    { key: "guide",     label: "מדריך",          path: "/admin/guide",     icon: "compass",   mode: "view",    live: true },
   ] },
 ];
 
