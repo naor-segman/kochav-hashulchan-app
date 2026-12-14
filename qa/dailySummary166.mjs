@@ -13,6 +13,10 @@
 //           home-screen steps and no button; at 1440 the real subscribe code
 //           with only the browser's push API stood in for — the save RPC read
 //           off the wire, then "הפסיקו" and the delete RPC
+//   owner   (review of 166) a phone host A subscribed, host B opens the
+//           account screen: off, never saved under B, A's subscription let
+//           go; the host's own: on and saved again; signing out sends
+//           delete_push_subscription before the logout, then unsubscribes
 //   worker  the BUILT service worker, really installed: a trusted push
 //           delivered through DevTools (ServiceWorker.deliverPushMessage), the
 //           notification read back with registration.getNotifications(); a
@@ -127,6 +131,26 @@ const VIEWS = [
   { guest_id: 'g2', first_viewed_at: hoursAgo(100), last_viewed_at: hoursAgo(100), views: 1 },
 ];
 
+let ownPushRows = [];
+/* The browser's push API stood in for, its state kept in localStorage so it
+ * survives the navigation a sign-out makes. */
+async function stubPush(ctx, existing) {
+  await ctx.addInitScript((existing) => {
+    const K = 'qa_push_state';
+    if (localStorage.getItem(K) === null) localStorage.setItem(K, existing ? 'subscribed' : 'none');
+    const keys = { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/qa-device', toJSON: () => ({ endpoint: sub.endpoint, keys }),
+      unsubscribe: async () => { localStorage.setItem(K, 'unsubscribed'); return true; } };
+    const pushManager = {
+      getSubscription: async () => (localStorage.getItem(K) === 'subscribed' ? sub : null),
+      subscribe: async () => { localStorage.setItem(K, 'subscribed'); return sub; },
+    };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: Promise.resolve({ pushManager }), register: () => new Promise(() => {}), addEventListener() {}, removeEventListener() {}, getRegistrations: async () => [] } });
+    window.PushManager = window.PushManager || function () {};
+    window.Notification.requestPermission = async () => 'granted';
+  }, existing);
+}
+
 async function signedIn(vp, extra = {}) {
   const ctx = await browser.newContext({ ...VIEWPORTS[vp], serviceWorkers: 'block', locale: 'he-IL', timezoneId: 'Asia/Jerusalem', ...extra });
   const ev = mkEv();
@@ -140,6 +164,12 @@ async function signedIn(vp, extra = {}) {
     if (u.pathname === '/rest/v1/events') {
       if (req.method() !== 'GET') return j([row(ev)]);
       return (req.headers()['accept'] || '').includes('vnd.pgrst.object') ? j(row(ev)) : j([row(ev)]);
+    }
+    if (u.pathname.startsWith('/auth/v1/logout')) { wire.push({ auth: 'logout' }); return r.fulfill({ status: 204, body: '' }); }
+    if (u.pathname === '/rest/v1/push_subscriptions') {
+      // As the signed-in account sees it (RLS: its own rows) — set per test.
+      wire.push({ read: 'push_subscriptions', q: u.search });
+      return j(ownPushRows);
     }
     const rpcName = (u.pathname.match(/\/rest\/v1\/rpc\/([a-z_]+)/) || [])[1];
     if (rpcName === 'save_push_subscription' || rpcName === 'delete_push_subscription') {
@@ -267,6 +297,51 @@ try {
     ok(del?.args?.p_endpoint === 'https://fcm.googleapis.com/fcm/send/qa-device' && await p.evaluate(() => window.__unsubscribed === true),
       'off: delete_push_subscription on the wire, then the browser lets go');
     ok(await hscroll(p) === 0, 'no sideways scroll');
+    ok(errs.length === 0, 'no page errors', errs.join(' | '));
+    await ctx.close();
+  }
+
+  // ── whose subscription it is (review of 166) ──────────────────────────────
+  console.log('\n── a phone host A turned the summary on, host B opens "החשבון שלי" @ 1440×900');
+  {
+    const { ctx, p, wire, errs } = await signedIn('1440×900', { permissions: ['notifications'] });
+    await stubPush(ctx, true);
+    await p.evaluate(() => localStorage.setItem('unica_push_owner', 'u-host-a'));   // A turned it on; u-host is B
+    ownPushRows = [];                                                                // B's rows: not this endpoint
+    await p.goto(`${server.base}/account`, { waitUntil: 'networkidle' });
+    const s = p.getByTestId('daily-push');
+    await s.getByRole('button', { name: 'שלחו לי סיכום יומי' }).waitFor({ timeout: 8000 });
+    ok(await s.getByText('הטלפון הזה מקבל את הסיכום היומי.').count() === 0, 'B sees it OFF — it is not B\'s');
+    await p.waitForTimeout(300);
+    ok(!wire.some(w => w.rpc === 'save_push_subscription'), 'NOT saved under B (no save_push_subscription on the wire)', JSON.stringify(wire.filter(w => w.rpc)));
+    ok(wire.some(w => w.read === 'push_subscriptions' && /endpoint=eq\./.test(w.q)), 'the server was asked whose it is (B\'s own rows only)');
+    const st = await p.evaluate(() => [localStorage.getItem('qa_push_state'), localStorage.getItem('unica_push_owner')]);
+    ok(st[0] === 'unsubscribed' && st[1] === null, 'the browser let A\'s subscription go; no owner kept', JSON.stringify(st));
+    ok(errs.length === 0, 'no page errors', errs.join(' | '));
+    await ctx.close();
+  }
+  console.log('\n── the host\'s own phone: on, saved again; signing out lets it go @ 1440×900');
+  {
+    const { ctx, p, wire, errs } = await signedIn('1440×900', { permissions: ['notifications'] });
+    await stubPush(ctx, true);
+    await p.evaluate(() => localStorage.setItem('unica_push_owner', 'u-host'));
+    ownPushRows = [];
+    await p.goto(`${server.base}/account`, { waitUntil: 'networkidle' });
+    const s = p.getByTestId('daily-push');
+    await s.getByText('הטלפון הזה מקבל את הסיכום היומי.').waitFor({ timeout: 8000 });
+    ok(true, 'its own subscription reads ON');
+    for (let i = 0; i < 20 && !wire.some(w => w.rpc === 'save_push_subscription'); i++) await p.waitForTimeout(100);
+    ok(wire.some(w => w.rpc === 'save_push_subscription'), 'saved again for its own account (a renewed endpoint)');
+    wire.length = 0;
+    await p.getByRole('button', { name: 'התנתקות' }).click();
+    await p.waitForURL((u) => new URL(u).pathname === '/', { timeout: 8000 }).catch(() => {});
+    for (let i = 0; i < 20 && (await p.evaluate(() => localStorage.getItem('qa_push_state'))) !== 'unsubscribed'; i++) await p.waitForTimeout(100);
+    const order = wire.map(w => w.rpc || w.auth).filter(Boolean);
+    ok(order[0] === 'delete_push_subscription' && order.includes('logout') && order.indexOf('delete_push_subscription') < order.indexOf('logout'),
+      'sign-out: delete_push_subscription BEFORE the session ends', order.join(' → '));
+    ok(wire.find(w => w.rpc === 'delete_push_subscription')?.args?.p_endpoint === 'https://fcm.googleapis.com/fcm/send/qa-device', 'for this phone\'s endpoint');
+    const st = await p.evaluate(() => [localStorage.getItem('qa_push_state'), localStorage.getItem('unica_push_owner')]);
+    ok(st[0] === 'unsubscribed' && st[1] === null, 'then the browser let it go; no owner kept', JSON.stringify(st));
     ok(errs.length === 0, 'no page errors', errs.join(' | '));
     await ctx.close();
   }

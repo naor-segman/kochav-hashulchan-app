@@ -2,7 +2,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const rpc = vi.fn();
-vi.mock("../lib/supabase.js", () => ({ isSupabaseConfigured: true, supabase: { rpc: (...a) => rpc(...a) } }));
+// push_subscriptions as the signed-in account sees it (RLS: its own rows).
+let ownRows = [];
+let selectError = null;
+const from = vi.fn(() => ({
+  select: () => ({ eq: (_c, ep) => ({ limit: async () => (selectError
+    ? { data: null, error: selectError }
+    : { data: ownRows.filter((r) => r.endpoint === ep), error: null }) }) }),
+}));
+vi.mock("../lib/supabase.js", () => ({ isSupabaseConfigured: true, supabase: { rpc: (...a) => rpc(...a), from: (...a) => from(...a) } }));
 const P = await import("./pushSubscription.js");
 
 const KEY = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
@@ -31,7 +39,16 @@ function fakeWin({ ua = ANDROID, push = true, permission = "default", standalone
   return { win, sub, pushManager };
 }
 
-beforeEach(() => { rpc.mockReset().mockResolvedValue({ error: null }); });
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+};
+beforeEach(() => {
+  rpc.mockReset().mockResolvedValue({ error: null });
+  from.mockClear(); ownRows = []; selectError = null; store.clear();
+});
 
 describe("pushSupport", () => {
   it("no key in the build: unconfigured", () => {
@@ -125,16 +142,88 @@ describe("subscribe / unsubscribe", () => {
     expect(existing.unsubscribe).toHaveBeenCalled();
   });
 
-  it("resync saves an existing subscription again, and does nothing without one or without permission", async () => {
-    const existing = { endpoint: "https://e", unsubscribe: vi.fn(), toJSON() { return { endpoint: "https://e", keys: { p256dh: KEY, auth: "a".repeat(22) } }; } };
-    expect(await P.resyncSubscription(fakeWin({ existing, permission: "granted" }).win, KEY)).toBe(true);
+  it("on: the account that turned it on is kept beside it; off: forgotten", async () => {
+    const { win } = fakeWin();
+    await P.subscribeDailySummary(win, KEY, "u-a");
+    expect(store.get(P.PUSH_OWNER_KEY)).toBe("u-a");
+    await P.unsubscribeDailySummary(win);
+    expect(store.has(P.PUSH_OWNER_KEY)).toBe(false);
+  });
+});
+
+describe("resync — never moves a device to another account (review of 166)", () => {
+  const existingSub = () => ({ endpoint: "https://e", unsubscribe: vi.fn(async () => true),
+    toJSON() { return { endpoint: "https://e", keys: { p256dh: KEY, auth: "a".repeat(22) } }; } });
+
+  it("this account's subscription: saved again (a renewed endpoint), on", async () => {
+    store.set(P.PUSH_OWNER_KEY, "u-a");
+    const existing = existingSub();
+    expect(await P.resyncSubscription(fakeWin({ existing, permission: "granted" }).win, KEY, "u-a")).toBe("on");
     expect(rpc).toHaveBeenCalledWith("save_push_subscription", expect.objectContaining({ p_endpoint: "https://e" }));
-    rpc.mockClear();
-    expect(await P.resyncSubscription(fakeWin({ permission: "granted" }).win, KEY)).toBe(false);
-    expect(await P.resyncSubscription(fakeWin({ existing, permission: "default" }).win, KEY)).toBe(false);
-    expect(await P.resyncSubscription(fakeWin({ existing, permission: "granted" }).win, "")).toBe(false);
+    expect(existing.unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it("host A's subscription, host B opens the account screen: NOT saved under B, let go, off", async () => {
+    store.set(P.PUSH_OWNER_KEY, "u-a");
+    const existing = existingSub();
+    ownRows = [];                                  // B sees no row for this endpoint
+    expect(await P.resyncSubscription(fakeWin({ existing, permission: "granted" }).win, KEY, "u-b")).toBe("off");
+    expect(rpc).not.toHaveBeenCalled();            // no save_push_subscription for B
+    expect(existing.unsubscribe).toHaveBeenCalled();
+    expect(store.has(P.PUSH_OWNER_KEY)).toBe(false);
+  });
+
+  it("owner record lost, but the server says the endpoint is this account's: on, recorded", async () => {
+    const existing = existingSub();
+    ownRows = [{ endpoint: "https://e" }];
+    expect(await P.resyncSubscription(fakeWin({ existing, permission: "granted" }).win, KEY, "u-a")).toBe("on");
+    expect(store.get(P.PUSH_OWNER_KEY)).toBe("u-a");
+    expect(existing.unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it("the server cannot be asked: off, and nothing is touched", async () => {
+    const existing = existingSub();
+    selectError = { message: "offline" };
+    expect(await P.resyncSubscription(fakeWin({ existing, permission: "granted" }).win, KEY, "u-a")).toBe("off");
+    expect(existing.unsubscribe).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
-    rpc.mockResolvedValue({ error: { message: "x" } });
-    expect(await P.resyncSubscription(fakeWin({ existing, permission: "granted" }).win, KEY)).toBe(false);
+  });
+
+  it("no subscription, no key, no account: off and nothing saved", async () => {
+    expect(await P.resyncSubscription(fakeWin({ permission: "granted" }).win, KEY, "u-a")).toBe("off");
+    expect(await P.resyncSubscription(fakeWin({ existing: existingSub(), permission: "granted" }).win, "", "u-a")).toBe("off");
+    expect(await P.resyncSubscription(fakeWin({ existing: existingSub(), permission: "granted" }).win, KEY, "")).toBe("off");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("signing out lets the device go", () => {
+  it("forgetDeviceOnServer: delete_push_subscription for this endpoint; the browser keeps it for step 2", async () => {
+    const existing = { endpoint: "https://fcm.googleapis.com/x", unsubscribe: vi.fn(async () => true), toJSON() { return {}; } };
+    await P.forgetDeviceOnServer(fakeWin({ existing }).win);
+    expect(rpc).toHaveBeenCalledWith("delete_push_subscription", { p_endpoint: "https://fcm.googleapis.com/x" });
+  });
+
+  it("forgetDeviceOnServer never throws and never holds the sign-out", async () => {
+    rpc.mockRejectedValue(new Error("offline"));
+    const existing = { endpoint: "https://x", unsubscribe: vi.fn(), toJSON() { return {}; } };
+    await expect(P.forgetDeviceOnServer(fakeWin({ existing }).win)).resolves.toBeUndefined();
+    vi.useFakeTimers();
+    try {
+      rpc.mockReturnValue(new Promise(() => {}));        // a server that never answers
+      const p = P.forgetDeviceOnServer(fakeWin({ existing }).win, 3000);
+      await vi.advanceTimersByTimeAsync(3100);
+      await expect(p).resolves.toBeUndefined();
+    } finally { vi.useRealTimers(); }
+    await expect(P.forgetDeviceOnServer({})).resolves.toBeUndefined();   // no service worker
+  });
+
+  it("releaseDeviceSubscription: the browser unsubscribes and the owner is forgotten", async () => {
+    store.set(P.PUSH_OWNER_KEY, "u-a");
+    const existing = { endpoint: "https://x", unsubscribe: vi.fn(async () => true), toJSON() { return {}; } };
+    await P.releaseDeviceSubscription(fakeWin({ existing }).win);
+    expect(existing.unsubscribe).toHaveBeenCalled();
+    expect(store.has(P.PUSH_OWNER_KEY)).toBe(false);
+    await expect(P.releaseDeviceSubscription({})).resolves.toBeUndefined();
   });
 });

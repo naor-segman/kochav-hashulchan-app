@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Icon from "../ui/Icon.jsx";
 import styles from "./DailyPushSettings.module.css";
 import {
-  pushSupport, currentSubscription, subscribeDailySummary, unsubscribeDailySummary, resyncSubscription,
+  pushSupport, subscribeDailySummary, unsubscribeDailySummary, resyncSubscription,
 } from "../../utils/pushSubscription.js";
 
 /* ── The evening summary on the host's phone (WORKPLAN 166) ─────────────────
@@ -22,7 +22,7 @@ const ERRORS = {
   default: "לא הצלחנו להפעיל את הסיכום כרגע. נסו שוב בעוד רגע.",
 };
 
-export default function DailyPushSettings({ sectionClassName, labelClassName }) {
+export default function DailyPushSettings({ userId, sectionClassName, labelClassName }) {
   const [support, setSupport] = useState(() => pushSupport());
   const [on, setOn] = useState(null);        // null: still checking
   const [busy, setBusy] = useState(false);
@@ -31,21 +31,21 @@ export default function DailyPushSettings({ sectionClassName, labelClassName }) 
   useEffect(() => {
     if (support !== "ok") return undefined;
     let cancelled = false;
-    currentSubscription().then((sub) => {
-      if (cancelled) return;
-      setOn(!!sub);
-      // Saved again for whoever is signed in now (a phone that moved account).
-      if (sub) resyncSubscription();
+    // "On" only when this browser's subscription belongs to the account
+    // signed in now. One that another account turned on is never moved here
+    // silently — only the button below moves a device (pushSubscription.js).
+    resyncSubscription(undefined, undefined, userId).then((state) => {
+      if (!cancelled) setOn(state === "on");
     });
     return () => { cancelled = true; };
-  }, [support]);
+  }, [support, userId]);
 
   if (support === "unconfigured") return null;
 
   const turnOn = async () => {
     setBusy(true); setError("");
     try {
-      await subscribeDailySummary();
+      await subscribeDailySummary(undefined, undefined, userId);
       setOn(true);
     } catch (e) {
       setError(ERRORS[e?.message] || ERRORS.default);

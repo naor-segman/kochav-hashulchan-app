@@ -7,6 +7,7 @@ import { resetAnalytics } from "../lib/analytics.js";
 import { userStorageKey } from "../utils/storage.js";
 import { pruneAccountFromDevice } from "../utils/accountLeftovers.js";
 import { clearHostContactsDrafts } from "../utils/contactsDraft.js";
+import { forgetDeviceOnServer, releaseDeviceSubscription } from "../utils/pushSubscription.js";
 
 /** The service-worker cache that holds Supabase reads — see vite.config.js. */
 const SUPABASE_CACHE = "supabase-api";
@@ -133,6 +134,13 @@ function leaveAccount(id) {
   // whoever uses the device next was recorded as the account that just left
   // (second review, סב11 — nothing called it).
   resetAnalytics();
+  // The evening summary (166): the browser lets this account's push
+  // subscription go, so its event names and counts stop arriving on a phone
+  // it has left — and the next account never inherits it. The server's row
+  // was deleted by signOut() while the session still existed; when it could
+  // not be (another tab, a lost session), the push service answers 404/410
+  // at the next summary and the row is deleted then.
+  releaseDeviceSubscription();
 }
 
 export function AuthProvider({ children }) {
@@ -332,6 +340,9 @@ export function AuthProvider({ children }) {
       try { await supabase.auth.signOut({ scope: "local" }); } catch { /* no session to end */ }
       return;
     }
+    // While the session still exists: the server forgets this device for the
+    // account that is leaving (166). Bounded at 3s, never throws.
+    await forgetDeviceOnServer();
     endingByUser = true;
     markChosenSignOut();
     try {
