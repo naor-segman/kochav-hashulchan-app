@@ -23,6 +23,8 @@ const HELP = {
   code: ["תזמון הניקוי הלילי והמפתח שלו — בהגדרות השרת"],
 };
 
+const VERDICT_CLASS = { ok: styles.ok, failed: styles.failed, stale: styles.stale, unknown: styles.unknown };
+
 /** "09:05" (Israel), and the date when it is not today. */
 function When({ iso, withDate = false }) {
   const w = israelWhen(iso);
@@ -117,7 +119,7 @@ function Purge({ health }) {
   return (
     <section className={`${s.section} ${styles.wide}`} aria-labelledby="pg-h">
       <h2 id="pg-h" className={s.sectionTitle}>ניקוי התמונות הלילי</h2>
-      <p className={`${styles.verdict} ${styles[p.verdict]}`} data-testid="purge-verdict" data-verdict={p.verdict}>
+      <p className={`${styles.verdict} ${VERDICT_CLASS[p.verdict]}`} data-testid="purge-verdict" data-verdict={p.verdict}>
         <PurgeVerdict health={health} />
       </p>
       {p.verdict === "failed" && (

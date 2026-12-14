@@ -95,10 +95,11 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
   return {
     // 20261214200100_admin_ops_2
     health: HEALTH_VARIANTS.includes(health) ? health : "ok",
-    mfaEnrolled: [...mfaEnrolled],
+    // A quiet day is quiet everywhere: the owner has MFA and no orphaned files.
+    mfaEnrolled: quiet ? [...new Set([...mfaEnrolled, ADMIN_ID])] : [...mfaEnrolled],
     banned: {},
     deleted: [],
-    orphans: { ...ORPHANS },
+    orphans: quiet ? { folders: 0, objects: 0, bytes: 0 } : { ...ORPHANS },
     notice: { id: 1, active: false, kind: "info", message: "", link_url: null, link_label: null, starts_at: null, ends_at: null,
       version: 0, updated_at: ago(10), updated_by: null, ...(notice ?? {}) },
     templates: (templates ?? [
@@ -152,7 +153,8 @@ const usedFor = (eventId) => (eventId === E(1) ? 38 : eventId === E(2) ? 4 : 0);
 
 export const FIXTURES = {
   // ── reads ──────────────────────────────────────────────────────────────────
-  admin_whoami: () => ({ user_id: ADMIN_ID, role: "admin", email: ADMIN_EMAIL, aal: "aal1", mfa_enrolled: false }),
+  // mfa_enrolled follows the state (night2 §2.4: MFA off is a red queue row).
+  admin_whoami: (_a, s) => ({ user_id: ADMIN_ID, role: "admin", email: ADMIN_EMAIL, aal: "aal1", mfa_enrolled: !!s?.mfaEnrolled?.includes(ADMIN_ID) }),
 
   admin_overview: (_a, s) => ({
     users: { total: CUSTOMERS.length, week: 1, month: 2 },

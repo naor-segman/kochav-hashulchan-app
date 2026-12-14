@@ -35,6 +35,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { REPO, MOCK, DEFAULT_OUT, buildAdmin, siteHeaders, serveAdmin, makeOpenPage, hScroll, ALLOWED_TABLE, launch, checklist, TOKEN } from './lib/adminMock.mjs';
+import { night2Track2 } from './lib/adminNight2Flows.mjs';
 
 const OUT = DEFAULT_OUT;
 const SHOTS = join(REPO, 'qa', 'shots', 'admin-mock');
@@ -131,6 +132,10 @@ try {
       [...bad.map((t) => `${t.method} ${t.table}`), ...log.unmocked, ...log.outside, ...csp, ...log.console].join(' | '));
   };
 
+  // `--n2` runs only night 2's track-2 flows (qa/lib/adminNight2Flows.mjs).
+  if (flag('--n2')) {
+    await night2Track2({ browser, openPage, BASE, pass, SHOTS });
+  } else {
   // `--t3` runs only the track-3 flows below (faster while iterating).
   if (!flag('--t3') && !flag('--t4')) {
   // c. סקירה at four widths: values from the DOM, the frame, no h-scroll.
@@ -152,8 +157,9 @@ try {
         ai: [...document.querySelectorAll('li')].find((l) => l.textContent.startsWith('זיהויי AI היום'))?.textContent,
       };
     });
-    pass(`${label}: סקירה — h1, "מחכה לכם (3)" with the three real rows`, d.h1 === 'סקירה' && d.queue === 'מחכה לכם (3)'
-      && JSON.stringify(d.queueLinks) === JSON.stringify(['/admin/errors', '/admin/feedback', '/admin/events?flag=ai_capped']), JSON.stringify(d));
+    // Night 2 (§2.4): MFA off is a red row first; the fixture's 7 orphaned files a normal row last.
+    pass(`${label}: סקירה — h1, "מחכה לכם (5)" with the five real rows`, d.h1 === 'סקירה' && d.queue === 'מחכה לכם (5)'
+      && JSON.stringify(d.queueLinks) === JSON.stringify(['/admin/settings#mfa', '/admin/errors', '/admin/feedback', '/admin/events?flag=ai_capped', '/admin/health']), JSON.stringify(d));
     pass(`${label}: tiles read back from the DOM (5 customers, "התשלומים עוד לא מחוברים"), AI "41 מתוך 300"`,
       /^לקוחות5/.test(d.customers ?? '') && /התשלומים עוד לא מחוברים/.test(d.purchases ?? '') && d.ai === 'זיהויי AI היום: 41 מתוך 300', `${d.customers} | ${d.purchases} | ${d.ai}`);
     pass(`${label}: ${w >= 1024 ? 'sidebar with the red counter, no menu button' : '"תפריט" button, no sidebar'}`,
@@ -268,7 +274,7 @@ try {
   }
 
   // g. every guard state, and not-migrated.
-  for (const [mode, expect] of [['notAdmin', 'אינו חשבון מנהל'], ['mfa', 'החשבון מוגן בשני שלבים'], ['fail', 'לא הצלחנו לבדוק הרשאות. נסו שוב.']]) {
+  for (const [mode, expect] of [['notAdmin', 'אינו חשבון מנהל'], ['mfa', 'הקלידו את הקוד מאפליקציית האימות'], ['fail', 'לא הצלחנו לבדוק הרשאות. נסו שוב.']]) {
     const { page, context } = await openPage(browser, { viewport: { width: 1440, height: 900 }, notMigrated: false, whoami: mode });
     await ready(page, '/admin/dashboard');
     const t = await page.locator('body').innerText();
@@ -336,6 +342,10 @@ try {
   // origin, the stub answers each mode with the real function's status, the
   // signed-in token rides along, and an ok ban shows on admin_user_detail.
   if (!flag('--t3') && !flag('--t4')) await night2Track1();
+
+  // ── Night 2, track 2: the screens on top of it (spec night2 §8.5) ─────────
+  if (!flag('--t3') && !flag('--t4')) await night2Track2({ browser, openPage, BASE, pass, SHOTS });
+  }
 
   async function night2Track1() {
     const DANA = 'c0000000-0000-4000-8000-000000000001';

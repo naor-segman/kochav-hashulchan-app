@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { COMPANY } from "../../data/company.js";
 import { startEnrol, factorName, needsChallenge, removeFactor, mfaErrorMessage, MFA_MESSAGES, MFA_ISSUER } from "./adminMfa.js";
 
 /* Second factor helpers (176, spec night2 §5) against a stubbed auth.mfa. */
@@ -29,7 +30,7 @@ describe("enrol", () => {
     const c = stub({ all: [{ id: "v1", status: "verified" }, { id: "u1", status: "unverified" }, { id: "u2", status: "unverified" }] });
     const r = await startEnrol(c, new Date(2026, 11, 14, 0, 30));
     expect(c.calls).toEqual(["unenroll:u1", "unenroll:u2", `enroll:מכשיר 2 · 2026-12-14:${MFA_ISSUER}`]);
-    expect(MFA_ISSUER).toBe("Unica Plan");
+    expect(MFA_ISSUER).toBe(COMPANY.name);
     expect(r).toEqual({ factorId: "new", qr: "data:image/svg+xml;utf-8,<svg/>", secret: "JBSWY3DP" });
   });
   it("a name conflict retries once with the time", async () => {
