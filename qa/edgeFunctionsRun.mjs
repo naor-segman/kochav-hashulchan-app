@@ -128,6 +128,12 @@ try {
   for (const [n, st] of [['refusal', 422], ['model-garbage', 502], ['model-down', 502]]) {
     ok(r[n]?.status === st && !r[n].leaked && /[֐-׿]/.test(note(r[n])), `${n}: ${st}, a Hebrew note, nothing of the upstream answer`, r[n]?.body?.slice(0, 100));
   }
+  // 14.12 — a model that never answers: the function gives up on its own, in
+  // Hebrew, long before the platform's wall-clock limit cuts it with a body
+  // that is not ours (which the app showed as an English sentence).
+  const hang = r['model-hangs'];
+  ok(hang && !hang.hung && hang.status === 504 && /[֐-׿]/.test(note(hang)) && JSON.parse(hang.body).error === 'model_timeout' && hang.ms < 3000,
+     'the model never answers: 504 model_timeout with a Hebrew note, after the function\'s own timeout', hang?.hung ? `still waiting after ${hang.ms} ms` : hang?.body);
   corsOk(r, 'read-guest-sheet');
 
   console.log('\n── create-checkout-session');

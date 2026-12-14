@@ -23,6 +23,12 @@ function json(data: unknown, status = 200, cors: Record<string, string> = {}) {
   return new Response(JSON.stringify(data), { status, headers: { ...cors, "Content-Type": "application/json" } });
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// How long the model may take (14.12). Haiku answers a 25-row sample in a few
+// seconds; without a limit a model that never answered held the host's
+// "✦ AI מזהה את העמודות…" until the platform cut the function (150–400 s)
+// with a body that is not ours, which the app showed in English.
+// READ_SHEET_TIMEOUT_MS exists for qa/edgeFunctionsRun.mjs; not set in production.
+const MODEL_TIMEOUT_MS = 30_000;
 
 Deno.serve(async (req: Request) => {
   const cors = corsHeaders(req.headers.get("Origin"), Deno.env.get("APP_ORIGINS"));
@@ -75,6 +81,7 @@ Deno.serve(async (req: Request) => {
   try {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
+      signal: AbortSignal.timeout(Number(Deno.env.get("READ_SHEET_TIMEOUT_MS")) || MODEL_TIMEOUT_MS),
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model: SHEET_MODEL,
@@ -105,6 +112,10 @@ Deno.serve(async (req: Request) => {
     const mapping = normalizeSheetMapping(parsed, sample);
     return reply({ ...mapping, remaining: typeof remaining === "number" ? remaining : null });
   } catch (err: any) {
+    if (err?.name === "TimeoutError") {
+      console.error("read-guest-sheet: the model did not answer in time");
+      return reply({ error: "model_timeout", note: "הקריאה האוטומטית לוקחת יותר מדי זמן. נסו שוב בעוד רגע, או העתיקו את השמות והדביקו אותם." }, 504);
+    }
     console.error("read-guest-sheet error:", err?.message ?? err);
     return reply({ error: "read_failed", note: "הקריאה נכשלה. נסו שוב בעוד רגע." }, 500);
   }
