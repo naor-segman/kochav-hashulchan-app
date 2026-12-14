@@ -84,7 +84,11 @@ async function scenario(name, { method = "POST", body = "{}", origin = ORIGIN, h
                     prompt: (typeof sent.messages?.[0]?.content === "string" ? sent.messages[0].content
                       : sent.messages?.[0]?.content?.find?.((b) => b.type === "text")?.text) ?? null,
                     thinking: sent.thinking ?? null,
-                    system: typeof sent.system === "string" ? sent.system : null,
+                    system: typeof sent.system === "string" ? sent.system
+                      : Array.isArray(sent.system) ? sent.system.map((b) => b?.text ?? "").join("\n\n") : null,
+                    // package-advisor sends system as blocks (prompt caching, 14.12)
+                    systemBlocks: Array.isArray(sent.system)
+                      ? sent.system.map((b) => ({ cache: b?.cache_control?.type ?? null, text: b?.text ?? "" })) : null,
                     roles: Array.isArray(sent.messages) ? sent.messages.map((m) => m.role) : null },
   }));
 }

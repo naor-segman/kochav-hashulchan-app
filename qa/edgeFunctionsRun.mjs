@@ -161,6 +161,13 @@ try {
      'Haiku 5.5, no thinking, low effort, structured output (as read-guest-sheet)', JSON.stringify(as && { m: as.model, e: as.output_config?.effort }));
   ok(/State ONLY what is in FACTS/.test(as?.system ?? '') && /350-record step/.test(as?.system ?? '') && /"brand":"Unica Plan"/.test(as?.system ?? ''),
      'the system prompt carries the rules, the facts and the visitor\'s computed prices (320 → the 350 step)');
+  // 14.12 — prompt caching: rules + facts in a cached first block that holds
+  // nothing of the visitor; the visitor's part after the breakpoint.
+  const sb = as?.systemBlocks;
+  ok(sb?.length === 2 && sb[0].cache === 'ephemeral' && sb[1].cache === null
+     && /"brand":"Unica Plan"/.test(sb[0].text) && !/350-record step|Event type:|VISITOR \(/.test(sb[0].text) && /350-record step/.test(sb[1].text),
+     'system is two blocks: rules + facts cached (nothing of the visitor in it), then the visitor after the breakpoint',
+     JSON.stringify(sb?.map(b => ({ cache: b.cache, len: b.text.length }))));
   ok(as?.roles?.join() === 'user,assistant,user', 'the conversation goes to the model as alternating turns', JSON.stringify(as?.roles));
   const ab = (() => { try { return JSON.parse(a.ok?.body); } catch { return null; } })();
   ok(ab?.answer?.startsWith('לחתונה') && ab.package === 'auto' && ab.handoff === false && Object.keys(ab).sort().join() === 'answer,handoff,package',
@@ -179,7 +186,7 @@ try {
   ok(ah && !ah.hung && ah.status === 504 && JSON.parse(ah.body).error === 'model_timeout' && /וואטסאפ/.test(note(ah)) && ah.ms < 3000,
      'the model never answers: 504 model_timeout → WhatsApp, after the function\'s own timeout', ah?.hung ? `still waiting after ${ah.ms} ms` : ah?.body);
   ok(!alog.includes('VISITOR-TEXT-9c1') && !alog.includes('203.0.113.7'), 'nothing the visitor wrote, and not their address, is ever logged', alog.match(/.{0,60}VISITOR-TEXT.{0,20}/)?.[0] ?? '');
-  ok(/package-advisor usage:/.test(alog), '(the token counts are logged)');
+  ok(/package-advisor usage:.*"cache_read":.*"cache_write":/.test(alog), '(the token counts are logged, with the cache reads and writes)');
 
   console.log('\n── create-checkout-session');
   const { res: c } = run('create-checkout-session');

@@ -58,3 +58,13 @@ describe("the package-help chat's facts (181)", () => {
     expect(markNotYet({ a: ["✓ x", "✕ x", "x", "y"] }, [{ what: "x", texts: ["x"] }])).toEqual({ a: ["⏳ x", "✕ x", "⏳ x", "y"] });
   });
 });
+
+/* Live test 14.12: the prompt quoted the auto package's tagline "הכל קורה לבד —
+ * ההזמנות, התזכורות וההושבה" unmarked, and the bot told a visitor "רץ אוטומטי
+ * שולח לבד הזמנות ותזכורות" — as if it worked today (183). */
+describe("the auto package's tagline (181, live test 14.12)", () => {
+  it("is marked ⏳ — the invitations and reminders in it are not built", () => {
+    expect(ADVISOR_FACTS.packages[0].lead.startsWith("⏳ ")).toBe(true);
+    expect(PACKAGES[0].lead).not.toMatch(/^⏳/); // the pricing page's copy is untouched
+  });
+});
