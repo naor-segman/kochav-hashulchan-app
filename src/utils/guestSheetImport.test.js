@@ -52,6 +52,32 @@ describe("the pieces", () => {
     expect(["כתובת", "סטטוס", "אימייל"].map(headerField)).toEqual([null, null, null]);
   });
 
+  // 14.12 — an export's "guest_first" / "guest_last" holds "guest", a name
+  // word, too: both columns were read as the full name, the first one won, and
+  // every last name was dropped without a word.
+  it("a header that holds a name word AND a first/last word is the first/last name", () => {
+    expect(["guest_first", "guest_last", "Guest first name", "שם האורח"].map(headerField)).toEqual(["first", "last", "first", "name"]);
+    const res = readGuestSheet([["guest_first", "guest_last", "mobile"], ["דנה", "כהן", "050-1234567"], ["יוסי", "לוי", "052-7654321"]]);
+    expect(res.rows.map(r => r.name)).toEqual(["דנה כהן", "יוסי לוי"]);
+  });
+
+  // Reviewer, 14.12: a correctly headed "הערות" that holds second phone
+  // numbers, beside a phone column that is already right, was deleted as a
+  // misread header — the notes lost and a paid AI call made for nothing.
+  it("a second column of phones beside a right phone column is kept, without AI", () => {
+    const sheet = [["שם", "טלפון", "הערות", "כמות"], ["דנה כהן", "050-1234567", "052-1111111", "2"], ["יוסי לוי", "052-7654321", "054-2222222", "3"]];
+    const res = readGuestSheet(sheet);
+    expect(res.columns).toEqual({ name: 0, phone: 1, notes: 2, count: 3 });
+    expect(res.needsAI).toBe(false);
+    expect(res.rows.map(r => [r.phone, r.notes])).toEqual([["0501234567", "052-1111111"], ["0527654321", "054-2222222"]]);
+    // Under a group word, the second numbers go to the notes, not a group each —
+    // and the header was misread, so AI still reads it.
+    const grp = readGuestSheet([["שם", "טלפון", "יצירת קשר", "כמות"], ...sheet.slice(1)]);
+    expect(grp.columns).toEqual({ name: 0, phone: 1, notes: 2, count: 3 });
+    expect(grp.needsAI).toBe(true);
+    expect(grp.rows.map(r => [r.phone, r.notes, r.group ?? ""])).toEqual([["0501234567", "052-1111111", ""], ["0527654321", "054-2222222", ""]]);
+  });
+
   it("party sizes — digits, words, sums", () => {
     expect(["3", "3 אנשים", "זוג", "שלושה", "2+2", "זוג + 2 ילדים", "2 (זוג)"].map(readCount)).toEqual([3, 3, 2, 3, 4, 4, 2]);
     expect(["", "abc", 0].map(readCount)).toEqual([null, null, null]);

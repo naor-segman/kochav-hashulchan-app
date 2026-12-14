@@ -164,3 +164,53 @@ export function makeSheet(guests, style, seed = 1) {
 
 /** The event the sheets were written for — the sides "דנה" and "יוסי". */
 export const FIXTURE_CTX = { labels: { bride: "צד דנה", groom: "צד יוסי" }, names: { bride: "דנה", groom: "יוסי" } };
+
+/**
+ * Sheets the code must NOT read alone (153, 14.12) — the five messy styles
+ * above with the header a real list has and the reader does not know: words
+ * it half-knows the wrong way ("יצירת קשר" holds "קשר", a group word; "פרטי
+ * המוזמן" holds "פרטי", a first-name word), English export names, bare
+ * letters. Before 14.12 the first two were read by the code without a word —
+ * the phones went into the group, the last names were dropped.
+ *
+ * Each comes with `answer`: what a correct model reply holds, in the model's
+ * own numbering (the rows of the sample the app sends: empty rows left out).
+ * ("Given" / "Family": the phone and the count are known, the names are not —
+ * by their contents alone the code took one of the two columns as the name.)
+ * The offline harness answers with it; the live test compares against it.
+ */
+export const AI_STYLES = ["contact", "splitEnglish", "letters", "sectionsContact", "chaosUnknown"];
+const AI_KINDS = {
+  contact: { base: "titled", head: ["#", "פרטי המוזמן", "יצירת קשר", "כמה באים", "מאיזה צד", "מכירים מ", "כתובת"],
+    columns: { name: 1, phone: 2, count: 3, side: 4, group: 5 } },
+  splitEnglish: { base: "split", head: ["Given", "Family", "Mobile #", "Guests", "Inviter"],
+    columns: { first_name: 0, last_name: 1, phone: 2, count: 3, side: 4 } },
+  letters: { base: "typos", head: ["A", "B", "C", "D", "E"],
+    columns: { name: 0, phone: 1, count: 2, side: 3, group: 4 } },
+  sectionsContact: { base: "sections", head: ["מי", "יצירת קשר", "כמה באים", "מכירים מ"],
+    columns: { name: 0, phone: 1, count: 2, group: 3 } },
+  chaosUnknown: { base: "chaos", head: ["מי", "איך להשיג", "כמה באים", "מאיזה צד", "מכירים מ", "מה לזכור"],
+    columns: { name: 0, phone: 1, count: 2, side: 3, group: 4, notes: 5 } },
+};
+const AI_FIELDS = ["name", "first_name", "last_name", "phone", "count", "side", "group", "notes", "companions"];
+
+/** @returns {{ aoa: any[][], truth: object[], answer: {header_row: number, columns: object, note: null}, headerAt: number }} */
+export function makeAiSheet(guests, kind, seed = 1) {
+  const k = AI_KINDS[kind];
+  const { aoa, truth } = makeSheet(guests, k.base, seed);
+  const original = aoa.find(r => r.length >= 3);
+  const headerAt = aoa.indexOf(original);
+  // The header is replaced everywhere it appears (sections repeats it).
+  const out = aoa.map(r => (r.length === original.length && r.every((c, i) => c === original[i]) ? k.head.slice() : r));
+  const filled = (r) => r.some(c => String(c ?? "").trim());
+  return {
+    aoa: out,
+    truth,
+    headerAt,
+    answer: {
+      header_row: out.slice(0, headerAt).filter(filled).length,
+      columns: Object.fromEntries(AI_FIELDS.map(f => [f, k.columns[f] ?? null])),
+      note: null,
+    },
+  };
+}

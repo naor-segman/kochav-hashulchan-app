@@ -49,3 +49,61 @@ describe("requestSheetMapping", () => {
     expect((await requestSheetMapping(sb({ data: { headerRow: null, columns: { phone: 2 } }, error: null }), sheet, EV)).ok).toBe(false);
   });
 });
+
+/* 14.12 — every way the call can fail, as supabase-js really hands it over
+ * (FunctionsHttpError carries the Response; FunctionsFetchError the transport
+ * error). The host reads Hebrew, never "Edge Function returned a non-2xx". */
+describe("requestSheetMapping — failures, in Hebrew", async () => {
+  const { FunctionsHttpError, FunctionsFetchError } = await import("@supabase/supabase-js");
+  const sb = (result) => ({ functions: { invoke: vi.fn(async () => result) } });
+  const httpErr = (status, body, type = "application/json") =>
+    new FunctionsHttpError(new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "Content-Type": type } }));
+  const english = /Edge Function|non-2xx|Failed to|Unauthorized|not_configured|invalid|fetch/i;
+  const hebrew = /[א-ת]/;
+
+  it("asks supabase-js to give up after 45 s (the function itself gives up at 30)", async () => {
+    const client = sb({ data: { headerRow: 1, columns: { name: 1 }, note: null }, error: null });
+    await requestSheetMapping(client, sheet, EV);
+    expect(client.functions.invoke.mock.calls[0][1].timeout).toBe(45_000);
+  });
+
+  for (const [what, error, level] of [
+    ["the platform cut the function (546, an HTML body)", httpErr(546, "<html>WORKER_LIMIT</html>", "text/html"), "err"],
+    ["a gateway timeout with no body", httpErr(504, ""), "err"],
+    ["the network, or the client's own timeout", new FunctionsFetchError(new DOMException("The operation was aborted.", "AbortError")), "err"],
+    ["the key is not set on the server (503 not_configured, no note)", httpErr(503, { error: "not_configured" }), "err"],
+  ]) {
+    it(`${what}: a Hebrew sentence, nothing of the transport`, async () => {
+      const m = await requestSheetMapping(sb({ data: null, error }), sheet, EV);
+      expect(m.ok).toBe(false);
+      expect(m.level).toBe(level);
+      expect(m.message).toMatch(hebrew);
+      expect(m.message).not.toMatch(english);
+    });
+  }
+
+  it("a signed-out session (401): sign in again", async () => {
+    const m = await requestSheetMapping(sb({ data: null, error: httpErr(401, { error: "Unauthorized" }) }), sheet, EV);
+    expect(m.message).toMatch(/התחברו/);
+    expect(m.message).not.toMatch(english);
+  });
+
+  it("the client itself throws: still Hebrew", async () => {
+    const client = { functions: { invoke: vi.fn(async () => { throw new TypeError("Failed to fetch"); }) } };
+    const m = await requestSheetMapping(client, sheet, EV);
+    expect(m).toMatchObject({ ok: false, level: "err" });
+    expect(m.message).toMatch(hebrew);
+    expect(m.message).not.toMatch(english);
+  });
+
+  for (const [code, status, level] of [
+    ["model_timeout", 504, "warn"], ["event_limit", 429, "warn"], ["rate_limited", 429, "warn"], ["event_not_found", 404, "warn"],
+    ["refused", 422, "warn"], ["unreadable_result", 502, "warn"], ["model_unavailable", 502, "err"], ["read_failed", 500, "err"],
+  ]) {
+    it(`${code}: the function's own Hebrew note, as ${level}`, async () => {
+      const note = `הערה של ${code}`;
+      const m = await requestSheetMapping(sb({ data: null, error: httpErr(status, { error: code, note }) }), sheet, EV);
+      expect(m).toEqual({ ok: false, level, message: note });
+    });
+  }
+});

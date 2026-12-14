@@ -84,9 +84,11 @@ export function headerField(cell) {
   for (const f of FIELDS) if (ALIASES[f].includes(h)) return f;
   // Longest alias first, so "שם משפחה" wins over "שם".
   const all = FIELDS.flatMap(f => ALIASES[f].map(a => [a, f])).sort((x, y) => y[0].length - x[0].length);
-  for (const [a, f] of all) {
-    if (a.length >= 3 && (` ${h} `).includes(` ${a} `)) return f;
-  }
+  const hits = all.filter(([a]) => a.length >= 3 && (` ${h} `).includes(` ${a} `)).map(([, f]) => f);
+  // "guest_first" holds "guest" (a name word) and "first": it is the first
+  // name — read as the full name, every last name was dropped (14.12).
+  if (hits.includes("name")) { const part = hits.find(f => f === "first" || f === "last"); if (part) return part; }
+  if (hits.length) return hits[0];
   for (const [a, f] of all) if (nearly(h, a)) return f;
   return null;
 }
@@ -238,15 +240,65 @@ export function readGuestSheet(aoa, ctx = {}, given = null) {
   // with English names), and AI reads it right for a fraction of an agora —
   // so it asks for AI, and keeps its own guess for when AI is not available.
   let guessed = false;
+  // A header the reader only half-knew (14.12): "יצירת קשר" holds "קשר", a
+  // group word, over a column of phones; "פרטי המוזמן" holds "פרטי". Read as
+  // headers alone, every phone became a group and the guests had no phone,
+  // without a word. A column whose cells are phones is the phone, whatever
+  // its header said — and a header that said otherwise was misread, so AI
+  // reads it (the code's corrected guess stays for when AI is not there).
+  if (!given?.columns && columns) {
+    const data = sheet.slice(start, start + 60).filter(r => r.some(c => cellText(c)));
+    const phoneShare = (c) => {
+      const vals = data.map(r => cellText(r[c])).filter(Boolean);
+      return vals.length ? vals.filter(isPhoneish).length / vals.length : 0;
+    };
+    // Measured once, before the loop moves anything: a phone column the
+    // header already found, whose cells are phones.
+    const phoneFound = columns.phone !== undefined && phoneShare(columns.phone) >= 0.6;
+    for (const f of Object.keys(columns)) {
+      if (f === "phone" || phoneShare(columns[f]) < 0.6) continue;
+      // A second column of phones beside a phone column that is already
+      // right (reviewer, 14.12): a "הערות" that holds second numbers is a
+      // note, read right — no AI, nothing lost. Under any other header the
+      // numbers go to the notes, not into a group, and the header was
+      // misread, so AI reads it.
+      if (phoneFound) {
+        if (f === "notes") continue;
+        columns = { ...columns };
+        if (columns.notes === undefined) columns.notes = columns[f];
+        delete columns[f];
+        guessed = true;
+        continue;
+      }
+      if (columns.phone === undefined || phoneShare(columns.phone) < 0.4) columns = { ...columns, phone: columns[f] };
+      columns = { ...columns };
+      delete columns[f];
+      guessed = true;
+    }
+  }
   if (!given?.columns && (!columns || (columns.name === undefined && columns.first === undefined))) {
     const h = byHeader ? -1 : unreadHeaderRow(sheet);
     if (h >= 0) start = h + 1;
     const fromContents = mapFromContents(sheet, start);
-    if (fromContents) { columns = { ...(columns || {}), ...fromContents }; guessed = h >= 0; }
+    if (fromContents) {
+      // A header word and the contents naming one column twice: the contents win.
+      const taken = new Set(Object.values(fromContents));
+      const kept = Object.fromEntries(Object.entries(columns || {}).filter(([, c]) => !taken.has(c)));
+      columns = { ...kept, ...fromContents };
+      // Names found by their contents under a header that named other
+      // columns (a phone, a count) — that header's name word was not one we
+      // know: AI reads it, as it reads any header we could not (11.12).
+      guessed = guessed || h >= 0 || !!byHeader;
+    }
     else if (!columns || (columns.name === undefined && columns.first === undefined)) {
       return { rows: [], columns, headerRow: byHeader ? byHeader.row : h, needsAI: true, skipped: 0 };
     }
   }
+  // The header row as it was written, to skip it where it repeats mid-sheet
+  // (printed page by page) — also when nobody knew its words (AI read them).
+  const headerAt = byHeader && byHeader.row >= 0 ? byHeader.row : (guessed && start > 0 ? start - 1 : -1);
+  const rowKey = (row) => row.map(cellText).filter(Boolean).join("\u0001");
+  const headerKey = headerAt >= 0 ? rowKey(sheet[headerAt]) : null;
   const get = (row, f) => (columns[f] === undefined ? "" : row[columns[f]]);
 
   const rows = [];
@@ -267,6 +319,7 @@ export function readGuestSheet(aoa, ctx = {}, given = null) {
     if (!name && !phoneCell) { skipped++; continue; }
     if (TOTAL_ROW.test(norm(name)) || TOTAL_ROW.test(norm(filled[0]))) { skipped++; continue; }
     if (headerField(name) === "name" && headerField(phoneCell) === "phone") continue;   // a repeated header row
+    if (headerKey && rowKey(row) === headerKey) continue;                               // …the same, in words we did not know
     if (isTemplateExample(name, phoneCell)) { skipped++; continue; }
 
     // The two cells swapped — a number in the name column, a name in the phone column.
