@@ -512,7 +512,9 @@ if (ONLY.includes('behave')) {
     ['admin_ai_usage', '', {}], ['admin_list_audit', '', {}], ['admin_list_admins', '', {}], ['admin_search', `'דנה'`, { p_q: 'דנה' }],
     ['admin_set_ai_bonus', `'${EA}', 7, null`, { p_event: fx.purchases[0].event_id, p_extra: 7 }],
     ['admin_set_note', `'event', '${EA}', 'n'`, { p_type: 'event', p_id: fx.purchases[0].event_id, p_body: 'n' }],
-    ['admin_mark_feedback', `array(select id from public.feedback limit 1), true`, { p_ids: Object.keys(fx.feedbackSeen).slice(0, 1), p_seen: true }],
+    // The id is read as postgres: after migration C (20261214200300) the admin
+    // has no direct SELECT on feedback, which is the point of C.
+    ['admin_mark_feedback', `array['${q(`select id from public.feedback order by id limit 1`)}']::uuid[], true`, { p_ids: Object.keys(fx.feedbackSeen).slice(0, 1), p_seen: true }],
     ['admin_record_action', `'user.reset_email', 'user', '${B}', null`, { p_action: 'user.reset_email', p_target_type: 'user', p_target_id: fx.purchases[0].user_id }],
   ];
   const caps0 = callJ(A, 'admin_caps');
