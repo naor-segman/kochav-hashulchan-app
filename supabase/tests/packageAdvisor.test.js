@@ -88,6 +88,14 @@ describe("package-help chat: the prompt holds the owner's rules (181, 164)", () 
   it("asks for no personal detail", () => {
     expect(p).toMatch(/Never ask for a name, phone, email/);
   });
+  it("says the ⏳ features are not built yet, and never presents them as available (183)", () => {
+    expect(p).toMatch(/NOT BUILT YET: everything in FACTS\.notYet, and every item marked ⏳/);
+    expect(p).toMatch(/Never present one as available now/);
+    expect(p).toMatch(/never promise a date/);
+    expect(p).toMatch(/automatic WhatsApp sending .* is ⏳ — not available yet/);
+    expect(p).toMatch(/the call rounds are ⏳, not available yet/);
+    expect(p).not.toMatch(/want everything to run by itself → auto/);
+  });
   it("says buying is not open yet — no purchase is invented", () => {
     expect(p).toContain(ADVISOR_FACTS.purchase);
     expect(ADVISOR_FACTS.purchase).toMatch(/עוד לא פתוחה/);
