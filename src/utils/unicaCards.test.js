@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from "vitest";
-import { unicaMomentFor, hasUnicaVendor, dismissedFor, dismissMoment, UNICA_CARDS_KEY } from "./unicaCards.js";
+import { unicaMomentFor, hasUnicaVendor, hasBookedPhotography, dismissedFor, dismissMoment, UNICA_CARDS_KEY } from "./unicaCards.js";
 
 /* 175 — which Unica card a host screen shows. The owner's rules: at most
    three moments, never two at once, never in the first-run flow, "לא עכשיו"
@@ -29,6 +29,26 @@ describe("unicaMomentFor (175)", () => {
 
   it("the last week → weekBefore, from 7 days down to 1", () => {
     for (const n of [7, 4, 1]) expect(unicaMomentFor("hub", ev({ date: inDays(n), vendors: [] }), ctx())).toBe("weekBefore");
+  });
+
+  it("the last week with photography already booked → nothing (not 'haven't you closed one yet?')", () => {
+    const booked = { id: "p", name: "סטודיו אור — עמדת צילום ומגנטים", category: "photographer", status: "booked", payment: "paid" };
+    for (const n of [7, 3, 1]) expect(unicaMomentFor("hub", ev({ date: inDays(n), vendors: [booked] }), ctx())).toBe(null);
+  });
+
+  it("the last week, photography only quoted/declined or another category booked → weekBefore still", () => {
+    for (const v of [
+      { id: "p", name: "צלם", category: "photographer", status: "quoted" },
+      { id: "p", name: "צלם", category: "photographer", status: "declined" },
+      { id: "p", name: "אולם", category: "venue", status: "booked" },
+    ]) expect(unicaMomentFor("hub", ev({ date: inDays(3), vendors: [v] }), ctx())).toBe("weekBefore");
+  });
+
+  it("hasBookedPhotography: only a photographer that is booked", () => {
+    expect(hasBookedPhotography({ vendors: [{ category: "photographer", status: "booked" }] })).toBe(true);
+    expect(hasBookedPhotography({ vendors: [{ category: "photographer", status: "quoted" }] })).toBe(false);
+    expect(hasBookedPhotography({ vendors: [null, { category: "music", status: "booked" }] })).toBe(false);
+    expect(hasBookedPhotography({})).toBe(false);
   });
 
   it("8 days → planning, not weekBefore (the boundary)", () => {

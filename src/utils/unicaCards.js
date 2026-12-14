@@ -23,6 +23,17 @@ export function hasUnicaVendor(ev) {
 }
 
 /**
+ * The host has already closed photography — a supplier filed under "צילום"
+ * (photographer) whose status is "סגור" (booked). Then "עוד לא סגרתם עמדת
+ * צילום?" asks a question the host has already answered: the pushy
+ * placement the owner ruled out ("לא להעמיס, שיבוא בטבעיות").
+ */
+export function hasBookedPhotography(ev) {
+  return (Array.isArray(ev?.vendors) ? ev.vendors : [])
+    .some(v => v && v.category === "photographer" && v.status === "booked");
+}
+
+/**
  * @param {"hub"|"quotes"} screen   the host screen asking
  * @param {object} ev               the event
  * @param {{ today?: Date, dismissed?: Record<string, unknown>, seenTour?: boolean, justCreated?: boolean }} ctx
@@ -41,7 +52,7 @@ export function unicaMomentFor(screen, ev, { today = new Date(), dismissed = {},
   if (screen === "hub") {
     const days = daysUntil(ev.date, today);
     if (days == null || days < 1) return null;           // no date, the day itself, or past
-    if (days <= WEEK) return pick("weekBefore");
+    if (days <= WEEK) return hasBookedPhotography(ev) ? null : pick("weekBefore");
     if (days < PLANNING_MIN_DAYS || days > PLANNING_MAX_DAYS) return null;
     // "כשמתחילים לסגור ספקים": the host has put at least one supplier or
     // quote in — not a card on a hub that has only just been set up.
