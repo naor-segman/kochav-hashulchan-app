@@ -30,7 +30,7 @@ globalThis.fetch = async (input, init = {}) => {
   const key = `${(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase()} ${u.host}${u.pathname}`;
   calls.push(key);
   if (key.includes("anthropic")) { try { sent = JSON.parse(init.body); } catch { sent = null; } }
-  if (key.includes("/rpc/claim_ai")) { try { rpc = JSON.parse(init.body); } catch { rpc = null; } }
+  if (key.includes("/rpc/claim_")) { try { rpc = JSON.parse(init.body); } catch { rpc = null; } }
   const r = await route(key, init);
   // "hang": the upstream never answers — only the caller's AbortSignal ends it,
   // the way a real fetch ends (153, 14.12: a model that does not answer).
@@ -45,6 +45,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (r) return r;
   if (key.includes("/auth/v1/user")) return json({ id: "11111111-1111-4111-8111-111111111111", email: "host@x.test", aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "2026-01-01T00:00:00Z" });
   if (key.includes("/rpc/claim_ai_call") || key.includes("/rpc/claim_ai_event_call")) return json(29);
+  if (key.includes("/rpc/claim_advisor_turn")) return json({ ok: true, remaining: 399 });
   return json({});
 };
 
@@ -82,7 +83,9 @@ async function scenario(name, { method = "POST", body = "{}", origin = ORIGIN, h
     sent: sent && { model: sent.model, max_tokens: sent.max_tokens, output_config: sent.output_config,
                     prompt: (typeof sent.messages?.[0]?.content === "string" ? sent.messages[0].content
                       : sent.messages?.[0]?.content?.find?.((b) => b.type === "text")?.text) ?? null,
-                    thinking: sent.thinking ?? null },
+                    thinking: sent.thinking ?? null,
+                    system: typeof sent.system === "string" ? sent.system : null,
+                    roles: Array.isArray(sent.messages) ? sent.messages.map((m) => m.role) : null },
   }));
 }
 
@@ -197,4 +200,40 @@ if (fnName === "create-billing-portal") {
 
 if (fnName === "stripe-webhook") {
   await scenario("bad-signature", { body: '{"id":"evt_1"}', origin: null, headers: { "stripe-signature": `t=1,v1=${SECRET}` } });
+}
+
+if (fnName === "package-advisor") {
+  // 181 part 2 — anonymous visitors. VISITOR-TEXT marks what they wrote: it
+  // may reach the model, never the log.
+  const conv = (extra = {}) => JSON.stringify({
+    session: "conv-1234abcd",
+    messages: [{ role: "user", text: "היי VISITOR-TEXT-9c1" }, { role: "assistant", text: "שלום! איך אפשר לעזור?" }, { role: "user", text: "איזו חבילה מתאימה לחתונה? VISITOR-TEXT-9c1" }],
+    context: { type: "חתונה", records: "320" }, ...extra,
+  });
+  const fwd = { "x-forwarded-for": "203.0.113.7, 10.0.0.1" };
+  const answer = JSON.stringify({ answer: "לחתונה של 320 רשומות הייתי ממליץ על רץ אוטומטי.", package: "auto", handoff: false });
+  await scenario("options-app", { method: "OPTIONS" });
+  await scenario("options-evil", { method: "OPTIONS", origin: "https://evil.example" });
+  await scenario("get", { method: "GET", body: null });
+  await scenario("no-origin", { body: conv(), origin: null, headers: fwd });
+  await scenario("post-evil", { body: conv(), origin: "https://evil.example", headers: fwd });
+  await scenario("no-key", { body: conv(), env: { ANTHROPIC_API_KEY: null } });
+  await scenario("no-service-key", { body: conv(), env: { SUPABASE_SERVICE_ROLE_KEY: null } });
+  await scenario("bad-json", { body: "{not json" });
+  await scenario("bad-session", { body: conv({ session: "x" }) });
+  await scenario("too-long", { body: JSON.stringify({ session: "conv-1234abcd", messages: [{ role: "user", text: "א".repeat(301) }] }) });
+  await scenario("too-many", { body: JSON.stringify({ session: "conv-1234abcd", messages: Array.from({ length: 13 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: "ש" })) }) });
+  await scenario("ok", { body: conv(), headers: fwd, routes: (k) => k.includes("anthropic") ? anthropicOk(answer) : null });
+  await scenario("claim-missing", { body: conv(), headers: fwd, routes: (k) => k.includes("claim_advisor_turn")
+    ? json({ code: "PGRST202", message: `Could not find the function ${SECRET}` }, 404) : null });
+  await scenario("limit", { body: conv(), headers: fwd, routes: (k) => k.includes("claim_advisor_turn") ? json({ ok: false, reason: "ip_hour" }) : null });
+  await scenario("refusal", { body: conv(), routes: (k) => k.includes("anthropic")
+    ? json({ content: [], stop_reason: "refusal", stop_details: { type: "refusal", category: null, explanation: SECRET }, usage: {} }) : null });
+  await scenario("model-garbage", { body: conv(), routes: (k) => k.includes("anthropic") ? anthropicOk(`not json ${SECRET}`) : null });
+  await scenario("model-empty", { body: conv(), routes: (k) => k.includes("anthropic") ? anthropicOk('{"answer":"   ","package":"auto","handoff":false}') : null });
+  await scenario("model-down", { body: conv(), routes: (k) => k.includes("anthropic") ? json({ error: { message: SECRET } }, 401) : null });
+  await scenario("throws", { body: conv(), routes: (k) => k.includes("anthropic") ? new Error(SECRET) : null });
+  // Review 14.12 — the model never answers (the read-guest-sheet bug, bc73ec4).
+  await scenario("model-hangs", { body: conv(), env: { PACKAGE_ADVISOR_TIMEOUT_MS: "300" }, routes: (k) => k.includes("anthropic") ? HANG : null });
+  setEnv({ PACKAGE_ADVISOR_TIMEOUT_MS: null });
 }

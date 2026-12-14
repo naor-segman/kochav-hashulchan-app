@@ -41,7 +41,10 @@ function run(fn) {
   const res = {};
   for (const l of r.stdout.split('\n')) { try { const o = JSON.parse(l); if (o.name) res[o.name] = o; } catch { /* a log line */ } }
   if (!Object.keys(res).length) console.log((r.stdout + r.stderr).split('\n').slice(-15).join('\n'));
-  return { res, log: r.stderr };
+  // What the functions themselves logged: stderr, and the stdout lines that
+  // are not a scenario's result.
+  const logged = r.stderr + r.stdout.split('\n').filter(l => !l.startsWith('{"name"')).join('\n');
+  return { res, log: r.stderr, logged };
 }
 const claimed = (s) => (s?.calls ?? []).some(c => c.includes('claim_ai'));
 const note = (s) => { try { return JSON.parse(s.body).note ?? ''; } catch { return ''; } };
@@ -135,6 +138,48 @@ try {
   ok(hang && !hang.hung && hang.status === 504 && /[֐-׿]/.test(note(hang)) && JSON.parse(hang.body).error === 'model_timeout' && hang.ms < 3000,
      'the model never answers: 504 model_timeout with a Hebrew note, after the function\'s own timeout', hang?.hung ? `still waiting after ${hang.ms} ms` : hang?.body);
   corsOk(r, 'read-guest-sheet');
+
+  console.log('\n── package-advisor (181)');
+  const { res: a, logged: alog } = run('package-advisor');
+  const asked = (x) => (x?.calls ?? []).some(c => c.includes('claim_advisor_turn'));
+  const modeled = (x) => (x?.calls ?? []).some(c => c.includes('anthropic'));
+  corsOk(a, 'package-advisor');
+  ok(a.get?.status === 405 && !asked(a.get), 'a GET: 405, nothing claimed');
+  ok(a['no-origin']?.status === 403 && !asked(a['no-origin']) && !modeled(a['no-origin']), 'no Origin (a bare script): 403, nothing claimed, no model call');
+  ok(a['post-evil']?.status === 403 && a['post-evil'].acao === null && !asked(a['post-evil']), 'another site: 403, no Allow-Origin, nothing claimed');
+  for (const n of ['no-key', 'no-service-key']) ok(a[n]?.status === 503 && !asked(a[n]) && /וואטסאפ/.test(note(a[n])), `${n}: 503 pointing to WhatsApp, nothing claimed`, a[n]?.body);
+  for (const [n, st] of [['bad-json', 400], ['bad-session', 400], ['too-long', 413], ['too-many', 400]]) {
+    ok(a[n]?.status === st && !asked(a[n]) && !modeled(a[n]), `${n}: ${st}, nothing claimed, no model call`, `${a[n]?.status} ${a[n]?.body}`);
+  }
+  const as = a.ok?.sent;
+  ok(a.ok?.status === 200 && asked(a.ok) && a.ok.calls.findIndex(c => c.includes('claim_advisor_turn')) < a.ok.calls.findIndex(c => c.includes('anthropic')),
+     'a valid turn claims, THEN calls the model', JSON.stringify(a.ok?.calls));
+  ok(a.ok?.rpc?.p_ip === '203.0.113.7' && a.ok?.rpc?.p_session === 'conv-1234abcd',
+     'the claim gets the visitor\'s address (first of x-forwarded-for) and the conversation', JSON.stringify(a.ok?.rpc));
+  ok(a.ok?.calls.some(c => c === 'POST supabase.test/rest/v1/rpc/claim_advisor_turn'), 'the claim goes through the service client to the database', JSON.stringify(a.ok?.calls));
+  ok(as?.model === 'claude-haiku-5-5' && as?.thinking?.type === 'disabled' && as?.output_config?.effort === 'low' && as?.output_config?.format?.type === 'json_schema',
+     'Haiku 5.5, no thinking, low effort, structured output (as read-guest-sheet)', JSON.stringify(as && { m: as.model, e: as.output_config?.effort }));
+  ok(/State ONLY what is in FACTS/.test(as?.system ?? '') && /350-record step/.test(as?.system ?? '') && /"brand":"Unica Plan"/.test(as?.system ?? ''),
+     'the system prompt carries the rules, the facts and the visitor\'s computed prices (320 → the 350 step)');
+  ok(as?.roles?.join() === 'user,assistant,user', 'the conversation goes to the model as alternating turns', JSON.stringify(as?.roles));
+  const ab = (() => { try { return JSON.parse(a.ok?.body); } catch { return null; } })();
+  ok(ab?.answer?.startsWith('לחתונה') && ab.package === 'auto' && ab.handoff === false && Object.keys(ab).sort().join() === 'answer,handoff,package',
+     'the answer: text, package key, hand-off — nothing else', a.ok?.body);
+  ok(a['claim-missing']?.status === 503 && !modeled(a['claim-missing']) && !a['claim-missing'].leaked && /וואטסאפ/.test(note(a['claim-missing'])),
+     'the claim function not deployed yet: 503 → WhatsApp, no model call, nothing of the database\'s words', a['claim-missing']?.body);
+  ok(a.limit?.status === 429 && !modeled(a.limit) && JSON.parse(a.limit.body).error === 'limit' && /וואטסאפ/.test(note(a.limit)),
+     'past a ceiling: 429 "limit" → WhatsApp, no model call', a.limit?.body);
+  for (const [n, st] of [['refusal', 422], ['model-garbage', 502], ['model-empty', 502], ['model-down', 502], ['throws', 500]]) {
+    ok(a[n]?.status === st && !a[n].leaked && /וואטסאפ/.test(note(a[n])), `${n}: ${st} → WhatsApp, nothing of the upstream answer`, a[n]?.body?.slice(0, 120));
+  }
+  // Review 14.12 — a model that never answers: the function gives up on its
+  // own (25 s live, under the page's 30 s) with the WhatsApp note, instead of
+  // running — and being billed — until the platform cuts it.
+  const ah = a['model-hangs'];
+  ok(ah && !ah.hung && ah.status === 504 && JSON.parse(ah.body).error === 'model_timeout' && /וואטסאפ/.test(note(ah)) && ah.ms < 3000,
+     'the model never answers: 504 model_timeout → WhatsApp, after the function\'s own timeout', ah?.hung ? `still waiting after ${ah.ms} ms` : ah?.body);
+  ok(!alog.includes('VISITOR-TEXT-9c1') && !alog.includes('203.0.113.7'), 'nothing the visitor wrote, and not their address, is ever logged', alog.match(/.{0,60}VISITOR-TEXT.{0,20}/)?.[0] ?? '');
+  ok(/package-advisor usage:/.test(alog), '(the token counts are logged)');
 
   console.log('\n── create-checkout-session');
   const { res: c } = run('create-checkout-session');
