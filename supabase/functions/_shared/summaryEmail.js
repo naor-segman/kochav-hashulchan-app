@@ -62,7 +62,10 @@ const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
 /** One line: no control characters (a subject is a header). */
-const oneLine = (v) => String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, () => " ").replace(/\s+/g, () => " ").trim();
+const oneLine = (v) => Array.from(String(v ?? ""), (ch) => {
+  const c = ch.charCodeAt(0);
+  return c < 32 || c === 127 ? " " : ch;
+}).join("").replace(/\s+/g, () => " ").trim();
 
 const daysLeftText = (n) => {
   if (n == null || n < 0) return "";
