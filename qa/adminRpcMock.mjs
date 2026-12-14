@@ -329,6 +329,36 @@ try {
   // ── Track 4 flows (176, spec §12 track 4 step 1): the top-bar search ──────
   if (!flag('--t3')) await track4();
 
+  // ── Night 2, track 1: the admin-user-action stub and the CSP ─────────────
+  // The screens that call it are track 2's; this pins the plumbing they rely
+  // on: the admin site's CSP lets the page reach /functions/v1/ on the server
+  // origin, the stub answers each mode with the real function's status, the
+  // signed-in token rides along, and an ok ban shows on admin_user_detail.
+  if (!flag('--t3') && !flag('--t4')) await night2Track1();
+
+  async function night2Track1() {
+    const DANA = 'c0000000-0000-4000-8000-000000000001';
+    const want = { ok: 200, notDeployed: 404, mfa: 403, invalid: 422, notMigrated: 503, failed: 500 };
+    for (const [label, opts] of [['1440×900', { viewport: { width: 1440, height: 900 } }], ['iPhone 13', { device: 'iPhone 13' }]]) {
+      for (const [mode, status] of Object.entries(want)) {
+        const { page, context, log, state } = await openPage(browser, { ...opts, fnMode: mode });
+        await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
+        const got = await page.evaluate(async ({ mock, token, user }) => {
+          const r = await fetch(`${mock}/functions/v1/admin-user-action`, { method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, apikey: 'dummy-anon-key' },
+            body: JSON.stringify({ action: 'ban', user_id: user, confirm_email: 'dana.cohen@example.com' }) });
+          return { status: r.status, body: await r.json().catch(() => null) };
+        }, { mock: MOCK, token: TOKEN, user: DANA });
+        const csp = await page.evaluate(() => window.__csp);
+        const okBan = mode !== 'ok' || Date.parse(state.banned[DANA]) > Date.now();
+        pass(`${label} · ${mode}: the function stub answers ${status}, the CSP lets it through, the token rides along`,
+          got.status === status && csp.length === 0 && log.functions.length === 1 && log.functions[0].auth === `Bearer ${TOKEN}` && okBan && log.outside.length === 0,
+          JSON.stringify({ got, csp, fn: log.functions.length, outside: log.outside }));
+        await context.close();
+      }
+    }
+  }
+
   async function track4() {
     const DANA = 'c0000000-0000-4000-8000-000000000001';
     // q. desktop: "/" from the page focuses the box; the answer comes from admin_search; Enter opens the first.

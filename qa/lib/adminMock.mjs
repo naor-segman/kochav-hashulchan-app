@@ -26,7 +26,7 @@ import { spawnSync } from 'child_process';
 import { existsSync, readFileSync, statSync } from 'fs';
 import { dirname, extname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { answerRpc, makeAdminState, ADMIN_ID, ADMIN_EMAIL } from '../fixtures/adminRpc.js';
+import { answerRpc, answerAdminFunction, makeAdminState, ADMIN_ID, ADMIN_EMAIL } from '../fixtures/adminRpc.js';
 
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 export const { chromium, devices } = require('playwright');
@@ -118,14 +118,14 @@ export const SESSION = { access_token: TOKEN, token_type: 'bearer', expires_in: 
 
 /** Returns openPage(browser, opts) → { page, context, log, state } for a site served at `base`. */
 export function makeOpenPage(base) {
-  return async function openPage(browser, { session = true, viewport, device, contextOptions, notMigrated = false, whoami = 'admin', stateOpts = {}, profileRole = 'admin', longEmails = false } = {}) {
+  return async function openPage(browser, { session = true, viewport, device, contextOptions, notMigrated = false, whoami = 'admin', stateOpts = {}, profileRole = 'admin', longEmails = false, fnMode = 'ok' } = {}) {
     const context = await browser.newContext(device ? { ...devices[device] } : contextOptions ?? { viewport });
     if (session) await context.addInitScript((s) => { try { localStorage.setItem('unica-admin-auth', JSON.stringify(s)); } catch { /* private mode */ } }, SESSION);
     await context.addInitScript(() => {
       window.__csp = [];
       document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
     });
-    const log = { rpc: [], tables: [], auth: [], unmocked: [], outside: [], console: [] };
+    const log = { rpc: [], tables: [], auth: [], unmocked: [], outside: [], console: [], functions: [] };
     const state = makeAdminState(stateOpts);
     await context.route('**/*', async (route) => {
       const u = new URL(route.request().url());
@@ -139,6 +139,15 @@ export function makeOpenPage(base) {
         if (u.pathname === '/auth/v1/token') return json(200, SESSION);
         if (u.pathname === '/auth/v1/logout') return json(204);
         return json(200, {});
+      }
+      // The admin-user-action edge function (spec night2 §4.1), in `fnMode`:
+      // ok | notDeployed | mfa | forbidden | invalid | notMigrated | failed.
+      if (u.pathname === '/functions/v1/admin-user-action') {
+        let body = null;
+        try { body = JSON.parse(route.request().postData() || 'null'); } catch { /* not JSON */ }
+        const a = answerAdminFunction(body, state, { mode: fnMode });
+        log.functions.push({ body, mode: fnMode, status: a.status, auth: route.request().headers().authorization ?? null });
+        return json(a.status, a.body);
       }
       const rpcName = u.pathname.match(/^\/rest\/v1\/rpc\/([\w]+)$/)?.[1];
       if (rpcName) {

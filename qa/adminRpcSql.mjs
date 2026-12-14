@@ -517,6 +517,14 @@ if (ONLY.includes('behave')) {
     ['admin_mark_feedback', `array['${q(`select id from public.feedback order by id limit 1`)}']::uuid[], true`, { p_ids: Object.keys(fx.feedbackSeen).slice(0, 1), p_seen: true }],
     ['admin_record_action', `'user.reset_email', 'user', '${B}', null`, { p_action: 'user.reset_email', p_target_type: 'user', p_target_id: fx.purchases[0].user_id }],
   ];
+  // 20261214200100_admin_ops_2: the notice, health, templates.
+  q(`insert into public.system_heartbeat (key, ok, detail) values ('photo_purge', true, '{"files_removed": 1, "events": 1, "scanned": 1, "failures": 0}') on conflict (key) do nothing`);
+  q(`insert into public.templates (name, type, icon, description, sort_order, is_active) values ('חתונה', 'חתונה', null, 'x', 1, true)`);
+  const nv = +q(`select version from public.site_notice where id = 1`);
+  const tpl = JSON.parse(q(`select json_build_object('id', id, 'u', updated_at) from public.templates order by created_at limit 1`));
+  shapes.push(['admin_site_notice', '', {}], ['admin_health', '', {}], ['admin_list_templates', '', {}],
+    ['admin_set_site_notice', `'{"message": "x"}', ${nv}`, { p: { message: 'x' }, p_expected_version: fx.notice.version }],
+    ['admin_save_template', `'{"id": "${tpl.id}", "is_active": true}', ${lit(tpl.u)}`, { p: { id: fx.templates[0].id, is_active: true }, p_expected_updated_at: fx.templates[0].updated_at }]);
   const caps0 = callJ(A, 'admin_caps');
   shapes.push(['admin_set_caps', `'{"ai_per_event_cap": 31}', ${lit(caps0.updated_at)}`, { p_values: { ai_per_event_cap: 31 }, p_expected_updated_at: fx.capsUpdatedAt }]);
   const drift = [];

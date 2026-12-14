@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { FIXTURES, makeAdminState, answerRpc, IDS } from "./adminRpc.js";
+import { FIXTURES, makeAdminState, answerRpc, IDS, answerAdminFunction, FUNCTION_MODES, HEALTH_VARIANTS } from "./adminRpc.js";
 
 /* The admin RPC fixtures (176, spec §10.3) stay one-to-one with the functions
  * the migration grants, and behave like the server where a flow depends on it
@@ -8,12 +8,18 @@ import { FIXTURES, makeAdminState, answerRpc, IDS } from "./adminRpc.js";
  * migrated). Their KEYS are compared with the real functions' output on
  * PostgreSQL by qa/adminRpcSql.mjs. */
 
-const sql = readFileSync(new URL("../../supabase/migrations/20261213000100_admin_panel.sql", import.meta.url), "utf8");
-const granted = [...new Set([...sql.matchAll(/grant execute on function public\.(admin_\w+)\(/g)].map(m => m[1]))].sort();
+// Every admin function a migration grants to `authenticated` — the ones the
+// panel can call. The service-role-only ones (admin_user_action_finish, the
+// path listers) are the edge function's, never the browser's.
+const MIGS = ["20261213000100_admin_panel.sql", "20261214200100_admin_ops_2.sql"];
+const sql = MIGS.map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), "utf8")).join("\n");
+const granted = [...new Set([...sql.matchAll(/grant execute on function public\.(admin_\w+)\([^)]*\) to ([\w, ]+);/g)]
+  .filter(m => m[2].split(/,\s*/).includes("authenticated")).map(m => m[1]))].sort();
 
 describe("qa/fixtures/adminRpc.js", () => {
-  it("has exactly one fixture per admin function the migration grants", () => {
-    expect(granted.length).toBe(27);
+  it("has exactly one fixture per admin function the migrations grant to authenticated", () => {
+    expect(granted.length).toBe(34);
+    expect(granted).not.toContain("admin_user_action_finish");
     expect(Object.keys(FIXTURES).sort()).toEqual(granted);
   });
 
@@ -96,5 +102,82 @@ describe("qa/fixtures/adminRpc.js", () => {
   it("quiet mode leaves nothing in the overview's queue", () => {
     const q = answerRpc("admin_overview", {}, makeAdminState({ quiet: true })).body.queue;
     expect([q.errors_unseen_groups, q.feedback_unseen, q.ai_capped_events_7d, q.near_cap_accounts]).toEqual([0, 0, 0, 0]);
+  });
+
+  // ── 20261214200100_admin_ops_2 and the admin-user-action function ──────────
+  it("the notice: a save bumps the version, a stale one conflicts, and undo re-saves the before", () => {
+    const st = makeAdminState();
+    const n0 = answerRpc("admin_site_notice", {}, st).body;
+    expect(n0).toMatchObject({ version: 0, active: false, shown_now: false });
+    const w = answerRpc("admin_set_site_notice", { p: { active: true, kind: "maintenance", message: "  עבודות הלילה " }, p_expected_version: 0 }, st);
+    expect(w.body).toMatchObject({ conflict: false, notice: { version: 1, message: "עבודות הלילה", shown_now: true } });
+    expect(answerRpc("admin_set_site_notice", { p: { active: false }, p_expected_version: 0 }, st).body).toEqual({ conflict: true, version: 1 });
+    expect(answerRpc("admin_set_site_notice", { p: { active: false, message: "" }, p_expected_version: 1 }, st).body.notice.shown_now).toBe(false);
+    expect(st.audit.filter(r => r.action === "notice.set")).toHaveLength(2);
+  });
+  it("the notice refuses what the server refuses, in its words", () => {
+    const st = makeAdminState();
+    const bad = (p) => answerRpc("admin_set_site_notice", { p, p_expected_version: 0 }, st);
+    expect(bad({ message: "א".repeat(241) }).body.message).toBe("ההודעה ארוכה מדי: עד 240 תווים");
+    expect(bad({ link_url: "https://evil.example/" }).body.code).toBe("22023");
+    expect(bad({ starts_at: "2027-01-02T10:00:00Z", ends_at: "2027-01-02T09:00:00Z" }).body.message).toMatch(/אחרי/);
+    expect(bad({ active: true, message: " " }).body.message).toBe("הודעה פעילה צריכה טקסט");
+  });
+  it("admin_health answers every variant, and only `unknown` lacks a heartbeat", () => {
+    for (const v of HEALTH_VARIANTS) {
+      const h = answerRpc("admin_health", {}, makeAdminState({ health: v })).body;
+      expect(Object.keys(h).sort(), v).toEqual(["accounts", "db_bytes", "generated_at", "notice", "orphans", "purge", "storage"]);
+      expect(h.purge.heartbeat === null, v).toBe(v === "unknown");
+    }
+    expect(answerRpc("admin_health", {}, makeAdminState({ health: "failed" })).body.purge.http[0].status_code).toBe(500);
+    expect(answerRpc("admin_health", {}, makeAdminState(), { notMigrated: true }).body.code).toBe("PGRST202");
+  });
+  it("templates: save inserts and updates with a conflict check; delete removes", () => {
+    const st = makeAdminState();
+    const [t1] = answerRpc("admin_list_templates", {}, st).body;
+    expect(answerRpc("admin_save_template", { p: { id: t1.id, is_active: false }, p_expected_updated_at: "2000-01-01" }, st).body.conflict).toBe(true);
+    const up = answerRpc("admin_save_template", { p: { id: t1.id, is_active: false }, p_expected_updated_at: t1.updated_at }, st).body;
+    expect(up).toMatchObject({ conflict: false, template: { id: t1.id, is_active: false, name: t1.name } });
+    const ins = answerRpc("admin_save_template", { p: { name: " חדשה ", sort_order: 3 }, p_expected_updated_at: null }, st).body;
+    expect(ins.template.name).toBe("חדשה");
+    expect(answerRpc("admin_list_templates", {}, st).body).toHaveLength(3);
+    expect(answerRpc("admin_save_template", { p: { name: "" } }, st).body.code).toBe("22023");
+    answerRpc("admin_delete_template", { p_id: ins.template.id }, st);
+    expect(answerRpc("admin_list_templates", {}, st).body).toHaveLength(2);
+    expect(st.audit.map(r => r.action).filter(a => a.startsWith("template."))).toEqual(["template.delete", "template.save", "template.save"]);
+  });
+  it("admin_list_admins carries mfa_enrolled from the state", () => {
+    expect(answerRpc("admin_list_admins", {}, makeAdminState()).body[0].mfa_enrolled).toBe(false);
+    expect(answerRpc("admin_list_admins", {}, makeAdminState({ mfaEnrolled: [IDS.ADMIN_ID] })).body[0].mfa_enrolled).toBe(true);
+  });
+  it("the function, ok mode: ban → the detail says banned → unban; delete removes the customer; two audit rows each", () => {
+    const st = makeAdminState();
+    const dana = IDS.customers[1];
+    const email = "dana.cohen@example.com";
+    expect(answerAdminFunction({ action: "ban", user_id: dana, confirm_email: email }, st)).toEqual({ status: 200, body: { ok: true, action: "ban", files_removed: 0 } });
+    expect(Date.parse(answerRpc("admin_user_detail", { p_id: dana }, st).body.banned_until)).toBeGreaterThan(Date.now());
+    expect(answerAdminFunction({ action: "ban", user_id: dana, confirm_email: email }, st)).toEqual({ status: 422, body: { code: "invalid", message: "החשבון כבר חסום" } });
+    expect(answerAdminFunction({ action: "unban", user_id: dana, confirm_email: email }, st).status).toBe(200);
+    expect(answerRpc("admin_user_detail", { p_id: dana }, st).body.banned_until).toBeNull();
+    expect(answerAdminFunction({ action: "delete", user_id: dana, confirm_email: email }, st).status).toBe(200);
+    expect(answerRpc("admin_user_detail", { p_id: dana }, st).status).toBe(404);
+    expect(answerRpc("admin_list_users", {}, st).body.rows.some(r => r.id === dana)).toBe(false);
+    expect(st.audit.slice(0, 6).map(r => r.action)).toEqual(["user.delete.done", "user.delete", "user.unban.done", "user.unban", "user.ban.done", "user.ban"]);
+  });
+  it("the function refuses the admin himself, another admin, a wrong email and a paid purchase", () => {
+    const st = makeAdminState({ admins: [IDS.ADMIN_ID, IDS.customers[2]] });
+    expect(answerAdminFunction({ action: "ban", user_id: IDS.ADMIN_ID, confirm_email: "owner@example.com" }, st).body.message).toMatch(/החשבון שלכם/);
+    expect(answerAdminFunction({ action: "ban", user_id: IDS.customers[2], confirm_email: "yossi.levi@example.com" }, st).body.message).toMatch(/מנהל/);
+    expect(answerAdminFunction({ action: "ban", user_id: IDS.customers[1], confirm_email: "x@example.com" }, st).body.message).toBe("האימייל שהוקלד לא תואם");
+    expect(answerAdminFunction({ action: "delete", user_id: IDS.customers[4], confirm_email: "office@example.com" }, st).body.message).toMatch(/רכישה פעילה/);
+  });
+  it("cleanup_orphans empties the orphan line on the health screen", () => {
+    const st = makeAdminState();
+    expect(answerAdminFunction({ action: "cleanup_orphans" }, st).body.files_removed).toBe(7);
+    expect(answerRpc("admin_health", {}, st).body.orphans.objects).toBe(0);
+  });
+  it("every non-ok mode answers what the real function answers — 404 only when not deployed", () => {
+    const want = { notDeployed: 404, mfa: 403, forbidden: 403, invalid: 422, notMigrated: 503, failed: 500 };
+    for (const m of FUNCTION_MODES.filter(m => m !== "ok")) expect(answerAdminFunction({ action: "ban" }, makeAdminState(), { mode: m }).status, m).toBe(want[m]);
   });
 });
