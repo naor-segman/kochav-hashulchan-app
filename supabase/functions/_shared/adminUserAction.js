@@ -43,6 +43,11 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 const FAILED_MESSAGE = "הפעולה לא הושלמה";
 
+/** True when the ADMIN_ORIGINS secret names at least one origin. */
+export function adminOriginsConfigured(value) {
+  return String(value ?? "").split(",").some((o) => o.trim() !== "");
+}
+
 /** The response for a refused begin. Never 404 (see above). */
 export function beginErrorResponse(error) {
   const code = String(error?.code ?? "");
@@ -100,7 +105,23 @@ export async function removeAll(svc, rows) {
  */
 export async function handleAdminUserAction(req, deps) {
   const log = deps.log ?? console;
-  const cors = corsHeaders(req.headers.get("Origin"), deps.env?.ADMIN_ORIGINS);
+  const origin = req.headers.get("Origin");
+  // ADMIN_ORIGINS NOT SET AT ALL is a deploy slip, not a policy. Without this
+  // branch no origin is echoed, the browser withholds the answer, and the
+  // panel can only say "no connection" (review 14.12). So: echo the caller's
+  // origin and answer 503 not_configured to EVERY request, before the body,
+  // the JWT or anything else is looked at — nothing can run, and nothing but
+  // that code is readable. A SET but mistyped list still answers without the
+  // header; qa/adminCorsLive.mjs checks the deployed origins for that.
+  if (!adminOriginsConfigured(deps.env?.ADMIN_ORIGINS)) {
+    const open = corsHeaders(origin, origin ?? "");
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: open });
+    log.error("admin-user-action: the ADMIN_ORIGINS secret is not set");
+    return new Response(JSON.stringify({ code: "not_configured" }), {
+      status: 503, headers: { ...open, "Content-Type": "application/json" },
+    });
+  }
+  const cors = corsHeaders(origin, deps.env?.ADMIN_ORIGINS);
   const reply = (status, body) => new Response(JSON.stringify(body), {
     status, headers: { ...cors, "Content-Type": "application/json" },
   });

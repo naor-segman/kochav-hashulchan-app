@@ -66,6 +66,27 @@ describe("request checks", () => {
     const r = await run(ban, { origin: "https://plan.unica-events.co.il" });
     expect(r.res.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
+  it("ADMIN_ORIGINS not set: every request → 503 not_configured, readable by the caller, and NOTHING runs", async () => {
+    for (const unset of [undefined, "", " , "]) {
+      const s = setup();
+      s.deps.env = { ADMIN_ORIGINS: unset };
+      const pre = await handleAdminUserAction(req(null, { method: "OPTIONS" }), s.deps);
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get("Access-Control-Allow-Origin")).toBe(ADMIN_ORIGIN);
+      const res = await handleAdminUserAction(req(ban), s.deps);
+      expect(res.status).toBe(503);
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBe(ADMIN_ORIGIN);
+      expect(res.headers.get("Vary")).toBe("Origin");
+      expect(await res.json()).toEqual({ code: "not_configured" });
+      expect(s.calls).toEqual([]);
+      expect(s.userClient).not.toHaveBeenCalled();
+      expect(s.log.error.mock.calls.flat().join(" ")).toMatch(/ADMIN_ORIGINS/);
+    }
+  });
+  it("ADMIN_ORIGINS set: a foreign origin still gets no header (the branch above is only for unset)", async () => {
+    const r = await run(ban, { origin: "https://evil.example" });
+    expect(r.res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
   it("GET → 405", async () => {
     const r = await run(null, { method: "GET" });
     expect(r.status).toBe(405);

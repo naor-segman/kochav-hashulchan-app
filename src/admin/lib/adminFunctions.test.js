@@ -36,6 +36,7 @@ describe("invokeAdminAction — status → kind", () => {
     ["422 invalid", 422, { code: "invalid", message: "האימייל שהוקלד לא תואם" }, "invalid"],
     ["422 not_found", 422, { code: "not_found" }, "notFound"],
     ["503 not_migrated", 503, { code: "not_migrated" }, "notMigrated"],
+    ["503 not_configured (deployed without ADMIN_ORIGINS)", 503, { code: "not_configured" }, "notDeployed"],
     ["500 failed", 500, { code: "failed", message: "הפעולה לא הושלמה", files_removed: 2 }, "other"],
     ["413", 413, { code: "too_large" }, "other"],
     ["a 503 that is not ours", 503, { message: "upstream" }, "other"],

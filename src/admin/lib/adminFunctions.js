@@ -22,12 +22,15 @@ import { AdminRpcError } from "./adminRpc.js";
  *   422 {code: 'not_found'}       notFound      the customer is gone
  *   422                           invalid       the server's own Hebrew message
  *   503 {code: 'not_migrated'}    notMigrated   the function is deployed, the SQL is not
+ *   503 {code: 'not_configured'}  notDeployed   deployed without the ADMIN_ORIGINS secret —
+ *                                               set-up is not finished, same sentence
+ *                                               (code kept: 'not_configured')
  *   500 and the rest              other         message kept ("הפעולה לא הושלמה")
  *   no answer                     network
  */
 export const ADMIN_FUNCTION = "admin-user-action";
 export const ADMIN_FUNCTION_ACTIONS = ["ban", "unban", "delete", "cleanup_orphans"];
-const OUR_CODES = new Set(["auth", "method", "too_large", "bad_request", "forbidden", "mfa", "invalid", "not_found", "not_migrated", "failed"]);
+const OUR_CODES = new Set(["auth", "method", "too_large", "bad_request", "forbidden", "mfa", "invalid", "not_found", "not_migrated", "not_configured", "failed"]);
 
 /** The kind for an HTTP status and the function's JSON body (or null). */
 export function classifyFunctionError(status, body) {
@@ -38,6 +41,7 @@ export function classifyFunctionError(status, body) {
   if (status === 403) return code === "mfa" ? "mfa" : "forbidden";
   if (status === 422) return code === "not_found" ? "notFound" : "invalid";
   if (status === 503 && code === "not_migrated") return "notMigrated";
+  if (status === 503 && code === "not_configured") return "notDeployed";
   if (!status) return "network";
   return "other";
 }
