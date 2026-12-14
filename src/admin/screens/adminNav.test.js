@@ -64,7 +64,7 @@ describe("the admin nav's route table is intact", () => {
   it("parsed AdminApp — if this is empty every assertion below is vacuous", () => {
     expect(ROUTES.size).toBeGreaterThanOrEqual(15);
     expect(IMPORTS.size).toBeGreaterThanOrEqual(10);
-    expect(NAV_ITEMS.length).toBe(14);
+    expect(NAV_ITEMS.length).toBe(17);   // + מדריך (night2 §2.8)
   });
 
   it("every nav item points at a route that exists", () => {
@@ -77,8 +77,8 @@ describe("the admin nav's route table is intact", () => {
   it("follows the spec's groups and order (§3)", () => {
     expect(NAV_GROUPS.map((g) => g.label)).toEqual([null, "לקוחות", "כסף", "שליטה", "מה קורה במערכת", "עוד"]);
     expect(NAV_ITEMS.map((i) => i.key)).toEqual([
-      "dashboard", "customers", "events", "purchases", "plans", "limits", "overrides",
-      "errors", "feedback", "ai", "audit", "admins", "templates", "settings",
+      "dashboard", "customers", "events", "purchases", "plans", "limits", "overrides", "notice",
+      "health", "errors", "feedback", "ai", "audit", "admins", "templates", "settings", "guide",
     ]);
   });
 
@@ -155,6 +155,43 @@ describe("a live nav item has data behind it", () => {
     expect(LAYOUT).toContain("{item.badge}");
     expect(LAYOUT).toMatch(/item\.live \?/);
     for (const item of NAV_ITEMS.filter((i) => !i.live)) expect(item.badge, item.key).toBeTruthy();
+  });
+});
+
+describe("every admin access is audited — no direct table calls (spec night2 §2.7, D11)", () => {
+  /** Every non-test .js/.jsx under src/admin, as [relative path, source]. */
+  function adminSources() {
+    const out = [];
+    const root = new URL("../", import.meta.url).pathname;
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const full = `${dir}/${e.name}`;
+        if (e.isDirectory()) walk(full);
+        else if (/\.(js|jsx)$/.test(e.name) && !/\.test\./.test(e.name)) out.push([full.slice(root.length), readFileSync(full, "utf8")]);
+      }
+    };
+    walk(root.replace(/\/$/, ""));
+    return out;
+  }
+  it("read the panel's code — an empty walk would pass everything", () => {
+    const files = adminSources();
+    expect(files.length).toBeGreaterThan(40);
+    expect(files.some(([f]) => f.endsWith("AdminTemplatesScreen.jsx"))).toBe(true);
+  });
+  it("no admin file calls .from(\"<table>\") — except adminAccess.js's profiles.role fallback", () => {
+    const hits = [];
+    for (const [file, src] of adminSources()) {
+      for (const m of src.matchAll(/(?<![\w.]Array)\.from\(\s*["'`](\w+)["'`]/g)) {
+        if (/storage\s*$/.test(src.slice(Math.max(0, m.index - 12), m.index))) continue;
+        hits.push(`${file} → ${m[1]}`);
+      }
+    }
+    expect(hits).toEqual(["lib/adminAccess.js → profiles"]);
+  });
+  it("the templates screen in particular: its four table calls are RPCs now", () => {
+    const src = SRC("./AdminTemplatesScreen.jsx");
+    expect(src).not.toMatch(/\.from\(\s*["']templates["']/);
+    for (const fn of ["admin_list_templates", "admin_save_template"]) expect(src).toContain(`rpc("${fn}"`);
   });
 });
 

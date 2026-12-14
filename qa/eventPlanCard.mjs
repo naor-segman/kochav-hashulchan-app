@@ -14,6 +14,7 @@
  */
 import { createRequire } from "node:module";
 import { startPreview } from "./lib/preview.mjs";
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire("/home/user/kochav-hashulchan-app/");
 const { chromium } = require("playwright");
 
@@ -38,6 +39,8 @@ for (const w of [390, 1280]) {
 
   // Seed one event straight into localStorage — the guest-mode store — then open it.
   await p.goto(base + "/app", { waitUntil: "networkidle" });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   const id = await p.evaluate(() => {
     const id = crypto.randomUUID();
     const ev = { id, name: "ישראל ומיכל", type: "חתונה", date: "2027-05-20", venue: "אולמי X",
@@ -50,6 +53,7 @@ for (const w of [390, 1280]) {
     localStorage.setItem("kochav_hashulchan_v1", JSON.stringify({ events: [ev], activeEventId: id }));
     return id;
   });
+  await assertSeedHeld(p);
   await p.goto(`${base}/events/${id}`, { waitUntil: "networkidle" });
   await p.waitForTimeout(800);
 

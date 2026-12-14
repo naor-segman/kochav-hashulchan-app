@@ -25,6 +25,7 @@ import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
 import { ALBUM_ENABLED } from '../src/data/features.js';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium } = createRequire(ROOT + '/')('playwright');
 const OUT = mkdtempSync(join(tmpdir(), 'tour-'));
@@ -197,10 +198,13 @@ async function context(w, events) {
   const errs = [];
   p.on('pageerror', e => errs.push(e.message.slice(0, 140)));
   await p.goto(server.base + '/home');
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(evs => {
     localStorage.clear();
     if (evs.length) localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: evs, activeEventId: evs[0].id }));
   }, events);
+  if (events.length) await assertSeedHeld(p);
   return { ctx, p, errs };
 }
 
@@ -233,6 +237,17 @@ try {
           await p.waitForTimeout(2500);
           ok(!(await state(p)), `entrance(${kind}): does NOT open by itself`);
           await p.getByRole('button', { name: 'סיור במסך הזה' }).click();
+        }
+        // This build has no Supabase (env above), so an EMPTY event's RSVP
+        // screen is "offline" with nothing to point at: "rsvps.offline" needs
+        // Supabase, "rsvps.pending" carries its key only with Supabase (192
+        // verifier), and share/stats need answers loaded. No step → no tour —
+        // correct, and production always has Supabase. Measured 14.12: the
+        // old expectation failed here since 192, not the product.
+        if (key === 'rsvps' && kind === 'empty') {
+          await p.waitForTimeout(2500);
+          ok(!(await state(p)), 'rsvps(empty, no Supabase): no step on screen, so no tour');
+          continue;
         }
         await walk(p, `${key}(${kind})`, w, w === 390 && kind === 'full');
         ok(await seen(p, key), `${key}(${kind}): remembered`);
@@ -332,10 +347,12 @@ try {
     const ctx = await browser.newContext({ viewport: { width: pw, height: 780 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
     const p = await ctx.newPage();
     await p.goto(server.base + '/home');
+    await waitForMount(p);
     await p.evaluate(ev => {
       localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [ev], activeEventId: 'e1' }));
       localStorage.setItem('kochav_tour_v1', JSON.stringify({ guests: 1, entrance: 1 }));
     }, FULL);
+    await assertSeedHeld(p);
     for (const [path, find] of [['/events/e1/guests', 'header a, header span'], ['/events/e1/entrance', 'header h1']]) {
       await p.goto(server.base + path);
       await p.waitForTimeout(900);
@@ -370,7 +387,9 @@ try {
   try {
     const p = await (await plain.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })).newPage();
     await p.goto(server.base + '/home');
+    await waitForMount(p);
     await p.evaluate(ev => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [ev], activeEventId: 'e1' })), FULL);
+    await assertSeedHeld(p);
     for (const path of ['/events/e1/guests', '/events/e1/entrance']) {
       await p.goto(server.base + path);
       await p.waitForTimeout(1800);

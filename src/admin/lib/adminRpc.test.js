@@ -87,6 +87,8 @@ describe("rpcErrorMessage", () => {
     }
     expect(rpcErrorMessage(new AdminRpcError("invalid", { message: "גודל אירוע: בין 1 ל־32 MB" }))).toBe("גודל אירוע: בין 1 ל־32 MB");
     expect(rpcErrorMessage(new AdminRpcError("notMigrated"))).toBe("החלק הזה יעבוד אחרי עדכון השרת (מחכה לאישור שלכם).");
+    // spec night2 §0.2 — an edge function that is not deployed yet.
+    expect(rpcErrorMessage(new AdminRpcError("notDeployed"))).toBe("הפעולה הזאת תעבוד אחרי הפעלת הפונקציה בשרת (מחכה לאישור שלכם).");
     expect(rpcErrorMessage(new Error("plain"))).toBe("משהו השתבש. נסו שוב.");
   });
 

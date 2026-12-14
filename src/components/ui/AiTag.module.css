@@ -1,0 +1,16 @@
+/* "✦ AI" (164) — the same tag as LandingScreen / ServicePage `.aiTag`:
+   --accent-text on --accent-bg (accent is a fill; its text token is
+   --accent-text). Inline so it sits in a line of button text. */
+.tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-size: var(--step--2);
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  vertical-align: middle;
+}

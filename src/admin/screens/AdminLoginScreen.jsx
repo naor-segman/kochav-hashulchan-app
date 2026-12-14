@@ -6,6 +6,8 @@ import Logo from "../../components/brand/Logo.jsx";
 import Icon from "../../components/ui/Icon.jsx";
 import { markAdminActive } from "../lib/useIdleSignOut.js";
 import { ADMIN_RESET_PATH, openedWithRecoveryLink } from "../lib/recoveryLink.js";
+import { needsChallenge } from "../lib/adminMfa.js";
+import MfaChallenge from "../components/MfaChallenge.jsx";
 import styles from "./AdminLoginScreen.module.css";
 
 // Raw auth error strings → Hebrew, plural address (spec §0.7).
@@ -36,6 +38,9 @@ export default function AdminLoginScreen() {
   const [emailError, setEmailError] = useState("");
   const [loading, setLoading] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  // The password was right and the account has a verified second factor:
+  // the code comes next, in this same card (spec night2 §5.2 a).
+  const [challenge, setChallenge] = useState(false);
   const [from] = useState(() => (typeof location.state?.from === "string" && location.state.from.startsWith("/admin/") && !location.state.from.startsWith("/admin/login") ? location.state.from : "/admin/dashboard"));
 
   // Read ONCE, at mount (RG10a): location.state lives in the history entry and
@@ -85,7 +90,13 @@ export default function AdminLoginScreen() {
     setLoading(false);
     if (authError) { setError(friendlyAuthError(authError.message)); return; }
     markAdminActive();
+    if (await needsChallenge(supabase)) { setChallenge(true); return; }
     navigate(from, { replace: true });
+  };
+
+  const leaveChallenge = async () => {
+    try { await supabase.auth.signOut({ scope: "local" }); } catch { /* the form comes back anyway */ }
+    setChallenge(false); setPassword("");
   };
 
   const forgot = async () => {
@@ -116,6 +127,9 @@ export default function AdminLoginScreen() {
         )}
         {notice && <p className={styles.notice} role="status">{notice}</p>}
 
+        {challenge && <MfaChallenge onDone={() => navigate(from, { replace: true })} onSignOut={leaveChallenge} />}
+
+        {!challenge && <>
         <form onSubmit={handleSubmit} className={styles.form} noValidate>
           <div className={styles.field}>
             <label className={styles.label} htmlFor="admin-email">אימייל</label>
@@ -153,6 +167,7 @@ export default function AdminLoginScreen() {
             </p>
           )}
         </div>
+        </>}
       </div>
     </main>
   );

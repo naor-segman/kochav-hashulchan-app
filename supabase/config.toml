@@ -42,3 +42,25 @@ verify_jwt = false
 # own reader cannot. Signed-in only, like detect-floor-plan.
 [functions.read-guest-sheet]
 verify_jwt = true
+
+# 181 — the package-help chat on the home and pricing pages. ANONYMOUS
+# visitors call it, so there is no user JWT to verify; with verification on, a
+# visitor holding only the anon key passes today and fails the day the project
+# moves to publishable keys (not JWTs). Its gate is in the handler: the site's
+# own Origin, and claim_advisor_turn's per-address, per-conversation and daily
+# ceilings, taken before the model is called.
+[functions.package-advisor]
+verify_jwt = false
+
+# 166 — the host's evening summary. Called by pg_cron (public.daily_summary_tick),
+# not by a signed-in user; it requires DAILY_SUMMARY_SECRET in `x-summary-secret`
+# and refuses every request while that secret is unset — the purge function's rule.
+[functions.send-daily-summary]
+verify_jwt = false
+
+# 176 — block / unblock / delete a customer and remove orphaned files, from the
+# admin panel. Signed-in only: the caller's JWT is verified here AND checked
+# against Auth in the handler, then admin_user_action_begin decides in SQL
+# (admin_assert) whether this caller may act. CORS comes from ADMIN_ORIGINS.
+[functions.admin-user-action]
+verify_jwt = true

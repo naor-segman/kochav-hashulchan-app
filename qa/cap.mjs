@@ -1,4 +1,5 @@
 import { createRequire } from 'module';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 const BASE='http://127.0.0.1:5188';
@@ -24,7 +25,11 @@ const SEED = () => {
 };
 const b = await chromium.launch({ executablePath:'/opt/pw-browsers/chromium', args:['--no-proxy-server'] });
 const p = await b.newPage({ viewport:{width:1340,height:900}, deviceScaleFactor:2 });
-await p.goto(BASE+'/app',{waitUntil:'domcontentloaded'}); await p.evaluate(SEED);
+await p.goto(BASE+'/app',{waitUntil:'domcontentloaded'});
+// Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+await waitForMount(p);
+await p.evaluate(SEED);
+await assertSeedHeld(p);
 require('fs').mkdirSync('caps',{recursive:true});
 for (const [route,name,clip] of [
   ['/events/e1/seating','seating',   {x:170,y:110,width:1000,height:600}],

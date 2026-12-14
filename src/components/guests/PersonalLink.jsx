@@ -12,8 +12,8 @@
  * Both actions go through the caller's share gate: a guest-mode host has no
  * cloud copy, and a link to it resolves to nothing. */
 import { useState } from "react";
-import { ensureGuestLinkToken, replaceGuestLinkToken, newGuestLinkToken, isLinkToken, VIEW_LABEL } from "../../utils/guestLink.js";
-import { personalInviteUrl, personalInviteMessage, markInvitationSent } from "../../utils/personalInvite.js";
+import { ensureGuestLinkToken, newGuestLinkToken, isLinkToken, VIEW_LABEL } from "../../utils/guestLink.js";
+import { personalInviteUrl, personalInviteMessage, markInvitationSent, replacePersonalLink } from "../../utils/personalInvite.js";
 import { whatsappLink } from "../../data/messageSequence.js";
 import { fmtDateTime } from "../../utils/dateFormat.js";
 import Icon from "../ui/Icon.jsx";
@@ -83,7 +83,8 @@ export function PersonalLinkActions({ ev, guest, patchEvent, showToast, guard, c
  * Only for a guest who HAS a link — there is nothing to replace before the
  * first copy or send mints one. The old token is dropped, not aliased
  * (replaceGuestLinkToken), and the send is forgotten: the new link has not
- * been sent. After it, one line says what the old link does now — it stays
+ * been sent — so the old link's opens stop reading "צפה בהזמנה" and the
+ * messages screen offers the invitation again (replacePersonalLink). After it, one line says what the old link does now — it stays
  * until the editor is closed, since a toast is gone before it is read.
  */
 export function ReplacePersonalLink({ guest, patchEvent, confirm, showToast }) {
@@ -99,7 +100,8 @@ export function ReplacePersonalLink({ guest, patchEvent, confirm, showToast }) {
     );
     if (!ok) return;
     const token = newGuestLinkToken();
-    patchEvent(e => ({ ...e, guests: replaceGuestLinkToken(e.guests, guest.id, token) }));
+    const at = Date.now();
+    patchEvent(e => replacePersonalLink(e, guest.id, token, at));
     setReplaced(true);
     showToast("נוצר קישור אישי חדש ✓");
   };

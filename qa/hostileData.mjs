@@ -14,6 +14,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium } = createRequire(ROOT + '/')('playwright');
 const OUT = mkdtempSync(join(tmpdir(), 'hostile-'));
@@ -51,7 +52,10 @@ try {
     const errs = [];
     p.on('pageerror', e => errs.push(e.message));
     await p.goto(server.base + '/help');
+    // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+    await waitForMount(p);
     await p.evaluate(evs => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: evs, activeEventId: 'bad' })), [GOOD, ev]);
+    await assertSeedHeld(p);
     const broken = [];
     for (const r of ROUTES) {
       await p.goto(server.base + r);

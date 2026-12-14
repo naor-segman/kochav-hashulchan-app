@@ -19,6 +19,7 @@ import { createRequire } from "module";
 import { startPreview } from "./lib/preview.mjs";
 import { outDir } from "./lib/outDir.mjs";
 
+import { assertSeedHeld } from './lib/seed.mjs';
 const { chromium, devices } = createRequire(import.meta.url)("playwright");
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const DIST = arg("--outDir", null);
@@ -83,6 +84,7 @@ async function open(b, base, view, { path = "/events/e1/tables", mutate } = {}) 
     localStorage.setItem("kochav_consent_v1", JSON.stringify({ analytics: false, at: new Date().toISOString() }));
     localStorage.setItem("kochav_tour_v1", JSON.stringify({ tables: 1, floorplan: 1, dashboard: 1, hub: 1, seating: 1, guests: 1 }));
   }, s);
+  await assertSeedHeld(p);
   await p.goto(base + path, { waitUntil: "domcontentloaded" });
   await p.waitForTimeout(1000);
   return { ctx, p };

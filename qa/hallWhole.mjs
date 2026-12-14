@@ -9,6 +9,7 @@
 //   npm run build && node qa/hallWhole.mjs
 import { createRequire } from 'module';
 import { startPreview } from './lib/preview.mjs';
+import { assertSeedHeld } from './lib/seed.mjs';
 const { chromium, devices } = createRequire('/home/user/kochav-hashulchan-app/')('playwright');
 
 let fails = 0;
@@ -33,6 +34,7 @@ try {
   await p.waitForFunction(() => !document.querySelector('[data-boot]'));
   await p.waitForTimeout(300);
   await p.evaluate((e) => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
+  await assertSeedHeld(p);
   await p.goto(base + '/events/e1/tables', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => document.querySelectorAll('[aria-label*="לחצו לעריכה"]').length > 10, null, { timeout: 30000 });
   await p.keyboard.press('Escape').catch(() => {});

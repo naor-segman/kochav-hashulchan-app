@@ -10,7 +10,7 @@
  * The migration is applied twice, as it might be.
  */
 import { spawnSync } from 'child_process';
-import { newDb, applyAll, allMigs, runScript, mig, psql, par } from './migrationFlight/lib.mjs';
+import { newDb, applyAll, allMigs, runScript, mig, psql, par, HOST, PORT } from './migrationFlight/lib.mjs';
 
 const NEW = '20261210000000_ai_event_cap.sql';
 const DB = 'aieventcap';
@@ -23,7 +23,7 @@ const SET = `where id = '00000000-0000-0000-0000-000000000001'`;
 
 const sh = (sql, who) => {
   const pre = who ? `set local role authenticated; set local request.jwt.claims = '{"sub":"${who}","role":"authenticated"}';` : '';
-  const r = spawnSync('psql', ['-X', '-h', '/tmp/r3mig-pg', '-p', '7200', '-U', 'postgres', '-d', DB, '-tAq', '-v', 'ON_ERROR_STOP=1'],
+  const r = spawnSync('psql', ['-X', '-h', HOST, '-p', PORT, '-U', 'postgres', '-d', DB, '-tAq', '-v', 'ON_ERROR_STOP=1'],
     { input: `begin; ${pre} ${sql}; commit;`, encoding: 'utf8' });
   return r.status === 0 ? { ok: true, out: r.stdout.trim() } : { ok: false, err: (r.stderr.match(/ERROR:\s*([^\n]*)/) || [, r.stderr])[1] };
 };

@@ -8,12 +8,14 @@ import SectionMark from "../components/ui/SectionMark.jsx";
 import TableGlyph from "../components/ui/TableGlyph.jsx";
 import PhotoRetentionNotice from "../components/feedback/PhotoRetentionNotice.jsx";
 import EventPlanCard from "../components/billing/EventPlanCard.jsx";
+import DailySummaryCard from "../components/summary/DailySummaryCard.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./EventHubScreen.module.css";
 import { makeOpenScreen, isNameGated } from "../utils/eventNameGate.js";
 import { seatingTotals } from "../utils/eventHelpers.js";
 import { markDraftCarry } from "../utils/draftCarry.js";
 import Illustration from "../components/brand/Illustration.jsx";
+import UnicaCard from "../components/unica/UnicaCard.jsx";
 
 /* ── The event's own front page ───────────────────────────────────────────────
  *
@@ -196,6 +198,10 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
           and the event site editor is a place they may not open for weeks. */}
       <PhotoRetentionNotice ev={ev} patchEvent={patchEvent} showToast={showToast} />
 
+      {/* What happened since yesterday, and what is due (166) — the same
+          words the evening notification on the host's phone carries. */}
+      <DailySummaryCard ev={ev} signedIn={!!user} onOpen={openItem} />
+
       {fromCheckout && planCard}
 
       {justCreated && <CreatedMoment ev={ev} done={done} signedIn={!!user} />}
@@ -281,6 +287,11 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
           </section>
         ))}
       </div>
+
+      {/* 175 — Unica, at most one quiet card, after everything the host came
+          to do: once suppliers are being closed, or in the last week. Never on
+          the visit the event was created. */}
+      <UnicaCard screen="hub" ev={ev} justCreated={justCreated} />
 
       {/* The event's package, and the only place it can be bought — a purchase
           unlocks ONE event, so the checkout has to be opened from inside one.

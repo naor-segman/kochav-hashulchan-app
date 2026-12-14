@@ -11,6 +11,7 @@
 //   node qa/detectFloorPlanUi.mjs      (starts and stops its own dev server)
 import { createRequire } from 'module';
 import { startDev } from './lib/preview.mjs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -70,6 +71,8 @@ try {
   });
 
   await p.goto(`${base}/app`, { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   // A real JPEG of a known size, drawn here — 500×400 — so the size the
   // request reports can be checked against something.
   const image = await p.evaluate(() => {
@@ -90,6 +93,7 @@ try {
   for (const k of ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1']) {
     await p.evaluate(([key, e]) => localStorage.setItem(key, JSON.stringify({ events: [e], activeEventId: 'e1' })), [k, seeded]);
   }
+  await assertSeedHeld(p, ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1']);
   await p.goto(`${base}/events/e1/tables`, { waitUntil: 'domcontentloaded' });
   // Waits on what the step needs, not on a clock: a cold dev server compiles
   // the screen on first visit, and 2.5 s was not always enough (1 run in 5).

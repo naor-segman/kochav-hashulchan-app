@@ -12,6 +12,7 @@
 // toast confirmed and the next render had forgotten. Reading it back out of
 // storage is the only way to tell those two apart from the outside.
 import { createRequire } from 'module';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -56,8 +57,11 @@ async function open(event, path = '/events/e1') {
   const errs = [];
   p.on('pageerror', e => errs.push(e.message.slice(0, 140)));
   await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
     JSON.stringify({ events: [e], activeEventId: 'e1' })), event);
+  await assertSeedHeld(p);
   await p.goto(BASE + path, { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(1200);
   return { p, errs };

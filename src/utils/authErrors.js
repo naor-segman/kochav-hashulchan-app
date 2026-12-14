@@ -20,6 +20,8 @@
  * "changePassword" (the account screen) | "resetEmail" | "resend".
  */
 
+import { supportEmail } from "../data/company.js";
+
 const RATE_LIMITED = "יותר מדי ניסיונות. המתינו כמה דקות ונסו שוב.";
 const EMAIL_RATE_LIMITED = "נשלחו יותר מדי הודעות לכתובת הזו. המתינו כמה דקות ונסו שוב.";
 const NETWORK = "אין חיבור לשרת. בדקו את החיבור לאינטרנט ונסו שוב.";
@@ -52,6 +54,8 @@ const BY_CODE = {
   session_expired:            "פג תוקף ההתחברות. היכנסו שוב.",
   otp_expired:                "הקישור פג תוקף. בקשו קישור חדש.",
   reauthentication_needed:    "כדי לשנות סיסמה צריך להיכנס מחדש: התנתקו, היכנסו שוב ונסו שנית.",
+  // The owner blocked the account from the admin panel (176, spec night2 §6.5).
+  user_banned:                `החשבון הושעה. לפרטים: ${supportEmail()}`,
 };
 
 const BAD_INPUT = new Set([
@@ -93,6 +97,7 @@ export function authErrorMessage(err, action = "signIn") {
   if (m.includes("already registered") || m.includes("already been registered"))
     return BY_CODE.user_already_exists;
   if (m.includes("rate limit") || m.includes("too many requests")) return RATE_LIMITED;
+  if (m.includes("banned"))                      return BY_CODE.user_banned;
   if (m.includes("should be different"))         return BY_CODE.same_password;
   // Only wording about the password's STRENGTH. "password" alone also matched
   // "Password update requires reauthentication", and the host was told to

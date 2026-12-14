@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { starterTasks, seedTaskDue, TASK_STATUSES, TASK_PRIORITIES } from "./taskTemplates.js";
+import { starterTasks, seedTaskDue, taskCategory, TASK_STATUSES, TASK_PRIORITIES } from "./taskTemplates.js";
 
 afterEach(() => vi.useRealTimers());
 
@@ -107,5 +107,20 @@ describe("seedTaskDue across a DST boundary", () => {
       return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
     };
     expect(naive("2027-06-15", 180)).not.toBe(seedTaskDue("2027-06-15", 180));
+  });
+});
+
+// 183 (14.12): בריתה shared the brit list and opened with "לתאם מוהל".
+describe("starterTasks — בריתה is not a brit", () => {
+  it("has no mohel or sandak", () => {
+    const titles = starterTasks("בריתה").map(r => r.title);
+    expect(titles.length).toBeGreaterThan(3);
+    expect(titles.join(" ")).not.toMatch(/מוהל|סנדק/);
+  });
+  it("brit keeps its mohel", () => {
+    expect(starterTasks("ברית").map(r => r.title)).toContain("לתאם מוהל");
+  });
+  it("every בריתה row has a category", () => {
+    for (const r of starterTasks("בריתה")) expect(taskCategory({ title: r.title })).toBe(r.category);
   });
 });

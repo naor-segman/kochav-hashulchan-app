@@ -24,6 +24,7 @@ import { fmtShortDate } from "../utils/dateFormat.js";
 import { authErrorMessage, isAuthInputError } from "../utils/authErrors.js";
 import { openConsentSettings } from "../utils/consent.js";
 import { analyticsConfigured } from "../lib/analytics.js";
+import DailyPushSettings from "../components/notifications/DailyPushSettings.jsx";
 
 
 // ── Plan card feature rows ────────────────────────────────────────────────────
@@ -330,6 +331,9 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
             </span>
           </div>
         </section>
+
+        {/* ── The evening summary on this phone (166) ── */}
+        <DailyPushSettings userId={user.id} sectionClassName={styles.section} labelClassName={styles.sectionLabel} />
 
         {/* ── Password change ── */}
         {supabase && (

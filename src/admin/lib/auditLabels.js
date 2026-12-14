@@ -19,6 +19,23 @@ export const AUDIT_LABELS = {
   "user.reset_email":    "שליחת קישור לאיפוס סיסמה",
   "user.resend_confirm": "שליחה חוזרת של מייל אישור",
   "undo":                "ביטול פעולה",
+  // 20261214200100_admin_ops_2 (spec night2 §3.1e). A user action writes two
+  // rows: the request (under the admin's own login) and its result.
+  "notice.set":                     "עדכון הודעה ללקוחות",
+  "user.ban":                       "חסימת לקוח",
+  "user.ban.done":                  "החסימה בוצעה",
+  "user.ban.failed":                "החסימה נכשלה",
+  "user.unban":                     "ביטול חסימה",
+  "user.unban.done":                "ביטול החסימה בוצע",
+  "user.unban.failed":              "ביטול החסימה נכשל",
+  "user.delete":                    "מחיקת חשבון לקוח",
+  "user.delete.done":               "החשבון נמחק",
+  "user.delete.failed":             "מחיקת החשבון נכשלה",
+  "storage.cleanup_orphans":        "ניקוי קבצים שלא שייכים לאף אירוע",
+  "storage.cleanup_orphans.done":   "הקבצים נוקו",
+  "storage.cleanup_orphans.failed": "ניקוי הקבצים נכשל",
+  "template.save":                  "שמירת תבנית פתיחה",
+  "template.delete":                "מחיקת תבנית פתיחה",
 };
 
 export function auditLabel(action) {
@@ -71,6 +88,36 @@ export function auditChange(row) {
       return `הוצגו ${n(a.guests)} שורות אורחים`;
     case "undo":
       return `בוטל: ${auditLabel(a.action)}`;
+    case "notice.set":
+      return !b.active && a.active ? "ההודעה הופעלה" : b.active && !a.active ? "ההודעה כובתה" : "ההודעה עודכנה";
+    case "user.ban":
+      return `בקשה לחסום את ${b.email ?? "החשבון"}`;
+    case "user.unban":
+      return `בקשה לבטל את החסימה של ${b.email ?? "החשבון"}`;
+    case "user.delete":
+      return `בקשה למחוק את ${b.email ?? "החשבון"}, ${n(b.counts?.events ?? 0)} אירועים`;
+    case "storage.cleanup_orphans":
+      return `${n(b.objects ?? 0)} קבצים לניקוי`;
+    case "user.ban.done":
+    case "user.unban.done":
+      return "בוצע";
+    case "user.delete.done":
+    case "storage.cleanup_orphans.done":
+      return `בוצע, ${n(a.files_removed ?? 0)} קבצים נמחקו`;
+    case "user.ban.failed":
+    case "user.unban.failed":
+    case "user.delete.failed":
+    case "storage.cleanup_orphans.failed":
+      // The error itself is technical English; it stays in the function's log.
+      return a.files_removed ? `לא הושלם, ${n(a.files_removed)} קבצים כבר נמחקו` : "לא הושלם";
+    case "template.save": {
+      const name = a.name ?? b.name ?? "תבנית";
+      if (!row.before) return `נוספה התבנית „${name}”`;
+      if (b.is_active !== undefined && a.is_active !== undefined && b.is_active !== a.is_active) return `„${name}” ${a.is_active ? "הופעלה" : "הושבתה"}`;
+      return `„${name}” עודכנה`;
+    }
+    case "template.delete":
+      return `נמחקה התבנית „${b.name ?? "תבנית"}”`;
     default:
       return "";
   }
@@ -85,6 +132,9 @@ export function auditTargetLink(row) {
     case "settings": return "/admin/limits";
     case "error_group": return "/admin/errors?show=all";
     case "feedback": return "/admin/feedback?show=all";
+    case "template": return "/admin/templates";
+    case "notice": return "/admin/notice";
+    case "storage": return "/admin/health";
     default: return null;
   }
 }

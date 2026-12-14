@@ -102,7 +102,10 @@ const PUBLIC_FNS = ['admin_whoami', 'admin_overview', 'admin_list_users', 'admin
   'admin_error_groups', 'admin_list_feedback', 'admin_ai_usage', 'admin_list_audit', 'admin_list_admins',
   'admin_search', 'admin_set_ai_bonus', 'admin_set_caps', 'admin_set_note', 'admin_set_event_flag',
   'admin_grant_package', 'admin_revoke_package', 'admin_mark_errors', 'admin_mark_feedback', 'admin_set_role',
-  'admin_record_action', 'admin_undo'].sort();
+  'admin_record_action', 'admin_undo',
+  // 20261214200100_admin_ops_2 (spec night2 §3.1), applied on top by this harness.
+  'admin_site_notice', 'admin_set_site_notice', 'admin_user_action_begin', 'admin_health',
+  'admin_list_templates', 'admin_save_template', 'admin_delete_template'].sort();
 
 // ── build the database ───────────────────────────────────────────────────────
 newDb(DB);
@@ -150,7 +153,7 @@ if (ONLY.includes('gate')) {
     where n.nspname = 'public' and p.proname like 'admin\\_%'`);
   const list = JSON.parse(fns);
   const granted = list.filter(f => f.auth).map(f => f.name).sort();
-  pass('the functions granted to authenticated are exactly the spec\'s 27', JSON.stringify(granted) === JSON.stringify(PUBLIC_FNS),
+  pass(`the functions granted to authenticated are exactly the spec's ${PUBLIC_FNS.length}`, JSON.stringify(granted) === JSON.stringify(PUBLIC_FNS),
     granted.filter(n => !PUBLIC_FNS.includes(n)).concat(PUBLIC_FNS.filter(n => !granted.includes(n)).map(n => 'missing ' + n)).join(', '));
   pass('every admin_% function is SECURITY DEFINER', list.every(f => f.secdef), list.filter(f => !f.secdef).map(f => f.name).join(', '));
   pass('every admin_% function has a fixed search_path', list.every(f => (f.config || []).some(c => /^search_path=/.test(c))),
@@ -161,7 +164,8 @@ if (ONLY.includes('gate')) {
     list.filter(f => f.auth).every(f => f.src.includes('admin_assert(')), list.filter(f => f.auth && !f.src.includes('admin_assert(')).map(f => f.name).join(', '));
   const internal = list.filter(f => !f.auth).map(f => f.name).sort();
   pass('the internal helpers (admin_assert, admin_log, …) are not executable by authenticated',
-    ['admin_assert', 'admin_log', 'admin_like', 'admin_uuid', 'admin_error_fp', 'admin_near_cap_users'].every(n => internal.includes(n)), internal.join(', '));
+    ['admin_assert', 'admin_log', 'admin_like', 'admin_uuid', 'admin_error_fp', 'admin_near_cap_users',
+     'admin_user_action_finish', 'admin_storage_paths_for_user', 'admin_orphan_storage_paths'].every(n => internal.includes(n)), internal.join(', '));
 
   const refused = [];
   for (const f of list.filter(f => f.auth)) {
@@ -508,9 +512,19 @@ if (ONLY.includes('behave')) {
     ['admin_ai_usage', '', {}], ['admin_list_audit', '', {}], ['admin_list_admins', '', {}], ['admin_search', `'דנה'`, { p_q: 'דנה' }],
     ['admin_set_ai_bonus', `'${EA}', 7, null`, { p_event: fx.purchases[0].event_id, p_extra: 7 }],
     ['admin_set_note', `'event', '${EA}', 'n'`, { p_type: 'event', p_id: fx.purchases[0].event_id, p_body: 'n' }],
-    ['admin_mark_feedback', `array(select id from public.feedback limit 1), true`, { p_ids: Object.keys(fx.feedbackSeen).slice(0, 1), p_seen: true }],
+    // The id is read as postgres: after migration C (20261214200300) the admin
+    // has no direct SELECT on feedback, which is the point of C.
+    ['admin_mark_feedback', `array['${q(`select id from public.feedback order by id limit 1`)}']::uuid[], true`, { p_ids: Object.keys(fx.feedbackSeen).slice(0, 1), p_seen: true }],
     ['admin_record_action', `'user.reset_email', 'user', '${B}', null`, { p_action: 'user.reset_email', p_target_type: 'user', p_target_id: fx.purchases[0].user_id }],
   ];
+  // 20261214200100_admin_ops_2: the notice, health, templates.
+  q(`insert into public.system_heartbeat (key, ok, detail) values ('photo_purge', true, '{"files_removed": 1, "events": 1, "scanned": 1, "failures": 0}') on conflict (key) do nothing`);
+  q(`insert into public.templates (name, type, icon, description, sort_order, is_active) values ('חתונה', 'חתונה', null, 'x', 1, true)`);
+  const nv = +q(`select version from public.site_notice where id = 1`);
+  const tpl = JSON.parse(q(`select json_build_object('id', id, 'u', updated_at) from public.templates order by created_at limit 1`));
+  shapes.push(['admin_site_notice', '', {}], ['admin_health', '', {}], ['admin_list_templates', '', {}],
+    ['admin_set_site_notice', `'{"message": "x"}', ${nv}`, { p: { message: 'x' }, p_expected_version: fx.notice.version }],
+    ['admin_save_template', `'{"id": "${tpl.id}", "is_active": true}', ${lit(tpl.u)}`, { p: { id: fx.templates[0].id, is_active: true }, p_expected_updated_at: fx.templates[0].updated_at }]);
   const caps0 = callJ(A, 'admin_caps');
   shapes.push(['admin_set_caps', `'{"ai_per_event_cap": 31}', ${lit(caps0.updated_at)}`, { p_values: { ai_per_event_cap: 31 }, p_expected_updated_at: fx.capsUpdatedAt }]);
   const drift = [];

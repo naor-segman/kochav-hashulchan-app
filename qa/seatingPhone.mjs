@@ -14,6 +14,7 @@ const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium, devices } = require('playwright');
 import { STORE_KEY, makeGuests, makeTables, build } from './seatingFixtures.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const BASE = process.env.QA_BASE || 'http://127.0.0.1:5188';
 const only = new Set(process.argv.slice(2));
 const want = (k) => !only.size || only.has(k);
@@ -55,12 +56,15 @@ async function open(ctxOpts, ev) {
   const p = await ctx.newPage();
   p.on('pageerror', e => bad('JS error', e.message));
   await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(([k, v, s]) => {
     localStorage.setItem(k, v);
     localStorage.setItem('kochav_tour_v1', s);
     localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, v: 1, at: Date.now(), necessary: true }));
   }, [STORE_KEY, JSON.stringify({ events: [ev], activeEventId: ev.id }), JSON.stringify(seen)]);
   const t0 = Date.now();
+  await assertSeedHeld(p, [STORE_KEY]);
   await p.goto(BASE + '/events/e1/seating', { waitUntil: 'domcontentloaded' });
   await p.waitForSelector('[data-tour="seating.tables"]', { timeout: 60000 });
   p._loadMs = Date.now() - t0;
@@ -288,8 +292,10 @@ if (want('perf')) {
   const p = await ctx.newPage();
   p.on('pageerror', e => bad('JS error', e.message));
   await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  await waitForMount(p);
   await p.evaluate(([k, v, s]) => { localStorage.setItem(k, v); localStorage.setItem('kochav_tour_v1', s); localStorage.setItem('kochav_consent_v1', JSON.stringify({ analytics: false, v: 1, at: Date.now(), necessary: true })); },
     [STORE_KEY, JSON.stringify({ events: [big()], activeEventId: 'e1' }), JSON.stringify(seen)]);
+  await assertSeedHeld(p, [STORE_KEY]);
   const cdp = await ctx.newCDPSession(p);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   // Long tasks and interaction durations, as the page itself sees them.

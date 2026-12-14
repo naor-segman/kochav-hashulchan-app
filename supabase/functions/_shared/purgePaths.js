@@ -49,3 +49,32 @@ export function ownedPaths(urls, eventId, bucket) {
   }
   return out;
 }
+
+/**
+ * The system_heartbeat row purge-event-photos writes after an AUTHENTICATED
+ * run (WORKPLAN 176, spec night2 D14): cron says "succeeded" the moment the
+ * request is queued, and pg_net forgets the HTTP answer within hours, so only
+ * the function itself can say it really ran. `ok` is false when the run
+ * failed or any event failed. Pure, so the payload is unit-tested
+ * (supabase/tests/purgePaths.test.js); admin_health() reads it.
+ *
+ * @param {any} summary   the run's {scanned, purged, objectsRemoved, failures}, or null
+ * @param {string|null} [error]  why the run failed before it started
+ * @param {Date} [now]
+ */
+export function purgeHeartbeat(summary, error = null, now = new Date()) {
+  const failures = Array.isArray(summary?.failures) ? summary.failures.length : 0;
+  const ok = !error && failures === 0;
+  return {
+    key: "photo_purge",
+    ok,
+    at: now.toISOString(),
+    detail: {
+      files_removed: Number(summary?.objectsRemoved ?? 0),
+      events: Number(summary?.purged ?? 0),
+      scanned: Number(summary?.scanned ?? 0),
+      failures,
+      ...(error ? { error: String(error).slice(0, 300) } : {}),
+    },
+  };
+}

@@ -9,6 +9,7 @@ describe("request deadlines", () => {
     expect(deadlineFor("https://x.supabase.co/auth/v1/token?grant_type=refresh_token")).toBe(15_000);
     expect(deadlineFor("https://x.supabase.co/functions/v1/detect-floor-plan")).toBe(150_000);
     expect(deadlineFor("https://x.supabase.co/functions/v1/create-checkout-session")).toBe(90_000);
+    expect(deadlineFor("https://x.supabase.co/functions/v1/package-advisor")).toBe(30_000);
     expect(deadlineFor("https://x.supabase.co/storage/v1/object/event-album/e/t/a.jpg")).toBeNull();
   });
 

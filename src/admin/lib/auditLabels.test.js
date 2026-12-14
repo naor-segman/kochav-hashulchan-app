@@ -6,7 +6,14 @@ import { AUDIT_LABELS, auditLabel } from "./auditLabels.js";
  * (176, spec §10.5) — read from the migration itself, so a new admin_log('…')
  * without a label fails here instead of showing "package.grant" to the owner. */
 const sql = readFileSync(new URL("../../../supabase/migrations/20261213000100_admin_panel.sql", import.meta.url), "utf8");
-const logged = [...sql.matchAll(/admin_log\('([\w.]+)'/g)].map((m) => m[1]);
+const ops2 = readFileSync(new URL("../../../supabase/migrations/20261214200100_admin_ops_2.sql", import.meta.url), "utf8");
+// admin_user_action_begin logs 'user.' || p_action — a dynamic name the
+// literal regex sees as "user."; the real names come from finish's list of
+// begin actions, and each of those also gets a '.done' and a '.failed' row.
+const beginActions = (ops2.match(/b\.action not in \(([^)]*)\)/)?.[1] ?? "").match(/'([\w.]+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
+const finishActions = beginActions.flatMap((a) => [`${a}.done`, `${a}.failed`]);
+const logged = [...(sql + ops2).matchAll(/admin_log\('([\w.]+)'/g)].map((m) => m[1]).filter((a) => !a.endsWith("."))
+  .concat(beginActions, finishActions);
 const recorded = (sql.match(/p_action not in \(([^)]*)\)/)?.[1] ?? "").match(/'([\w.]+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
 
 describe("auditLabels", () => {
@@ -14,7 +21,15 @@ describe("auditLabels", () => {
     expect(logged.length).toBeGreaterThanOrEqual(10);
     expect(recorded).toEqual(["user.reset_email", "user.resend_confirm"]);
   });
-  it("labels every action the server writes", () => {
+  it("read admin_ops_2: the four begin actions, their finish rows, the notice and templates", () => {
+    expect(beginActions).toEqual(["user.ban", "user.unban", "user.delete", "storage.cleanup_orphans"]);
+    expect(finishActions).toHaveLength(8);
+    for (const a of ["notice.set", "template.save", "template.delete", "storage.cleanup_orphans"]) expect(logged).toContain(a);
+    // the dynamic name in begin is exactly 'user.' || one of the user actions
+    expect(ops2).toMatch(/admin_log\('user\.' \|\| p_action/);
+    expect(ops2).toMatch(/b\.action \|\| case when p_ok then '\.done' else '\.failed' end/);
+  });
+  it("labels every action the server writes, the finish rows' .done / .failed included", () => {
     const missing = [...new Set([...logged, ...recorded])].filter((a) => !(a in AUDIT_LABELS));
     expect(missing).toEqual([]);
   });
@@ -37,11 +52,22 @@ describe("auditChange — before → after in words, never a bare number line", 
     [{ action: "errors.mark", after: { seen: true, count: 3 } }, "3 דיווחים סומנו כנקראו"],
     [{ action: "guests.view", after: { guests: 312 } }, "הוצגו 312 שורות אורחים"],
     [{ action: "undo", after: { action: "ai_bonus.set" } }, "בוטל: זיהויי AI נוספים לאירוע"],
+    [{ action: "notice.set", before: { active: false }, after: { active: true } }, "ההודעה הופעלה"],
+    [{ action: "notice.set", before: { active: true }, after: { active: true } }, "ההודעה עודכנה"],
+    [{ action: "user.delete", before: { email: "a@x.co", counts: { events: 2 } } }, "בקשה למחוק את a@x.co, 2 אירועים"],
+    [{ action: "user.ban", before: { email: "a@x.co" } }, "בקשה לחסום את a@x.co"],
+    [{ action: "user.delete.done", after: { of: 1, ok: true, files_removed: 7 } }, "בוצע, 7 קבצים נמחקו"],
+    [{ action: "user.delete.failed", after: { of: 1, ok: false, files_removed: 3, error: "remove event-site: boom" } }, "לא הושלם, 3 קבצים כבר נמחקו"],
+    [{ action: "user.ban.failed", after: { of: 1, ok: false, files_removed: 0, error: "auth: x" } }, "לא הושלם"],
+    [{ action: "storage.cleanup_orphans", before: { objects: 7, bytes: 377000 } }, "7 קבצים לניקוי"],
+    [{ action: "template.save", before: null, after: { name: "חתונה" } }, "נוספה התבנית „חתונה”"],
+    [{ action: "template.save", before: { name: "חתונה", is_active: true }, after: { name: "חתונה", is_active: false } }, "„חתונה” הושבתה"],
+    [{ action: "template.delete", before: { name: "חתונה" } }, "נמחקה התבנית „חתונה”"],
   ];
   it("each action reads as a sentence", () => {
     for (const [row, want] of rows) expect(auditChange(row), row.action).toBe(want);
   });
-  it("covers every action the server writes that carries a change", () => {
+  it("covers every action the server writes that carries a change (finish rows included)", () => {
     const silent = new Set(["user.reset_email", "user.resend_confirm"]);
     const missing = [...new Set(logged)].filter((a) => !silent.has(a) && auditChange({ action: a, before: {}, after: {} }) === "");
     expect(missing).toEqual([]);
@@ -53,6 +79,9 @@ describe("auditChange — before → after in words, never a bare number line", 
     expect(auditTargetLink({ target_type: "event", target_id: "e1" })).toBe("/admin/events/e1");
     expect(auditTargetLink({ target_type: "settings", target_id: "app_settings" })).toBe("/admin/limits");
     expect(auditTargetLink({ target_type: "nope" })).toBeNull();
+    expect(auditTargetLink({ target_type: "template", target_id: "t1" })).toBe("/admin/templates");
+    expect(auditTargetLink({ target_type: "notice", target_id: "1" })).toBe("/admin/notice");
+    expect(auditTargetLink({ target_type: "storage", target_id: null })).toBe("/admin/health");
   });
 });
 

@@ -33,6 +33,7 @@ import { startPreview } from "./lib/preview.mjs";
 import { staleBrand } from "./lib/staleBrand.mjs";
 import { COMPANY } from "../src/data/company.js";
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire("/home/user/kochav-hashulchan-app/");
 const { chromium } = require("playwright");
 
@@ -104,7 +105,10 @@ try {
   });
 
   await page.goto(ORIGIN + "/app", { waitUntil: "domcontentloaded" });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(page);
   await page.evaluate(e => localStorage.setItem("kochav_hashulchan_v1", JSON.stringify({ events: [e], activeEventId: "e1" })), EVENT);
+  await assertSeedHeld(page);
   await page.evaluate(() => sessionStorage.setItem("save_nudge_dismissed", "1"));
   const vcfPath = `${tmpdir()}/shots-contacts-${process.pid}.vcf`;
   writeFileSync(vcfPath, VCF);

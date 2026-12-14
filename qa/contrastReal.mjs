@@ -15,6 +15,7 @@
 // The threshold is WCAG AA: 4.5:1 for body text, 3:1 for large text (>=24px,
 // or >=18.66px bold).
 import { createRequire } from 'module';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -67,8 +68,11 @@ const b = await chromium.launch({
 });
 const page = await b.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 await page.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+// Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+await waitForMount(page);
 await page.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
   JSON.stringify({ events: [e, { ...e, id: 'e2', eventSite: { enabled: true } }], activeEventId: 'e1' })), EVENT);
+await assertSeedHeld(page);
 
 const all = [], gradient = [];
 for (const [name, path] of SCREENS) {

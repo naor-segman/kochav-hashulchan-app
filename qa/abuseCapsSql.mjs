@@ -17,7 +17,7 @@
  */
 import { spawnSync } from 'child_process';
 import { readFileSync } from 'fs';
-import { newDb, applyAll, allMigs, runScript, mig, psql, par, REPO } from './migrationFlight/lib.mjs';
+import { newDb, applyAll, allMigs, runScript, mig, psql, par, REPO, HOST, PORT } from './migrationFlight/lib.mjs';
 
 const NEW = '20261004000000_abuse_caps.sql';
 const DB = 'abusecaps';
@@ -62,7 +62,7 @@ const sh = (sql, who) => {
   const pre = who === 'anon' ? `set local role anon;`
     : who === 'service' ? `set local role service_role; set local request.jwt.claims = '{"role":"service_role"}';`
     : who ? `set local role authenticated; set local request.jwt.claims = '{"sub":"${who}","role":"authenticated"}';` : '';
-  const r = spawnSync('psql', ['-X', '-h', '/tmp/r3mig-pg', '-p', '7200', '-U', 'postgres', '-d', DB, '-tAq', '-v', 'ON_ERROR_STOP=1'],
+  const r = spawnSync('psql', ['-X', '-h', HOST, '-p', PORT, '-U', 'postgres', '-d', DB, '-tAq', '-v', 'ON_ERROR_STOP=1'],
     { input: `begin; ${pre} ${sql}; commit;`, encoding: 'utf8', maxBuffer: 1 << 28 });
   return r.status === 0 ? { ok: true, out: r.stdout.trim() } : { ok: false, err: (r.stderr.match(/ERROR:\s*([^\n]*)/) || [, r.stderr])[1], full: r.stderr };
 };

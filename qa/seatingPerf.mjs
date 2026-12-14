@@ -10,6 +10,7 @@ const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 import { REALISTIC, STRESS, STORE_KEY, seedScript } from './seatingFixtures.mjs';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 // QA_BASE lets the same probe run against `vite preview` (the production
 // build), where React does not double-render every component in StrictMode.
 const BASE = process.env.QA_BASE || 'http://127.0.0.1:5188';
@@ -41,7 +42,10 @@ const p = await ctx.newPage();
 p.on('pageerror', e => console.log('  ! pageerror:', e.message));
 
 await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+// Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+await waitForMount(p);
 await p.evaluate(([k, v]) => localStorage.setItem(k, v), [STORE_KEY, seedScript(EVENT)]);
+await assertSeedHeld(p, [STORE_KEY]);
 await p.goto(BASE + '/events/e1/seating', { waitUntil: 'domcontentloaded' });
 await p.waitForTimeout(2500);
 
@@ -140,7 +144,9 @@ console.log(`  expand-all:         ${Math.round(all)} ms\n`);
 async function geometry(vw) {
   const page = await (await b.newContext({ viewport: { width: vw, height: 900 } })).newPage();
   await page.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  await waitForMount(page);
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [STORE_KEY, seedScript(EVENT)]);
+  await assertSeedHeld(page, [STORE_KEY]);
   await page.goto(BASE + '/events/e1/seating', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(WHICH === 'realistic' ? 3000 : 6000);
 

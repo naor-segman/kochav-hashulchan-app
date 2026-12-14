@@ -8,6 +8,7 @@ import { execFileSync } from 'child_process';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { startPreview } = await import(ROOT + '/qa/lib/preview.mjs');
 const { chromium } = createRequire(ROOT + '/')('playwright');
@@ -23,7 +24,10 @@ try {
     tables: [{ id: 'T1', name: 'שולחן 1', capacity: 10, type: 'regular', shape: 'round' }, { id: 'T2', name: 'שולחן 2', capacity: 10, type: 'regular', shape: 'round' }],
     seating: { a: 'T2' }, lockedTables: ['T2'], constraints: [] };
   await p.goto(server.base + '/app');
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(ev => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [ev], activeEventId: 'e1' })), EV);
+  await assertSeedHeld(p);
   await p.goto(server.base + '/events/e1/seating');
   await p.waitForTimeout(800);
   await p.locator('button', { hasText: 'חשבו מחדש' }).first().click();

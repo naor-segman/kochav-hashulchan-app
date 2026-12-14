@@ -66,4 +66,12 @@ describe("/services/rsvp says what /pricing says (owner, 5.10: ליישר לדף
     expect(rsvp).toMatch(/PACKAGES\[1\]\.name/);
     expect(PACKAGES.map(p => p.key)).toEqual(["auto", "calls"]);
   });
+
+  it("planning: the note matches whether the evening summary is offered (166 review)", async () => {
+    // "אין התראות" stood on the page after 166 added a daily notification.
+    const t = copy("./PlanningServiceScreen.jsx");
+    expect(t).toMatch(/SUMMARY_OFFERED\s*\?\s*"[\s\S]*?סיכום אחד בערב[\s\S]*?רק כשיש משהו חדש/);
+    expect(t).toMatch(/:\s*"אין התראות:/);
+    expect(t).toMatch(/const SUMMARY_OFFERED = !!VAPID_PUBLIC_KEY;/);
+  });
 });

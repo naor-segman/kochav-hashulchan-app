@@ -23,6 +23,7 @@ import { join } from 'path';
 import { startPreview } from './lib/preview.mjs';
 import { ALBUM_ENABLED } from '../src/data/features.js';
 
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const { chromium } = createRequire(ROOT + '/')('playwright');
 const OUT = mkdtempSync(join(tmpdir(), 'headings-'));
@@ -80,10 +81,13 @@ try {
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
   await p.goto(server.base + '/app');
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   await p.evaluate(evs => localStorage.setItem('kochav_hashulchan_v1',
     JSON.stringify({ events: evs, activeEventId: 'e1' })), [EVENT, EMPTY]);
 
   console.log('── the event hub, at 390px');
+  await assertSeedHeld(p);
   await p.goto(server.base + '/events/e1');
   await p.waitForTimeout(700);
   const hub = await outline(p);

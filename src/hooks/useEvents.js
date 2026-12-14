@@ -1184,6 +1184,22 @@ export function useEvents(user, { paused = false } = {}) {
   // not sent again — by the retries, the re-reads or an edit — until the
   // account is entered again or the page reloads. The edits stay on the device.
   const refusedRef     = useRef(new Set());
+  // The same, for the header chip of THAT event (192 leftover): once another
+  // event saved, the account status went SYNCED and the refused event's chip
+  // said "ממתין לשמירה… יישמרו בעוד רגע" — it will not be. Written only beside
+  // a failure (writeFailed), as a copy of refusedRef: an entry left over after
+  // the account is entered again is harmless, since the chip asks the event
+  // itself first (cloudHoldsEventData) and a retry that fails for any other
+  // reason writes the cleared set back.
+  const [refusedIds, setRefusedIds] = useState([]);
+  // A server ceiling (event_quota) is still retried — a count limit clears
+  // once an event is deleted — but said once (192 leftover: every two-minute
+  // re-read and every return to the app toasted it again). Per event: the
+  // ceiling, the event's version and how many events the device holds; a
+  // failure with the same signature is a repeat, and `syncErrorSaid` tells
+  // the toast so. An edit of that event or a deleted event says it again.
+  const quotaSaidRef   = useRef(new Map());
+  const [syncErrorSaid, setSyncErrorSaid] = useState(false);
 
   // Another tab of this browser signed a different account in (review 13.12).
   // supabase-js sends THAT account's token from the moment it is in storage,
@@ -1203,10 +1219,25 @@ export function useEvents(user, { paused = false } = {}) {
   }, [notify]);
   // A write that failed, said to the account it belongs to — and blamed on
   // the server only when it went out with that account's own session.
-  const writeFailed = useCallback((err, id, uid) => {
+  const writeFailed = useCallback((err, id, uid, version) => {
     if (ownerRef.current !== uid) return;   // another account is on screen now: not theirs to hear
     if (otherTabAccount(uid)) { setSyncStatus(SYNC_STATUS.LOCAL_ONLY); return; }
     setSyncNote(writeFailureNote(err, id, refusedRef.current));
+    setRefusedIds(prev => {
+      const now = [...refusedRef.current];
+      return now.length === prev.length && now.every(x => prev.includes(x)) ? prev : now;
+    });
+    const quota = cloudQuotaNote(err);
+    let said = false;
+    if (quota && id) {
+      // The version SENT, and the ids with this one in: eventsRef catches up
+      // only after a render, and a create can fail before that.
+      const held = new Set([...eventsRef.current.map(e => e.id), id]).size;
+      const sig = `${quota}|${version}|${held}`;
+      said = quotaSaidRef.current.get(id) === sig;
+      quotaSaidRef.current.set(id, sig);
+    }
+    setSyncErrorSaid(said);
     setSyncStatus(SYNC_STATUS.ERROR);
   }, [otherTabAccount]);
 
@@ -1296,6 +1327,7 @@ export function useEvents(user, { paused = false } = {}) {
     ownerRef.current = userId;
     carriedRef.current.clear();
     refusedRef.current.clear();
+    quotaSaidRef.current.clear();
     saidOtherTabRef.current = false;
 
     // Start from THIS user's own bucket. Drafts made logged out on this browser
@@ -1455,7 +1487,7 @@ export function useEvents(user, { paused = false } = {}) {
               // tight loop would recurse. The event stays unpushed, which is
               // the honest state: the prune will leave it alone and the next
               // ordinary edit sends it.
-              writeFailed(err2, ev.id, uid);
+              writeFailed(err2, ev.id, uid, ev.version);
             }
             return;
           }
@@ -1466,7 +1498,7 @@ export function useEvents(user, { paused = false } = {}) {
         }
         return;
       }
-      writeFailed(err, ev.id, uid);
+      writeFailed(err, ev.id, uid, ev.version);
     }
   }, [notify, writeFailed]);
 
@@ -1544,7 +1576,7 @@ export function useEvents(user, { paused = false } = {}) {
       .catch((err) => {
         creatingRef.current.delete(normalized.id);
         pendingDeletes.current.delete(normalized.id); // create failed → no orphan to clean
-        writeFailed(err, normalized.id, currentUser.id);
+        writeFailed(err, normalized.id, currentUser.id, normalized.version);
       });
   }, [pushUpdate, adoptRow, otherTabAccount, writeFailed]);
 
@@ -1630,7 +1662,7 @@ export function useEvents(user, { paused = false } = {}) {
         .catch((err) => {
           creatingRef.current.delete(id);
           pendingDeletes.current.delete(id); // create failed → no orphan to clean
-          writeFailed(err, id, currentUser.id);
+          writeFailed(err, id, currentUser.id, ev.version);
         });
       return;
     }
@@ -1864,6 +1896,6 @@ export function useEvents(user, { paused = false } = {}) {
 
   const retryLoad = useCallback(() => { refreshFromCloud(true); }, [refreshFromCloud]);
 
-  return { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncNotice, eventsReady, cloudCapped, loadFailed, retryLoad,
+  return { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncErrorSaid, refusedIds, syncNotice, eventsReady, cloudCapped, loadFailed, retryLoad,
            guestDrafts: hydration.drafts, adoptGuestDrafts, declineGuestDrafts };
 }

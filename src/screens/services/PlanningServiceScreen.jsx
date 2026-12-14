@@ -1,12 +1,22 @@
 import { serviceById } from "../../data/services.js";
 import ServiceLayout from "./ServiceLayout.jsx";
+import { VAPID_PUBLIC_KEY } from "../../utils/pushSubscription.js";
+
+/* 166 — the evening summary exists only in a build that carries the VAPID
+ * public key (pushSubscription.js offers nothing without it). The note says
+ * what THIS build does: "no notifications" was true until 166, and stays the
+ * sentence wherever the summary is not offered. */
+const SUMMARY_OFFERED = !!VAPID_PUBLIC_KEY;
 
 /**
  * Service page 3 of 6 — תכנון האירוע: לוח משימות, תקציב, ספקים. 87; 173.
  *
  * ── Audited before it was written (87); what 173 kept ───────────────────────
- *   • TASKS HAVE NO REMINDERS, no notifications, no assignees — said in notes.
- *     A host who expects the phone to buzz has bought the wrong thing.
+ *   • TASKS HAVE NO REMINDERS and no assignees — said in notes. A host who
+ *     expects the phone to buzz per task has bought the wrong thing. Since 166
+ *     there is ONE notification: the evening summary, opt-in on the account
+ *     screen, at most once a day and only when something is new — the note
+ *     says exactly that, and only in a build that offers it (SUMMARY_OFFERED).
  *   • The starter list is offered once, on an empty board, by event type —
  *     described as a starting point. Its dates count back from the event; a
  *     date already past is dropped, so "עם תאריכים" is not "every task dated".
@@ -72,7 +82,9 @@ export default function PlanningServiceScreen({ user = null }) {
         { title: "וואטסאפ בלחיצה", body: "הטלפון של הספק הופך לקישור." },
       ]}
       notes={[
-        "אין התראות: זה לוח שפותחים כשרוצים לדעת מה נשאר, לא אפליקציה שמצלצלת.",
+        SUMMARY_OFFERED
+          ? "אין צלצול על כל משימה: זה לוח שפותחים כשרוצים לדעת מה נשאר. מי שרוצים, מפעילים ב\"החשבון שלי\" סיכום אחד בערב לטלפון, רק כשיש משהו חדש."
+          : "אין התראות: זה לוח שפותחים כשרוצים לדעת מה נשאר, לא אפליקציה שמצלצלת.",
       ]}
       close={{ title: "מתחילים לתכנן, עוד הערב." }}
     />

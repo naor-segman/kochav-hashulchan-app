@@ -16,6 +16,7 @@
 import { createRequire } from 'module';
 import { startDev } from './lib/preview.mjs';
 import { ALBUM_ENABLED } from '../src/data/features.js';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -95,6 +96,8 @@ try {
     });
 
     await p.goto(`${base}/app`, { waitUntil: 'domcontentloaded' });
+    // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+    await waitForMount(p);
     await p.evaluate(() => {
       const year = Math.floor(Date.now() / 1000) + 31_536_000;
       localStorage.setItem('sb-stub-auth-token', JSON.stringify({
@@ -107,6 +110,7 @@ try {
     for (const k of ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1']) {
       await p.evaluate(([key, e]) => localStorage.setItem(key, JSON.stringify({ events: [e], activeEventId: 'e1' })), [k, ev]);
     }
+    await assertSeedHeld(p, ['kochav_hashulchan_v1::u_u-host', 'kochav_hashulchan_v1']);
     await p.goto(`${base}/events/e1/album`, { waitUntil: 'domcontentloaded' });
     await p.waitForTimeout(3000);
 

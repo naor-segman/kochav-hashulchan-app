@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { ownedPaths } from "../functions/_shared/purgePaths.js";
+import { ownedPaths, purgeHeartbeat } from "../functions/_shared/purgePaths.js";
 
 /* The rule that decides what the nightly photo purge deletes — with the SERVICE
  * ROLE, which bypasses every RLS policy in the project.
@@ -63,7 +63,7 @@ describe("the purge function actually uses the fence", () => {
     .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
   it("imports ownedPaths and passes it the event id", () => {
-    expect(fn).toMatch(/import \{ ownedPaths \} from "\.\.\/_shared\/purgePaths\.js"/);
+    expect(fn).toMatch(/import \{ ownedPaths(, purgeHeartbeat)? \} from "\.\.\/_shared\/purgePaths\.js"/);
     expect(fn).toMatch(/ownedPaths\(row\.urls \?\? \[\], row\.event_id, BUCKET\)/);
   });
 
@@ -96,5 +96,36 @@ describe("edge functions pin their remote imports (102, 28.9)", () => {
     }
     expect(files.length).toBeGreaterThan(0);
     expect(loose).toEqual([]);
+  });
+});
+
+/* The heartbeat (176, spec night2 D14): what admin_health() reads to say "ran
+ * last night and succeeded". Written only after the secret check, and a failed
+ * write never changes the purge (try/catch in index.ts). */
+describe("purgeHeartbeat", () => {
+  const now = new Date("2026-12-15T01:00:05Z");
+  it("a clean run is ok, with the counts", () => {
+    expect(purgeHeartbeat({ scanned: 3, purged: 3, objectsRemoved: 12, failures: [] }, null, now)).toEqual({
+      key: "photo_purge", ok: true, at: "2026-12-15T01:00:05.000Z",
+      detail: { files_removed: 12, events: 3, scanned: 3, failures: 0 },
+    });
+  });
+  it("one failed event makes the run not ok", () => {
+    expect(purgeHeartbeat({ scanned: 2, purged: 1, objectsRemoved: 4, failures: [{ eventId: "e", reason: "remove_failed" }] }, null, now).ok).toBe(false);
+  });
+  it("a run that failed before it started is not ok and carries the reason, cut to 300", () => {
+    const hb = purgeHeartbeat(null, "x".repeat(400), now);
+    expect(hb.ok).toBe(false);
+    expect(hb.detail.error).toHaveLength(300);
+    expect(hb.detail.files_removed).toBe(0);
+  });
+  it("index.ts beats only after the secret check, inside a try/catch, on both exits", () => {
+    const src = readFileSync(new URL("../functions/purge-event-photos/index.ts", import.meta.url), "utf8");
+    const secretCheck = src.indexOf('return json({ error: "forbidden" }, 403);');
+    const firstBeat = src.indexOf("await beat(");
+    expect(secretCheck).toBeGreaterThan(0);
+    expect(firstBeat).toBeGreaterThan(secretCheck);
+    expect(src.match(/await beat\(/g)).toHaveLength(2);
+    expect(src).toMatch(/const beat = async[\s\S]*?try \{[\s\S]*?system_heartbeat[\s\S]*?\} catch/);
   });
 });

@@ -20,7 +20,7 @@
 @media (max-width: 599px) { .open { flex: 1 1 100%; } }
 
 .dialog {
-  width: min(520px, calc(100vw - 24px)); max-height: min(90vh, 760px);
+  width: min(520px, calc(100vw - 24px)); max-height: min(90vh, 760px); overflow-y: auto;
   margin: auto; padding: 0; border: 0; border-radius: 0;
   background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg);
 }
@@ -56,4 +56,47 @@
   font: inherit; font-size: var(--step-0); font-weight: 800; cursor: pointer;
 }
 .send:hover { background: var(--cta-dark); border-color: var(--cta-dark); }
-.open:focus-visible, .close:focus-visible, .send:focus-visible, .what:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.open:focus-visible, .close:focus-visible, .send:focus-visible, .what:focus-visible,
+.quick:focus-visible, .askBtn:focus-visible, .waLink:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* 181 part 2 — the chat. The fields above are its context; WhatsApp below
+   stays the human path. Bubbles: ours at the start of the line (right), the
+   visitor's at the end, as a Hebrew chat reads. */
+.fields { display: grid; gap: 14px; }
+.chat { display: grid; gap: 10px; padding-block-start: 14px; border-block-start: 1px solid var(--border); min-width: 0; }
+.chatTitle { margin: 0; font-size: var(--step-0); font-weight: 800; color: var(--text); }
+.log {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 8px;
+  max-height: min(36vh, 300px); overflow-y: auto; overscroll-behavior: contain;
+}
+.them, .me {
+  max-width: 88%; padding: 10px 12px;
+  font-size: var(--step--1); line-height: 1.6; color: var(--text);
+  overflow-wrap: anywhere;
+}
+.them { align-self: flex-start; background: var(--bg); border: 1px solid var(--border); }
+.me { align-self: flex-end; background: var(--cta-bg); border: 1px solid var(--blush); }
+.typing { letter-spacing: .2em; font-weight: 800; }
+/* The hand-off inside a bubble: its own line, 44px to tap. */
+.waLink {
+  display: flex; align-items: center; min-height: 44px; margin-block-start: 4px;
+  font-weight: 800; color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px;
+}
+.quick {
+  justify-self: start; min-height: 44px; padding: 0 16px;
+  background: var(--surface); color: var(--accent-text); border: 1px solid var(--blush-line);
+  font: inherit; font-size: var(--step--1); font-weight: 700; cursor: pointer;
+}
+.quick:hover:not(:disabled) { background: var(--cta-bg); }
+.ask { display: flex; gap: 8px; min-width: 0; }
+.ask .input { flex: 1 1 auto; min-width: 0; }
+.askBtn {
+  flex: 0 0 auto; min-height: 48px; min-width: 44px; padding: 0 18px;
+  background: var(--cta); color: var(--on-accent); border: 2px solid var(--cta);
+  font: inherit; font-size: var(--step--1); font-weight: 800; cursor: pointer;
+}
+.askBtn:hover:not(:disabled) { background: var(--cta-dark); border-color: var(--cta-dark); }
+.askBtn:disabled, .quick:disabled { opacity: .55; cursor: default; }
+.doneNote, .count { margin: 0; font-size: var(--step--1); color: var(--text2); line-height: 1.6; }
+.or { margin: 4px 0 0; font-size: var(--step--1); color: var(--text2); }

@@ -10,6 +10,7 @@
 import { createRequire } from 'module';
 import { writeFileSync } from 'fs';
 import { outDir } from './lib/outDir.mjs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -93,8 +94,11 @@ for (const vp of VIEWPORTS) {
   page.on('dialog', d => d.accept());
 
   await page.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(page);
   await page.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
     JSON.stringify({ events: [e], activeEventId: 'e1' })), EVENT);
+  await assertSeedHeld(page);
 
   for (const [name, path] of SCREENS) {
     errs.length = 0;

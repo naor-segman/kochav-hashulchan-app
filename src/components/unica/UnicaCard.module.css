@@ -1,0 +1,109 @@
+/* The Unica card (175): one quiet block in the page's flow. Not a banner —
+   hairline, surface ground, no fill on its links (the filled --cta is the
+   screen's own next step, and an ad must not borrow it). */
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-block: 20px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.photo {
+  flex: 0 0 auto;
+  width: 88px;
+  height: 88px;
+  object-fit: cover;
+  background: var(--bg);
+}
+
+.body { flex: 1 1 auto; min-width: 0; }
+
+.eyebrow {
+  margin: 0 0 2px;
+  font-size: var(--step--2);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--accent-text);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--step-0);
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+.text {
+  margin: 4px 0 0;
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--text2);
+}
+
+.who {
+  margin: 4px 0 0;
+  font-size: var(--step--2);
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+
+.linkMain,
+.link,
+.later {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.linkMain {
+  padding-inline: 14px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+}
+.linkMain:hover { border-color: var(--text2); background: var(--bg); }
+
+.link {
+  padding-inline: 4px;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.later {
+  margin-inline-start: auto;
+  padding-inline: 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.later:hover { color: var(--text); }
+
+.linkMain:focus-visible,
+.link:focus-visible,
+.later:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* A phone: the photo shrinks so the words keep their width. */
+@media (max-width: 480px) {
+  .card { gap: 12px; padding: 12px; }
+  .photo { width: 64px; height: 64px; }
+}

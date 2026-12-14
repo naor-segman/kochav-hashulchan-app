@@ -15,6 +15,9 @@ import { cloudHoldsEventData } from "./storage.js";
  * successful write. The account-wide status only says what is happening NOW
  * (a write in flight, the last write failed).
  *
+ * `refused`: this event's last write was refused on permission and is not
+ * retried (useEvents refusedIds) — it must not read "יישמרו בעוד רגע".
+ *
  * `key` picks the look (synced · saving · pending · device · error), `text` is
  * the chip's words, `label` the full sentence for the accessible name, the
  * tooltip and the tap-to-explain on a phone.
@@ -23,7 +26,7 @@ import { cloudHoldsEventData } from "./storage.js";
  * voice-control user says the words they see — "שגיאה בשמירה" — and the chip
  * was named "השמירה בענן נכשלה…", so nothing answered.
  */
-export function eventSaveState({ signedIn, cloudPaused = false, syncStatus, event }) {
+export function eventSaveState({ signedIn, cloudPaused = false, syncStatus, refused = false, event }) {
   if (!signedIn) {
     return { key: "device", text: "רק בדפדפן הזה",
              label: "רק בדפדפן הזה — לא מחוברים לחשבון, והאירוע שמור רק כאן. כניסה לחשבון שומרת אותו בענן." };
@@ -34,6 +37,14 @@ export function eventSaveState({ signedIn, cloudPaused = false, syncStatus, even
   }
   if (cloudHoldsEventData(event)) {
     return { key: "synced", text: "נשמר בענן", label: "נשמר בענן — האירוע זהה בכל מכשיר שמחובר לחשבון." };
+  }
+  // The server refused THIS event's last write on permission (useEvents
+  // refusedIds) and it is not sent again: whatever the account status says
+  // now — another event saving, or saved — this one is on this device only
+  // (192 leftover). Before the in-flight check: none of it is this event's.
+  if (refused) {
+    return { key: "error", text: "שגיאה בשמירה",
+             label: "שגיאה בשמירה — השרת לא מאשר לשמור את האירוע הזה בענן. השינויים שמורים רק במכשיר הזה, ובמכשיר אחר הם לא יופיעו." };
   }
   if (syncStatus === SYNC_STATUS.SYNCING) {
     return { key: "saving", text: "שומרים…", label: "שומרים את השינויים בענן…" };

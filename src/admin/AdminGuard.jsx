@@ -7,6 +7,7 @@ import { resolveAdminAccess } from "./lib/adminAccess.js";
 import { AdminSessionContext } from "./lib/adminSession.js";
 import { useIdleSignOut } from "./lib/useIdleSignOut.js";
 import { CUSTOMER_ORIGIN } from "./lib/adminUrls.js";
+import MfaChallenge from "./components/MfaChallenge.jsx";
 import styles from "./AdminGuard.module.css";
 
 // ── AdminGuard ────────────────────────────────────────────────────────────────
@@ -26,7 +27,10 @@ import styles from "./AdminGuard.module.css";
 //               customer who typed /admin deserves to know why.
 //   failed      "לא הצלחנו לבדוק הרשאות. נסו שוב." + retry. No sign-out: the
 //               session may be fine and the network not.
-//   mfa         the second-factor message (D15: the screens come later)
+//   mfa         the code from the authenticator app (MfaChallenge, spec night2
+//               §5.2) — an aal1 session on an account with a verified factor;
+//               a right code re-runs the check
+
 //   config      production: "המערכת לא זמינה כרגע"; dev: the variable names
 //
 // Signed in as an admin, it also signs out after 8 hours without any
@@ -64,6 +68,9 @@ export default function AdminGuard() {
   const session = useMemo(() => ({
     userId: access.userId ?? null, email: access.email ?? null, role: access.role ?? null,
     migrated: access.migrated !== false, signOut: () => signOut(),
+    aal: access.aal ?? null, mfaEnrolled: access.mfaEnrolled ?? null,
+    // Re-read whoami without the "בודק הרשאות…" card (after an MFA enrol or removal).
+    refresh: async () => { const r = await resolveAdminAccess(supabase); setAccess(r); return r; },
   }), [access, signOut]);
 
   switch (access.state) {
@@ -91,11 +98,9 @@ export default function AdminGuard() {
       );
     case "mfa":
       return (
-        <Card title="נדרש קוד אימות">
-          <p className={styles.text}>החשבון מוגן בשני שלבים — הכניסה עם קוד תתווסף בקרוב.</p>
-          <div className={styles.actions}>
-            <button type="button" className={styles.secondary} onClick={() => signOut()}>יציאה</button>
-          </div>
+        <Card title="כניסה בשני שלבים">
+          <MfaChallenge onSignOut={() => signOut()}
+            onDone={() => { setAccess({ state: "loading" }); setAttempt((n) => n + 1); }} />
         </Card>
       );
     case "config":

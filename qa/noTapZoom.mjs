@@ -8,6 +8,7 @@
 //   npm run build && node qa/noTapZoom.mjs
 import { createRequire } from 'module';
 import { startPreview } from './lib/preview.mjs';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const { chromium, devices } = createRequire('/home/user/kochav-hashulchan-app/')('playwright');
 
 let fails = 0;
@@ -30,7 +31,10 @@ try {
   const open = async (ctx) => {
     const p = await ctx.newPage();
     await p.goto(base + '/app');
+    // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+    await waitForMount(p);
     await p.evaluate((e) => localStorage.setItem('kochav_hashulchan_v1', JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
+    await assertSeedHeld(p);
     return p;
   };
   console.log('── iPhone (touch)');

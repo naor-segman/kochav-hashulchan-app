@@ -13,6 +13,7 @@
 //
 //   npx vite --port 5188 && node qa/entranceAliases.mjs
 import { createRequire } from 'module';
+import { waitForMount, assertSeedHeld } from './lib/seed.mjs';
 const require = createRequire('/home/user/kochav-hashulchan-app/');
 const { chromium } = require('playwright');
 
@@ -47,9 +48,12 @@ async function visit(path, seed) {
   const errs = [];
   p.on('pageerror', e => errs.push(e.message.slice(0, 140)));
   await p.goto(BASE + '/app', { waitUntil: 'domcontentloaded' });
+  // Seeded after the app has mounted, and read back (qa/lib/seed.mjs, sweep 13.12).
+  await waitForMount(p);
   if (seed) {
     await p.evaluate(e => localStorage.setItem('kochav_hashulchan_v1',
       JSON.stringify({ events: [e], activeEventId: 'e1' })), ev);
+    await assertSeedHeld(p);
   }
   await p.goto(BASE + path, { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(2200);

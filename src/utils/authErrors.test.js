@@ -76,3 +76,18 @@ describe("only a password's strength is 'weak' (192 ACC-08)", () => {
     expect(authErrorMessage(new Error("Password should be at least 6 characters"), "signUp")).toMatch(/חלשה/);
   });
 });
+
+describe("a blocked account says so (176, spec night2 §6.5)", () => {
+  it("the user_banned code names the suspension and the support address", () => {
+    const msg = authErrorMessage(api("user_banned", 400, "User is banned"), "signIn");
+    expect(msg).toMatch(/^החשבון הושעה\./);
+    expect(msg).toContain("plansupport@unica-events.co.il");
+    expect(msg).not.toMatch(/banned/i);
+  });
+  it("an older server's wording without a code maps to it too", () => {
+    expect(authErrorMessage(new Error("User is banned"), "signIn")).toMatch(/^החשבון הושעה\./);
+  });
+  it("it is not mistaken for wrong credentials", () => {
+    expect(authErrorMessage(api("user_banned", 400), "signIn")).not.toMatch(/שגויים/);
+  });
+});

@@ -133,11 +133,11 @@
 .rowInactive td { background: var(--bg); }
 
 /* Cell variants */
-.iconCol  { width: 44px; }
-/* Stored emoji rendered at 22px right next to SectionMark's 20px line icons —
-   two drawing systems in adjacent columns. Held at body size so a template
-   that happens to have an emoji does not outweigh the panel's own iconography. */
-.iconCell { font-size: var(--step-0); text-align: center; }
+/* The stored emoji sits inside the name cell now: as a column of its own it
+   was the table's FIRST column, 47px wide, and the name was pushed to the
+   second (qa/adminVisual.mjs "naming column readable", 14.12). Held at body
+   size so it does not outweigh the panel's own iconography. */
+.icon { font-size: var(--step-0); margin-inline-end: 6px; }
 
 .nameCell { font-weight: 600; color: var(--text); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .typeCell { color: var(--text2); white-space: nowrap; }
@@ -402,21 +402,11 @@
 @media (pointer: coarse) {
   .newBtn    { min-height: 44px; }
 
+  /* The real box, not an ::after pad: the pad made a 44px hit area that no
+     measurement could see, and the buttons still drew 28px tall. */
   .editBtn,
   .deactivateBtn,
-  .activateBtn { position: relative; }
-  .editBtn::after,
-  .deactivateBtn::after,
-  .activateBtn::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 100%;
-    min-width: 44px;
-    height: 44px;
-  }
+  .activateBtn { min-height: 44px; min-width: 44px; }
 
   /* Modal form */
   .input,

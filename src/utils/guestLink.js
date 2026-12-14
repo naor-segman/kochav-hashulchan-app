@@ -134,20 +134,25 @@ export function ensureGuestLinkToken(guest, patchEvent) {
  * stay: those links were the guest's own and nobody asked to revoke them.
  *
  * `linkSentAt` goes too: the new link has not been sent, so "לא פתח" must not
- * be said about it. Returns the same array for an unknown id.
+ * be said about it. And the row is stamped `linkReplacedAt`: the view rows
+ * (guest_link_views) are keyed by guest id, not by token, so the old link's
+ * opens are still there — linkViewOf counts only a view whose last open is
+ * AFTER the replace, or "צפה בהזמנה" would describe a link that is dead.
+ * Returns the same array for an unknown id.
  *
  * @param {object[]} guests
  * @param {string} guestId
  * @param {string} [token]  the new token — minted by the caller once, so a
  *                          functional patch run twice writes the same one
+ * @param {number} [at]     the replace time (ms) — passed for the same reason
  */
-export function replaceGuestLinkToken(guests, guestId, token = newGuestLinkToken()) {
+export function replaceGuestLinkToken(guests, guestId, token = newGuestLinkToken(), at = Date.now()) {
   const list = Array.isArray(guests) ? guests : [];
   if (!list.some(g => g?.id === guestId)) return list;
   return list.map(g => {
     if (g?.id !== guestId) return g;
     const { linkSentAt, ...rest } = g;   // eslint-disable-line no-unused-vars
-    return { ...rest, linkToken: token };
+    return { ...rest, linkToken: token, linkReplacedAt: at };
   });
 }
 
@@ -197,12 +202,19 @@ export function stampLinkSent(guests, guestId, at) {
 /**
  * This guest's view row, if any — under their own id, or under an id of a row
  * merged into theirs (`formerIds`, src/utils/guestDuplicates.js).
+ *
+ * After "החליפו קישור" (`linkReplacedAt`) a row whose LAST open is not later
+ * than the replace is an open of the old link and does not count. One gap is
+ * left on purpose: until the replace syncs, the server still resolves the old
+ * token, so an open in those seconds counts — the view row has no token to
+ * tell the two apart.
  */
 export function linkViewOf(guest, views) {
   if (!views?.get || !guest) return undefined;
+  const cut = Number(guest.linkReplacedAt) || 0;
   for (const id of [guest.id, ...(Array.isArray(guest.formerIds) ? guest.formerIds : [])]) {
     const v = views.get(id);
-    if (v) return v;
+    if (v && (!cut || Date.parse(v.lastViewedAt) > cut)) return v;
   }
   return undefined;
 }

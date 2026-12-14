@@ -1,0 +1,13 @@
+/* כניסה בשני שלבים (176, spec night2 §5.1). Square, V1 tokens, logical sides. */
+.enrol { display: grid; gap: 12px; justify-items: start; }
+.steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; font-size: var(--step--1); color: var(--text); }
+.qr { display: block; inline-size: 180px; block-size: 180px; background: var(--white); border: 1px solid var(--border2); padding: 8px; }
+.secretBox { display: grid; gap: 6px; min-width: 0; max-inline-size: 100%; }
+.secret {
+  display: block; padding: 8px 10px; font-family: ui-monospace, monospace; font-size: var(--step-0); letter-spacing: .08em;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border2); overflow-wrap: anywhere; user-select: all;
+}
+.on { margin: 0; padding: 8px 12px; font-size: var(--step-0); font-weight: 700; color: var(--text); background: var(--green-bg); border: 1px solid var(--green-border); }
+.push { margin: 0; padding: 8px 12px; font-size: var(--step--1); color: var(--text); background: var(--warn-bg); border: 1px solid var(--warn-border); }
+.devices { list-style: none; margin: 0; padding: 0; display: grid; }
+.device { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-block: 8px; border-block-end: 1px solid var(--border); }

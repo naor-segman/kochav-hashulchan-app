@@ -43,6 +43,15 @@ vi.mock("../lib/analytics.js", async (orig) => ({
   resetAnalytics: (...a) => resetSpy(...a),
 }));
 
+// 166 — the evening summary's push subscription, on leaving an account.
+const pushOrder = [];
+const forgetSpy  = vi.fn(async () => { pushOrder.push("forget"); });
+const releaseSpy = vi.fn(async () => { pushOrder.push("release"); });
+vi.mock("../utils/pushSubscription.js", () => ({
+  forgetDeviceOnServer: (...a) => forgetSpy(...a),
+  releaseDeviceSubscription: (...a) => releaseSpy(...a),
+}));
+
 const { AuthProvider, useAuth } = await import("./useAuth.js");
 
 function Probe() {
@@ -351,3 +360,46 @@ describe("useAuth — signing out, and a session that ends on its own (11.12)", 
   });
 });
 
+
+describe("useAuth — the evening summary leaves with the account (166 review)", () => {
+  function Grab({ into }) { into.api = useAuth(); return null; }
+  beforeEach(() => {
+    localStorage.clear(); pushOrder.length = 0;
+    forgetSpy.mockClear(); releaseSpy.mockClear(); supa.auth.signOut.mockClear();
+  });
+
+  it("a chosen sign-out: the server forgets the device BEFORE the session ends, then the browser lets go", async () => {
+    sessionResult = { user: { id: "u1" } };
+    supa.auth.signOut.mockImplementationOnce(async () => {
+      pushOrder.push("signOut"); authCallback("SIGNED_OUT", null); return { error: null };
+    });
+    const box = {};
+    render(<AuthProvider><Grab into={box} /></AuthProvider>);
+    await waitFor(() => expect(box.api.user?.id).toBe("u1"));
+    // A lost session left over from an earlier test lives in module scope;
+    // a sign-in clears it, as it does in the app.
+    act(() => { authCallback("SIGNED_IN", { user: { id: "u1" } }); });
+    pushOrder.length = 0;
+    await act(async () => { await box.api.signOut(); });
+    expect(pushOrder).toEqual(["forget", "signOut", "release"]);
+  });
+
+  it("a sign-out in another tab and another account signing in over this one both let the browser's subscription go", async () => {
+    sessionResult = { user: { id: "u1" } };
+    show();
+    await waitFor(() => expect(text()).toBe("u1"));
+    await act(async () => { authCallback("SIGNED_IN", { user: { id: "u2" } }); });
+    expect(releaseSpy).toHaveBeenCalledTimes(1);
+    await act(async () => { signedOutElsewhere(); });
+    expect(releaseSpy).toHaveBeenCalledTimes(2);
+    expect(forgetSpy).not.toHaveBeenCalled();     // no session of theirs here to ask the server with
+  });
+
+  it("a session that ended on its own keeps the subscription (the same person's phone)", async () => {
+    sessionResult = { user: { id: "u1" } };
+    show();
+    await waitFor(() => expect(text()).toBe("u1"));
+    act(() => { authCallback("SIGNED_OUT", null); });
+    expect(releaseSpy).not.toHaveBeenCalled();
+  });
+});

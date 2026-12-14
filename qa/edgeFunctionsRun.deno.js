@@ -18,6 +18,8 @@ setEnv();
 const SECRET = "SECRET-DETAIL-7f3a";          // must never reach a caller
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+const HANG = Symbol("hang");
+const HARNESS_WAIT_MS = 4000;   // a scenario still running after this is reported as hung
 let calls = [];
 let sent = null;          // the body of the last request to Anthropic
 let rpc = null;           // the body of the last AI claim (164)
@@ -28,12 +30,22 @@ globalThis.fetch = async (input, init = {}) => {
   const key = `${(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase()} ${u.host}${u.pathname}`;
   calls.push(key);
   if (key.includes("anthropic")) { try { sent = JSON.parse(init.body); } catch { sent = null; } }
-  if (key.includes("/rpc/claim_ai")) { try { rpc = JSON.parse(init.body); } catch { rpc = null; } }
+  if (key.includes("/rpc/claim_")) { try { rpc = JSON.parse(init.body); } catch { rpc = null; } }
   const r = await route(key, init);
+  // "hang": the upstream never answers — only the caller's AbortSignal ends it,
+  // the way a real fetch ends (153, 14.12: a model that does not answer).
+  if (r === HANG) {
+    return new Promise((_, reject) => {
+      const sig = init.signal;
+      if (sig?.aborted) return reject(sig.reason);
+      sig?.addEventListener("abort", () => reject(sig.reason));
+    });
+  }
   if (r instanceof Error) throw r;
   if (r) return r;
   if (key.includes("/auth/v1/user")) return json({ id: "11111111-1111-4111-8111-111111111111", email: "host@x.test", aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "2026-01-01T00:00:00Z" });
   if (key.includes("/rpc/claim_ai_call") || key.includes("/rpc/claim_ai_event_call")) return json(29);
+  if (key.includes("/rpc/claim_advisor_turn")) return json({ ok: true, remaining: 399 });
   return json({});
 };
 
@@ -51,20 +63,29 @@ async function scenario(name, { method = "POST", body = "{}", origin = ORIGIN, h
   const h = new Headers({ "content-type": "application/json", Authorization: "Bearer jwt", ...headers });
   if (origin) h.set("Origin", origin);
   let res;
+  const t0 = Date.now();
   try {
-    res = await handler(new Request("http://fn.test/", { method, headers: h, body: method === "OPTIONS" ? undefined : body }));
+    let timer;
+    res = await Promise.race([
+      handler(new Request("http://fn.test/", { method, headers: h, body: method === "OPTIONS" ? undefined : body })),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(HANG), HARNESS_WAIT_MS); }),
+    ]);
+    clearTimeout(timer);
   } catch (e) {
     console.log(JSON.stringify({ name, threw: String(e) }));
     return;
   }
+  if (res === HANG) { console.log(JSON.stringify({ name, hung: true, ms: Date.now() - t0, calls })); return; }
   const text = await res.text();
   console.log(JSON.stringify({
-    name, status: res.status, body: text, acao: res.headers.get("access-control-allow-origin"),
+    name, status: res.status, body: text, ms: Date.now() - t0, acao: res.headers.get("access-control-allow-origin"),
     vary: res.headers.get("vary"), calls, rpc, leaked: text.includes(SECRET),
     sent: sent && { model: sent.model, max_tokens: sent.max_tokens, output_config: sent.output_config,
                     prompt: (typeof sent.messages?.[0]?.content === "string" ? sent.messages[0].content
                       : sent.messages?.[0]?.content?.find?.((b) => b.type === "text")?.text) ?? null,
-                    thinking: sent.thinking ?? null },
+                    thinking: sent.thinking ?? null,
+                    system: typeof sent.system === "string" ? sent.system : null,
+                    roles: Array.isArray(sent.messages) ? sent.messages.map((m) => m.role) : null },
   }));
 }
 
@@ -131,6 +152,10 @@ if (fnName === "read-guest-sheet") {
     ? json({ content: [], stop_reason: "refusal", stop_details: { type: "refusal", explanation: SECRET }, usage: {} }) : null });
   await scenario("model-garbage", { body, routes: (k) => k.includes("anthropic") ? anthropicOk(`not json ${SECRET}`) : null });
   await scenario("model-down", { body, routes: (k) => k.includes("anthropic") ? json({ error: { message: SECRET } }, 401) : null });
+  // 14.12 — the model never answers. The live platform cuts a function at its
+  // wall-clock limit (150–400 s) with a body that is not ours.
+  await scenario("model-hangs", { body, env: { READ_SHEET_TIMEOUT_MS: "300" }, routes: (k) => k.includes("anthropic") ? HANG : null });
+  setEnv({ READ_SHEET_TIMEOUT_MS: null });
   await scenario("options-app", { method: "OPTIONS" });
   await scenario("options-evil", { method: "OPTIONS", origin: "https://evil.example" });
 }
@@ -175,4 +200,40 @@ if (fnName === "create-billing-portal") {
 
 if (fnName === "stripe-webhook") {
   await scenario("bad-signature", { body: '{"id":"evt_1"}', origin: null, headers: { "stripe-signature": `t=1,v1=${SECRET}` } });
+}
+
+if (fnName === "package-advisor") {
+  // 181 part 2 — anonymous visitors. VISITOR-TEXT marks what they wrote: it
+  // may reach the model, never the log.
+  const conv = (extra = {}) => JSON.stringify({
+    session: "conv-1234abcd",
+    messages: [{ role: "user", text: "היי VISITOR-TEXT-9c1" }, { role: "assistant", text: "שלום! איך אפשר לעזור?" }, { role: "user", text: "איזו חבילה מתאימה לחתונה? VISITOR-TEXT-9c1" }],
+    context: { type: "חתונה", records: "320" }, ...extra,
+  });
+  const fwd = { "x-forwarded-for": "203.0.113.7, 10.0.0.1" };
+  const answer = JSON.stringify({ answer: "לחתונה של 320 רשומות הייתי ממליץ על רץ אוטומטי.", package: "auto", handoff: false });
+  await scenario("options-app", { method: "OPTIONS" });
+  await scenario("options-evil", { method: "OPTIONS", origin: "https://evil.example" });
+  await scenario("get", { method: "GET", body: null });
+  await scenario("no-origin", { body: conv(), origin: null, headers: fwd });
+  await scenario("post-evil", { body: conv(), origin: "https://evil.example", headers: fwd });
+  await scenario("no-key", { body: conv(), env: { ANTHROPIC_API_KEY: null } });
+  await scenario("no-service-key", { body: conv(), env: { SUPABASE_SERVICE_ROLE_KEY: null } });
+  await scenario("bad-json", { body: "{not json" });
+  await scenario("bad-session", { body: conv({ session: "x" }) });
+  await scenario("too-long", { body: JSON.stringify({ session: "conv-1234abcd", messages: [{ role: "user", text: "א".repeat(301) }] }) });
+  await scenario("too-many", { body: JSON.stringify({ session: "conv-1234abcd", messages: Array.from({ length: 13 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: "ש" })) }) });
+  await scenario("ok", { body: conv(), headers: fwd, routes: (k) => k.includes("anthropic") ? anthropicOk(answer) : null });
+  await scenario("claim-missing", { body: conv(), headers: fwd, routes: (k) => k.includes("claim_advisor_turn")
+    ? json({ code: "PGRST202", message: `Could not find the function ${SECRET}` }, 404) : null });
+  await scenario("limit", { body: conv(), headers: fwd, routes: (k) => k.includes("claim_advisor_turn") ? json({ ok: false, reason: "ip_hour" }) : null });
+  await scenario("refusal", { body: conv(), routes: (k) => k.includes("anthropic")
+    ? json({ content: [], stop_reason: "refusal", stop_details: { type: "refusal", category: null, explanation: SECRET }, usage: {} }) : null });
+  await scenario("model-garbage", { body: conv(), routes: (k) => k.includes("anthropic") ? anthropicOk(`not json ${SECRET}`) : null });
+  await scenario("model-empty", { body: conv(), routes: (k) => k.includes("anthropic") ? anthropicOk('{"answer":"   ","package":"auto","handoff":false}') : null });
+  await scenario("model-down", { body: conv(), routes: (k) => k.includes("anthropic") ? json({ error: { message: SECRET } }, 401) : null });
+  await scenario("throws", { body: conv(), routes: (k) => k.includes("anthropic") ? new Error(SECRET) : null });
+  // Review 14.12 — the model never answers (the read-guest-sheet bug, bc73ec4).
+  await scenario("model-hangs", { body: conv(), env: { PACKAGE_ADVISOR_TIMEOUT_MS: "300" }, routes: (k) => k.includes("anthropic") ? HANG : null });
+  setEnv({ PACKAGE_ADVISOR_TIMEOUT_MS: null });
 }
