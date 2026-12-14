@@ -52,6 +52,15 @@ describe("the pieces", () => {
     expect(["כתובת", "סטטוס", "אימייל"].map(headerField)).toEqual([null, null, null]);
   });
 
+  // 14.12 — an export's "guest_first" / "guest_last" holds "guest", a name
+  // word, too: both columns were read as the full name, the first one won, and
+  // every last name was dropped without a word.
+  it("a header that holds a name word AND a first/last word is the first/last name", () => {
+    expect(["guest_first", "guest_last", "Guest first name", "שם האורח"].map(headerField)).toEqual(["first", "last", "first", "name"]);
+    const res = readGuestSheet([["guest_first", "guest_last", "mobile"], ["דנה", "כהן", "050-1234567"], ["יוסי", "לוי", "052-7654321"]]);
+    expect(res.rows.map(r => r.name)).toEqual(["דנה כהן", "יוסי לוי"]);
+  });
+
   it("party sizes — digits, words, sums", () => {
     expect(["3", "3 אנשים", "זוג", "שלושה", "2+2", "זוג + 2 ילדים", "2 (זוג)"].map(readCount)).toEqual([3, 3, 2, 3, 4, 4, 2]);
     expect(["", "abc", 0].map(readCount)).toEqual([null, null, null]);
