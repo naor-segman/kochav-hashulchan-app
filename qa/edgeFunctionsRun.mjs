@@ -166,6 +166,12 @@ try {
   for (const [n, st] of [['refusal', 422], ['model-garbage', 502], ['model-empty', 502], ['model-down', 502], ['throws', 500]]) {
     ok(a[n]?.status === st && !a[n].leaked && /וואטסאפ/.test(note(a[n])), `${n}: ${st} → WhatsApp, nothing of the upstream answer`, a[n]?.body?.slice(0, 120));
   }
+  // Review 14.12 — a model that never answers: the function gives up on its
+  // own (25 s live, under the page's 30 s) with the WhatsApp note, instead of
+  // running — and being billed — until the platform cuts it.
+  const ah = a['model-hangs'];
+  ok(ah && !ah.hung && ah.status === 504 && JSON.parse(ah.body).error === 'model_timeout' && /וואטסאפ/.test(note(ah)) && ah.ms < 3000,
+     'the model never answers: 504 model_timeout → WhatsApp, after the function\'s own timeout', ah?.hung ? `still waiting after ${ah.ms} ms` : ah?.body);
   ok(!alog.includes('VISITOR-TEXT-9c1') && !alog.includes('203.0.113.7'), 'nothing the visitor wrote, and not their address, is ever logged', alog.match(/.{0,60}VISITOR-TEXT.{0,20}/)?.[0] ?? '');
   ok(/package-advisor usage:/.test(alog), '(the token counts are logged)');
 

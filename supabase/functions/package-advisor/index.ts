@@ -15,9 +15,12 @@ import {
 //   • everything free is checked first: key configured, body shape, at most
 //     6 visitor turns, 300 characters each (_shared/packageAdvisor.js);
 //   • then ONE claim in Postgres, atomic, before the key is spent:
-//     claim_advisor_turn — per address an hour and a day, per conversation,
-//     and a global daily ceiling (20261214100200_package_advisor). The
-//     ceilings are settings in app_settings.
+//     claim_advisor_turn — per address in the last hour and per Israel
+//     calendar day, per conversation, and a global daily ceiling
+//     (20261214100200_package_advisor). The ceilings are settings in
+//     app_settings. All counts restart at midnight Israel time (the keys are
+//     salted per day — see the migration), and the per-address ones are only
+//     as good as the address the gateway passes (clientIp below).
 // Nothing the visitor writes is stored or logged: the database keeps hashed
 // counters that are unreadable after a day, and the log keeps token counts.
 //
@@ -41,8 +44,26 @@ function json(data: unknown, status = 200, cors: Record<string, string> = {}) {
 
 const WHATSAPP = "כתבו לנו בוואטסאפ ונשמח לעזור.";
 
+// How long the model may take (review 14.12; the bug read-guest-sheet had,
+// fixed there in bc73ec4). Haiku answers a short turn in a few seconds.
+// Without a limit a model that never answered kept the function running —
+// and billed — until the platform cut it (150–400 s), long after the page
+// had given up at 30 s (deadlineFor in src/lib/supabase.js). 25 s, under the
+// page's 30, so the visitor gets OUR Hebrew note, not a client timeout.
+// PACKAGE_ADVISOR_TIMEOUT_MS exists for qa/edgeFunctionsRun.mjs; not set in production.
+const MODEL_TIMEOUT_MS = 25_000;
+
 /** The visitor's address, as Supabase's gateway passes it. Never stored: the
- *  database hashes it with a salt that is thrown away after a day. */
+ *  database hashes it with a salt that is thrown away after a day.
+ *
+ *  ⚠️ NOT VERIFIED (review 14.12): whether the hosted gateway sets
+ *  cf-connecting-ip, and whether it replaces or appends to an
+ *  X-Forwarded-For the client sent. If the first X-Forwarded-For value is
+ *  the client's own, a script can rotate it and skip the per-address
+ *  ceilings — then only the global daily ceiling holds (a few shekels a day;
+ *  it could also use up the day's turns and send real visitors to WhatsApp).
+ *  Check once on the deployed function before relying on the per-address
+ *  ceilings (WORKPLAN 181). */
 function clientIp(h: Headers): string | null {
   const v = h.get("cf-connecting-ip") || (h.get("x-forwarded-for") ?? "").split(",")[0] || h.get("x-real-ip") || "";
   return v.trim().slice(0, 100) || null;
@@ -87,6 +108,7 @@ Deno.serve(async (req: Request) => {
   try {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
+      signal: AbortSignal.timeout(Number(Deno.env.get("PACKAGE_ADVISOR_TIMEOUT_MS")) || MODEL_TIMEOUT_MS),
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model: ADVISOR_MODEL,
@@ -120,6 +142,10 @@ Deno.serve(async (req: Request) => {
     }
     return reply(out);
   } catch (err: any) {
+    if (err?.name === "TimeoutError") {
+      console.error("package-advisor: the model did not answer in time");
+      return reply({ error: "model_timeout", note: "התשובה מתעכבת. " + WHATSAPP }, 504);
+    }
     console.error("package-advisor error:", err?.name ?? "error");
     return reply({ error: "failed", note: WHATSAPP }, 500);
   }

@@ -9931,11 +9931,26 @@ end $$;
 --   • everyone, past advisor_daily_global_cap (400) turns today (Israel time).
 -- At ~₪0.005 a turn the global ceiling is a few shekels a day at most.
 --
+-- WHAT THE CEILINGS ARE NOT (review 14.12): every key below is salted with
+-- the salt of the Israel calendar day, so at midnight Israel time ALL counts
+-- start again from zero — "the last hour" and "today" are both counted within
+-- the day. Around midnight one address can get up to 2 × the hourly cap in an
+-- hour. (The session count restarts too, but a conversation still cannot
+-- pass 6 visitor turns: the edge function refuses a longer one before it
+-- claims — and a script picks its own conversation id anyway, so that count
+-- serves the page, it is not a defence.) And
+-- the address is whatever the edge function passes (clientIp in
+-- package-advisor/index.ts) — if a client can choose it, only the global cap
+-- holds. Acceptable for a cost ceiling of a few shekels; not a security line.
+--
 -- NOTHING PERSONAL IS KEPT. No message text ever reaches the database. The
 -- address and the conversation id arrive as arguments and are stored only as
 -- md5(kind ‖ salt ‖ value), where the salt is random per day and deleted the
 -- next day — after that the rows cannot be tied to anyone, and they are
--- deleted within 24 hours anyway. What stays is advisor_daily: two counts a
+-- deleted once they are 24 hours old anyway. (Both deletes run inside the
+-- claim, so they happen on the first question after midnight / after 24 h —
+-- not by a timer. On a quiet day they wait for the next visitor; the privacy
+-- page says "בדרך כלל תוך יום" for that reason.) What stays is advisor_daily: two counts a
 -- day (turns answered, turns refused), readable by admins.
 --
 -- THE CEILINGS ARE SETTINGS — raise one with an UPDATE:
