@@ -71,6 +71,7 @@ const EntranceScreen     = lazy(() => import("./screens/EntranceScreen.jsx"));
 const LandingScreen      = lazy(() => import("./screens/LandingScreen.jsx"));
 
 const AdminApp       = lazy(() => import("./admin/AdminApp.jsx"));
+const SiteNoticeGate = lazy(() => import("./components/layout/SiteNoticeGate.jsx"));   // the owner's notice (176), after the first paint
 const PricingScreen  = lazy(() => import("./screens/PricingScreen.jsx"));
 const SampleInvitationScreen = lazy(() => import("./screens/SampleInvitationScreen.jsx"));
 /* Marketing service pages (checklist 87). One chunk each and lazy like the rest
@@ -410,6 +411,7 @@ function AppRoutes() {
         survives. (No literal tag names in this comment: mainLandmark.test.jsx
         slices the route table out of this file by its opening tag.) */}
     <PageMeta />
+    <Suspense fallback={null}><SiteNoticeGate /></Suspense>{/* the owner's notice (176): not on /admin, never in GuestApp */}
     <Routes>
       {/* Landing page — unauthenticated visitors */}
       <Route

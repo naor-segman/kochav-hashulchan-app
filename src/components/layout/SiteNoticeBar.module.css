@@ -1,0 +1,77 @@
+/* The owner's site-wide notice (WORKPLAN 176, spec night2 §6.3). A tint
+   ground with --text on it — never --accent as text. Square corners, logical
+   properties, not sticky. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding-block: 6px;
+  padding-inline: 16px;
+  border-block-end: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--step--1);
+  line-height: 1.5;
+}
+.info { background: var(--accent-bg); border-block-end-color: var(--accent-border); }
+.warning,
+.maintenance { background: var(--warn-bg); border-block-end-color: var(--warn-border); }
+
+.msg {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Maintenance: one line with an ellipsis until it is tapped. */
+.expand {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.open { white-space: normal; }
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.close {
+  min-height: 32px;
+  padding-block: 0;
+  padding-inline: 12px;
+  border: 1px solid var(--border2);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.expand:focus-visible,
+.link:focus-visible,
+.close:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+@media (pointer: coarse) {
+  .expand,
+  .link,
+  .close { min-height: 44px; }
+}
