@@ -183,6 +183,13 @@ export function advisorSystemPrompt(context, facts = ADVISOR_FACTS, messages = [
   ].join("\n");
 }
 
+/* An answer that sends the visitor to WhatsApp ("כתבו לנו בוואטסאפ", "נשמח
+   לעזור בוואטסאפ") — the page shows the prefilled WhatsApp link only when
+   handoff is true, and in the live test 14.12, 14 of 107 answers said it
+   with handoff false. Not "מהוואטסאפ שלכם" / "שליחה אוטומטית בוואטסאפ": there
+   WhatsApp is the feature, not the way to reach us. */
+const SENDS_TO_WHATSAPP = /(כתבו|כותבים|תכתבו|לכתוב|לשאול|שאלו|נשמח לענות|נשמח לעזור|נשמח להמשיך|נשמח לבדוק|נשמח לדבר)(?: [^ .!?]+){0,4} בוואטסאפ/;
+
 /** The model's answer → what the page shows. `null` when there is nothing
  *  usable, so the caller falls back to WhatsApp. */
 export function normalizeAdvisorAnswer(raw) {
@@ -197,7 +204,7 @@ export function normalizeAdvisorAnswer(raw) {
   return {
     answer,
     package: PACKAGE_KEYS.includes(raw.package) ? raw.package : "none",
-    handoff: raw.handoff === true,
+    handoff: raw.handoff === true || SENDS_TO_WHATSAPP.test(answer),
   };
 }
 

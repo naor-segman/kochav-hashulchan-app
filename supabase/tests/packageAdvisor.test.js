@@ -184,3 +184,22 @@ describe("package-help chat: the rules the live test showed missing (181, 14.12)
     expect(p).toMatch(/Do not end an answer that fully answered with a WhatsApp line/);
   });
 });
+
+describe("package-help chat: an answer that sends the visitor to WhatsApp shows the link (181, 14.12)", () => {
+  // 14 of 107 live answers ended "כתבו לנו בוואטסאפ" with handoff false — no link.
+  it("turns handoff on when the answer invites them to WhatsApp", () => {
+    for (const a of [
+      "הרכישה באתר עוד לא פתוחה. לשאלות על רכישה או תשלום כתבו לנו בוואטסאפ.",
+      "בשמחה! ואם תרצו בהמשך להשוות אפשרויות, נשמח לעזור בוואטסאפ.",
+      "ולשאלה על תשלום כותבים לנו בוואטסאפ.",
+      "לשאלות נוספות אפשר לכתוב לנו בוואטסאפ.",
+    ]) expect(normalizeAdvisorAnswer({ answer: a, package: "none", handoff: false }).handoff).toBe(true);
+  });
+  it("leaves it off when WhatsApp is only the feature being described", () => {
+    for (const a of [
+      "בחינם שולחים את ההזמנות מהוואטסאפ שלכם, בלי הגבלה.",
+      "שליחה אוטומטית בוואטסאפ עוד בבנייה ולא זמינה היום.",
+      "האורחים מאשרים הגעה בקישור אחד בוואטסאפ, בלי הרשמה.",
+    ]) expect(normalizeAdvisorAnswer({ answer: a, package: "free", handoff: false }).handoff).toBe(false);
+  });
+});
