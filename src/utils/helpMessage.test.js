@@ -11,4 +11,8 @@ describe("helpMessage (181)", () => {
   it("nothing filled in still sends the greeting", () => {
     expect(helpMessage({ type: "", records: "" })).toBe("היי, אשמח לעזרה בבחירת חבילה.");
   });
+  it("181 part 2: a question the chat could not answer travels with it", () => {
+    expect(helpMessage({ type: "חתונה", records: "", question: " יש הנחה? " }))
+      .toBe("היי, אשמח לעזרה בבחירת חבילה.\nהאירוע: חתונה\nהשאלה שלי: יש הנחה?");
+  });
 });
