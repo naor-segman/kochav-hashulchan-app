@@ -207,7 +207,11 @@ export const FIXTURES = {
         is_manually_managed: p.is_manually_managed, payment_past_due: p.payment_past_due,
         created_at: p.created_at, expires_at: p.expires_at, live: p.display_status === "active" })),
       feedback: FEEDBACK.filter((f) => f.user_id === c.id).map(({ id, kind, message, route, created_at }) => ({ id, kind, message, route, created_at, seen: s.feedbackSeen[id] })),
-      errors: [],
+      // The keys admin_user_detail's errors arm sends (checked against
+      // production read-only, 14.12): one row for Dana so the screens and the
+      // timeline have an error line to draw.
+      errors: c.id === U(1) ? [{ id: "e1000000-0000-4000-8000-000000000001", kind: "render", message: "Object.hasOwn is not a function",
+        route: "/events/x/tables", created_at: ago(1, 3), seen: false, fingerprint: ERROR_GROUPS[0].fingerprint }] : [],
       audit: s.audit.filter((r) => (r.target_type === "user" && r.target_id === c.id) || EVENTS.some((e) => e.owner_id === c.id && r.target_id === e.id)).slice(0, 20),
       note: s.notes[`user:${c.id}`] ?? null,
     };
