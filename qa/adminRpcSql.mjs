@@ -102,7 +102,10 @@ const PUBLIC_FNS = ['admin_whoami', 'admin_overview', 'admin_list_users', 'admin
   'admin_error_groups', 'admin_list_feedback', 'admin_ai_usage', 'admin_list_audit', 'admin_list_admins',
   'admin_search', 'admin_set_ai_bonus', 'admin_set_caps', 'admin_set_note', 'admin_set_event_flag',
   'admin_grant_package', 'admin_revoke_package', 'admin_mark_errors', 'admin_mark_feedback', 'admin_set_role',
-  'admin_record_action', 'admin_undo'].sort();
+  'admin_record_action', 'admin_undo',
+  // 20261214200100_admin_ops_2 (spec night2 §3.1), applied on top by this harness.
+  'admin_site_notice', 'admin_set_site_notice', 'admin_user_action_begin', 'admin_health',
+  'admin_list_templates', 'admin_save_template', 'admin_delete_template'].sort();
 
 // ── build the database ───────────────────────────────────────────────────────
 newDb(DB);
@@ -150,7 +153,7 @@ if (ONLY.includes('gate')) {
     where n.nspname = 'public' and p.proname like 'admin\\_%'`);
   const list = JSON.parse(fns);
   const granted = list.filter(f => f.auth).map(f => f.name).sort();
-  pass('the functions granted to authenticated are exactly the spec\'s 27', JSON.stringify(granted) === JSON.stringify(PUBLIC_FNS),
+  pass(`the functions granted to authenticated are exactly the spec's ${PUBLIC_FNS.length}`, JSON.stringify(granted) === JSON.stringify(PUBLIC_FNS),
     granted.filter(n => !PUBLIC_FNS.includes(n)).concat(PUBLIC_FNS.filter(n => !granted.includes(n)).map(n => 'missing ' + n)).join(', '));
   pass('every admin_% function is SECURITY DEFINER', list.every(f => f.secdef), list.filter(f => !f.secdef).map(f => f.name).join(', '));
   pass('every admin_% function has a fixed search_path', list.every(f => (f.config || []).some(c => /^search_path=/.test(c))),
@@ -161,7 +164,8 @@ if (ONLY.includes('gate')) {
     list.filter(f => f.auth).every(f => f.src.includes('admin_assert(')), list.filter(f => f.auth && !f.src.includes('admin_assert(')).map(f => f.name).join(', '));
   const internal = list.filter(f => !f.auth).map(f => f.name).sort();
   pass('the internal helpers (admin_assert, admin_log, …) are not executable by authenticated',
-    ['admin_assert', 'admin_log', 'admin_like', 'admin_uuid', 'admin_error_fp', 'admin_near_cap_users'].every(n => internal.includes(n)), internal.join(', '));
+    ['admin_assert', 'admin_log', 'admin_like', 'admin_uuid', 'admin_error_fp', 'admin_near_cap_users',
+     'admin_user_action_finish', 'admin_storage_paths_for_user', 'admin_orphan_storage_paths'].every(n => internal.includes(n)), internal.join(', '));
 
   const refused = [];
   for (const f of list.filter(f => f.auth)) {

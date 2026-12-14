@@ -321,7 +321,9 @@ export const FIXTURES = {
   },
 
   admin_list_admins: (_a, s) => CUSTOMERS.filter((c) => s.admins.includes(c.id))
-    .map(({ id, email, full_name, created_at, last_sign_in_at }) => ({ id, email, full_name, created_at, last_sign_in_at, is_me: id === ADMIN_ID })),
+    .map(({ id, email, full_name, created_at, last_sign_in_at }) => ({ id, email, full_name, created_at, last_sign_in_at, is_me: id === ADMIN_ID,
+      // 20261214200100: a verified MFA factor exists (s.mfaEnrolled lists them).
+      mfa_enrolled: (s.mfaEnrolled ?? []).includes(id) })),
 
   admin_search: (a = {}) => {
     const q = String(a.p_q ?? "");
