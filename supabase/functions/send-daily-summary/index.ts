@@ -2,6 +2,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 import { runDailySummary } from "../_shared/dailySummaryRun.js";
 import { generateVapidKeys, sendWebPush } from "../_shared/webPush.js";
+import { makeResendSender } from "../_shared/resend.js";
+import { EMAIL_FROM, EMAIL_REPLY_TO } from "../_shared/summaryEmail.js";
 
 // =============================================================================
 // send-daily-summary — Supabase Edge Function (WORKPLAN 166)
@@ -21,7 +23,13 @@ import { generateVapidKeys, sendWebPush } from "../_shared/webPush.js";
 //   messages it WOULD send, and writes and sends nothing.
 //   Header `x-summary-secret` must equal DAILY_SUMMARY_SECRET.
 // Response (JSON): { day, hosts, sent, skippedToday, nothingNew, sameAsLast, batchErrors,
-//   expired, failed } (+ messages on a dry run).
+//   expired, failed, emailed, emailFailed, emailUnconfigured } (+ messages on a dry run).
+//
+// EMAIL (14.12, opt-in per account — summary_prefs, migration 20261214300200):
+// the same summary to the hosts who chose "גם במייל", through Resend
+// (../_shared/resend.js, ../_shared/summaryEmail.js). The key is Vault's
+// resend_api_key, read through summary_email_key() (service role only); with
+// none, email is skipped and counted, and push goes on as before.
 //
 // Secrets — NONE to set since 14.12 (migration 20261214300100): the tick's
 // secret and the VAPID pair live in Vault, made by the server itself; the
@@ -29,6 +37,7 @@ import { generateVapidKeys, sendWebPush } from "../_shared/webPush.js";
 //   DAILY_SUMMARY_SECRET       — else Vault daily_summary_secret (daily_summary_secret_ok)
 //   VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY — else Vault (push_vapid_keys / push_store_vapid_keys)
 //   VAPID_SUBJECT              — else mailto:plansupport@unica-events.co.il
+//   RESEND_API_KEY             — else Vault resend_api_key (summary_email_key); none: no email
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY — auto-injected
 //
 // verify_jwt = false (supabase/config.toml): the caller is a scheduler.
@@ -110,12 +119,26 @@ Deno.serve(async (req) => {
     return json({ error: "vapid not configured" }, 503);
   }
 
+  // The email key: env when set, else Vault. A failure to read it costs the
+  // email channel only — push still goes out.
+  let resendKey = (Deno.env.get("RESEND_API_KEY") ?? "").trim();
+  if (!resendKey) {
+    const { data: k, error: kErr } = await sb.rpc("summary_email_key");
+    if (kErr) console.error("summary_email_key failed", kErr.message);
+    resendKey = typeof k === "string" ? k.trim() : "";
+  }
+  const sendEmail = resendKey
+    ? makeResendSender({ apiKey: resendKey, from: EMAIL_FROM, replyTo: EMAIL_REPLY_TO })
+    : null;
+
   let dryRun = false;
   try { dryRun = (await req.json())?.dryRun === true; } catch { /* no body */ }
 
   const db = {
     subscriptions: () => all((a, b) => sb.from("push_subscriptions")
       .select("id, user_id, endpoint, p256dh, auth").order("id").range(a, b)),
+    // The accounts that chose email, with their confirmed address.
+    emailHosts: () => all((a, b) => sb.rpc("summary_email_hosts").range(a, b)),
     states: async (users: string[]) => {
       const { data, error } = await sb.from("daily_summary_state")
         .select("user_id, last_day, last_fingerprint").in("user_id", users);
@@ -151,6 +174,7 @@ Deno.serve(async (req) => {
     const report = await runDailySummary({
       db,
       send: (sub: any, payload: string) => sendWebPush(sub, payload, vapid),
+      sendEmail,
       dryRun,
     });
     // Counts only in the log: no names, no endpoints.

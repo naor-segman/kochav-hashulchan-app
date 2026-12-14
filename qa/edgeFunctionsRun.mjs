@@ -161,12 +161,27 @@ try {
      'Haiku 5.5, no thinking, low effort, structured output (as read-guest-sheet)', JSON.stringify(as && { m: as.model, e: as.output_config?.effort }));
   ok(/State ONLY what is in FACTS/.test(as?.system ?? '') && /350-record step/.test(as?.system ?? '') && /"brand":"Unica Plan"/.test(as?.system ?? ''),
      'the system prompt carries the rules, the facts and the visitor\'s computed prices (320 → the 350 step)');
+  // 14.12 — prompt caching: rules + facts in a cached first block that holds
+  // nothing of the visitor; the visitor's part after the breakpoint.
+  const sb = as?.systemBlocks;
+  ok(sb?.length === 2 && sb[0].cache === 'ephemeral' && sb[1].cache === null
+     && /"brand":"Unica Plan"/.test(sb[0].text) && !/350-record step|Event type:|VISITOR \(/.test(sb[0].text) && /350-record step/.test(sb[1].text),
+     'system is two blocks: rules + facts cached (nothing of the visitor in it), then the visitor after the breakpoint',
+     JSON.stringify(sb?.map(b => ({ cache: b.cache, len: b.text.length }))));
   ok(as?.roles?.join() === 'user,assistant,user', 'the conversation goes to the model as alternating turns', JSON.stringify(as?.roles));
   const ab = (() => { try { return JSON.parse(a.ok?.body); } catch { return null; } })();
   ok(ab?.answer?.startsWith('לחתונה') && ab.package === 'auto' && ab.handoff === false && Object.keys(ab).sort().join() === 'answer,handoff,package',
      'the answer: text, package key, hand-off — nothing else', a.ok?.body);
   ok(a['claim-missing']?.status === 503 && !modeled(a['claim-missing']) && !a['claim-missing'].leaked && /וואטסאפ/.test(note(a['claim-missing'])),
      'the claim function not deployed yet: 503 → WhatsApp, no model call, nothing of the database\'s words', a['claim-missing']?.body);
+  const claims = (x) => (x?.calls ?? []).filter(c => c.includes('claim_advisor_turn')).length;
+  ok(claims(a['claim-missing']) === 1, 'another claim error is not retried', String(claims(a['claim-missing'])));
+  const j1 = a['claim-jwt-once'], j2 = a['claim-jwt-twice'];
+  ok(j1?.status === 200 && claims(j1) === 2 && modeled(j1) && j1.ms >= 250,
+     'PGRST303 "JWT issued at future" once: the claim is retried after a short wait, and the visitor gets the answer',
+     `${j1?.status} claims=${claims(j1)} ${j1?.ms} ms`);
+  ok(j2?.status === 503 && claims(j2) === 2 && !modeled(j2) && !j2.leaked && /וואטסאפ/.test(note(j2)),
+     'PGRST303 twice: one retry only, then 503 → WhatsApp, no model call', `${j2?.status} claims=${claims(j2)} ${j2?.body}`);
   ok(a.limit?.status === 429 && !modeled(a.limit) && JSON.parse(a.limit.body).error === 'limit' && /וואטסאפ/.test(note(a.limit)),
      'past a ceiling: 429 "limit" → WhatsApp, no model call', a.limit?.body);
   for (const [n, st] of [['refusal', 422], ['model-garbage', 502], ['model-empty', 502], ['model-down', 502], ['throws', 500]]) {
@@ -179,7 +194,7 @@ try {
   ok(ah && !ah.hung && ah.status === 504 && JSON.parse(ah.body).error === 'model_timeout' && /וואטסאפ/.test(note(ah)) && ah.ms < 3000,
      'the model never answers: 504 model_timeout → WhatsApp, after the function\'s own timeout', ah?.hung ? `still waiting after ${ah.ms} ms` : ah?.body);
   ok(!alog.includes('VISITOR-TEXT-9c1') && !alog.includes('203.0.113.7'), 'nothing the visitor wrote, and not their address, is ever logged', alog.match(/.{0,60}VISITOR-TEXT.{0,20}/)?.[0] ?? '');
-  ok(/package-advisor usage:/.test(alog), '(the token counts are logged)');
+  ok(/package-advisor usage:.*"cache_read":.*"cache_write":/.test(alog), '(the token counts are logged, with the cache reads and writes)');
 
   console.log('\n── create-checkout-session');
   const { res: c } = run('create-checkout-session');

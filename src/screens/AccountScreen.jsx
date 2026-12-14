@@ -333,7 +333,7 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
         </section>
 
         {/* ── The evening summary on this phone (166) ── */}
-        <DailyPushSettings userId={user.id} sectionClassName={styles.section} labelClassName={styles.sectionLabel} />
+        <DailyPushSettings userId={user.id} email={user.email} sectionClassName={styles.section} labelClassName={styles.sectionLabel} />
 
         {/* ── Password change ── */}
         {supabase && (

@@ -2,7 +2,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 import { corsHeaders } from "../_shared/cors.js";
 import {
-  ADVISOR_MODEL, ADVISOR_SCHEMA, advisorSystemPrompt, modelMessages,
+  ADVISOR_MODEL, ADVISOR_SCHEMA, advisorSystemBlocks, modelMessages,
   normalizeAdvisorAnswer, validateAdvisorRequest,
 } from "../_shared/packageAdvisor.js";
 // =============================================================================
@@ -53,6 +53,9 @@ const WHATSAPP = "כתבו לנו בוואטסאפ ונשמח לעזור.";
 // PACKAGE_ADVISOR_TIMEOUT_MS exists for qa/edgeFunctionsRun.mjs; not set in production.
 const MODEL_TIMEOUT_MS = 25_000;
 
+// The one retry of the claim on PGRST303 (below) waits this long first.
+const CLAIM_RETRY_MS = 300;
+
 /** The visitor's address, as Supabase's gateway passes it. Never stored: the
  *  database hashes it with a salt that is thrown away after a day.
  *
@@ -94,8 +97,17 @@ Deno.serve(async (req: Request) => {
   const admin = createClient(Deno.env.get("SUPABASE_URL") ?? "", serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data: claim, error: claimError } =
-    await admin.rpc("claim_advisor_turn", { p_ip: clientIp(req.headers), p_session: v.session });
+  const claimTurn = () => admin.rpc("claim_advisor_turn", { p_ip: clientIp(req.headers), p_session: v.session });
+  let { data: claim, error: claimError } = await claimTurn();
+  // Live 15.12, twice in ~180 turns, each the first request after a pause:
+  // 401 PGRST303 "JWT issued at future" — the token the gateway made is a
+  // moment ahead of the database's clock. The claim never ran (it failed at
+  // the token check), so trying again once is safe and counts the turn once.
+  if (claimError?.code === "PGRST303") {
+    console.error("claim_advisor_turn: PGRST303, retrying once");
+    await new Promise((r) => setTimeout(r, CLAIM_RETRY_MS));
+    ({ data: claim, error: claimError } = await claimTurn());
+  }
   if (claimError) {
     // Not deployed yet, or the database is down: the page offers WhatsApp.
     console.error("claim_advisor_turn failed:", claimError.code ?? "", claimError.message ?? "");
@@ -116,7 +128,9 @@ Deno.serve(async (req: Request) => {
         // A short answer from a page of facts: no thinking, low effort.
         thinking: { type: "disabled" },
         output_config: { effort: "low", format: { type: "json_schema", schema: ADVISOR_SCHEMA } },
-        system: advisorSystemPrompt(v.context),
+        // Two blocks: rules + facts (cached, the same for everyone), then this
+        // visitor (after the breakpoint). See advisorSystemBlocks.
+        system: advisorSystemBlocks(v.context, undefined, v.messages),
         messages: modelMessages(v.messages),
       }),
     });
@@ -127,7 +141,10 @@ Deno.serve(async (req: Request) => {
     }
     const result = await res.json() as any;
     const u = result.usage ?? {};
-    console.log("package-advisor usage:", JSON.stringify({ input: u.input_tokens ?? null, output: u.output_tokens ?? null }));
+    console.log("package-advisor usage:", JSON.stringify({
+      input: u.input_tokens ?? null, output: u.output_tokens ?? null,
+      cache_read: u.cache_read_input_tokens ?? null, cache_write: u.cache_creation_input_tokens ?? null,
+    }));
     if (result.stop_reason === "refusal") {
       console.error("package-advisor refused:", JSON.stringify(result.stop_details?.category ?? null));
       return reply({ error: "refused", note: WHATSAPP }, 422);
