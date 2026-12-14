@@ -252,8 +252,24 @@ export function readGuestSheet(aoa, ctx = {}, given = null) {
       const vals = data.map(r => cellText(r[c])).filter(Boolean);
       return vals.length ? vals.filter(isPhoneish).length / vals.length : 0;
     };
+    // Measured once, before the loop moves anything: a phone column the
+    // header already found, whose cells are phones.
+    const phoneFound = columns.phone !== undefined && phoneShare(columns.phone) >= 0.6;
     for (const f of Object.keys(columns)) {
       if (f === "phone" || phoneShare(columns[f]) < 0.6) continue;
+      // A second column of phones beside a phone column that is already
+      // right (reviewer, 14.12): a "הערות" that holds second numbers is a
+      // note, read right — no AI, nothing lost. Under any other header the
+      // numbers go to the notes, not into a group, and the header was
+      // misread, so AI reads it.
+      if (phoneFound) {
+        if (f === "notes") continue;
+        columns = { ...columns };
+        if (columns.notes === undefined) columns.notes = columns[f];
+        delete columns[f];
+        guessed = true;
+        continue;
+      }
       if (columns.phone === undefined || phoneShare(columns.phone) < 0.4) columns = { ...columns, phone: columns[f] };
       columns = { ...columns };
       delete columns[f];
