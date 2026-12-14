@@ -50,8 +50,15 @@
 -- see only active rows and cannot write once 'templates: admins manage' goes.
 --
 -- NOT APPLIED BY THE NIGHT RUN. Order: after 20261214200100_admin_ops_2 and
--- 20261214200200_advisor_hygiene. Safe to run twice (DROP … IF EXISTS; ALTER
--- POLICY to the same text; the revoke block is idempotent).
+-- 20261214200200_advisor_hygiene, AND after the branch that moved the
+-- templates screen to the RPCs is merged and BOTH builds that serve the panel
+-- are live from main — the admin site (unica-plan-admin) and the customer
+-- site's /admin route. Until then the deployed panel still calls
+-- .from("templates") (origin/main, AdminTemplatesScreen.jsx, four calls) and
+-- this file breaks its list and every save (review 14.12). Check first:
+--   git grep -n '.from("templates")' origin/main -- src/admin   → nothing
+-- Safe to run twice (DROP … IF EXISTS; ALTER POLICY to the same text; the
+-- revoke block is idempotent).
 -- =============================================================================
 
 
