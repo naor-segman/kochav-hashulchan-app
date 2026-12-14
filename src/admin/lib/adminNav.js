@@ -31,6 +31,7 @@ export const NAV_GROUPS = [
     { key: "notice",    label: "הודעה ללקוחות",  path: "/admin/notice",    icon: "bell",      mode: "control", live: true },
   ] },
   { label: "מה קורה במערכת", items: [
+    { key: "health",    label: "מצב המערכת",     path: "/admin/health",    icon: "cloudCheck", mode: "view",   live: true },
     { key: "errors",    label: "שגיאות",         path: "/admin/errors",    icon: "alert",     mode: "view",    live: true, counter: "errors" },
     { key: "feedback",  label: "משוב מלקוחות",   path: "/admin/feedback",  icon: "chat",      mode: "view",    live: true, counter: "feedback" },
     { key: "ai",        label: "שימוש ב־AI",     path: "/admin/ai",        icon: "sparkle",   mode: "view",    live: true },

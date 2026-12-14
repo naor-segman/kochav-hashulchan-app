@@ -37,3 +37,28 @@ export const STAFF_LINKS = [
   { key: "collab", tokenKey: "collab", label: "טבלה שיתופית" },
   { key: "entrance", tokenKey: "hostess", label: "עמדת הכניסה" },
 ];
+
+/* "קישורים מהירים — כשמשהו לא עובד" (spec night2 §2.3 section 6). Hebrew label
+   first, the service in parentheses after it. A project ref and a site name are
+   not secrets. The two Netlify site names were READ from the Netlify account
+   (13–14.12, read-only), not guessed: kochav-hashulchan-app serves
+   plan.unica-events.co.il, unica-plan-admin serves the panel. The domain
+   registrar's login page is left out: no URL for it is recorded anywhere in
+   the repo or WORKPLAN, and a guessed login link is worse than none. */
+export const SUPABASE_PROJECT_REF = "dtvumvfeeldhwrsnebsh";
+const SB = `https://supabase.com/dashboard/project/${SUPABASE_PROJECT_REF}`;
+export const NETLIFY_SITES = { customer: "kochav-hashulchan-app", admin: "unica-plan-admin" };
+const deploys = (name) => `https://app.netlify.com/projects/${name}/deploys`;
+
+export const QUICK_LINKS = [
+  { key: "users", label: "משתמשים וכניסות", service: "Supabase → Authentication → Users", url: `${SB}/auth/users` },
+  { key: "db", label: "מסד הנתונים", service: "Supabase", url: SB },
+  { key: "functions", label: "יומני הפונקציות בשרת", service: "Supabase → Edge Functions", url: `${SB}/functions` },
+  { key: "storage", label: "קבצים", service: "Supabase → Storage", url: `${SB}/storage/buckets` },
+  { key: "deploys-customer", label: "פרסומי האתר ללקוחות", service: "Netlify", url: deploys(NETLIFY_SITES.customer) },
+  { key: "deploys-admin", label: "פרסומי אתר הניהול", service: "Netlify", url: deploys(NETLIFY_SITES.admin) },
+  { key: "ai-billing", label: "חיוב שימוש ב־AI", service: "Anthropic", url: "https://console.anthropic.com/settings/billing" },
+  { key: "site", label: "האתר ללקוחות", service: null, url: CUSTOMER_ORIGIN },
+  { key: "privacy", label: "מדיניות הפרטיות", service: null, url: `${CUSTOMER_ORIGIN}/privacy` },
+];
+export const FUNCTION_LOGS_URL = `${SB}/functions/purge-event-photos/logs`;

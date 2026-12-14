@@ -64,6 +64,9 @@ export default function AdminGuard() {
   const session = useMemo(() => ({
     userId: access.userId ?? null, email: access.email ?? null, role: access.role ?? null,
     migrated: access.migrated !== false, signOut: () => signOut(),
+    aal: access.aal ?? null, mfaEnrolled: access.mfaEnrolled ?? null,
+    // Re-read whoami without the "בודק הרשאות…" card (after an MFA enrol or removal).
+    refresh: async () => { const r = await resolveAdminAccess(supabase); setAccess(r); return r; },
   }), [access, signOut]);
 
   switch (access.state) {

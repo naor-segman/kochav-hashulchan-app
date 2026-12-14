@@ -20,6 +20,7 @@ import AdminAiScreen          from "./screens/AdminAiScreen.jsx";
 import AdminAuditScreen       from "./screens/AdminAuditScreen.jsx";
 import AdminAdminsScreen      from "./screens/AdminAdminsScreen.jsx";
 import AdminNoticeScreen      from "./screens/AdminNoticeScreen.jsx";
+import AdminHealthScreen      from "./screens/AdminHealthScreen.jsx";
 
 // ── AdminApp ──────────────────────────────────────────────────────────────────
 //
@@ -35,7 +36,7 @@ import AdminNoticeScreen      from "./screens/AdminNoticeScreen.jsx";
 //     AdminLayout — top bar, sidebar / drawer, legend, counters
 //       dashboard · customers · customers/:userId · events · events/:eventId
 //       purchases · plans · limits · overrides · notice
-//       errors · feedback · ai · audit · admins · templates · settings
+//       health · errors · feedback · ai · audit · admins · templates · settings
 //
 //   Old addresses keep working (bookmarks, links in old emails):
 //     users → customers · subscriptions → purchases · activity → audit
@@ -71,6 +72,7 @@ export default function AdminApp() {
           <Route path="limits" element={<AdminLimitsScreen />} />
           <Route path="overrides" element={<AdminOverridesScreen />} />
           <Route path="notice" element={<AdminNoticeScreen />} />
+          <Route path="health" element={<AdminHealthScreen />} />
           <Route path="errors" element={<AdminErrorsScreen />} />
           <Route path="feedback" element={<AdminFeedbackScreen />} />
           <Route path="ai" element={<AdminAiScreen />} />

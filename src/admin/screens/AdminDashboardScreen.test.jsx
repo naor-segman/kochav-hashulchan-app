@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import { render, screen, within } from "../../test/dom.js";
-import { OverviewContext } from "../lib/adminSession.js";
-import { FIXTURES, makeAdminState } from "../../../qa/fixtures/adminRpc.js";
+import { render, screen, within, waitFor } from "../../test/dom.js";
+import { OverviewContext, AdminSessionContext } from "../lib/adminSession.js";
+import { FIXTURES, makeAdminState, answerRpc } from "../../../qa/fixtures/adminRpc.js";
 import { AdminRpcError } from "../lib/adminRpc.js";
 
 /* סקירה (176, spec §4.1) on the admin_overview fixture — the same shape the
  * real function returns (qa/adminRpcSql.mjs compares the keys). */
 const from = vi.fn();
-vi.mock("../../lib/supabase.js", () => ({ supabase: { from: (...a) => from(...a) } }));
+// admin_health answers like a server WITHOUT the migration unless a test sets `healthState`.
+let healthState = null;
+vi.mock("../../lib/supabase.js", () => ({ supabase: { from: (...a) => from(...a), rpc: async (name, args) => {
+  const a = answerRpc(name, args, healthState ?? makeAdminState(), { notMigrated: !healthState });
+  return a.status === 200 ? { data: a.body, error: null, status: 200 } : { data: null, error: a.body, status: a.status };
+} } }));
 const { default: AdminDashboardScreen } = await import("./AdminDashboardScreen.jsx");
 
 const ov = (patch = {}) => {
@@ -79,5 +84,52 @@ describe("סקירה", () => {
     open({ ...ready(ov()), error: new AdminRpcError("network") });
     expect(screen.getByText(/הרענון האחרון לא הצליח/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: /^מחכה לכם/ })).toBeTruthy();
+  });
+});
+
+describe("סקירה — health, MFA and the footer (spec night2 §2.4)", () => {
+  const session = (mfaEnrolled) => ({ userId: "a", email: "owner@example.com", role: "admin", migrated: true, signOut: vi.fn(), aal: "aal1", mfaEnrolled, refresh: vi.fn() });
+  const openWith = (q, me) => render(
+    <AdminSessionContext.Provider value={me}><OverviewContext.Provider value={q}><MemoryRouter><AdminDashboardScreen /></MemoryRouter></OverviewContext.Provider></AdminSessionContext.Provider>);
+  const queueLinks = () => within(screen.getByRole("heading", { name: /^מחכה לכם/ }).closest("section")).getAllByRole("link").map((a) => a.getAttribute("href"));
+  const quietOv = () => ov({ queue: { errors_unseen_groups: 0, feedback_unseen: 0, ai_capped_events_7d: 0, near_cap_accounts: 0 } });
+
+  it("a failed purge puts a red row first, and the footer says 'נכשל' — never 'הצליח'", async () => {
+    healthState = makeAdminState({ health: "failed" });
+    healthState.orphans = { folders: 0, objects: 0, bytes: 0 };
+    openWith(ready(quietOv()), session(true));
+    await waitFor(() => expect(queueLinks()).toEqual(["/admin/health"]));
+    const row = within(screen.getByRole("heading", { name: /^מחכה לכם/ }).closest("section")).getByRole("link");
+    expect(row.dataset.severity).toBe("red");
+    expect(row.textContent).toMatch("הניקוי הלילי של התמונות נכשל");
+    const foot = screen.getByTestId("purge-footer");
+    expect(foot.textContent).toMatch(/נכשל ב־/);
+    expect(foot.textContent).not.toMatch(/הצליח/);
+    healthState = null;
+  });
+
+  it("MFA off is a red row to settings#mfa; orphans and an active notice are rows too", async () => {
+    healthState = makeAdminState({ notice: { active: true, message: "x", version: 1 } });
+    openWith(ready(quietOv()), session(false));
+    await waitFor(() => expect(queueLinks()).toEqual(["/admin/settings#mfa", "/admin/health", "/admin/notice"]));
+    healthState = null;
+  });
+
+  it("ok health: the footer gives the verdict from the heartbeat", async () => {
+    healthState = makeAdminState({ health: "ok" });
+    openWith(ready(quietOv()), session(true));
+    await waitFor(() => expect(screen.getByTestId("purge-footer").textContent).toMatch(/רץ הלילה ב־.* והצליח — נמחקו 12 קבצים/));
+    healthState = null;
+  });
+
+  it("without admin_health (not migrated) and a cron 'failed': the run time only, no status word", async () => {
+    openWith(ready(ov({ photo_purge: { last_run_at: "2026-12-13T01:00:00Z", last_status: "failed" } })), session(null));
+    const foot = screen.getByTestId("purge-footer");
+    expect(foot.textContent).toMatch(/רץ לאחרונה/);
+    expect(foot.textContent).not.toMatch(/הצליח|נכשל/);
+    expect(queueLinks()).not.toContain("/admin/settings#mfa");
+    // and with a cron 'succeeded' it does not claim success either
+    const again = openWith(ready(ov({ photo_purge: { last_run_at: "2026-12-13T01:00:00Z", last_status: "succeeded" } })), session(null));
+    expect(within(again.container).getByTestId("purge-footer").textContent).not.toMatch(/הצליח/);
   });
 });

@@ -64,7 +64,7 @@ describe("the admin nav's route table is intact", () => {
   it("parsed AdminApp — if this is empty every assertion below is vacuous", () => {
     expect(ROUTES.size).toBeGreaterThanOrEqual(15);
     expect(IMPORTS.size).toBeGreaterThanOrEqual(10);
-    expect(NAV_ITEMS.length).toBe(15);
+    expect(NAV_ITEMS.length).toBe(16);
   });
 
   it("every nav item points at a route that exists", () => {
@@ -78,7 +78,7 @@ describe("the admin nav's route table is intact", () => {
     expect(NAV_GROUPS.map((g) => g.label)).toEqual([null, "לקוחות", "כסף", "שליטה", "מה קורה במערכת", "עוד"]);
     expect(NAV_ITEMS.map((i) => i.key)).toEqual([
       "dashboard", "customers", "events", "purchases", "plans", "limits", "overrides", "notice",
-      "errors", "feedback", "ai", "audit", "admins", "templates", "settings",
+      "health", "errors", "feedback", "ai", "audit", "admins", "templates", "settings",
     ]);
   });
 
