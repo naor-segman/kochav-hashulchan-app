@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { render, screen, fireEvent, waitFor } from "../../test/dom.js";
 
 vi.mock("../../utils/packageAdvisorClient.js", async (importOriginal) => ({
   ...(await importOriginal()),
   askAdvisor: vi.fn(),
 }));
-import { askAdvisor, MAX_TURNS } from "../../utils/packageAdvisorClient.js";
+import { askAdvisor, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
 import HelpChoose from "./HelpChoose.jsx";
 
 const waForm = () => document.querySelector("dialog form");
@@ -117,5 +119,22 @@ describe("help choosing a package: the chat (181 part 2)", () => {
   it("is never labelled AI (owner's rule, WORKPLAN 164)", () => {
     render(<HelpChoose />);
     expect(document.querySelector("dialog").textContent).not.toMatch(/\bAI\b|בינה מלאכותית|בוט/);
+  });
+});
+
+/* Review of night2/bot, 14.12: the chat sends visitors' questions to Anthropic,
+ * and the privacy policy's list of what Anthropic receives (section 6) named
+ * only the sketch and the spreadsheet rows. */
+describe("the privacy policy says what the chat sends, and what it keeps (181)", () => {
+  const privacy = readFileSync(join(process.cwd(), "src/screens/PrivacyScreen.jsx"), "utf8");
+  const anthropic = privacy.split("\n").find(l => l.includes("<strong>Anthropic</strong>")) ?? "";
+  it("section 6: Anthropic receives the questions in this window, each up to the server's limit", () => {
+    expect(anthropic).toContain("צריכים עזרה בבחירת החבילה?");
+    expect(anthropic).toContain(`עד ${MAX_INPUT} תווים`);
+    expect(anthropic).toMatch(/סוג האירוע ומספר הרשומות/);
+  });
+  it("section 8: the text is not kept; only a hashed address and conversation id, for about a day", () => {
+    expect(privacy).toMatch(/<strong>שאלות בחלון העזרה בבחירת חבילה<\/strong> — מה שנכתב בחלון לא נשמר אצלנו/);
+    expect(privacy).toMatch(/ערך מגובב \(hash\) של כתובת הרשת ומזהה אקראי של השיחה/);
   });
 });
