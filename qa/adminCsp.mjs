@@ -117,7 +117,7 @@ try {
   pass('the block went through /functions/v1/admin-user-action and the screen says so', good.fnCalls === 1 && good.banned === 1, `calls ${good.fnCalls}, banned line ${good.banned}`);
   const tomlText = readFileSync(join(REPO, 'admin-site', 'netlify.toml'), 'utf8');
   const declared = [...tomlText.matchAll(/^\s*([\w-]+) = "/gm)].map((m) => m[1].toLowerCase())
-    .filter((k) => !['command', 'publish', 'node_version', 'from', 'to', 'for', 'status'].includes(k));
+    .filter((k) => !['command', 'publish', 'ignore', 'node_version', 'from', 'to', 'for', 'status'].includes(k));  // [build] keys, not headers ('ignore' since 14.12)
   const missing = [...new Set(declared)].filter((k) => !(k in good.wire));
   pass('every header the toml declares arrives on the page response', missing.length === 0 && good.wire['x-frame-options'] === 'DENY'
     && /noindex/.test(good.wire['x-robots-tag'] ?? '') && good.wire['cache-control'] === 'no-store', missing.join(',') || JSON.stringify(good.wire));

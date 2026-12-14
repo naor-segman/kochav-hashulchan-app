@@ -7,6 +7,10 @@
 [build]
   command = "cd .. && npm ci --no-audit --no-fund && npm run build:admin"
   publish = "dist"
+  # Always build. With a base directory Netlify's default skips a build when
+  # nothing under admin-site/ changed — but the panel's code is src/admin, so
+  # #142 merged and this site stayed on the old build (14.12).
+  ignore = "exit 1"
 [build.environment]
   NODE_VERSION = "20"
 # force: dist/index.html exists, and Netlify does not apply a non-forced rule
