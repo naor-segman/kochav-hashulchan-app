@@ -51,3 +51,9 @@ verify_jwt = true
 # ceilings, taken before the model is called.
 [functions.package-advisor]
 verify_jwt = false
+
+# 166 — the host's evening summary. Called by pg_cron (public.daily_summary_tick),
+# not by a signed-in user; it requires DAILY_SUMMARY_SECRET in `x-summary-secret`
+# and refuses every request while that secret is unset — the purge function's rule.
+[functions.send-daily-summary]
+verify_jwt = false

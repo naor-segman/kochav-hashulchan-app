@@ -269,6 +269,12 @@ export default defineConfig({
         // domain an installed customer app would keep opening the OLD panel
         // from cache and never see the redirect. It must ship before any redirect.
         navigateFallbackDenylist: [/^\/admin(\/|$)/],
+        // The host's evening summary (WORKPLAN 166): the `push` and
+        // `notificationclick` handlers, pulled into this generated worker as
+        // they are. Nothing about precaching or the update flow changes; a
+        // change to the file is picked up by the browser's own byte check of
+        // imported scripts on the next update check.
+        importScripts: ['push-sw.js'],
         // The self-hosted serif and the hero are what the landing page IS. They
         // are not matched by the glob (ignored above, or mp4/jpg), so the
         // installed app fell back to a system font and a blank hero offline.

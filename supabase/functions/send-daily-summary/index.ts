@@ -1,0 +1,133 @@
+// deno-lint-ignore-file no-explicit-any
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
+import { runDailySummary } from "../_shared/dailySummaryRun.js";
+import { sendWebPush } from "../_shared/webPush.js";
+
+// =============================================================================
+// send-daily-summary — Supabase Edge Function (WORKPLAN 166)
+//
+// The host's evening summary, as a Web Push notification to the devices they
+// subscribed in "החשבון שלי": who answered today, who opened their personal
+// link, what is due tomorrow. At most once a day per host, only when there is
+// something new, never the same words twice. The decisions are in
+// ../_shared/dailySummaryRun.js and ../_shared/dailySummary.js (the same code
+// as the card on the event's page in the app); this file is the wiring.
+//
+// Called by pg_cron through public.daily_summary_tick() at 20:00 Israel time
+// (migration 20261214100300_host_daily_summary.sql), which reads the URL and
+// the secret from Vault.
+//
+// Request  (POST): body optional — {"dryRun": true} computes and reports the
+//   messages it WOULD send, and writes and sends nothing.
+//   Header `x-summary-secret` must equal DAILY_SUMMARY_SECRET.
+// Response (JSON): { day, hosts, sent, skippedToday, nothingNew, sameAsLast, batchErrors,
+//   expired, failed } (+ messages on a dry run).
+//
+// Required Edge Function secrets:
+//   DAILY_SUMMARY_SECRET       — a long random string, also in Vault as daily_summary_secret
+//   VAPID_PUBLIC_KEY           — base64url P-256 public key (the app's VITE_VAPID_PUBLIC_KEY is the same value)
+//   VAPID_PRIVATE_KEY          — base64url P-256 private scalar
+//   VAPID_SUBJECT              — mailto: address the push services can reach
+//   SUPABASE_URL               — auto-injected
+//   SUPABASE_SERVICE_ROLE_KEY  — auto-injected
+//
+// verify_jwt = false (supabase/config.toml): the caller is a scheduler.
+// =============================================================================
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+}
+
+/** PostgREST answers at most 1000 rows; read every page. */
+async function all(query: (from: number, to: number) => any): Promise<any[]> {
+  const out: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await query(from, from + 999);
+    if (error) throw error;
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+
+  // The same refusal as purge-event-photos: an unset secret refuses everything.
+  const expected = Deno.env.get("DAILY_SUMMARY_SECRET") ?? "";
+  const got = req.headers.get("x-summary-secret") ?? "";
+  if (expected.length < 16) {
+    console.error("DAILY_SUMMARY_SECRET is unset or too short — refusing every request");
+    return json({ error: "not configured" }, 503);
+  }
+  if (got.length !== expected.length) return json({ error: "forbidden" }, 403);
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= got.charCodeAt(i) ^ expected.charCodeAt(i);
+  if (diff !== 0) return json({ error: "forbidden" }, 403);
+
+  const vapid = {
+    publicKey: Deno.env.get("VAPID_PUBLIC_KEY") ?? "",
+    privateKey: Deno.env.get("VAPID_PRIVATE_KEY") ?? "",
+    subject: Deno.env.get("VAPID_SUBJECT") ?? "",
+  };
+  if (!vapid.publicKey || !vapid.privateKey || !/^(mailto:|https:)/.test(vapid.subject)) {
+    console.error("VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT are not set");
+    return json({ error: "vapid not configured" }, 503);
+  }
+
+  let dryRun = false;
+  try { dryRun = (await req.json())?.dryRun === true; } catch { /* no body */ }
+
+  const sb = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    { auth: { persistSession: false } },
+  );
+
+  const db = {
+    subscriptions: () => all((a, b) => sb.from("push_subscriptions")
+      .select("id, user_id, endpoint, p256dh, auth").order("id").range(a, b)),
+    states: async (users: string[]) => {
+      const { data, error } = await sb.from("daily_summary_state")
+        .select("user_id, last_day, last_fingerprint").in("user_id", users);
+      if (error) throw error;
+      return data ?? [];
+    },
+    events: (users: string[]) => all((a, b) => sb.from("events")
+      .select("id, user_id, name, date, payload").in("user_id", users).order("id").range(a, b)),
+    // Every answer of these events, not only today's: "עוד לא ענו" leaves out
+    // the guests a personal link answered for — as the card in the app does.
+    responses: (ids: string[]) => all((a, b) => sb.from("rsvp_responses")
+      .select("event_id, created_at, status, attending, guests_count, guest_id, phone, guest_name")
+      .in("event_id", ids).order("id").range(a, b)),
+    views: (ids: string[], since: string) => all((a, b) => sb.from("guest_link_views")
+      .select("event_id, guest_id, first_viewed_at").in("event_id", ids).gte("first_viewed_at", since)
+      .order("event_id").order("guest_id").range(a, b)),
+    deleteSubscription: async (id: string) => {
+      const { error } = await sb.from("push_subscriptions").delete().eq("id", id);
+      if (error) console.error("delete subscription failed", error.message);
+    },
+    touchSubscription: async (id: string, at: string) => {
+      const { error } = await sb.from("push_subscriptions").update({ last_sent_at: at }).eq("id", id);
+      if (error) console.error("touch subscription failed", error.message);
+    },
+    markSent: async (user: string, day: string, fingerprint: string, at: string) => {
+      const { error } = await sb.from("daily_summary_state")
+        .upsert({ user_id: user, last_day: day, last_fingerprint: fingerprint, last_sent_at: at });
+      if (error) console.error("mark sent failed", error.message);
+    },
+  };
+
+  try {
+    const report = await runDailySummary({
+      db,
+      send: (sub: any, payload: string) => sendWebPush(sub, payload, vapid),
+      dryRun,
+    });
+    // Counts only in the log: no names, no endpoints.
+    console.log("send-daily-summary", JSON.stringify({ ...report, messages: report.messages?.length }));
+    return json(report);
+  } catch (e) {
+    console.error("send-daily-summary failed", (e as any)?.message ?? e);
+    return json({ error: "run_failed" }, 500);
+  }
+});
