@@ -3,7 +3,8 @@
 // that node:crypto verifies with the public key.
 import { describe, it, expect } from "vitest";
 import { createECDH, createDecipheriv, createPublicKey, verify, hkdfSync, generateKeyPairSync } from "node:crypto";
-import { encryptPayload, vapidAuthorization, sendWebPush, b64uDecode, b64uEncode, isPushEndpoint } from "../functions/_shared/webPush.js";
+import { encryptPayload, vapidAuthorization, sendWebPush, b64uDecode, b64uEncode, isPushEndpoint, generateVapidKeys } from "../functions/_shared/webPush.js";
+import { readFileSync } from "node:fs";
 
 // RFC 8291, Appendix A.
 const RFC = {
@@ -159,5 +160,43 @@ describe("sendWebPush", () => {
     expect(isPushEndpoint("javascript:alert(1)")).toBe(false);
     expect(isPushEndpoint("https://x/" + "a".repeat(1000))).toBe(false);
     expect(isPushEndpoint(null)).toBe(false);
+  });
+});
+
+// 166, 14.12: the server makes its own pair and keeps it in Vault.
+describe("generateVapidKeys", () => {
+  it("a P-256 pair in the shapes the browser and vapidAuthorization take, and they belong together", async () => {
+    const k = await generateVapidKeys();
+    expect(k.publicKey).toMatch(/^[A-Za-z0-9_-]{87}$/);
+    expect(k.privateKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const raw = b64uDecode(k.publicKey);
+    expect(raw[0]).toBe(4);
+    const ecdh = createECDH("prime256v1");
+    ecdh.setPrivateKey(Buffer.from(b64uDecode(k.privateKey)));
+    expect(b64uEncode(ecdh.getPublicKey())).toBe(k.publicKey);
+    // It signs, and the signature verifies with the public half.
+    const h = await vapidAuthorization({ endpoint: "https://fcm.googleapis.com/x", ...k, subject: "mailto:a@b.co", nowSec: 1_800_000_000 });
+    const m = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/.exec(h);
+    const key = createPublicKey({ key: { kty: "EC", crv: "P-256", x: b64uEncode(raw.slice(1, 33)), y: b64uEncode(raw.slice(33)) }, format: "jwk" });
+    expect(verify("sha256", Buffer.from(`${m[1]}.${m[2]}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(m[3], "base64url"))).toBe(true);
+  });
+  it("a new pair every time", async () => {
+    const [a, b] = await Promise.all([generateVapidKeys(), generateVapidKeys()]);
+    expect(a.privateKey).not.toBe(b.privateKey);
+  });
+});
+
+describe("send-daily-summary needs no secret set by hand (14.12)", () => {
+  const src = readFileSync(new URL("../functions/send-daily-summary/index.ts", import.meta.url), "utf8");
+  it("checks the caller against Vault when DAILY_SUMMARY_SECRET is unset, never lets an empty header through", () => {
+    expect(src).toMatch(/rpc\("daily_summary_secret_ok", \{ p_secret: got \}\)/);
+    expect(src).toMatch(/if \(got\.length < 16\) return json\(\{ error: "forbidden" \}, 403\)/);
+    expect(src).toMatch(/okSecret !== true\) return json\(\{ error: "forbidden" \}, 403\)/);
+  });
+  it("reads the VAPID pair from Vault and makes one on the first run", () => {
+    expect(src).toMatch(/rpc\("push_vapid_keys"\)/);
+    expect(src).toMatch(/generateVapidKeys\(\)/);
+    expect(src).toMatch(/rpc\("push_store_vapid_keys"/);
+    expect(src).toMatch(/mailto:plansupport@unica-events\.co\.il/);
   });
 });

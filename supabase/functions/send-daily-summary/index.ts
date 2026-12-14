@@ -1,7 +1,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.2";
 import { runDailySummary } from "../_shared/dailySummaryRun.js";
-import { sendWebPush } from "../_shared/webPush.js";
+import { generateVapidKeys, sendWebPush } from "../_shared/webPush.js";
 
 // =============================================================================
 // send-daily-summary — Supabase Edge Function (WORKPLAN 166)
@@ -23,13 +23,13 @@ import { sendWebPush } from "../_shared/webPush.js";
 // Response (JSON): { day, hosts, sent, skippedToday, nothingNew, sameAsLast, batchErrors,
 //   expired, failed } (+ messages on a dry run).
 //
-// Required Edge Function secrets:
-//   DAILY_SUMMARY_SECRET       — a long random string, also in Vault as daily_summary_secret
-//   VAPID_PUBLIC_KEY           — base64url P-256 public key (the app's VITE_VAPID_PUBLIC_KEY is the same value)
-//   VAPID_PRIVATE_KEY          — base64url P-256 private scalar
-//   VAPID_SUBJECT              — mailto: address the push services can reach
-//   SUPABASE_URL               — auto-injected
-//   SUPABASE_SERVICE_ROLE_KEY  — auto-injected
+// Secrets — NONE to set since 14.12 (migration 20261214300100): the tick's
+// secret and the VAPID pair live in Vault, made by the server itself; the
+// first run makes the pair. Env vars, if ever set, still win:
+//   DAILY_SUMMARY_SECRET       — else Vault daily_summary_secret (daily_summary_secret_ok)
+//   VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY — else Vault (push_vapid_keys / push_store_vapid_keys)
+//   VAPID_SUBJECT              — else mailto:plansupport@unica-events.co.il
+//   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY — auto-injected
 //
 // verify_jwt = false (supabase/config.toml): the caller is a scheduler.
 // =============================================================================
@@ -52,36 +52,66 @@ async function all(query: (from: number, to: number) => any): Promise<any[]> {
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
-  // The same refusal as purge-event-photos: an unset secret refuses everything.
-  const expected = Deno.env.get("DAILY_SUMMARY_SECRET") ?? "";
-  const got = req.headers.get("x-summary-secret") ?? "";
-  if (expected.length < 16) {
-    console.error("DAILY_SUMMARY_SECRET is unset or too short — refusing every request");
-    return json({ error: "not configured" }, 503);
-  }
-  if (got.length !== expected.length) return json({ error: "forbidden" }, 403);
-  let diff = 0;
-  for (let i = 0; i < expected.length; i++) diff |= got.charCodeAt(i) ^ expected.charCodeAt(i);
-  if (diff !== 0) return json({ error: "forbidden" }, 403);
-
-  const vapid = {
-    publicKey: Deno.env.get("VAPID_PUBLIC_KEY") ?? "",
-    privateKey: Deno.env.get("VAPID_PRIVATE_KEY") ?? "",
-    subject: Deno.env.get("VAPID_SUBJECT") ?? "",
-  };
-  if (!vapid.publicKey || !vapid.privateKey || !/^(mailto:|https:)/.test(vapid.subject)) {
-    console.error("VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT are not set");
-    return json({ error: "vapid not configured" }, 503);
-  }
-
-  let dryRun = false;
-  try { dryRun = (await req.json())?.dryRun === true; } catch { /* no body */ }
-
   const sb = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     { auth: { persistSession: false } },
   );
+
+  // The caller's secret: the env var when set (the purge function's rule),
+  // otherwise the one the migration put in Vault. Anything else is refused.
+  const got = req.headers.get("x-summary-secret") ?? "";
+  const expected = Deno.env.get("DAILY_SUMMARY_SECRET") ?? "";
+  if (expected.length >= 16) {
+    if (got.length !== expected.length) return json({ error: "forbidden" }, 403);
+    let diff = 0;
+    for (let i = 0; i < expected.length; i++) diff |= got.charCodeAt(i) ^ expected.charCodeAt(i);
+    if (diff !== 0) return json({ error: "forbidden" }, 403);
+  } else {
+    if (got.length < 16) return json({ error: "forbidden" }, 403);
+    const { data: okSecret, error: secretErr } = await sb.rpc("daily_summary_secret_ok", { p_secret: got });
+    if (secretErr) {
+      console.error("daily_summary_secret_ok failed", secretErr.message);
+      return json({ error: "not configured" }, 503);
+    }
+    if (okSecret !== true) return json({ error: "forbidden" }, 403);
+  }
+
+  // The VAPID pair: env when both are set, else Vault — and on the very first
+  // run, a new pair made here and stored (push_store_vapid_keys keeps an
+  // existing pair, so a race cannot leave two).
+  let vapid = {
+    publicKey: Deno.env.get("VAPID_PUBLIC_KEY") ?? "",
+    privateKey: Deno.env.get("VAPID_PRIVATE_KEY") ?? "",
+    subject: Deno.env.get("VAPID_SUBJECT") || "mailto:plansupport@unica-events.co.il",
+  };
+  if (!vapid.publicKey || !vapid.privateKey) {
+    const { data: stored, error: keysErr } = await sb.rpc("push_vapid_keys");
+    if (keysErr) {
+      console.error("push_vapid_keys failed", keysErr.message);
+      return json({ error: "vapid not configured" }, 503);
+    }
+    let pair = stored;
+    if (!pair) {
+      const fresh = await generateVapidKeys();
+      const { data: kept, error: storeErr } = await sb.rpc("push_store_vapid_keys",
+        { p_public: fresh.publicKey, p_private: fresh.privateKey });
+      if (storeErr || !kept) {
+        console.error("push_store_vapid_keys failed", storeErr?.message);
+        return json({ error: "vapid not configured" }, 503);
+      }
+      pair = kept;
+      console.log("send-daily-summary: a VAPID key pair was made and stored in Vault");
+    }
+    vapid = { ...vapid, publicKey: pair.public, privateKey: pair.private };
+  }
+  if (!/^(mailto:|https:)/.test(vapid.subject)) {
+    console.error("VAPID_SUBJECT must be mailto: or https:");
+    return json({ error: "vapid not configured" }, 503);
+  }
+
+  let dryRun = false;
+  try { dryRun = (await req.json())?.dryRun === true; } catch { /* no body */ }
 
   const db = {
     subscriptions: () => all((a, b) => sb.from("push_subscriptions")
