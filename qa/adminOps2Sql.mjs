@@ -432,6 +432,24 @@ const delMissing = sqlState(A, `public.admin_delete_template('${NOBODY}')`);
 pass('delete of a missing id → P0002', !delMissing.ok && delMissing.state === 'P0002', `${delMissing.state} ${delMissing.err}`);
 
 // ═════════════════════════════════════════════════════════════════════════════
+if (allMigs().includes('20261214200200_advisor_hygiene.sql')) {
+  console.log('\n— 12. 20261214200200_advisor_hygiene (applied above with everything after admin_ops_2)');
+  const cfg = JSON.parse(q(`select json_object_agg(p.oid::regprocedure::text, coalesce(array_to_string(p.proconfig, ','), '-'))
+     from pg_proc p where p.pronamespace = 'public'::regnamespace
+      and p.proname in ('collab_is_active', 'hostess_writes_active', 'photo_retention_days', 'photo_retention_today')`));
+  pass('the 4 helpers have search_path = public, pg_temp', Object.keys(cfg).length === 4 && Object.values(cfg).every(v => v === 'search_path=public, pg_temp'), JSON.stringify(cfg));
+  const hnu = JSON.parse(q(`select json_build_object('anon', has_function_privilege('anon', 'public.handle_new_user()', 'execute'),
+     'auth', has_function_privilege('authenticated', 'public.handle_new_user()', 'execute'),
+     'pub', exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where p.oid = 'public.handle_new_user()'::regprocedure and x.grantee = 0))`));
+  pass('handle_new_user(): no EXECUTE for PUBLIC, anon or authenticated', !hnu.anon && !hnu.auth && !hnu.pub, JSON.stringify(hnu));
+  const newUser = 'abababab-0000-4000-8000-0000000000ab';
+  q(`insert into auth.users (id, email) values ('${newUser}', 'signup@x.test')`);
+  pass('— and a signup still creates the profile (a trigger needs no EXECUTE)', q(`select email from public.profiles where id = '${newUser}'`) === 'signup@x.test');
+  const ret = sh(`select public.photo_retention_days(), public.photo_retention_today() is not null`, P);
+  pass('the helpers still answer for a signed-in caller', ret.ok, ret.err);
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
 const failed2 = checks.filter(c => !c).length;
 console.log(`\n${failed2 ? `${failed2} FAILED` : 'ALL PASSED'} of ${checks.length}`);
 process.exit(failed2 ? 1 : 0);
