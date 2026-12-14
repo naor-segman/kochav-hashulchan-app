@@ -8,6 +8,8 @@ import styles from "./InlineConfirm.module.css";
  * "אישור". No optimistic UI — while the server works the box says "שומר…",
  * and only a success closes it (onDone gets the result). A failure keeps it
  * open with the server's reason, so nothing looks done that is not.
+ * `errorMessage(e)` turns the failure into that sentence (rpcErrorMessage by
+ * default; the customer screen's block/delete pass their own).
  *
  * before/after sit in separate flex boxes with an arrow between, never as one
  * "30 → 40" string: a line of numbers with no Hebrew letter reverses in an RTL
@@ -16,7 +18,7 @@ import styles from "./InlineConfirm.module.css";
  */
 export default function InlineConfirm({
   title, before, after, note = false, noteLabel = "הערה (לא חובה)",
-  confirmLabel = "אישור", onConfirm, onDone, onCancel,
+  confirmLabel = "אישור", onConfirm, onDone, onCancel, errorMessage = rpcErrorMessage,
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,7 +36,7 @@ export default function InlineConfirm({
       onDone?.(res);
     } catch (e) {
       setBusy(false);
-      setError(rpcErrorMessage(e));
+      setError(errorMessage(e));
     }
   }
 

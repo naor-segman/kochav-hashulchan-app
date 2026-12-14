@@ -27,6 +27,16 @@ beforeEach(() => { state = makeAdminState(); log.length = 0; window.innerWidth =
 const calls = (n) => log.filter((l) => l.name === n);
 const rowOf = (text) => screen.getByText(text).closest("tr");
 
+describe("רכישות — a deleted account (spec night2 §2.1)", () => {
+  it("a purchase whose user_id is NULL says 'חשבון שנמחק' and links nowhere — table and card", async () => {
+    state.purchases[2] = { ...state.purchases[2], user_id: null, email: null };
+    open(AdminPurchasesScreen);
+    expect(await screen.findByText("חשבון שנמחק")).toBeTruthy();
+    expect(document.querySelector('a[href="/admin/customers/null"]')).toBeNull();
+    expect(screen.getByText("חשבון שנמחק").closest("a")).toBeNull();
+  });
+});
+
 describe("רכישות", () => {
   it("names what each purchase unlocks: the event, an admin comp, or nothing", async () => {
     open(AdminPurchasesScreen);

@@ -50,13 +50,20 @@ describe("לקוח — what the owner sees", () => {
     expect(screen.getByRole("link", { name: "לרשימת הלקוחות" })).toBeTruthy();
   });
 
-  it("block and delete are disabled rows marked 'דורש הפעלה בשרת', with a reason", async () => {
-    open(DANA);
+  it("block and delete are live for a customer, and disabled with the reason for an admin (spec night2 §2.1)", async () => {
+    // Replaces "disabled rows marked 'דורש הפעלה בשרת'": the function exists now.
+    const { unmount } = open(DANA);
+    await screen.findByRole("heading", { level: 1 });
+    expect(within(actions()).getByRole("button", { name: "חסימת החשבון" })).toBeTruthy();
+    expect(within(actions()).getByRole("button", { name: "מחיקת החשבון…" })).toBeTruthy();
+    expect(within(actions()).queryByText("דורש הפעלה בשרת")).toBeNull();
+    unmount();
+    open(IDS.ADMIN_ID);
     await screen.findByRole("heading", { level: 1 });
     for (const t of ["חסימת חשבון", "מחיקת חשבון"]) {
       const row = within(actions()).getByText(t).closest("[aria-disabled]");
       expect(row.getAttribute("aria-disabled")).toBe("true");
-      expect(within(row).getByText("דורש הפעלה בשרת")).toBeTruthy();
+      expect(within(row).getByText(/לא ניתן לחסום או למחוק מנהל/)).toBeTruthy();
       expect(within(row).queryByRole("button")).toBeNull();
     }
   });
