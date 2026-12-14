@@ -1,4 +1,4 @@
-import { COMPANY } from "../data/company.js";
+import { COMPANY, mailtoAddress } from "../data/company.js";
 
 /**
  * The site-wide notice the owner sets in the admin panel (WORKPLAN 176, spec
@@ -25,7 +25,9 @@ export const NOTICE_SITE_PREFIX = `https://${COMPANY.host}/`;
 // VITE_SUPPORT_EMAIL when a site sets it: the table CHECK and
 // admin_set_site_notice accept exactly this string, so an env override made
 // the server refuse "מייל לתמיכה" and the bar drop a saved link (review, 14.12).
-export const NOTICE_SUPPORT_MAILTO = `mailto:${COMPANY.supportMailbox}@${COMPANY.domain}`;
+// (Through mailtoAddress, the one builder for a fixed address — company.test.js
+// forbids a hand-built mailto.)
+export const NOTICE_SUPPORT_MAILTO = mailtoAddress(`${COMPANY.supportMailbox}@${COMPANY.domain}`);
 
 export const NOTICE_CACHE_KEY = "unica_notice_cache";
 export const NOTICE_DISMISS_KEY = "unica_notice_dismissed";
