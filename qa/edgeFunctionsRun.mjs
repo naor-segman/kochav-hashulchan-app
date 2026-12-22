@@ -221,6 +221,16 @@ try {
      'finalize fails: reported as finalize_failed, not the database\'s words', g['finalize-fails']?.body?.slice(0, 160));
   ok(g['purge-ok']?.status === 200 && /"purged":1/.test(g['purge-ok'].body) && /"objectsRemoved":1/.test(g['purge-ok'].body),
      '(control) a due event with one owned photo: removed and finalized', g['purge-ok']?.body?.slice(0, 160));
+  // 195.7a — the recycle bin.
+  const binOf = (s) => { try { return JSON.parse(s.body); } catch { return {}; } };
+  ok(g['bin-ok']?.status === 200 && binOf(g['bin-ok']).binPurged === 1 && binOf(g['bin-ok']).binObjectsRemoved === 2
+     && failuresOf(g['bin-ok']).length === 0 && g['bin-ok'].calls.some(k => k.includes('/rpc/event_bin_purge_finalize')),
+     'a binned event past 30 days: its two files (not another event\'s, not another bucket\'s), then the row', g['bin-ok']?.body?.slice(0, 200));
+  ok(g['bin-remove-fails']?.status === 200 && !g['bin-remove-fails'].leaked && failuresOf(g['bin-remove-fails'])[0]?.reason === 'bin_remove_failed'
+     && !g['bin-remove-fails'].calls.some(k => k.includes('/rpc/event_bin_purge_finalize')),
+     'a file of a binned event cannot be removed: the row stays (no finalize), reported without storage\'s words', g['bin-remove-fails']?.body?.slice(0, 200));
+  ok(g['bin-not-migrated']?.status === 200 && failuresOf(g['bin-not-migrated']).length === 0,
+     'before the migration: the bin is skipped, the run is not a failure', g['bin-not-migrated']?.body?.slice(0, 200));
 
   console.log('\n── create-billing-portal');
   const { res: p } = run('create-billing-portal');

@@ -145,8 +145,18 @@ Deno.serve(async (req) => {
       if (error) throw error;
       return data ?? [];
     },
-    events: (users: string[]) => all((a, b) => sb.from("events")
-      .select("id, user_id, name, date, payload").in("user_id", users).order("id").range(a, b)),
+    // Not an event in "אירועים שנמחקו" (195.7a). Before that migration the
+    // column does not exist (42703) — then every row is a live one.
+    events: async (users: string[]) => {
+      try {
+        return await all((a, b) => sb.from("events")
+          .select("id, user_id, name, date, payload").in("user_id", users).is("deleted_at", null).order("id").range(a, b));
+      } catch (e) {
+        if ((e as { code?: string })?.code !== "42703") throw e;
+        return await all((a, b) => sb.from("events")
+          .select("id, user_id, name, date, payload").in("user_id", users).order("id").range(a, b));
+      }
+    },
     // Every answer of these events, not only today's: "עוד לא ענו" leaves out
     // the guests a personal link answered for — as the card in the app does.
     responses: (ids: string[]) => all((a, b) => sb.from("rsvp_responses")

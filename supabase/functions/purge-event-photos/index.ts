@@ -27,8 +27,9 @@ import { ownedPaths, purgeHeartbeat } from "../_shared/purgePaths.js";
 // still on the bill — unreachable and un-deletable forever.
 //
 // Request  (POST): no body. Header `x-purge-secret` must match PURGE_SECRET.
-// Response (JSON): { scanned, purged, objectsRemoved, failures: [...] }
-//   each failure is { eventId, reason: "remove_failed" | "finalize_failed" };
+// Response (JSON): { scanned, purged, objectsRemoved, binPurged, binObjectsRemoved, failures: [...] }
+//   each failure is { eventId, reason: "remove_failed" | "finalize_failed" |
+//   "bin_due_failed" | "bin_remove_failed" | "bin_finalize_failed" };
 //   the storage/database message is in the function's log, not here.
 //
 // Deploy:
@@ -55,6 +56,12 @@ const BUCKET = "event-site";
 /** Events per invocation. Bounds a run so a backlog cannot time the function
  *  out and then time out again forever; the remainder is picked up next run. */
 const BATCH = 200;
+
+/** 195.7a — the buckets an event's files live in, each under `<eventId>/`.
+ *  Binned events (deleted 30 days ago) lose all of them, then the row. */
+const BIN_BUCKETS = ["event-site", "event-album", "vendor-files"];
+const BIN_BATCH = 50;
+const REMOVE_CHUNK = 100;
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -160,7 +167,61 @@ Deno.serve(async (req) => {
     purged++;
   }
 
-  const summary = { scanned: rows.length, purged, objectsRemoved, failures };
+  // ── 195.7a: the recycle bin ────────────────────────────────────────────────
+  // An event deleted 30 days ago (migration 20261222100100_event_history):
+  // every file in its folders, THEN the row — the same order as above, for
+  // the same reason. A failed removal leaves the row, which stays due.
+  let binPurged = 0;
+  let binObjectsRemoved = 0;
+  const { data: binData, error: binErr } = await supabase
+    .rpc("event_bin_purge_due", { batch_limit: BIN_BATCH });
+  if (binErr) {
+    // Not on the server yet (the migration waits for the owner): not a failure.
+    if (binErr.code !== "PGRST202") {
+      console.error("event_bin_purge_due failed", binErr);
+      failures.push({ eventId: "-", reason: "bin_due_failed" });
+    }
+  }
+  const binRows = (Array.isArray(binData) ? binData : []) as Array<{ event_id: string; objects: Array<{ bucket: string; name: string }> }>;
+  for (const row of binRows) {
+    // Listed by SQL from storage.objects by folder; checked again here, since
+    // this runs as the service role: only this event's own folder, only the
+    // three buckets.
+    const byBucket = new Map<string, string[]>();
+    for (const o of Array.isArray(row.objects) ? row.objects : []) {
+      if (!o || !BIN_BUCKETS.includes(o.bucket) || typeof o.name !== "string") continue;
+      if (!o.name.startsWith(`${row.event_id}/`) || o.name.includes("..")) continue;
+      byBucket.set(o.bucket, [...(byBucket.get(o.bucket) ?? []), o.name]);
+    }
+    let removed = 0;
+    let ok = true;
+    for (const [bucket, paths] of byBucket) {
+      for (let i = 0; i < paths.length && ok; i += REMOVE_CHUNK) {
+        const { error: rmErr } = await supabase.storage.from(bucket).remove(paths.slice(i, i + REMOVE_CHUNK));
+        if (rmErr) {
+          console.error("purge-event-photos bin remove failed", row.event_id, rmErr.message);
+          ok = false;
+        } else {
+          removed += Math.min(REMOVE_CHUNK, paths.length - i);
+        }
+      }
+      if (!ok) break;
+    }
+    if (!ok) {
+      failures.push({ eventId: row.event_id, reason: "bin_remove_failed" });
+      continue;
+    }
+    binObjectsRemoved += removed;
+    const { data: gone, error: finErr } = await supabase.rpc("event_bin_purge_finalize", { ev_id: row.event_id });
+    if (finErr) {
+      console.error("purge-event-photos bin finalize failed", row.event_id, finErr.message);
+      failures.push({ eventId: row.event_id, reason: "bin_finalize_failed" });
+      continue;
+    }
+    if (gone === true) binPurged++;
+  }
+
+  const summary = { scanned: rows.length, purged, objectsRemoved, binPurged, binObjectsRemoved, failures };
   console.log("purge-event-photos", JSON.stringify(summary));
   await beat(summary, null);
   return json(summary);
