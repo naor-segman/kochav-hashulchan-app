@@ -14562,14 +14562,17 @@ grant execute on function public.admin_caps(jsonb) to authenticated;
 -- the partner's saves. The sum is now read by a definer helper, over the
 -- OWNER's live events (exactly what the owner's RLS shows), and it answers
 -- only for the caller's own account or the owner of an event the caller
--- co-manages — it is not a way to read anyone's usage.
+-- co-manages (0 for anyone else) — it is not a way to read anyone's usage.
 create or replace function public.event_owner_live_bytes(p_owner uuid, p_except uuid)
 returns bigint language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
+  -- Anyone else gets 0: it tells them nothing, and the write it would have
+  -- measured is refused by RLS anyway — with RLS's own error, as before
+  -- (qa/migrationC.mjs: "insert for another user" byte-identical).
   if auth.uid() is null or (p_owner is distinct from auth.uid() and not exists (
        select 1 from public.events e join public.event_managers m on m.event_id = e.id
         where e.id = p_except and e.user_id = p_owner and m.user_id = auth.uid())) then
-    raise exception 'not allowed' using errcode = '42501';
+    return 0;
   end if;
   return (select coalesce(sum(pg_column_size(e.payload)), 0) from public.events e
            where e.user_id = p_owner and e.deleted_at is null and e.id is distinct from p_except);

@@ -344,7 +344,7 @@ let tokB;
   const small = sh(`update public.events set payload = payload || '{"n":1}'::jsonb where id = '${EA}'`, B);
   pass('…and a save within it goes through', small.ok, small.err);
   const peek = sh(`select public.event_owner_live_bytes('${A}', '${EA2}')`, S);
-  pass('the helper answers nobody about an account they have no event of', !peek.ok && peek.state === '42501', peek.state);
+  pass('the helper tells nobody about an account they have no event of (0)', peek.ok && peek.out === '0', peek.out ?? peek.state);
   q(`update public.app_settings set max_user_payload_bytes = 100000000 where id = '00000000-0000-0000-0000-000000000001'`);
   q(`update public.events set payload = jsonb_build_object('localId', 'loc-a2') where id = '${EA2}'`);
   // At most 20 shared events per account.
