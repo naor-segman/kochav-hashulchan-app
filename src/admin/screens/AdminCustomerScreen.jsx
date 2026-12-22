@@ -134,14 +134,17 @@ function GrantPackage({ user, onChanged }) {
   // "מתן חבילה לאירוע הזה" on the event screen lands here with ?grant=<event>:
   // the form opens with that event chosen (spec §4.5 — the same form).
   const [params] = useSearchParams();
-  const pre = user.events?.some((e) => e.id === params.get("grant")) ? params.get("grant") : null;
+  // Never an event in the bin (195 review #4): the server leaves them out of
+  // user.events; this holds if an older server does not.
+  const events = (user.events ?? []).filter((e) => !e.deleted_at);
+  const pre = events.some((e) => e.id === params.get("grant")) ? params.get("grant") : null;
   const [step, setStep] = useState(pre ? "form" : "closed");   // closed | form | confirm
-  const [target, setTarget] = useState(pre ?? user.events?.[0]?.id ?? "account");
+  const [target, setTarget] = useState(pre ?? events[0]?.id ?? "account");
   const [plan, setPlan] = useState("pro");
   const [until, setUntil] = useState("");
   const [done, setDone] = useState("");
 
-  const ev = user.events?.find((e) => e.id === target) ?? null;
+  const ev = events.find((e) => e.id === target) ?? null;
   const beforePlan = target === "account" ? user.best_plan : ev?.plan;
   const targetName = target === "account" ? "כל החשבון" : (ev?.name || "אירוע בלי שם");
   const expires = until ? new Date(`${until}T23:59:59`).toISOString() : null;
@@ -157,7 +160,7 @@ function GrantPackage({ user, onChanged }) {
           <label className={styles.field}>
             <span>למה</span>
             <select value={target} onChange={(e) => setTarget(e.target.value)} className={styles.select}>
-              {(user.events ?? []).map((e) => <option key={e.id} value={e.id}>{e.name || "אירוע בלי שם"}</option>)}
+              {events.map((e) => <option key={e.id} value={e.id}>{e.name || "אירוע בלי שם"}</option>)}
               <option value="account">כל החשבון</option>
             </select>
           </label>

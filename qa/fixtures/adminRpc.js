@@ -240,8 +240,19 @@ export const FIXTURES = {
     };
   },
 
-  admin_list_events: (a = {}) => {
-    let rows = EVENTS.filter(like(a.p_q, "name", "venue", "owner_email"));
+  admin_list_events: (a = {}, s) => {
+    // 195 review #4: binned events are out of the list unless "בסל המחזור"
+    // (p_flag binned) asks for them; every row says deleted_at.
+    if (a.p_flag === "binned") {
+      const binned = Object.entries(s?.bin ?? {}).flatMap(([owner, list]) => list.map((b) => {
+        const c = CUSTOMERS.find((x) => x.id === owner);
+        return { id: b.id, name: b.name, type: b.type, date: b.date, days: null, venue: null, owner_id: owner, owner_email: c?.email ?? null,
+          guest_count: b.guest_count, table_count: b.table_count, seated_pct: 0, rsvp_count: 0, plan: "free", has_override: false,
+          updated_at: b.deleted_at, created_at: b.deleted_at, deleted_at: b.deleted_at };
+      }));
+      return page(binned, { limit: a.p_limit ?? 50, cursor: a.p_cursor });
+    }
+    let rows = EVENTS.filter(like(a.p_q, "name", "venue", "owner_email")).map((e) => ({ ...e, deleted_at: null }));
     const w = a.p_when || "all";
     if (w === "week") rows = rows.filter((r) => r.days !== null && r.days >= 0 && r.days <= 7);
     if (w === "30d") rows = rows.filter((r) => r.days !== null && r.days >= 0 && r.days <= 30);
@@ -414,7 +425,7 @@ export const FIXTURES = {
     if (q.trim().length < 2) return { users: [], events: [] };
     return {
       users: CUSTOMERS.filter(like(q, "email", "full_name")).slice(0, 5).map(({ id, email, full_name }) => ({ id, email, full_name })),
-      events: EVENTS.filter(like(q, "name", "venue")).slice(0, 5).map(({ id, name, date, owner_email }) => ({ id, name, date, owner_email })),
+      events: EVENTS.filter(like(q, "name", "venue")).slice(0, 5).map(({ id, name, date, owner_email }) => ({ id, name, date, owner_email, deleted_at: null })),
     };
   },
 

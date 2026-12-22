@@ -233,6 +233,7 @@ function Results({ result, id, onKeyDown }) {
                   <span className={styles.meta}>
                     {ev.date ? formatDate(ev.date) : "ללא תאריך"}
                     {ev.owner_email && <> · <bdi dir="ltr">{ev.owner_email}</bdi></>}
+                    {ev.deleted_at && " · בסל המחזור"}
                   </span>
                 </Link>
               </li>

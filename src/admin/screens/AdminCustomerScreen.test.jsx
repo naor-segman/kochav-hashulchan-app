@@ -7,6 +7,7 @@ import { answerRpc, makeAdminState, IDS } from "../../../qa/fixtures/adminRpc.js
 /* לקוח (176, spec §4.3) on the fixtures, which keep state like the server:
  * a grant shows up in the purchases on reload and its undo revokes it. */
 let state;
+let extraEvents = [];
 const log = [];
 const authReset = vi.fn(async () => { log.push("auth.reset"); return { data: {}, error: null }; });
 const authResend = vi.fn(async () => { log.push("auth.resend"); return { data: {}, error: null }; });
@@ -15,6 +16,7 @@ vi.mock("../../lib/supabase.js", () => ({
     rpc: async (name, args) => {
       log.push(name);
       const a = answerRpc(name, args, state);
+      if (name === "admin_user_detail" && extraEvents.length && a.status === 200) a.body = { ...a.body, events: [...a.body.events, ...extraEvents] };
       return a.status === 200 ? { data: a.body, error: null, status: 200 } : { data: null, error: a.body, status: a.status };
     },
     auth: { resetPasswordForEmail: (...a) => authReset(...a), resend: (...a) => authResend(...a) },
@@ -29,7 +31,7 @@ const open = (id) => render(
   <MemoryRouter initialEntries={[`/admin/customers/${id}`]}>
     <UndoProvider><Routes><Route path="/admin/customers/:userId" element={<AdminCustomerScreen />} /></Routes></UndoProvider>
   </MemoryRouter>);
-beforeEach(() => { state = makeAdminState(); log.length = 0; authReset.mockClear(); authResend.mockClear(); });
+beforeEach(() => { state = makeAdminState(); extraEvents = []; log.length = 0; authReset.mockClear(); authResend.mockClear(); });
 const actions = () => screen.getByRole("heading", { name: "מה אפשר לעשות" }).closest("section");
 
 describe("לקוח — what the owner sees", () => {
@@ -89,6 +91,21 @@ describe("לקוח — grant a package (tier 1, then undo)", () => {
     expect(await screen.findByText("הפעולה בוטלה")).toBeTruthy();
     expect(state.purchases.find((p) => p.id === granted.id).display_status).toBe("cancelled");
     expect(log).toContain("admin_revoke_package");
+  });
+
+  // 195 review #4: never a package for an event in the customer's bin.
+  it("the 'למה' choice never offers an event in the bin", async () => {
+    extraEvents = [{ id: IDS.E(90), name: "החינה של דנה", type: "חינה", date: null, days: null, deleted_at: "2026-12-19T10:00:00Z", plan: "free" }];
+    render(
+      <MemoryRouter initialEntries={[`/admin/customers/${DANA}?grant=${IDS.E(90)}`]}>
+        <UndoProvider><Routes><Route path="/admin/customers/:userId" element={<AdminCustomerScreen />} /></Routes></UndoProvider>
+      </MemoryRouter>);
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("combobox", { name: "למה" })).toBeNull();   // ?grant= of a binned event is ignored
+    fireEvent.click(within(actions()).getByRole("button", { name: "מתן חבילה ללקוח" }));
+    const values = [...within(actions()).getByRole("combobox", { name: "למה" }).options].map((o) => o.value);
+    expect(values).toContain(IDS.E(2));
+    expect(values).not.toContain(IDS.E(90));
   });
 
   it("arriving from the event screen (?grant=<event>) opens the form with that event chosen", async () => {
