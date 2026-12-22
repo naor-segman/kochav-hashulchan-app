@@ -315,6 +315,26 @@ try {
       'event: the guest file downloads — the event\'s name, the seven columns, one row per guest (read back from the file)',
       file.error || `${names[0]} · ${rows.map((r) => r.join('|')).join(' / ')}`);
 
+    // 195 review #4 / #11: the bin in the panel. "מיוחדים ← בסל המחזור" lists
+    // only the customers' deleted events, each tagged; a report about an event
+    // in the bin says so. Read back from the DOM and the RPC log.
+    await ready(page, '/admin/events');
+    await page.getByRole('combobox', { name: 'מיוחדים' }).selectOption('binned');
+    await page.getByText('החינה של דנה').first().waitFor();
+    const binRows = await page.evaluate(() => ({ tags: [...document.querySelectorAll('[data-testid="event-binned"]')].filter(e => e.getClientRects().length).map(e => e.textContent),
+      live: document.body.innerText.includes('החתונה של דנה ויוסי') }));
+    ok(log.rpc.some((r) => r.name === 'admin_list_events' && r.args?.p_flag === 'binned') && binRows.tags.length >= 1 && binRows.tags.every(t => t === 'בסל המחזור') && !binRows.live,
+      'events: "בסל המחזור" asks for p_flag binned and shows only binned events, each tagged', JSON.stringify(binRows));
+    await pageChecks(page, 'events — the bin', 'main [data-testid="event-binned"], main select', errs, { touch: vp === 'iPhone 13', panel: true });
+    state.bin[IDS.U(1)].push({ id: IDS.E(1), name: 'החתונה של דנה ויוסי', type: 'חתונה', date: null, guest_count: 0, table_count: 0,
+      deleted_at: '2026-12-20T10:00:00Z', purge_at: '2027-01-19T10:00:00Z', restorable: true });
+    await ready(page, '/admin/feedback');
+    const binTag = page.getByTestId('feedback-item').filter({ hasText: 'השולחנות נעלמו' }).getByTestId('report-event-bin');
+    await binTag.waitFor();
+    ok((await binTag.innerText()) === 'בסל המחזור', 'reports: a report about an event in the bin says "בסל המחזור"');
+    await pageChecks(page, 'reports — the bin tag', 'main [data-testid="report-event-bin"]', errs, { touch: vp === 'iPhone 13', panel: true });
+    state.bin[IDS.U(1)].pop();
+
     await ready(page, '/admin/guide');
     const sec = page.locator('#support');
     ok((await sec.locator('h3').count()) === 5 && /החלפת קישור שדלף/.test(await sec.innerText()), 'guide: "איך מטפלים בפנייה" with its four headings and the mail note');
