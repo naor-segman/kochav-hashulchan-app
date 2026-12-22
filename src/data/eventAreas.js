@@ -22,7 +22,7 @@
  * the guest list is the long pole (it churns for weeks) and the venue sizes the
  * tables FROM the headcount. Laying tables before the list is known is work
  * that gets thrown away. The default order is now
- *   פרטי האירוע → אורחים → שולחנות → אילוצים → הושבה
+ *   פרטי האירוע → אורחים → שולחנות → אילוצים והעדפות → הושבה
  * It is a DEFAULT, not a gate — some venues fix the table count in the
  * contract, so nothing stops a host going to שולחנות first.
  *
@@ -54,7 +54,9 @@ export const AREAS = [
       { id: "setup",       label: "פרטי האירוע",  short: "האירוע",  num: 1, hint: "שמות, תאריך ואולם" },
       { id: "guests",      label: "אורחים",       num: 2, hint: "הרשימה — ידנית, בהדבקה מאקסל או בטבלה שיתופית" },
       { id: "tables",      label: "שולחנות",      num: 3, hint: "כמה שולחנות יש באולם ומה הקיבולת" },
-      { id: "constraints", label: "אילוצים",      num: 4, hint: "מי חייב לשבת יחד ומי בשום אופן לא" },
+      // 195.4 (owner 22.12): "תקרא לזה אילוצים והעדפות" — where each group
+      // sits, and who must / must not sit together, on one screen.
+      { id: "constraints", label: "אילוצים והעדפות", num: 4, hint: "איפה כל קבוצה יושבת, ומי חייב לשבת יחד ומי לא" },
       { id: "seating",     label: "הושבה",        num: 5, hint: "לחיצה אחת — והשולחנות מסתדרים" },
       { id: "collab", label: "טבלה שיתופית", mark: "collab", hint: "המשפחה מוסיפה אורחים בעצמה" },
     ],

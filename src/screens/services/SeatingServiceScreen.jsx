@@ -100,7 +100,7 @@ export default function SeatingServiceScreen({ user = null }) {
           body: "שתי מילים לכל זוג: יחד, או בשום אופן לא. את השאר המערכת מבינה מהצדדים והקבוצות.",
           picture: {
             src: "/shots/constraints.jpg", width: "2400", height: "1520",
-            alt: "מסך האילוצים — רשימת אילוצי יחד ובנפרד בין אורחים",
+            alt: "מסך האילוצים וההעדפות — רשימת אילוצי יחד ובנפרד בין אורחים",
           },
         },
         {

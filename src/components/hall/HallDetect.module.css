@@ -169,3 +169,16 @@
 .gateBody p { margin: 0 0 10px; }
 .gateStrong { color: var(--text); font-weight: 800; }
 .gateAlt { font-size: var(--step--2); color: var(--muted); }
+.gatePhoto { align-self: flex-start; min-height: 44px; }
+
+/* 195.3 — where the image goes, said under the button that sends it (C24).
+   Its own line, also inside the hall's flex row of tools. */
+.aiNote {
+  flex-basis: 100%;
+  margin: 6px 0 0;
+  font-size: var(--step--3);
+  color: var(--muted);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.aiNote a { color: var(--accent-text); }

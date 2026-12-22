@@ -1,5 +1,6 @@
 // 160 — group preferences end to end, on an iPhone 13 and at 1440×900.
-// The host opens "הקבוצות שלכם" under the hall, marks a pair and two
+// The host opens the groups — "העדפות" on "אילוצים והעדפות" since 195.4
+// (they were "הקבוצות שלכם" under the hall) — marks a pair and two
 // near/far wishes by tapping chips, runs auto-seating, and the result is read
 // back out of localStorage — then checked: capacity, "apart", "together", the
 // pair used, the wishes moving the groups the right way, and the seating
@@ -56,8 +57,8 @@ try {
       localStorage.setItem("kochav_tour_v1", JSON.stringify({ tables: 1, seating: 1, floorplan: 1, hub: 1 }));
     }, seed);
     await assertSeedHeld(page);
-    await page.goto(base + `/events/${EV_ID}/tables`, { waitUntil: "domcontentloaded" });
-    const strip = page.getByRole("region", { name: /הקבוצות שלכם/ });
+    await page.goto(base + `/events/${EV_ID}/constraints`, { waitUntil: "domcontentloaded" });
+    const strip = page.getByRole("region", { name: /^העדפות — איפה כל קבוצה יושבת/ });
     await strip.waitFor({ timeout: 30000 });
     // A tour card, if one still opened, is closed with Escape.
     await page.keyboard.press("Escape").catch(() => {});
@@ -66,7 +67,7 @@ try {
     const chips = strip.getByRole("list").getByRole("button");
     const names = await chips.evaluateAll(bs => bs.map(b => b.textContent));
     ok(names.length >= 2, "the strip lists the groups", names.join(" | "));
-    ok(!(await sideways(page)), "no sideways scroll on the tables screen");
+    ok(!(await sideways(page)), "no sideways scroll on the constraints and preferences screen");
     const t0 = await tapTarget(page, chips.first(), phone);
     ok(t0.hits && t0.big, "a group chip is a real tap target", JSON.stringify(t0));
     if (SHOTS) await strip.screenshot({ path: `${SHOTS}/groups-strip-${phone ? "phone" : "desk"}.png` });

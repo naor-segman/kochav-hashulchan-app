@@ -16,9 +16,10 @@ import styles from "./HallDetect.module.css";
  * what still works without an account.
  *
  * Signing up from here carries the draft into the new account, as the share
- * gate does (utils/draftCarry.js).
+ * gate does (utils/draftCarry.js). `onPhotoOnly` (195.3): keep the photo
+ * alone, unread, to place the tables on by hand.
  */
-export default function MapNeedsAccount({ onClose }) {
+export default function MapNeedsAccount({ onClose, onPhotoOnly }) {
   const ref = useRef(null);
   const location = useLocation();
   const from = location.pathname + location.search;
@@ -41,7 +42,18 @@ export default function MapNeedsAccount({ onClose }) {
       <div className={styles.gateBody}>
         <p>את המפה קורא AI בשרת שלנו, וכל קריאה נרשמת לאירוע — ולכן היא עובדת רק לאירוע ששמור בחשבון. האירוע הזה נוצר בלי חשבון, והוא שמור רק בדפדפן הזה.</p>
         <p className={styles.gateStrong}>פותחים חשבון חינם, וכל מה שבניתם עובר איתכם.</p>
-        <p className={styles.gateAlt}>בינתיים אפשר לבנות את האולם בלחיצה, או להעלות את המפה בלשונית "סקיצת אולם" ולמקם עליה את השולחנות ביד.</p>
+        {/* 195.3: the sketch tab is gone — the photo alone goes on the same
+            hall map, from here. */}
+        <p className={styles.gateAlt}>
+          {onPhotoOnly
+            ? "בינתיים אפשר לבנות את האולם בלחיצה, או להעלות רק את הצילום — הוא יופיע מתחת למפה, ותמקמו עליו את השולחנות ביד."
+            : "בינתיים אפשר למקם את השולחנות על הצילום ביד — גוררים כל שולחן למקום שלו במפה."}
+        </p>
+        {onPhotoOnly && (
+          <button type="button" className={[base.btnSm, base.btnGhost, styles.gatePhoto].join(" ")} onClick={onPhotoOnly}>
+            להעלות רק את הצילום
+          </button>
+        )}
         <div className={styles.foot}>
           <Link to="/signup" state={{ from }} onClick={() => markDraftCarry()} className={base.btnPrimary}>
             פתחו חשבון חינם <Icon name="arrowLeft" size={15} />

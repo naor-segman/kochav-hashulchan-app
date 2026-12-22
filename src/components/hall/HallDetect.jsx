@@ -10,7 +10,8 @@ import { useAuth } from "../../hooks/useAuth.js";
 import MapNeedsAccount from "./MapNeedsAccount.jsx";
 import { canUseAI } from "../../utils/featureGates.js";
 import { aspectOf } from "../../utils/eventHelpers.js";
-import { compressSketch } from "../../utils/sketchImage.js";
+import { compressSketch, imageSizeOf } from "../../utils/sketchImage.js";
+import { floorPlansNotSaved } from "../../utils/storage.js";
 import { requestDetection, applyDetection, detectionSummary } from "../../utils/venueDetection.js";
 import { venueElement } from "../../data/constants.js";
 import { uid } from "../../utils/uid.js";
@@ -27,12 +28,26 @@ import styles from "./HallDetect.module.css";
  * The fixes are kept ON THE DETECTION (label, seats, shape per table), and the
  * hall it would build is derived from it on every render — so switching
  * between "replace" and "add" never loses one.
+ *
+ * 195.3 — the hall tab's steps 1 and 2 (the sketch tab is gone):
+ *   variant "prominent" / "small" — upload the map. Where it cannot be read
+ *     (no cloud on this device, or no account and the host says so) the
+ *     photo alone is kept, to place the tables on it by hand.
+ *   variant "stored" — read the photo already on this device (uploaded
+ *     without an account, a read that failed, or a sketch from before).
+ *
+ * With a function as `children` it is the hall's ONE reader: it renders
+ * children({ button }) and keeps the reading and the confirm screen across
+ * whatever the hall draws around them. The hall changes from step 1 to step 2
+ * the moment the photo is kept — a button per step, each with its own
+ * dialog, lost the reading half-way (measured, 195.3).
  */
-export default function HallDetect({ ev, patchEvent, showToast, prominent = false }) {
+export default function HallDetect({ ev, patchEvent, showToast, prominent = false, variant = prominent ? "prominent" : "small", small = false, children }) {
   const { plan } = usePlan(ev);
   const { user } = useAuth();
   const [needsAccount, setNeedsAccount] = useState(false);
   const fileRef = useRef(null);
+  const photoRef = useRef(null);
   const dlgRef = useRef(null);
   const [phase, setPhase] = useState("idle");      // idle | reading | review
   const [det, setDet] = useState(null);
@@ -61,32 +76,48 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
     [det],
   );
 
-  // Detection needs the cloud function; a device with no cloud has no button.
-  if (!isSupabaseConfigured || !supabase) return null;
+  // Reading needs the cloud function. Without it the map is still a photo
+  // to place the tables on by hand — but there is nothing to read again.
+  const canRead = isSupabaseConfigured && !!supabase;
 
-  const onFile = async (e) => {
+  // The map is kept as the hall's sketch whatever the answer — if reading it
+  // fails, the host can still place the tables on it by hand.
+  const keepPhoto = (sketch) => patchEvent(x => ({
+    ...x,
+    floorPlan: {
+      ...(x.floorPlan || {}),
+      image: sketch.dataUrl,
+      tablePositions: x.floorPlan?.tablePositions ?? {},
+      elements: x.floorPlan?.elements ?? [],
+      aspect: aspectOf(sketch.width / sketch.height),
+    },
+  }));
+  const readFile = async (file) => {
+    if (!file.type.startsWith("image/")) { showToast("יש לבחור קובץ תמונה (JPG, PNG)", "err"); return null; }
+    try { return await compressSketch(file); } catch { showToast("שגיאה בעיבוד התמונה", "err"); return null; }
+  };
+
+  // The photo alone, no reading (33b): the success toast waits until the
+  // write is known to have kept it — the sketch is the largest thing in
+  // storage, and a full device saves the event WITHOUT it and says so itself.
+  const onPhoto = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) { showToast("יש לבחור קובץ תמונה (JPG, PNG)", "err"); return; }
+    const sketch = await readFile(file);
+    if (!sketch) return;
+    keepPhoto(sketch);
+    setTimeout(() => {
+      if (floorPlansNotSaved().has(ev.id)) return;
+      showToast("הצילום של המפה נשמר במכשיר הזה ✓");
+    }, 400);
+  };
+
+  const read = async (dataUrl, size) => {
     const gate = canUseAI(plan);
     if (!gate.allowed) { showToast(gate.upgradeNote || "הזיהוי האוטומטי אינו זמין בתוכנית הנוכחית", "warn"); return; }
-    let sketch;
-    try { sketch = await compressSketch(file); } catch { showToast("שגיאה בעיבוד התמונה", "err"); return; }
-    // The map is kept as the hall's sketch whatever the answer — if reading it
-    // fails, the host can still place the tables on it by hand.
-    patchEvent(x => ({
-      ...x,
-      floorPlan: {
-        ...(x.floorPlan || {}),
-        image: sketch.dataUrl,
-        tablePositions: x.floorPlan?.tablePositions ?? {},
-        elements: x.floorPlan?.elements ?? [],
-        aspect: aspectOf(sketch.width / sketch.height),
-      },
-    }));
     setPhase("reading");
-    const res = await requestDetection(supabase, sketch.dataUrl, { width: sketch.width, height: sketch.height }, ev.cloudId);
+    const res = await requestDetection(supabase, dataUrl, size, ev.cloudId);
     if (!res.ok) { setPhase("idle"); showToast(res.message, res.level); return; }
     setDet({
       ...res.data,
@@ -97,11 +128,34 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
     setPhase("review");
   };
 
+  const onFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const gate = canUseAI(plan);
+    if (!gate.allowed) { showToast(gate.upgradeNote || "הזיהוי האוטומטי אינו זמין בתוכנית הנוכחית", "warn"); return; }
+    const sketch = await readFile(file);
+    if (!sketch) return;
+    keepPhoto(sketch);
+    await read(sketch.dataUrl, { width: sketch.width, height: sketch.height });
+  };
+
   const close = () => { setPhase("idle"); setDet(null); setOpenId(null); setOpenFixtureId(null); };
 
   // Signed out, the map can never be read (192 T-03): say so before the file
-  // picker, and keep the photo out of the event — nothing was asked for.
-  const pickMap = () => { if (!user) { setNeedsAccount(true); return; } fileRef.current?.click(); };
+  // picker, and keep the photo out of the event — nothing was asked for. The
+  // gate offers the photo alone, to place the tables by hand (195.3).
+  const pickMap = () => {
+    if (!canRead) { photoRef.current?.click(); return; }
+    if (!user) { setNeedsAccount(true); return; }
+    fileRef.current?.click();
+  };
+  const readStored = async () => {
+    if (!user) { setNeedsAccount(true); return; }
+    const img = ev.floorPlan?.image;
+    if (!img) return;
+    await read(img, await imageSizeOf(img));
+  };
 
   const confirmHall = () => {
     const n = det.tables.length;
@@ -137,23 +191,59 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
   const patchFixture = (patch) => setDet(d => ({ ...d, elements: d.elements.map(el => el.id === openFixtureId ? { ...el, ...patch } : el) }));
   const removeFixture = () => { setDet(d => ({ ...d, elements: d.elements.filter(el => el.id !== openFixtureId) })); setOpenFixtureId(null); };
 
-  return (
+  // One of the reader's buttons, with the line about where the image goes.
+  const buttonFor = (v, sm = false, { note = true } = {}) => {
+    if (v === "stored" && (!canRead || !ev.floorPlan?.image)) return null;
+    return (
     <>
-      <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} data-testid="hall-map-file" />
-      {prominent ? (
+      {v === "stored" && sm ? (
+        <button type="button" className={styles.smallBtn} onClick={readStored} disabled={phase !== "idle"}>
+          <Icon name="sparkle" size={15} />
+          זהו את השולחנות בצילום
+          <AiTag />
+        </button>
+      ) : v === "stored" ? (
+        <button type="button" className={styles.bigBtn} onClick={readStored} disabled={phase !== "idle"} data-tour="tables.map">
+          <Icon name="sparkle" size={20} />
+          <span><b>זהו את השולחנות בצילום <AiTag /></b><small>נבנה את האולם בדיוק כמו המפה — שולחנות, מספרים, רחבה ובמה</small></span>
+        </button>
+      ) : v === "prominent" ? (
         <button type="button" className={styles.bigBtn} onClick={pickMap} data-tour="tables.map">
           <Icon name="building" size={20} />
           {/* 174 — "✦ AI" on the button that runs the map reading (164: AI
               that does the work for the host is marked; owner "כן", 13.12). */}
-          <span><b>יש לכם מפה מהאולם? <AiTag /></b><small>העלו אותה, ונבנה את האולם בדיוק כמוה — שולחנות, מספרים, רחבה ובמה</small></span>
+          {canRead
+            ? <span><b>יש לכם מפה מהאולם? <AiTag /></b><small>העלו צילום שלה, ונבנה את האולם בדיוק כמוה — שולחנות, מספרים, רחבה ובמה</small></span>
+            : <span><b>יש לכם מפה מהאולם?</b><small>העלו צילום שלה — ותמקמו עליו את השולחנות. הצילום נשמר במכשיר הזה בלבד</small></span>}
         </button>
       ) : (
         <button type="button" className={styles.smallBtn} onClick={pickMap} data-tour="tables.map">
           <Icon name="building" size={15} />
-          {(ev.floorPlan?.aspect && hadTables) ? "מפה חדשה מהאולם" : "העלו את מפת האולם"}
-          <AiTag />
+          {ev.floorPlan?.image && !hadTables ? "צילום אחר"
+            : !canRead ? (ev.floorPlan?.image ? "צילום אחר של המפה" : "צילום של מפת האולם")
+            : (ev.floorPlan?.aspect && hadTables) ? "מפה חדשה מהאולם" : "העלו את מפת האולם"}
+          {canRead && <AiTag />}
         </button>
       )}
+      {/* Said where the choice is made, not only in the privacy policy (audit
+          3.10, C24): reading sends the image to an outside AI service. The
+          same facts as PrivacyScreen §2 and §6. A plain <a> in a new tab, so
+          the hall's state survives the click. */}
+      {canRead && note && (
+        <p className={styles.aiNote}>
+          בזיהוי האוטומטי התמונה נשלחת לניתוח בשירות AI חיצוני (Anthropic) ולא נשמרת אצלנו.{" "}
+          <a href="/privacy" target="_blank" rel="noopener noreferrer">מדיניות הפרטיות</a>
+        </p>
+      )}
+    </>
+    );
+  };
+
+  return (
+    <>
+      <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} data-testid="hall-map-file" />
+      <input ref={photoRef} type="file" accept="image/*" hidden onChange={onPhoto} data-testid="hall-photo-file" />
+      {typeof children === "function" ? children({ button: buttonFor }) : buttonFor(variant, small)}
 
       <dialog ref={dlgRef} className={styles.dialog} aria-label="מפת האולם שזוהתה"
         onCancel={e => { e.preventDefault(); if (phase === "review") close(); }}>
@@ -214,7 +304,8 @@ export default function HallDetect({ ev, patchEvent, showToast, prominent = fals
         )}
       </dialog>
 
-      {needsAccount && <MapNeedsAccount onClose={() => setNeedsAccount(false)} />}
+      {needsAccount && <MapNeedsAccount onClose={() => setNeedsAccount(false)}
+        onPhotoOnly={variant === "stored" ? undefined : () => { setNeedsAccount(false); photoRef.current?.click(); }} />}
       {open && (
         <TableSheet key={open.id} table={open} index={draft.tables.indexOf(open)} ev={draft} seated={0}
           patchEvent={patchDraft} onDelete={removeDraft} onClose={() => setOpenId(null)} />

@@ -313,3 +313,21 @@
 /* The "N more" row now sits after the listbox rather than inside it, so the
    last option no longer has a following sibling to draw its divider. */
 .acMore { border-top: 1px solid var(--border); }
+
+/* ── 195.4: two parts — העדפות, then אילוצים ──────────────────────────── */
+.part { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.partTitle {
+  margin: 0;
+  font-size: var(--step-0);
+  font-weight: 900;
+  color: var(--text);
+}
+.partLead { margin: 0; font-size: var(--step--1); color: var(--text2); line-height: 1.55; }
+/* The constraints part's own heading, on the page ground between the cards. */
+.partHeading {
+  margin: 20px 0 8px;
+  font-size: var(--step-1);
+  font-weight: 900;
+  color: var(--text);
+}
+.optional { font-size: var(--step--1); font-weight: 600; color: var(--muted); }

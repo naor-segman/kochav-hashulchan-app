@@ -97,32 +97,37 @@ try {
   await p.goto(`${base}/events/e1/tables`, { waitUntil: 'domcontentloaded' });
   // Waits on what the step needs, not on a clock: a cold dev server compiles
   // the screen on first visit, and 2.5 s was not always enough (1 run in 5).
-  await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => /סקיצת אולם/.test(x.textContent)), null, { timeout: 30000 });
-  await p.evaluate(() => [...document.querySelectorAll('[role="tab"], button')].find(x => /סקיצת אולם/.test(x.textContent))?.click());
-  await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => /זיהוי שולחנות אוטומטי/.test(x.textContent)), null, { timeout: 30000 }).catch(() => {});
-  // A tour may open over the editor on first visit — close it.
+  // 195.3: the sketch tab is part of the hall — a photo on the device whose
+  // tables were placed by hand offers "זהו את השולחנות בצילום" right there.
+  await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => /זהו את השולחנות בצילום/.test(x.textContent)), null, { timeout: 30000 }).catch(() => {});
+  // A tour may open over the hall on first visit — close it.
   await p.keyboard.press('Escape');
   await p.waitForTimeout(300);
 
   console.log('── the request');
   const clicked = await p.evaluate(() => {
-    const btn = [...document.querySelectorAll('button')].find(x => /זיהוי שולחנות אוטומטי/.test(x.textContent));
+    const btn = [...document.querySelectorAll('button')].find(x => /זהו את השולחנות בצילום/.test(x.textContent));
     if (!btn || btn.disabled) return btn ? 'disabled' : 'missing';
     btn.click(); return 'clicked';
   });
   ok(clicked === 'clicked', 'the detect button is there and enabled', clicked);
-  await p.waitForTimeout(1500);
+  await p.waitForFunction(() => /ככה זיהינו את האולם/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
   ok(sent?.width === 500 && sent?.height === 400, 'the sketch\'s pixel size goes with it', JSON.stringify(sent && { w: sent.width, h: sent.height }));
   ok(sent?.eventId === '44444444-4444-4444-8444-444444444444', '164: the event\'s cloud id goes with it (the cap is per event)', String(sent?.eventId));
   ok(sent?.mimeType === 'image/jpeg' && typeof sent?.imageBase64 === 'string' && !sent.imageBase64.startsWith('data:'),
      'its real MIME type, and the bare base64', sent?.mimeType);
 
-  console.log('── after "הוסיפו"');
+  console.log('── after "להוסיף" and "נכון"');
+  // The confirm screen, as for an upload: here the tables are ADDED to the one
+  // already in the hall (the sketch's old detection always added).
   const added = await p.evaluate(() => {
-    const btn = [...document.querySelectorAll('button')].find(x => /הוסיפו \d+ שולחנות/.test(x.textContent));
-    btn?.click(); return !!btn;
+    const d = document.querySelector('dialog[open]');
+    const add = [...(d?.querySelectorAll('label') || [])].find(l => /להוסיף את מה שזוהה/.test(l.textContent))?.querySelector('input');
+    add?.click();
+    const btn = [...(d?.querySelectorAll('button') || [])].find(x => /נכון — בנו את האולם/.test(x.textContent));
+    btn?.click(); return !!(add && btn);
   });
-  ok(added, 'the confirm button is there');
+  ok(added, 'the confirm screen, with "add to the tables there"');
   await p.waitForTimeout(1200);
   const st = await p.evaluate(() => JSON.parse(localStorage.getItem('kochav_hashulchan_v1::u_u-host') || '{"events":[]}').events.find(e => e.id === 'e1'))
     ?? { tables: [], floorPlan: { tablePositions: {}, elements: [] } };
@@ -164,12 +169,11 @@ try {
     }
   }, bare);
   await p.goto(`${base}/events/e2/tables`, { waitUntil: 'domcontentloaded' });
-  await p.waitForFunction(() => [...document.querySelectorAll('button')].some(x => /סקיצת אולם/.test(x.textContent)), null, { timeout: 30000 });
-  await p.evaluate(() => [...document.querySelectorAll('[role="tab"], button')].find(x => /סקיצת אולם/.test(x.textContent))?.click());
-  await p.waitForSelector('input[type="file"]', { state: 'attached', timeout: 30000 }).catch(() => {});
+  // 195.3: the photo alone (the gate's "להעלות רק את הצילום") — no reading.
+  await p.waitForSelector('[data-testid="hall-photo-file"]', { state: 'attached', timeout: 30000 }).catch(() => {});
   await p.keyboard.press('Escape');
-  const input = await p.$('input[type="file"]');
-  ok(!!input, 'there is a file input on the empty sketch');
+  const input = await p.$('[data-testid="hall-photo-file"]');
+  ok(!!input, 'there is a photo input on the empty hall');
   if (input) {
     await input.setInputFiles({ name: 'hall.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
     await p.waitForTimeout(1500);

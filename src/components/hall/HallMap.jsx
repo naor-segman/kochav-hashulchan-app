@@ -11,6 +11,7 @@ import styles from "./HallMap.module.css";
 import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
 import { isReserve } from "../../utils/tableOrder.js";
 import { clampView, fitView, wheelFactor, zoomAt, TAP_SLOP, ZOOM_MIN, ZOOM_STEP } from "./zoomPan.js";
+import { followPointer, arrowStep, clampPos, emptiestSpot } from "./mapDrag.js";
 
 /**
  * 158 — the hall as the venue's own map draws it, in our symbols (owner 9.12:
@@ -31,9 +32,22 @@ const MIN_TABLE_PX = 46;
 // (HallMap.module.css).
 const LINE_PX = 14, COUNT_W = 34, MIN_HIT = 44;
 
-export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, flagged, fitHeight, canExpand = false, overview = false }) {
+export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, onMove, onMoveFixture, photo, flagged, fitHeight, canExpand = false, overview = false }) {
   const frameRef = useRef(null);
   const roomRef = useRef(null);
+  // 195.3 — a table or a fixture moved on the map: a drag (a finger rests on
+  // it first), or the arrow keys on it. A drag is not a tap: the click that
+  // ends it is swallowed here (mapDrag.js).
+  const drag = useRef({ dragged: false });
+  const roomSize = () => {
+    const r = roomRef.current?.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 ? r : null;
+  };
+  const moveBy = (fn, x, y) => (dx, dy) => {
+    const r = roomSize();
+    if (r) fn(clampPos(x + dx / r.width), clampPos(y + dy / r.height));
+  };
+  const swallowDrag = () => { if (!drag.current.dragged) return false; drag.current.dragged = false; return true; };
   // 192 T-06: a table the map does not place yet (added from the tray, or on
   // another device) is put on the map here — "מקמו", then a tap where it
   // stands. It waited under the room with no way onto it but re-uploading the
@@ -77,12 +91,24 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
 
   // Without onOpen (the sketch tab's view of the hall) a table is a picture,
   // not a button that promises "לחצו לעריכה" and does nothing.
-  const tableButton = (t, i, size, angle) => {
+  const tableButton = (t, i, size, angle, pos = null) => {
     const name = `${t.name}${isReserve(t) ? ", רזרבה" : ""}, ${seatedAt(t.id)} מתוך ${t.capacity}${flagged?.has(t.id) ? " — כדאי לבדוק" : ""}`;
     const Tag = onOpen ? "button" : "span";
+    const movable = !!(onOpen && onMove && pos);
+    const moveProps = movable ? {
+      onPointerDown: (e) => { if (!placingTable) followPointer(e, { node: e.currentTarget.parentElement, state: drag.current, onDrop: moveBy((x, y) => onMove(t.id, x, y), pos.x, pos.y) }); },
+      onKeyDown: (e) => {
+        const d = arrowStep(e);
+        if (!d) return;
+        e.preventDefault();
+        onMove(t.id, clampPos(pos.x + d[0]), clampPos(pos.y + d[1]));
+      },
+    } : null;
     return (
-    <Tag key={t.id} {...(onOpen ? { type: "button", onClick: () => onOpen(t.id), "aria-label": `${name} — לחצו לעריכה` } : { role: "img", "aria-label": name })}
-      className={[styles.table, flagged?.has(t.id) ? styles.flag : "", onOpen ? "" : styles.still].filter(Boolean).join(" ")}>
+    <Tag key={t.id} {...(onOpen ? { type: "button", onClick: () => { if (!swallowDrag()) onOpen(t.id); },
+        "aria-label": `${name} — ${movable ? "לחצו לעריכה, גררו או הזיזו בחצים" : "לחצו לעריכה"}` } : { role: "img", "aria-label": name })}
+      {...moveProps}
+      className={[styles.table, flagged?.has(t.id) ? styles.flag : "", onOpen ? "" : styles.still, movable ? styles.movable : ""].filter(Boolean).join(" ")}>
       <MapTable shape={t.shape} capacity={t.capacity} taken={seatedAt(t.id)} label={glyphLabel(t.name, i)}
         size={size} angle={angle} reserve={isReserve(t)} shortCount
         // The whole-hall window draws a dense room small: the "0/10" under each
@@ -170,7 +196,21 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
           onClickCapture={placingTable ? placeAt : undefined}
           // Only the floor itself — a table or a fixture keeps its own tap.
           onClick={canExpand ? (e => { if (e.target === e.currentTarget) setWhole(true); }) : undefined}>
-          {elements.map((el, n) => <Fixture key={el.id} el={el} place={fixturePlaces[n]} onOpen={onOpenFixture} />)}
+          {/* 195.3 — the venue's photo under our map, when the host wants
+              it there to place tables by hand (it is never sent anywhere). */}
+          {photo && <img className={styles.photo} src={photo} alt="" aria-hidden="true" draggable={false} />}
+          {elements.map((el, n) => (
+            <Fixture key={el.id} el={el} place={fixturePlaces[n]}
+              onOpen={onOpenFixture ? (id => { if (!swallowDrag()) onOpenFixture(id); }) : undefined}
+              onPointerDown={onMoveFixture && !placingTable ? (e => followPointer(e, { node: e.currentTarget, state: drag.current,
+                onDrop: moveBy((x, y) => onMoveFixture(el.id, x, y), el.x, el.y) })) : undefined}
+              onKeyDown={onMoveFixture ? (e => {
+                const d = arrowStep(e);
+                if (!d) return;
+                e.preventDefault();
+                onMoveFixture(el.id, clampPos(el.x + d[0]), clampPos(el.y + d[1]));
+              }) : undefined} />
+          ))}
           {placingTable && cursor && (
             <button type="button" ref={cursorRef} className={styles.placeCursor} data-place-cursor onKeyDown={cursorKey}
               style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%` }}
@@ -180,7 +220,7 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
           )}
           {placed.map(({ t, i, pos }) => (
             <div key={t.id} data-table-id={t.id} className={styles.spot} style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}>
-              {tableButton(t, i, sizeOf(t, pos), pos.angle || 0)}
+              {tableButton(t, i, sizeOf(t, pos), pos.angle || 0, pos)}
             </div>
           ))}
         </div>
@@ -218,19 +258,6 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
       )}
     </>
   );
-}
-
-/** Where on the room a new table is furthest from every placed one — the
- *  keyboard marker starts there (192 T-06). Positions are fractions of the
- *  room; distances are measured in its real proportions. */
-function emptiestSpot(positions, aspect = 1.5) {
-  let best = { x: 0.5, y: 0.5 }, bestD = -1;
-  for (let y = 0.1; y <= 0.9001; y += 0.05) for (let x = 0.1; x <= 0.9001; x += 0.05) {
-    let d = Infinity;
-    for (const p of positions) d = Math.min(d, Math.hypot((p.x - x) * aspect, p.y - y));
-    if (d > bestD + 1e-9) { bestD = d; best = { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }; }
-  }
-  return best;
 }
 
 /** The whole hall in one window (189). A native <dialog>: Escape closes it,
@@ -484,7 +511,7 @@ const KIND_TINT = {
   bar: styles.kFood, buffet: styles.kFood, dj: styles.kMusic,
 };
 
-function Fixture({ el, place, onOpen }) {
+function Fixture({ el, place, onOpen, onPointerDown, onKeyDown }) {
   const meta = venueElement(el.kind);
   const label = el.label || meta?.label || "אחר";
   const icon = meta?.icon;
@@ -503,9 +530,11 @@ function Fixture({ el, place, onOpen }) {
   // 187d — opened like a table when the screen lets it be edited.
   const Tag = onOpen ? "button" : "div";
   return (
-    <Tag {...(onOpen ? { type: "button", onClick: () => onOpen(el.id), "aria-label": `${label} — לחצו לעריכה` }
+    <Tag {...(onOpen ? { type: "button", onClick: () => onOpen(el.id),
+                         "aria-label": `${label} — ${onPointerDown ? "לחצו לעריכה, גררו או הזיזו בחצים" : "לחצו לעריכה"}`,
+                         onPointerDown, onKeyDown }
                      : { role: compact ? "img" : undefined, "aria-label": compact ? label : undefined })}
-      className={cls} style={style} title={label}>
+      className={[cls, onOpen && onPointerDown ? styles.movable : ""].filter(Boolean).join(" ")} style={style} title={label}>
       {compact
         ? (icon ? <Icon name={icon} size={13} /> : <span className={styles.dot} aria-hidden="true" />)
         : (

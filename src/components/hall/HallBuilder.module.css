@@ -205,3 +205,100 @@
   .stepper button { width: 44px; height: 44px; }
   .manual { min-height: 44px; }
 }
+
+/* ── 195.3: one hall tab, in order ──────────────────────────────────────── */
+.quickSub { margin: 0; font-size: var(--step-1); font-weight: 900; line-height: 1.2; }
+/* "או" between the two ways to start: a hairline with words on it. */
+.or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: var(--step--2);
+  font-weight: 800;
+}
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+/* Step 2 with a photo up: the photo, and what to do with it. */
+.photoRow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.thumb {
+  width: 160px;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border2);
+  background: var(--bg);
+}
+.photoActions { flex: 1 1 220px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.photoActions > button:first-of-type { margin-top: 0; }
+
+.hallTools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* The map's own tools: the photo under it, every table's size, the tables
+   still off it. */
+.mapTools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 8px; }
+.tool {
+  min-height: 40px;
+  min-width: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--step--2);
+  font-weight: 800;
+  cursor: pointer;
+}
+.tool:hover { border-color: var(--text2); }
+.tool[aria-pressed="true"] { background: var(--blush); border-color: var(--blush-line); }
+.tool:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.sizeGroup { display: inline-flex; align-items: center; gap: 4px; }
+.sizeLabel { font-size: var(--step--2); font-weight: 700; color: var(--text2); margin-inline-end: 2px; }
+
+/* A hall built in taps: "פרסו על מפה". */
+.spread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border2);
+  background: var(--surface);
+}
+.spreadText { flex: 1 1 240px; margin: 0; font-size: var(--step--1); color: var(--text2); line-height: 1.5; }
+.spreadText b { color: var(--text); }
+
+/* The stage, the dance floor, the bar… added to the map. */
+.fixtures { background: var(--surface); border: 1px solid var(--border); padding: 12px; margin-bottom: 12px; }
+.fixtureChips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fixtureChip {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--step--2);
+  font-weight: 800;
+  cursor: pointer;
+}
+.fixtureChip:hover { border-color: var(--text2); }
+.fixtureChip:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* A table's place on the map, in its sheet. */
+.onMap { margin-top: 4px; }
+.onMapRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
+@media (pointer: coarse) {
+  .tool, .fixtureChip { min-height: 44px; min-width: 44px; }
+}
+.photoFig { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.photoNote { font-size: var(--step--3); color: var(--muted); font-weight: 600; }
