@@ -1,5 +1,4 @@
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
-import { purgeEventFiles } from "./eventFiles.js";
 
 // ── Sync status constants ─────────────────────────────────────────────────────
 //
@@ -80,6 +79,8 @@ export function mapLocalEventToCloudPayload(localEvent, userId) {
       tokens: localEvent.tokens ?? null,
       tokensRotatedAt: Number.isFinite(localEvent.tokensRotatedAt) ? localEvent.tokensRotatedAt : null,
       tokenRotations: localEvent.tokenRotations ?? {},
+      // 195.7a — stamped by the server's restore; in BOTH mappers (bug class 3).
+      restoredAt: Number.isFinite(localEvent.restoredAt) ? localEvent.restoredAt : null,
       costs:  localEvent.costs  ?? {},
       collabActive:       localEvent.collabActive === false ? false : true,
       hostessWriteActive: localEvent.hostessWriteActive === false ? false : true,
@@ -174,6 +175,7 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     // otherwise normalizeEvent regenerates it and the distributed link breaks.
     tokensRotatedAt: Number.isFinite(p.tokensRotatedAt) ? p.tokensRotatedAt : null,
     tokenRotations:  p.tokenRotations ?? {},
+    restoredAt:      Number.isFinite(p.restoredAt) ? p.restoredAt : null,
     tokens: (cloudRow.rsvp_token || p.tokens) ? {
       rsvp:    cloudRow.rsvp_token    ?? p.tokens?.rsvp    ?? null,
       invite:  cloudRow.invite_token  ?? p.tokens?.invite  ?? null,
@@ -389,8 +391,14 @@ export async function updateCloudEvent(localEvent, userId) {
 }
 
 /**
- * Delete a cloud events row by cloudId — its files first (eventFiles.js): the
- * storage policies stop letting the owner remove them once the row is gone.
+ * Delete a cloud events row by cloudId.
+ *
+ * Since 195.7a the server turns this DELETE into a soft delete: the row goes
+ * into "אירועים שנמחקו" for 30 days (migration 20261222100100_event_history),
+ * and the nightly purge removes its files and then the row. So the files are
+ * NOT removed here any more — they used to be, first (eventFiles.js), and an
+ * event taken back out of the bin would have come back without its photos
+ * and supplier files.
  *
  * @param {string} cloudId — UUID of the Supabase row
  * @param {string} userId
@@ -399,8 +407,6 @@ export async function updateCloudEvent(localEvent, userId) {
 export async function deleteCloudEvent(cloudId, userId) {
   if (!isSupabaseConfigured || !supabase) return;
   if (!cloudId) return;
-
-  await purgeEventFiles(cloudId);
 
   const { error } = await supabase
     .from("events")

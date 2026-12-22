@@ -51,6 +51,10 @@ export const SCALAR_FIELDS = [
   // since סב67 a stale laptop merely opening the app pushed it back (fifth
   // review 30.9). Against the base: only the cloud changed it → the cloud's.
   "customGroups", "customTableTypes", "messagesSent", "messageTemplates",
+  // 195.7a — the server's restore stamp. Two copies that differ on it never
+  // reach this merge (the newer stamp is taken whole); listed so it follows
+  // the base like every other single value, not "newer updatedAt wins".
+  "restoredAt",
 ];
 
 export function canonical(v) {

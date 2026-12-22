@@ -91,6 +91,8 @@ const MAXIMAL = {
   collabActive: false,
   hostessWriteActive: false,
   tokensRotatedAt: 1_700_000_500_000,
+  // 195.7a — the server's restore stamp; the merge reads it on every device.
+  restoredAt: 1_797_955_218_686,
   tokenRotations: { rsvp: 1_700_000_400_000, hostess: 1_700_000_450_000 },
   // RSVP responses already applied to the guest list. Lost on the way up, a
   // second device re-applies every old answer over the host's manual changes.
@@ -348,6 +350,7 @@ describe("full cloud round-trip", () => {
     // Losing this makes a revoked public link come back: the merge uses it to
     // decide which side rotated deliberately.
     expect(n2.tokensRotatedAt).toBe(1_700_000_500_000);
+    expect(n2.restoredAt).toBe(1_797_955_218_686);   // 195.7a: a restore wins on every device
     // Per-person arrival. `guests` passes through whole, which is exactly why
     // this needs pinning — nothing else would notice if it stopped.
     expect(n2.guests[0].arrivedSeats).toEqual([0, 2]);
