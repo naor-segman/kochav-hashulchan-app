@@ -5,6 +5,7 @@ import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import InlineConfirm from "../components/InlineConfirm.jsx";
 import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
+import { ConfirmEmailRow, ChangeEmailRow } from "../components/CustomerSupportTools.jsx";
 import { DeletedEventsSection } from "../components/EventHistory.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
@@ -25,7 +26,8 @@ import styles from "./AdminCustomerScreen.module.css";
 
 const HELP = {
   see: ["פרטי החשבון, האירועים, הרכישות, הפניות ופעולות המנהל על הלקוח הזה"],
-  change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "החזרת אירוע שהלקוח מחק (30 יום)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור", "הערה פנימית — רק מנהלים רואים אותה",
+  change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "החזרת אירוע שהלקוח מחק (30 יום)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור",
+    "אישור המייל ידנית, ושינוי המייל של הלקוח (רק מכאן)", "הערה פנימית — רק מנהלים רואים אותה",
     "חסימת חשבון וביטול חסימה (אישור אחד)", "מחיקת חשבון — מקלידים את המייל של הלקוח לאישור. לא ניתן לבטל"],
   code: ["לא ניתן לחסום או למחוק מנהל או את החשבון שלכם", "חשבון עם רכישה פעילה בתשלום לא נמחק — השרת מסרב ואומר למה"],
 };
@@ -92,6 +94,8 @@ export default function AdminCustomerScreen() {
                   send={() => supabase.auth.resend({ type: "signup", email: u.email })}
                   sent="מייל האישור נשלח שוב." />
               )}
+              <ConfirmEmailRow user={u} onChanged={q.reload} />
+              <ChangeEmailRow user={u} onChanged={q.reload} />
               <NoteEditor type="user" id={u.id} note={u.note} onChanged={q.reload} srLabel="הערה פנימית על הלקוח" />
               <CopyId id={u.id} />
               {refusal ? (

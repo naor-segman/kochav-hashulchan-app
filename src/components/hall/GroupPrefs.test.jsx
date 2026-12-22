@@ -8,10 +8,14 @@ vi.mock("../../hooks/useAuth.js", () => ({
   useAuth: () => ({ user: { id: "u1" }, loading: false }),
   AuthProvider: ({ children }) => children,
 }));
+const ConstraintsScreen = (await import("../../screens/ConstraintsScreen.jsx")).default;
 const TableBuilderScreen = (await import("../../screens/TableBuilderScreen.jsx")).default;
+const { autoAssign } = await import("../../logic/seating.js");
+const { seatingPrefsOf } = await import("../../utils/groupPrefs.js");
 
-/* 160 — "הקבוצות שלכם" under the hall: a chip per group; a tap opens it, and
-   the host marks which groups may fill its seats and near/far a fixture. */
+/* 160 — the groups: a chip per group; a tap opens it, and the host marks which
+   groups may fill its seats and near/far a fixture. 195.4 — on "אילוצים
+   והעדפות" now, as its "העדפות" part, with a table for the group too. */
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
@@ -24,14 +28,15 @@ const tables = [0, 1, 2].map(i => ({ id: "t" + i, name: "שולחן " + (i + 1),
 function Harness({ ev0, onState }) {
   const [ev, setEv] = useState(normalizeEvent(ev0));
   const patchEvent = fn => setEv(prev => { const next = fn(prev); onState(next); return next; });
-  return <TableBuilderScreen activeEvent={ev} patchEvent={patchEvent} go={vi.fn()} showToast={vi.fn()} />;
+  const Screen = ev0.screen === "tables" ? TableBuilderScreen : ConstraintsScreen;
+  return <Screen activeEvent={ev} patchEvent={patchEvent} go={vi.fn()} showToast={vi.fn()} />;
 }
 const mount = (ev0) => {
   let last = normalizeEvent(ev0);
   render(<Harness ev0={{ id: "e1", name: "x", type: "חתונה", tables, ...ev0 }} onState={s => { last = s; }} />);
   return () => last;
 };
-const strip = () => screen.getByRole("region", { name: /הקבוצות שלכם/ });
+const strip = () => screen.getByRole("region", { name: /^העדפות — איפה כל קבוצה יושבת/ });
 const openGroup = (name) => fireEvent.click(within(strip()).getByRole("button", { name: new RegExp("^" + name) }));
 const sheet = () => screen.getByRole("dialog");
 
@@ -43,9 +48,12 @@ describe("the groups strip (160)", () => {
     expect(names).toEqual(["לימודים 10", "צבא 17"]);   // a declined guest's group is not offered
   });
 
-  it("no groups in the list — no strip", () => {
+  it("no groups in the list — the part says where groups come from, and offers no chips", () => {
     mount({ guests: people("a", 5, "") });
-    expect(screen.queryByRole("region", { name: /הקבוצות שלכם/ })).toBeNull();
+    const part = screen.getByRole("region", { name: /^העדפות — איפה כל קבוצה יושבת/ });
+    expect(part.textContent).toContain("במסך האורחים");
+    expect(within(part).queryByRole("list")).toBeNull();
+    expect(within(part).getByRole("button", { name: "עברו לאורחים" })).toBeTruthy();
   });
 
   it("a pair is marked in one tap, shown on both groups, and taken back in one tap", () => {
@@ -92,5 +100,63 @@ describe("the groups strip (160)", () => {
     expect(within(sheet()).getByRole("button", { name: "קרוב לרחבת הריקודים" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(within(sheet()).getByRole("button", { name: "לא משנה" }));
     expect(state().groupPrefs.place).toEqual({});
+  });
+});
+
+describe("אילוצים והעדפות (195.4)", () => {
+  it("the screen is named so, and has two parts: preferences, then constraints", () => {
+    mount({ guests: [...people("a", 4, "צבא"), ...people("s", 4, "לימודים")] });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("אילוצים והעדפות");
+    const h2 = screen.getAllByRole("heading", { level: 2 }).map(h => h.textContent);
+    const pi = h2.findIndex(t => /^העדפות — איפה כל קבוצה יושבת/.test(t));
+    const ci = h2.findIndex(t => /^אילוצים — מי עם מי/.test(t));
+    expect(pi).toBeGreaterThanOrEqual(0);
+    expect(ci).toBeGreaterThan(pi);
+    // The constraints' own sections sit under their part.
+    expect(screen.getByRole("heading", { level: 3, name: "הוספת אילוץ חדש" })).toBeTruthy();
+  });
+
+  it("the tables screen no longer carries the groups", () => {
+    mount({ screen: "tables", guests: [...people("a", 4, "צבא"), ...people("s", 4, "לימודים")] });
+    expect(screen.queryByText(/הקבוצות שלכם/)).toBeNull();
+    expect(screen.queryByRole("region", { name: /העדפות/ })).toBeNull();
+  });
+
+  it("a group is put at a table from its sheet, the group says where, and a second tap takes it back", () => {
+    const state = mount({ guests: [...people("a", 6, "משפחה של אמא"), ...people("s", 6, "חברים")] });
+    openGroup("משפחה של אמא");
+    const pick = within(sheet()).getByRole("group", { name: /באיזה שולחן/ });
+    fireEvent.click(within(pick).getByRole("button", { name: /^שולחן 2/ }));
+    expect(state().tables.find(t => t.id === "t1").prefer).toEqual({ group: "משפחה של אמא", side: null });
+    expect(within(pick).getByRole("button", { name: /^שולחן 2/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(sheet()).getByRole("button", { name: "סיימתי" }));
+    expect(within(strip()).getByRole("button", { name: /^משפחה של אמא/ }).textContent).toContain("בשולחן 2");
+    openGroup("משפחה של אמא");
+    fireEvent.click(within(within(sheet()).getByRole("group", { name: /באיזה שולחן/ })).getByRole("button", { name: /שולחן 2/ }));
+    expect(state().tables.find(t => t.id === "t1").prefer).toBeUndefined();
+  });
+
+  it("a table another group has says so, and choosing it here gives it to this group", () => {
+    const state = mount({ guests: [...people("a", 6, "משפחה של אמא"), ...people("s", 6, "חברים")],
+      tables: tables.map(t => (t.id === "t2" ? { ...t, prefer: { group: "חברים", side: null } } : t)) });
+    openGroup("משפחה של אמא");
+    const chip = within(within(sheet()).getByRole("group", { name: /באיזה שולחן/ })).getByRole("button", { name: /^שולחן 3/ });
+    expect(chip.textContent).toContain("עכשיו חברים");
+    fireEvent.click(chip);
+    expect(state().tables.find(t => t.id === "t2").prefer).toEqual({ group: "משפחה של אמא", side: null });
+  });
+
+  // 159 stage B, kept: the anchor set here is the table's preference, and
+  // the auto-seating seats the group there first.
+  it("the auto-seating honours an anchor set here", () => {
+    const state = mount({ guests: [...people("a", 6, "משפחה של אמא"), ...people("s", 6, "חברים"), ...people("w", 6, "עבודה")] });
+    openGroup("משפחה של אמא");
+    fireEvent.click(within(within(sheet()).getByRole("group", { name: /באיזה שולחן/ })).getByRole("button", { name: /^שולחן 3/ }));
+    const ev = state();
+    const seating = autoAssign(ev.guests, ev.tables, ev.constraints, {}, null, [], seatingPrefsOf(ev));
+    const mom = ev.guests.filter(g => g.group === "משפחה של אמא");
+    expect(mom.every(g => seating[g.id] === "t2")).toBe(true);
+    // Everyone has a seat — a wish, never a cost.
+    expect(ev.guests.every(g => seating[g.id])).toBe(true);
   });
 });

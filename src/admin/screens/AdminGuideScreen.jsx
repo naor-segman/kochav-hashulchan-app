@@ -4,6 +4,7 @@ import ModeTag from "../components/ModeTag.jsx";
 import { QUICK_LINKS } from "../lib/adminUrls.js";
 import { COMPANY } from "../../data/company.js";
 import { GUIDE_SECTIONS } from "../lib/guideSections.js";
+import SupportGuide from "../components/SupportGuide.jsx";
 import s from "./adminScreen.module.css";
 import styles from "./AdminGuideScreen.module.css";
 
@@ -50,7 +51,7 @@ export default function AdminGuideScreen() {
           <ol className={styles.steps}>
             <li>מפעילים <Link to="/admin/settings#mfa" className={styles.link}>כניסה בשני שלבים</Link> — בשני מכשירים: הטלפון, ועוד מכשיר אחד (טלפון נוסף או מנהל הסיסמאות במחשב). שתי דקות.</li>
             <li>עוברים על <Link to="/admin/dashboard" className={styles.link}>"מחכה לכם"</Link> בסקירה. שורה אדומה קודם.</li>
-            <li>מסמנים את השגיאה הישנה ואת המשוב כטופלו — במסכי <Link to="/admin/errors" className={styles.link}>שגיאות</Link> ו<Link to="/admin/feedback" className={styles.link}>משוב מלקוחות</Link>.</li>
+            <li>מסמנים את השגיאה הישנה ואת המשוב כטופלו — במסכי <Link to="/admin/errors" className={styles.link}>שגיאות</Link> ו<Link to="/admin/feedback" className={styles.link}>תקלות ופניות</Link>.</li>
             <li>בודקים שזה מופיע ב<Link to="/admin/audit" className={styles.link}>יומן הפעולות</Link> — כל שינוי בפאנל נרשם שם: מי, מתי ומה היה לפני.</li>
             <li>מציצים ב<Link to="/admin/health" className={styles.link}>מצב המערכת</Link> — האם הניקוי הלילי רץ, וכמה מקום תופסים הקבצים.</li>
           </ol>
@@ -64,6 +65,10 @@ export default function AdminGuideScreen() {
           </ul>
         </Section>
 
+        <Section id="support">
+          <SupportGuide />
+        </Section>
+
         <Section id="delete">
           <p className={styles.p}>לפי החוק מוחקים בתוך 30 יום — וזה גם מה שכתוב במדיניות הפרטיות. הכי פשוט: באותו יום.</p>
           <ol className={styles.steps}>
@@ -72,8 +77,9 @@ export default function AdminGuideScreen() {
             <li>מקלידים את המייל של הלקוח לאישור, ומוחקים. לא ניתן לבטל.</li>
           </ol>
           <ul className={styles.bullets}>
-            <li><strong>נמחק:</strong> החשבון, האירועים, רשימות האורחים, האישורים, המתנות, הקבצים והפניות של הלקוח.</li>
+            <li><strong>נמחק:</strong> החשבון, האירועים (גם אלה שבסל המחזור — מיד, בלי 30 יום), רשימות האורחים, האישורים, המתנות, הקבצים והפניות של הלקוח.</li>
             <li><strong>נשמר:</strong> רכישות — בלי פרטים מזהים (הנהלת חשבונות). ביומן הפעולות נשמר מי נמחק, מתי ועל ידי מי.</li>
+            <li>הלקוח יכול גם למחוק לבד, במסך "החשבון שלי" → "מחיקת החשבון". ביומן זה מופיע כ"הלקוח מחק את החשבון בעצמו".</li>
             <li>לקוח עם רכישה פעילה בתשלום לא נמחק — הפאנל אומר למה. מנהל לא נמחק: קודם מורידים אותו מניהול במסך <Link to="/admin/admins" className={styles.link}>מנהלים</Link>.</li>
           </ul>
         </Section>

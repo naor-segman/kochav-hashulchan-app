@@ -17,7 +17,6 @@ vi.mock("../../hooks/usePlan.js", () => ({ usePlan: () => ({ plan: "free", limit
 const invoke = vi.fn();
 vi.mock("../../lib/supabase.js", () => ({ supabase: { functions: { invoke: (...a) => invoke(...a) } }, isSupabaseConfigured: true }));
 const { default: HallDetect } = await import("./HallDetect.jsx");
-const { default: FloorPlanEditor } = await import("../floorplan/FloorPlanEditor.jsx");
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
@@ -55,13 +54,32 @@ describe("reading a venue map signed out (192 T-03)", () => {
     expect(screen.queryByRole("dialog", { name: /צריך חשבון/ })).toBeNull();
   });
 
-  it("the sketch editor's 'זיהוי שולחנות אוטומטי' says the same, and sends nothing", () => {
+  it("'זהו את השולחנות בצילום' says the same, and sends nothing", () => {
     const toast = vi.fn();
-    render(<MemoryRouter><FloorPlanEditor ev={{ ...EV, floorPlan: { image: "data:image/png;base64,AA", tablePositions: {} } }}
-      patchEvent={vi.fn()} showToast={toast} /></MemoryRouter>);
-    fireEvent.click(screen.getByRole("button", { name: /זיהוי שולחנות אוטומטי/ }));
-    expect(screen.getByRole("dialog", { name: "כדי לקרוא את המפה צריך חשבון" })).toBeTruthy();
+    render(<MemoryRouter><HallDetect ev={{ ...EV, floorPlan: { image: "data:image/png;base64,AA", tablePositions: {} } }}
+      patchEvent={vi.fn()} showToast={toast} variant="stored" /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: /זהו את השולחנות בצילום/ }));
+    const gate = screen.getByRole("dialog", { name: "כדי לקרוא את המפה צריך חשבון" });
+    // The photo is already here: no "upload only the photo" in this gate.
+    expect(within(gate).queryByRole("button", { name: "להעלות רק את הצילום" })).toBeNull();
     expect(invoke).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  // 195.3 — the sketch tab is gone; the gate no longer sends the host there.
+  it("the gate offers the photo alone instead: the photo picker, nothing read", () => {
+    const patchEvent = vi.fn();
+    render(<MemoryRouter><HallDetect ev={EV} patchEvent={patchEvent} showToast={vi.fn()} prominent /></MemoryRouter>);
+    const photo = vi.fn(), map = vi.fn();
+    screen.getByTestId("hall-photo-file").addEventListener("click", photo);
+    screen.getByTestId("hall-map-file").addEventListener("click", map);
+    fireEvent.click(screen.getByRole("button", { name: /יש לכם מפה מהאולם/ }));
+    const gate = screen.getByRole("dialog", { name: "כדי לקרוא את המפה צריך חשבון" });
+    expect(gate.textContent).not.toMatch(/סקיצת אולם/);
+    fireEvent.click(within(gate).getByRole("button", { name: "להעלות רק את הצילום" }));
+    expect(photo).toHaveBeenCalled();
+    expect(map).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: /צריך חשבון/ })).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
   });
 });

@@ -60,6 +60,14 @@ const FEEDBACK = [
   { id: "f0000000-0000-4000-8000-000000000001", kind: "idea", message: "אפשר להוסיף כפתור הדפסה לרשימת השולחנות?", contact: "dana.cohen@example.com", route: "/events/x/tables", created_at: ago(0, 5), seen: false, user_id: U(1), user_email: "dana.cohen@example.com" },
   { id: "f0000000-0000-4000-8000-000000000002", kind: "bug", message: "הדף לא נטען בטלפון", contact: null, route: "/rsvp/abc", created_at: ago(3), seen: true, user_id: null, user_email: null },
 ];
+/* 195.7b — what a report adds (20261222100200_support_tools): the event, the
+   device, the mail's fate. One signed-in problem report, sent from an event. */
+const REPORTS = [
+  { id: "f0000000-0000-4000-8000-000000000003", kind: "bug", message: "השולחנות נעלמו אחרי שסידרתי את ההושבה", contact: "050-1234567", route: "/events/x/seating", created_at: ago(0, 1), seen: false, user_id: U(1), user_email: "dana.cohen@example.com",
+    user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile/15E148 Safari/604.1", device: "iPhone · Safari · 390×844",
+    event_id: E(1), event_name: "החתונה של דנה ויוסי", mail: { support: "skipped", customer: "skipped", reason: "no_key", at: ago(0, 1) } },
+];
+const ALL_REPORTS = [...REPORTS, ...FEEDBACK.map((f) => ({ ...f, user_agent: null, device: null, event_id: null, event_name: null, mail: null }))];
 
 /** Generated customers for paging flows ("הצגת עוד 50"): bulk-0 … bulk-(n-1), newest first after the named ones. */
 function bulkCustomers(n) {
@@ -121,12 +129,18 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
     managers: { [E(1)]: [{ user_id: "c0000000-0000-4000-8000-0000000000b2", email: "yossi.levi@example.com", since: ago(5) }] },
     bin: { [U(1)]: [{ id: E(90), name: "החינה של דנה", type: "חינה", date: "2027-02-20", guest_count: 64, table_count: 7,
       deleted_at: ago(3), purge_at: ago(-27), restorable: true }] },
+    // 20261222100400_package_records (195.8): the admin's number per event.
+    records: {},
     flags: {},
     notes: {},
     caps: { ai_daily_global_cap: 300, ai_per_event_cap: 30, max_events_per_user: 500, max_event_payload_bytes: 8000000, max_user_payload_bytes: 100000000, system_notes: null },
     capsUpdatedAt: "2026-12-10T08:00:00.123456+00:00",
     admins: admins ?? [ADMIN_ID],
-    feedbackSeen: Object.fromEntries(FEEDBACK.map((f) => [f.id, quiet ? true : f.seen])),
+    feedbackSeen: Object.fromEntries(ALL_REPORTS.map((f) => [f.id, quiet ? true : f.seen])),
+    // 195.7b: the three statuses; `seen` above follows them (done ⇔ seen).
+    feedbackStatus: Object.fromEntries(ALL_REPORTS.map((f) => [f.id, quiet || f.seen ? "done" : "open"])),
+    owners: {},       // event id → { id, email } after a transfer
+    rotations: [],    // [event id, key] — admin_rotate_event_link
     errorsSeen: quiet ? Object.fromEntries(ERROR_GROUPS.map((g) => [g.fingerprint, true])) : {},
     purchases: PURCHASES.map((p) => ({ ...p })),
   };
@@ -156,6 +170,7 @@ const invalid = (message) => { const e = new Error(message); e.rpc = { status: 4
 const forbidden = (message) => { const e = new Error(message); e.rpc = { status: 403, body: { code: "42501", message, details: null, hint: null } }; throw e; };
 const notFound = () => { const e = new Error("not found"); e.rpc = { status: 404, body: { code: "P0002", message: "not found", details: null, hint: null } }; throw e; };
 
+const recordsUsedFor = (eventId) => (eventId === E(1) ? 270 : eventId === E(2) ? 12 : 0);
 const usedFor = (eventId) => (eventId === E(1) ? 38 : eventId === E(2) ? 4 : 0);
 
 export const FIXTURES = {
@@ -199,12 +214,13 @@ export const FIXTURES = {
   admin_user_detail: (a = {}, s) => {
     const c = [...CUSTOMERS, ...(s.extraCustomers ?? [])].find((x) => x.id === a.p_id && !s.deleted.includes(x.id));
     if (!c) notFound();
-    const profile = { ...c, banned_until: s.banned[c.id] ?? c.banned_until };
+    const profile = { ...c, banned_until: s.banned[c.id] ?? c.banned_until,
+      email: s.emails?.[c.id] ?? c.email, email_confirmed_at: s.confirmed?.[c.id] ?? c.email_confirmed_at };
     delete profile.event_count;
     return {
       ...profile,
       role: s.admins.includes(c.id) ? "admin" : "user",
-      events: EVENTS.filter((e) => e.owner_id === c.id).map((e) => {
+      events: EVENTS.filter((e) => (s.owners?.[e.id]?.id ?? e.owner_id) === c.id).map((e) => {
         const row = { ...e };
         for (const k of ["owner_id", "owner_email", "rsvp_count"]) delete row[k];
         return row;
@@ -247,7 +263,8 @@ export const FIXTURES = {
   admin_event_detail: (a = {}, s) => {
     const e = EVENTS.find((x) => x.id === a.p_id);
     if (!e) notFound();
-    const owner = CUSTOMERS.find((c) => c.id === e.owner_id);
+    const ownerId = s.owners?.[e.id]?.id ?? e.owner_id;
+    const owner = [...CUSTOMERS, ...(s.extraCustomers ?? [])].find((c) => c.id === ownerId);
     const bonus = s.bonus[e.id];
     return {
       id: e.id, name: e.name, type: e.type, date: e.date, days: e.days, venue: e.venue,
@@ -282,6 +299,16 @@ export const FIXTURES = {
       { name: "נועה גל", count: 3, side: "bride", group: "עבודה", phone: null, table: null },
     ], audit_id: id,
     labels: { type: EVENTS.find((e) => e.id === a.p_id).type, sideLabels: null, coupleType: "bride-groom", parentsType: null, brideName: "דנה", groomName: "יוסי" } };
+  },
+
+  admin_event_guests_export: (a = {}, s) => {
+    if (!EVENTS.some((e) => e.id === a.p_id)) notFound();
+    const view = FIXTURES.admin_event_guests({ p_id: a.p_id }, s);
+    s.audit.shift();   // the view's own row — this one logs an export instead
+    const id = audit(s, "guests.export", "event", a.p_id, null, { guests: view.guests.length }, a.p_reason ?? null);
+    const rsvp = ["confirmed", "pending", "declined"];
+    return { guests: view.guests.map((g, i) => ({ ...g, rsvp: rsvp[i % 3] })), audit_id: id,
+      event_name: EVENTS.find((e) => e.id === a.p_id).name, deleted_at: null, labels: view.labels };
   },
 
   admin_list_purchases: (a = {}, s) => {
@@ -334,6 +361,26 @@ export const FIXTURES = {
     return page(seen === null ? rows : rows.filter((f) => f.seen === seen), { limit: a.p_limit ?? 50, cursor: a.p_cursor });
   },
 
+  // 195.7b — the "תקלות ופניות" screen.
+  admin_list_reports: (a = {}, s) => {
+    const want = { active: ["open", "in_progress"], all: ["open", "in_progress", "done"], open: ["open"], in_progress: ["in_progress"], done: ["done"] }[a.p_status ?? "active"];
+    if (!want) invalid("מצב לא מוכר");
+    // eslint-disable-next-line no-unused-vars -- `seen` is not in this function's answer
+    const rows = ALL_REPORTS.map(({ seen, ...f }) => ({ ...f, status: s.feedbackStatus[f.id], status_at: null, event_exists: !!f.event_id }))
+      .filter((f) => want.includes(f.status)).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
+    const all = Object.values(s.feedbackStatus);
+    return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }),
+      summary: a.p_cursor ? null : { open: all.filter((x) => x === "open").length, in_progress: all.filter((x) => x === "in_progress").length, done: all.filter((x) => x === "done").length } };
+  },
+
+  admin_event_sync_status: (a = {}) => {
+    const e = EVENTS.find((x) => x.id === a.p_id);
+    if (!e) notFound();
+    return { cloud_updated_at: e.updated_at, deleted_at: null, device_updated_at: e.updated_at, version: 42, created_at: e.created_at, payload_bytes: 148000,
+      guest_rows: Math.round(e.guest_count / 2), table_rows: e.table_count, owner_last_sign_in: ago(0, 3),
+      rsvp_last_at: e.rsvp_count ? ago(0, 4) : null, rsvp_not_applied: e.rsvp_count ? 2 : 0, generated_at: new Date(NOW).toISOString() };
+  },
+
   admin_ai_usage: (a = {}) => {
     const days = Math.min(Math.max(a.p_days ?? 14, 1), 90);
     return {
@@ -368,7 +415,29 @@ export const FIXTURES = {
     };
   },
 
+  // 20261222100400_package_records (195.8). E(1) is a paid event bought for
+  // 300 records with 270 on the list (the 90% line); the rest are as plain.
+  admin_event_records: (a = {}, s) => {
+    const e = EVENTS.find((x) => x.id === a.p_event);
+    if (!e) notFound();
+    const o = s.records[e.id];
+    return { plan: e.plan, purchased: e.id === E(1) ? 300 : null,
+      override: o?.records ?? null, note: o?.note ?? null, set_at: o?.set_at ?? null, used: recordsUsedFor(e.id) };
+  },
+
   // ── writes ─────────────────────────────────────────────────────────────────
+  admin_set_event_records: (a = {}, s) => {
+    const n = a.p_records;
+    if (n !== null && (!Number.isInteger(n) || n < 1 || n > 100000)) invalid("מספר הרשומות צריך להיות בין 1 ל־100,000");
+    const e = EVENTS.find((x) => x.id === a.p_event);
+    if (!e) notFound();
+    const before = { records: s.records[e.id]?.records ?? null, note: s.records[e.id]?.note ?? null };
+    const after = n === null ? { records: null, note: null } : { records: n, note: a.p_note ?? null };
+    if (n === null) delete s.records[e.id]; else s.records[e.id] = { ...after, set_at: new Date().toISOString() };
+    const id = before.records !== after.records ? audit(s, "records.set", "event", e.id, before, after, a.p_note ?? null) : null;
+    return { override: n, purchased: e.id === E(1) ? 300 : null, plan: e.plan, audit_id: id };
+  },
+
   admin_set_ai_bonus: (a = {}, s) => {
     const extra = a.p_extra;
     if (!Number.isInteger(extra) || extra < 0 || extra > 1000) invalid("התוספת צריכה להיות בין 0 ל־1000");
@@ -455,10 +524,44 @@ export const FIXTURES = {
     return { count: g.count, audit_id: audit(s, "errors.mark", "error_group", g.fingerprint, { seen: !a.p_seen }, { seen: a.p_seen, count: g.count }) };
   },
 
+  admin_set_report_status: (a = {}, s) => {
+    if (!["open", "in_progress", "done"].includes(a.p_status)) invalid("מצב לא מוכר");
+    if (!Array.isArray(a.p_ids) || a.p_ids.length === 0 || a.p_ids.length > 200) invalid("אפשר לעדכן בין פנייה אחת ל־200 בבת אחת");
+    const ids = a.p_ids.filter((id) => id in s.feedbackStatus && s.feedbackStatus[id] !== a.p_status);
+    if (!ids.length) return { count: 0, audit_id: null };
+    const before = Object.fromEntries(ids.map((id) => [id, s.feedbackStatus[id]]));
+    ids.forEach((id) => { s.feedbackStatus[id] = a.p_status; s.feedbackSeen[id] = a.p_status === "done"; });
+    return { count: ids.length, audit_id: audit(s, "feedback.status", "feedback", ids.length === 1 ? ids[0] : null, { status: before }, { status: a.p_status, count: ids.length, ids }, a.p_note ?? null) };
+  },
+
+  admin_rotate_event_link: (a = {}, s) => {
+    if (!["rsvp", "invite", "gift", "hostess", "collab", "album"].includes(a.p_key)) invalid("קישור לא מוכר");
+    if (!EVENTS.some((e) => e.id === a.p_event)) notFound();
+    // admin_event_detail's `tokens`: gift and collab were never made.
+    if (a.p_key === "collab" || a.p_key === "gift") invalid("לאירוע הזה עוד אין קישור כזה — אין מה להחליף");
+    s.rotations.push([a.p_event, a.p_key]);
+    return { key: a.p_key, version: 43, audit_id: audit(s, "event.rotate_link", "event", a.p_event, { key: a.p_key }, { key: a.p_key, rotated_at_ms: Date.now() }, a.p_note ?? null) };
+  },
+
+  admin_transfer_event: (a = {}, s) => {
+    const e = EVENTS.find((x) => x.id === a.p_event);
+    if (!e) notFound();
+    const to = [...CUSTOMERS, ...(s.extraCustomers ?? [])].find((c) => c.email.toLowerCase() === String(a.p_to_email ?? "").trim().toLowerCase() && !s.deleted.includes(c.id));
+    if (!to) invalid("אין חשבון עם המייל הזה — הלקוח צריך להירשם קודם");
+    const from = s.owners[e.id] ?? { id: e.owner_id, email: e.owner_email };
+    if (to.id === from.id) invalid("האירוע כבר בחשבון הזה");
+    if (s.admins.includes(to.id)) invalid("לא מעבירים אירוע לחשבון מנהל");
+    s.owners[e.id] = { id: to.id, email: to.email };
+    const subs = s.purchases.filter((p) => p.event_id === e.id);
+    subs.forEach((p) => { p.user_id = to.id; p.email = to.email; });
+    return { to_user: to.id, to_email: to.email, subscriptions_moved: subs.length,
+      audit_id: audit(s, "event.transfer", "event", e.id, { user_id: from.id, email: from.email, event_name: e.name, subscriptions: subs.map((p) => p.id) }, { user_id: to.id, email: to.email }, a.p_note ?? null) };
+  },
+
   admin_mark_feedback: (a = {}, s) => {
     const ids = (a.p_ids ?? []).filter((id) => id in s.feedbackSeen && s.feedbackSeen[id] !== a.p_seen);
     if (!a.p_ids?.length || a.p_ids.length > 200) invalid("אפשר לסמן בין פנייה אחת ל־200 בבת אחת");
-    ids.forEach((id) => { s.feedbackSeen[id] = a.p_seen; });
+    ids.forEach((id) => { s.feedbackSeen[id] = a.p_seen; s.feedbackStatus[id] = a.p_seen ? "done" : "open"; });
     return { count: ids.length, audit_id: ids.length ? audit(s, "feedback.mark", "feedback", ids.length === 1 ? ids[0] : null, { seen: !a.p_seen }, { seen: a.p_seen, count: ids.length, ids }) : null };
   },
 
@@ -504,7 +607,7 @@ export const FIXTURES = {
     } else if (row.action === "errors.mark") {
       s.errorsSeen[row.target_id] = row.before.seen;
     } else if (row.action === "feedback.mark") {
-      (row.after.ids ?? []).forEach((id) => { s.feedbackSeen[id] = row.before.seen; });
+      (row.after.ids ?? []).forEach((id) => { s.feedbackSeen[id] = row.before.seen; s.feedbackStatus[id] = row.before.seen ? "done" : "open"; });
     }
     return { conflict: false, audit_id: audit(s, "undo", row.target_type, row.target_id, row.after, { of: row.id, action: row.action, restored: row.before }) };
   },
@@ -636,8 +739,8 @@ const bannedNow = (c, s) => { const b = s.banned[c.id] ?? c.banned_until; return
 
 /* admin_user_action_begin's refusals, in the server's words (20261214200100).
    {ok} is the begin answer; {error} throws the matching PostgREST error. */
-function beginGuards(action, user, email, s) {
-  if (!["ban", "unban", "delete", "cleanup_orphans"].includes(action)) return { error: () => invalid("פעולה לא מוכרת") };
+function beginGuards(action, user, email, s, newEmail = null) {
+  if (!["ban", "unban", "delete", "cleanup_orphans", "confirm_email", "change_email"].includes(action)) return { error: () => invalid("פעולה לא מוכרת") };
   if (action === "cleanup_orphans") {
     if (user) return { error: () => invalid("ניקוי קבצים לא שייך ללקוח מסוים") };
     return { ok: { audit_id: audit(s, "storage.cleanup_orphans", "storage", null, { objects: s.orphans.objects, bytes: s.orphans.bytes }, null), email: null, event_ids: [], feedback_ids: [] } };
@@ -646,8 +749,21 @@ function beginGuards(action, user, email, s) {
   if (!user) return { error: () => invalid("חסר הלקוח") };
   if (!c) return { error: () => notFound() };
   if (c.id === ADMIN_ID) return { error: () => invalid("לא ניתן לבצע את הפעולה על החשבון שלכם") };
-  if (s.admins.includes(c.id)) return { error: () => invalid("לא ניתן לחסום או למחוק מנהל — קודם מורידים אותו מניהול") };
-  if (String(email ?? "").trim().toLowerCase() !== c.email.toLowerCase()) return { error: () => invalid("האימייל שהוקלד לא תואם") };
+  if (s.admins.includes(c.id) && action !== "confirm_email") return { error: () => invalid("לא ניתן לבצע את הפעולה על מנהל — קודם מורידים אותו מניהול") };
+  const current = s.emails?.[c.id] ?? c.email;
+  if (String(email ?? "").trim().toLowerCase() !== current.toLowerCase()) return { error: () => invalid("האימייל שהוקלד לא תואם") };
+  // 195.7b (20261222100200_support_tools).
+  if (action === "confirm_email") {
+    if (s.confirmed?.[c.id] ?? c.email_confirmed_at) return { error: () => invalid("האימייל כבר מאושר") };
+    return { ok: { audit_id: audit(s, "user.confirm_email", "user", c.id, { email: current, email_confirmed_at: null }, null), email: current, event_ids: [], feedback_ids: [] } };
+  }
+  if (action === "change_email") {
+    const to = String(newEmail ?? "").trim().toLowerCase();
+    if (to.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return { error: () => invalid("כתובת המייל החדשה לא תקינה") };
+    if (to === current.toLowerCase()) return { error: () => invalid("זו כבר הכתובת של הלקוח") };
+    if ([...CUSTOMERS, ...(s.extraCustomers ?? [])].some((x) => x.id !== c.id && (s.emails?.[x.id] ?? x.email).toLowerCase() === to)) return { error: () => invalid("כבר יש חשבון עם המייל הזה") };
+    return { ok: { audit_id: audit(s, "user.change_email", "user", c.id, { email: current, new_email: to }, null), email: current, new_email: to, event_ids: [], feedback_ids: [] } };
+  }
   if (action === "ban" && bannedNow(c, s)) return { error: () => invalid("החשבון כבר חסום") };
   if (action === "unban" && !bannedNow(c, s)) return { error: () => invalid("החשבון לא חסום") };
   if (action === "delete" && s.purchases.some((p) => p.user_id === c.id && !p.is_manually_managed && p.display_status === "active" && (!p.expires_at || Date.parse(p.expires_at) > Date.now()))) {
@@ -676,8 +792,9 @@ export function answerAdminFunction(body, state, { mode = "ok" } = {}) {
   if (mode === "notMigrated") return { status: 503, body: { code: "not_migrated" } };
   if (mode === "failed") return { status: 500, body: { code: "failed", message: "הפעולה לא הושלמה", files_removed: 0 } };
   const b = body && typeof body === "object" ? body : {};
-  if (!["ban", "unban", "delete", "cleanup_orphans"].includes(b.action)) return { status: 400, body: { code: "bad_request" } };
-  const r = beginGuards(b.action, b.user_id ?? null, b.confirm_email, state);
+  if (!["ban", "unban", "delete", "cleanup_orphans", "confirm_email", "change_email"].includes(b.action)) return { status: 400, body: { code: "bad_request" } };
+  if (b.action === "change_email" && typeof b.new_email !== "string") return { status: 400, body: { code: "bad_request" } };
+  const r = beginGuards(b.action, b.user_id ?? null, b.confirm_email, state, b.new_email);
   if (r.error) {
     try { r.error(); } catch (e) {
       const code = e.rpc?.body?.code;
@@ -690,6 +807,8 @@ export function answerAdminFunction(body, state, { mode = "ok" } = {}) {
   if (b.action === "unban") state.banned[b.user_id] = null;
   if (b.action === "delete") state.deleted.push(b.user_id);
   if (b.action === "cleanup_orphans") { files = state.orphans.objects; state.orphans = { folders: 0, objects: 0, bytes: 0 }; }
+  if (b.action === "confirm_email") state.confirmed = { ...(state.confirmed ?? {}), [b.user_id]: new Date().toISOString() };
+  if (b.action === "change_email") state.emails = { ...(state.emails ?? {}), [b.user_id]: r.ok.new_email };
   const begin = state.audit.find((x) => x.id === auditId);
   audit(state, `${begin.action}.done`, begin.target_type, begin.target_id, null, { of: auditId, ok: true, files_removed: files, error: null });
   return { status: 200, body: { ok: true, action: b.action, files_removed: files } };

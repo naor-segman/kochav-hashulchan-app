@@ -13,9 +13,11 @@ import base from "../styles/screenBase.module.css";
 import styles from "./EventHubScreen.module.css";
 import { makeOpenScreen, isNameGated } from "../utils/eventNameGate.js";
 import { seatingTotals } from "../utils/eventHelpers.js";
+import { preferenceCount } from "../utils/groupPrefs.js";
 import { markDraftCarry } from "../utils/draftCarry.js";
 import Illustration from "../components/brand/Illustration.jsx";
 import UnicaCard from "../components/unica/UnicaCard.jsx";
+import RecordsNotice from "../components/billing/RecordsNotice.jsx";
 
 /* ── The event's own front page ───────────────────────────────────────────────
  *
@@ -84,6 +86,8 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
       pct: seats > 0 ? Math.round((seated / seats) * 100) : 0,
       confirmed, answered, confirmedPeople, invitedPeople,
       constraints: (ev.constraints || []).length,
+      // 195.4: the screen is "אילוצים והעדפות" — its card counts both.
+      prefs: preferenceCount(ev),
       tasks: tasks.length, tasksDone,
       // 167: the two supplier tabs, split by status as the screen splits them.
       vendors: (ev.vendors || []).filter(v => v.status === "booked").length,
@@ -100,7 +104,7 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
     if (id === "setup")       return !isNameGated(ev, "guests");
     if (id === "guests")      return stats.guests > 0;
     if (id === "tables")      return stats.tables > 0;
-    if (id === "constraints") return stats.constraints > 0;
+    if (id === "constraints") return stats.constraints > 0 || stats.prefs > 0;
     if (id === "seating")     return stats.seated > 0;
     if (id === "rsvps")       return stats.answered > 0;
     if (id === "site")        return !!ev.eventSite?.enabled;
@@ -132,7 +136,10 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
         ? `${rows(stats.active)} · ${toSeat(stats.seats)}${stats.declined ? ` · ${rows(stats.declined, NOT_COMING)}` : ""}`
         : stats.declined ? rows(stats.declined, NOT_COMING) : "הרשימה ריקה";
       case "tables":      return stats.tables ? `${stats.tables} שולחנות · ${stats.cap} מקומות` : "עוד לא הוגדרו";
-      case "constraints": return stats.constraints ? `${stats.constraints} אילוצים` : "אין אילוצים";
+      case "constraints": return stats.constraints || stats.prefs
+        ? [stats.prefs && (stats.prefs === 1 ? "העדפה אחת" : `${stats.prefs} העדפות`),
+           stats.constraints && (stats.constraints === 1 ? "אילוץ אחד" : `${stats.constraints} אילוצים`)].filter(Boolean).join(" · ")
+        : "עוד אין — וזה בסדר";
       case "seating":     return stats.seated ? `${stats.pct}% שובצו · ${stats.seated} מתוך ${stats.seats} לשבץ` : "עוד לא חושבה";
       case "rsvps":       return stats.answered
         ? `${rows(stats.confirmed, { one: "אישרה", many: "אישרו" })} מתוך ${stats.guests}`
@@ -197,6 +204,8 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
           about a deletion is only a warning if it is seen before the deletion,
           and the event site editor is a place they may not open for weeks. */}
       <PhotoRetentionNotice ev={ev} patchEvent={patchEvent} showToast={showToast} />
+      {/* 195.8 — the 90% / 95% records notice, where the package lives. */}
+      <RecordsNotice ev={ev} />
 
       {/* What happened since yesterday, and what is due (166) — the same
           words the evening notification on the host's phone carries. */}

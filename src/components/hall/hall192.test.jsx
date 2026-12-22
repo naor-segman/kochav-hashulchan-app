@@ -282,16 +282,17 @@ describe("a hall with its places and no photo on this device (192 T-06)", () => 
       tablePositions: { t1: { x: 0.2, y: 0.2, len: 0.08 }, t2: { x: 0.6, y: 0.2, len: 0.08 } },
       elements: [{ id: "f1", kind: "dancefloor", x: 0.5, y: 0.7, len: 0.3, wid: 0.2 }] },
   });
-  it("the sketch tab draws that hall, not an invented one, and says where the photo is", () => {
+  // 195.3: there is no sketch tab to draw an invented room any more — the
+  // hall tab is that hall, movable, with no photo toggle (the photo is on
+  // the device that uploaded it).
+  it("the hall tab draws that hall as the map, tables movable, and offers no photo it does not have", () => {
     mount(mapped());
-    fireEvent.click(screen.getByRole("button", { name: /סקיצת אולם/ }));
-    expect(screen.queryByText(/פריסה משוערת/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /סקיצת אולם/ })).toBeNull();
     const room = screen.getByRole("group", { name: "מפת האולם" });
-    expect(within(room).getByRole("img", { name: /^שולחן 1, / })).toBeTruthy();
+    expect(within(room).getByRole("button", { name: /^שולחן 1, .*לחצו לעריכה, גררו או הזיזו בחצים/ })).toBeTruthy();
     expect(within(room).queryByText("כניסה")).toBeNull();
-    expect(screen.getByText(/שמורה רק במכשיר שבו הועלתה/)).toBeTruthy();
-    // A table here is a picture — it does not promise an edit it cannot open.
-    expect(screen.queryByRole("button", { name: /^שולחן 1, .*לחצו לעריכה/ })).toBeNull();
+    expect(room.querySelector("img")).toBeNull();
+    expect(screen.queryByRole("button", { name: /הצילום מתחת למפה/ })).toBeNull();
   });
   it("a table the map does not place yet is put on it from the hall tab: מקמו, then a tap", () => {
     const state = mount(mapped());

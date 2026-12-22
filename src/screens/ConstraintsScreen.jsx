@@ -11,6 +11,8 @@ import NextStep from "../components/ui/NextStep.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
 import SideDot from "../components/ui/SideDot.jsx";
+import GroupPrefs from "../components/hall/GroupPrefs.jsx";
+import { preferenceCount } from "../utils/groupPrefs.js";
 import StatPill from "../components/ui/StatPill.jsx";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 import base from "../styles/screenBase.module.css";
@@ -241,6 +243,11 @@ function GuestAutocomplete({ id, guests, value, onChange, exclude, sideLabel, la
 }
 
 // ── Main screen ───────────────────────────────────────────────────────────────
+// 195.4 (owner 22.12) — "אילוצים והעדפות": one screen for every wish about the
+// seating, in two parts. העדפות — where each group sits (a table, who may
+// fill its seats, near or far from the stage), moved here from under the hall;
+// אילוצים — who must and who must not sit together. "תקרא לזה אילוצים
+// והעדפות, לא אילוצים ובקשות".
 export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, showToast }) {
   const { confirm, dialog }     = useConfirm();
   const [formA, setFormA]       = useState("");
@@ -346,16 +353,19 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
   const together = ev.constraints.filter(c => c.type === "together" && gMap[c.guestA] && gMap[c.guestB]);
   const apart    = ev.constraints.filter(c => c.type === "apart"    && gMap[c.guestA] && gMap[c.guestB]);
   const previewReady = formA && formB && formA !== formB && gMap[formA] && gMap[formB];
+  // The groups the preferences part works with — GroupPrefs counts the same.
+  const groupCount = new Set(ev.guests.filter(g => g.rsvp !== "declined").map(g => (g.group || "").trim()).filter(Boolean)).size;
 
   return (
     <div className={base.page}>
       {dialog}
       <PageHeader
-        title="אילוצים"
+        title={buildStep("constraints").label}
         mark="constraints"
-        sub="הגדירו מי חייב לשבת יחד ומי לא יכול — המערכת תכבד זאת בסידור האוטומטי."
+        sub="איפה כל קבוצה יושבת, ומי חייב לשבת עם מי — ההושבה האוטומטית מתחשבת בזה. מי שלא סימנתם, היא מסדרת לבד."
         aside={
           <div className={base.pills}>
+            <StatPill n={preferenceCount(ev)} label="העדפות" />
             <StatPill n={ev.constraints.length} label="אילוצים" primary />
             <StatPill n={together.length} label="יחד"   color={together.length > 0 ? "var(--green)" : undefined} />
             <StatPill n={apart.length}    label="בנפרד" color={apart.length > 0 ? "var(--red)" : undefined} />
@@ -365,10 +375,24 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
 
       <div className={base.stepGuide}>
         <span className={base.stepBadge}>
-          {`שלב ${buildStep("constraints").num} מתוך ${BUILD_STEP_COUNT} — אילוצים`}
+          {`שלב ${buildStep("constraints").num} מתוך ${BUILD_STEP_COUNT} — ${buildStep("constraints").label}`}
         </span>
-        <span className={base.stepText}>שלב אופציונלי. הגדירו מי חייב לשבת יחד ומי לא — ואז המשיכו לסידור ההושבה. כל שינוי נשמר אוטומטית.</span>
+        <span className={base.stepText}>שלב אופציונלי. קודם העדפות — איפה כל קבוצה יושבת; אחר כך אילוצים — מי חייב לשבת יחד ומי לא. ואז ממשיכים להושבה. כל שינוי נשמר אוטומטית.</span>
       </div>
+
+      {/* ── Part 1: preferences ── */}
+      {groupCount > 0 ? <GroupPrefs ev={ev} patchEvent={patchEvent} /> : (
+        <section className={[base.card, styles.part].join(" ")} data-tour="constraints.prefs" aria-labelledby="prefs-empty-title">
+          <h2 id="prefs-empty-title" className={styles.partTitle}>העדפות — איפה כל קבוצה יושבת <span className={styles.optional}>(רשות)</span></h2>
+          <p className={styles.partLead}>
+            כאן בוחרים לכל קבוצה שולחן — המשפחה של אמא כאן, החברים ליד הבר. עוד אין קבוצות ברשימת האורחים: מסמנים לכל אורח קבוצה (משפחה, חברים מהצבא…) במסך האורחים, והן יופיעו כאן.
+          </p>
+          <button type="button" className={base.btnSecondary} onClick={() => go("guests")}>עברו לאורחים</button>
+        </section>
+      )}
+
+      {/* ── Part 2: constraints ── */}
+      <h2 className={styles.partHeading} id="constraints-part">אילוצים — מי עם מי <span className={styles.optional}>(רשות)</span></h2>
 
       {ev.guests.length < 2 && (
         <Banner variant="warn">
@@ -395,7 +419,7 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
       )}
 
       <div className={base.card}>
-        <SectionLabel>הוספת אילוץ חדש</SectionLabel>
+        <SectionLabel level={3}>הוספת אילוץ חדש</SectionLabel>
 
         <Field label="סוג האילוץ">
           <div data-tour="constraints.type" className={base.seg} role="group" aria-label="סוג האילוץ">
@@ -502,7 +526,7 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
         <div data-tour="constraints.list">
           {together.length > 0 && (
             <div className={base.card}>
-              <SectionLabel><Icon name="together" /> חייבים לשבת יחד — {together.length}</SectionLabel>
+              <SectionLabel level={3}><Icon name="together" /> חייבים לשבת יחד — {together.length}</SectionLabel>
               <div className={styles.cList}>
                 {together.map(c => {
                   const ga = gMap[c.guestA], gb = gMap[c.guestB];
@@ -530,7 +554,7 @@ export default function ConstraintsScreen({ activeEvent: ev, patchEvent, go, sho
 
           {apart.length > 0 && (
             <div className={base.card}>
-              <SectionLabel><Icon name="apart" /> לא יכולים לשבת יחד — {apart.length}</SectionLabel>
+              <SectionLabel level={3}><Icon name="apart" /> לא יכולים לשבת יחד — {apart.length}</SectionLabel>
               <div className={styles.cList}>
                 {apart.map(c => {
                   const ga = gMap[c.guestA], gb = gMap[c.guestB];

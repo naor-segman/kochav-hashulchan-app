@@ -115,3 +115,14 @@ describe("the field travels with the event (bug class 3)", () => {
     expect(m.name).toBe("y");
   });
 });
+
+describe("preferenceCount — the event map's count for 'אילוצים והעדפות' (195.4)", () => {
+  it("counts a table's wish (a group or a side), a fill pair and a near/far wish", async () => {
+    const { preferenceCount } = await import("./groupPrefs.js");
+    expect(preferenceCount({})).toBe(0);
+    expect(preferenceCount({
+      tables: [{ id: "a", prefer: { group: "צבא", side: null } }, { id: "b", prefer: { group: null, side: "bride" } }, { id: "c" }, { id: "d", prefer: {} }],
+      groupPrefs: { fill: [["צבא", "לימודים"], ["לימודים", "צבא"]], place: { "צבא": { want: "near", kind: "bar" } } },
+    })).toBe(4);
+  });
+});

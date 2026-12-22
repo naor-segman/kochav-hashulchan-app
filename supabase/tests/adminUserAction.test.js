@@ -257,3 +257,49 @@ describe("the Deno wrapper", () => {
     expect(toml).toMatch(/\[functions\.admin-user-action\]\s*\nverify_jwt = true/);
   });
 });
+
+describe("confirm_email / change_email (195.7b)", () => {
+  const base = { user_id: USER, confirm_email: "host@x.test" };
+  it("confirm_email: begin under the admin's JWT, then Auth marks the address confirmed, then finish", async () => {
+    const r = await run({ action: "confirm_email", ...base });
+    expect(r.status).toBe(200);
+    const begin = r.calls.find((c) => c[0] === "user.rpc");
+    expect(begin[2]).toEqual({ p_action: "confirm_email", p_user: USER, p_confirm_email: "host@x.test", p_note: null });
+    expect(r.calls.map((c) => c[0])).toEqual(["getUser", "user.rpc", "updateUserById", "svc.rpc"]);
+    expect(r.calls.find((c) => c[0] === "updateUserById")[2]).toEqual({ email_confirm: true });
+  });
+  it("change_email: the address Auth gets is begin's NORMALISED one, never the raw body", async () => {
+    const r = await run({ action: "change_email", ...base, new_email: "  New@X.test " }, undefined, {
+      begin: () => ({ data: { audit_id: 9, email: "host@x.test", new_email: "new@x.test" }, error: null }),
+    });
+    expect(r.status).toBe(200);
+    expect(r.calls.find((c) => c[0] === "user.rpc")[2].p_new_email).toBe("  New@X.test ");
+    expect(r.calls.find((c) => c[0] === "updateUserById")[2]).toEqual({ email: "new@x.test", email_confirm: true });
+    expect(r.calls.find((c) => c[0] === "svc.rpc")[2]).toMatchObject({ p_audit_id: 9, p_ok: true });
+  });
+  it("change_email without a new address is refused before anything runs", async () => {
+    const r = await run({ action: "change_email", ...base });
+    expect(r.status).toBe(400);
+    expect(r.calls).toEqual([]);
+  });
+  it("change_email: a refusal in SQL (address taken) is 422 with the server's Hebrew, and Auth is never called", async () => {
+    const r = await run({ action: "change_email", ...base, new_email: "taken@x.test" }, undefined, {
+      begin: () => ({ data: null, error: { code: "22023", message: "כבר יש חשבון עם המייל הזה" } }),
+    });
+    expect(r.status).toBe(422);
+    expect(r.json).toEqual({ code: "invalid", message: "כבר יש חשבון עם המייל הזה" });
+    expect(r.calls.some((c) => c[0] === "updateUserById")).toBe(false);
+  });
+  it("change_email: Auth refusing writes .failed and answers 500", async () => {
+    const r = await run({ action: "change_email", ...base, new_email: "n@x.test" }, undefined, {
+      begin: () => ({ data: { audit_id: 9, new_email: "n@x.test" }, error: null }),
+      updateUser: () => ({ data: null, error: { message: "email exists" } }),
+    });
+    expect(r.status).toBe(500);
+    expect(r.calls.find((c) => c[0] === "svc.rpc")[2]).toMatchObject({ p_ok: false });
+  });
+  it("the other actions do not send p_new_email (a server on the old begin keeps working)", async () => {
+    const r = await run({ action: "ban", ...base, new_email: "x@y.z" });
+    expect(Object.keys(r.calls.find((c) => c[0] === "user.rpc")[2])).not.toContain("p_new_email");
+  });
+});

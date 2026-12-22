@@ -307,3 +307,21 @@ describe("EventHubScreen — the created moment's contract (review 6.10, test ga
     expect(screen.getByText("אורחים הוזמנו")).toBeInTheDocument();
   });
 });
+
+// 195.4 — the step is "אילוצים והעדפות"; its card counts both, and a host
+// who only set preferences has done something there too.
+describe("EventHubScreen — אילוצים והעדפות (195.4)", () => {
+  it("names the step, and counts the preferences and the constraints", () => {
+    renderHub({
+      tables: [{ id: "t1", name: "1", capacity: 10, shape: "round", prefer: { group: "צבא", side: null } },
+               { id: "t2", name: "2", capacity: 12, shape: "round" }],
+      constraints: [{ id: "c1", type: "together", guestA: "g1", guestB: "g2" }],
+    });
+    expect(screen.getAllByText("אילוצים והעדפות").length).toBeGreaterThan(0);
+    expect(screen.getByText("העדפה אחת · אילוץ אחד")).toBeInTheDocument();
+  });
+  it("with neither, says there are none yet — and that it is fine", () => {
+    renderHub();
+    expect(screen.getByText("עוד אין — וזה בסדר")).toBeInTheDocument();
+  });
+});

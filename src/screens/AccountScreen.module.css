@@ -716,3 +716,19 @@
 }
 
 /* The logo (owner, 6.10). */
+
+/* 195.7b — the delete button and, when it fails, the server's words under it. */
+.deleteAccount {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.deleteAccount [role="alert"] {
+  margin: 0;
+  max-width: 460px;
+  font-size: var(--step--2);
+  line-height: 1.6;
+  color: var(--red-text);
+}
+.deleteAccount [role="alert"] a { color: inherit; }

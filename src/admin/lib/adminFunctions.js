@@ -29,7 +29,7 @@ import { AdminRpcError } from "./adminRpc.js";
  *   no answer                     network
  */
 export const ADMIN_FUNCTION = "admin-user-action";
-export const ADMIN_FUNCTION_ACTIONS = ["ban", "unban", "delete", "cleanup_orphans"];
+export const ADMIN_FUNCTION_ACTIONS = ["ban", "unban", "delete", "cleanup_orphans", "confirm_email", "change_email"];
 const OUR_CODES = new Set(["auth", "method", "too_large", "bad_request", "forbidden", "mfa", "invalid", "not_found", "not_migrated", "not_configured", "failed"]);
 
 /** The kind for an HTTP status and the function's JSON body (or null). */

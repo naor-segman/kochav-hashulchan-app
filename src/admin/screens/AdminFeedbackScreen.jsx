@@ -5,42 +5,46 @@ import AdminTable from "../components/AdminTable.jsx";
 import { useAdminList } from "../lib/useAdminList.js";
 import { useListParams } from "../lib/useListParams.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
-import { useUndo, UNDO_MS } from "../lib/undoContext.js";
-import { feedbackKindLabel, looksLikeEmail, replyHref } from "../lib/queueLabels.js";
+import { feedbackKindLabel, looksLikeEmail, replyHref, browserLabel } from "../lib/queueLabels.js";
+import { REPORT_STATUSES, reportStatusLabel, mailLine } from "../lib/reportStatus.js";
 import { formatCount, formatDateTime } from "../lib/adminFormat.js";
 import s from "./adminScreen.module.css";
+import c from "../components/ControlRows.module.css";
 import styles from "./AdminQueue.module.css";
 
-const DEFAULTS = { show: "new" };
-const SEEN = { new: false, done: true, all: null };
+const DEFAULTS = { show: "active" };
 const CHIPS = { param: "show", label: "אילו פניות", options: [
-  { value: "new", label: "חדשות" }, { value: "done", label: "טופלו" }, { value: "all", label: "הכל" },
+  { value: "active", label: "פתוחות" }, { value: "open", label: "לא טופלו" }, { value: "in_progress", label: "בטיפול" },
+  { value: "done", label: "טופלו" }, { value: "all", label: "הכל" },
 ] };
 const HELP = {
-  see: ["מה לקוחות כתבו בטופס המשוב באתר: תקלה, רעיון או אחר", "מאיזה דף, מתי, ואיך לחזור אליהם"],
-  change: ["סימון פנייה כטופלה או פתיחה מחדש (אפשר לבטל מיד)", "תשובה במייל — נפתחת אצלכם בתוכנת המייל"],
+  see: ["כל דיווח על תקלה ופנייה מהאתר: מה כתבו, מאיזה אירוע, מסך ומכשיר", "האם יצא מייל אליכם ואל הלקוח"],
+  change: ["מצב לכל פנייה: לא טופלה · בטיפול · טופלה", "תשובה במייל — נפתחת אצלכם בתוכנת המייל"],
   code: ["שינוי הטופס עצמו באתר"],
 };
+const TAG = { open: s.tagRed, in_progress: s.tagWarn, done: s.tagOk };
 
 /**
- * משוב מלקוחות (spec §4.11) — admin_list_feedback / admin_mark_feedback.
- * "חדשות" are every unhandled message on the server, however old — not the
- * newest 200 (WORKPLAN 58).
+ * תקלות ופניות (WORKPLAN 195.7b; was "משוב מלקוחות", spec §4.11) —
+ * admin_list_reports / admin_set_report_status.
+ *
+ * 💬 Owner 22.12: "לסמן אם התקלה טופלה, אם התקלה בטיפול, או התקלה עוד לא
+ * טופלה… לוודא שטיפלתי בכל התקלות ולא פספסתי". "פתוחות" (the default) is
+ * every report not yet done, however old — not the newest page.
  */
 export default function AdminFeedbackScreen() {
-  const showUndo = useUndo();
   const [params, set, filtered] = useListParams(DEFAULTS);
-  const list = useAdminList("admin_list_feedback", { p_seen: SEEN[params.show] ?? false });
+  const list = useAdminList("admin_list_reports", { p_status: params.show || "active" });
   const [bulk, setBulk] = useState({ busy: false, err: null });
-  const unseenIds = list.rows.filter((r) => !r.seen).map((r) => r.id);
+  const openIds = list.rows.filter((r) => r.status !== "done").map((r) => r.id);
+  const sum = list.summary;
 
   async function markAll() {
     setBulk({ busy: true, err: null });
     try {
-      const res = await rpc("admin_mark_feedback", { p_ids: unseenIds, p_seen: true });
+      await rpc("admin_set_report_status", { p_ids: openIds, p_status: "done", p_note: null });
       setBulk({ busy: false, err: null });
       list.reload();
-      if (res?.audit_id) showUndo({ message: `${formatCount(res.count)} פניות סומנו כטופלו`, ms: UNDO_MS.tier0, undo: () => rpc("admin_undo", { p_audit_id: res.audit_id }), onUndone: list.reload });
     } catch (e) {
       setBulk({ busy: false, err: rpcErrorMessage(e) });
     }
@@ -48,36 +52,40 @@ export default function AdminFeedbackScreen() {
 
   return (
     <>
-      <AdminPageHeader title="משוב מלקוחות" modes={["view", "control"]}
-        explainer="מה לקוחות כתבו בטופס המשוב. מסמנים כטופל אחרי שעניתם או החלטתם."
+      <AdminPageHeader title="תקלות ופניות" modes={["view", "control"]}
+        explainer="כל מה שלקוחות דיווחו או כתבו. מסמנים בטיפול כשהתחלתם, וטופלה כשסיימתם — כך שום דבר לא נשכח."
         updatedAt={list.updatedAt} onRefresh={list.reload} refreshing={list.refreshing} help={HELP} />
-      {unseenIds.length > 1 && (
+      <p className={styles.summaryLine} data-testid="report-summary">
+        {sum ? <>לא טופלו: {formatCount(sum.open ?? 0)} · בטיפול: {formatCount(sum.in_progress ?? 0)} · טופלו: {formatCount(sum.done ?? 0)}</> : "\u00a0"}
+        {" · "}<Link to="/admin/guide#support" className={styles.link}>איך מטפלים בפנייה</Link>
+      </p>
+      {openIds.length > 1 && (
         <div className={styles.bulk}>
           <button type="button" className={s.btn} onClick={markAll} disabled={bulk.busy}>
-            {bulk.busy ? "מסמנים…" : `סמנו את ${formatCount(unseenIds.length)} המוצגות כטופלו`}
+            {bulk.busy ? "מסמנים…" : `סמנו את ${formatCount(openIds.length)} המוצגות כטופלו`}
           </button>
           {bulk.err && <span className={styles.bad} role="alert">{bulk.err}</span>}
         </div>
       )}
-      <AdminTable list={list} params={params} setParams={set} filtered={filtered} onClearFilters={() => set({ show: "new" })}
-        chips={CHIPS} columns={[]} renderCard={(f) => <FeedbackItem f={f} onChanged={list.reload} />} layout="cards" caption="משוב"
-        emptyText="אין פניות חדשות — הכל טופל." filteredEmptyText="אין פניות כאן." />
+      <AdminTable list={list} params={params} setParams={set} filtered={filtered} onClearFilters={() => set({ show: "active" })}
+        chips={CHIPS} columns={[]} renderCard={(f) => <ReportItem f={f} onChanged={list.reload} />} layout="cards" caption="תקלות ופניות"
+        emptyText="אין פניות פתוחות — הכל טופל." filteredEmptyText="אין פניות כאן." />
     </>
   );
 }
 
-function FeedbackItem({ f, onChanged }) {
-  const showUndo = useUndo();
+function ReportItem({ f, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
-  const to = looksLikeEmail(f.contact) ? f.contact : looksLikeEmail(f.user_email) ? f.user_email : null;
-  async function mark(seen) {
+  const to = looksLikeEmail(f.user_email) ? f.user_email : looksLikeEmail(f.contact) ? f.contact : null;
+  const mail = mailLine(f.mail);
+  async function setStatus(status) {
+    if (status === f.status) return;
     setBusy(true); setErr(null);
     try {
-      const res = await rpc("admin_mark_feedback", { p_ids: [f.id], p_seen: seen });
+      await rpc("admin_set_report_status", { p_ids: [f.id], p_status: status, p_note: null });
       setBusy(false);
       onChanged();
-      if (res?.audit_id) showUndo({ message: seen ? "סומנה כטופלה" : "נפתחה מחדש", ms: UNDO_MS.tier0, undo: () => rpc("admin_undo", { p_audit_id: res.audit_id }), onUndone: onChanged });
     } catch (e) {
       setBusy(false);
       setErr(rpcErrorMessage(e));
@@ -87,23 +95,30 @@ function FeedbackItem({ f, onChanged }) {
     <div className={styles.item} data-testid="feedback-item">
       <span className={s.cardLine1}>
         <span className={s.cardTitle}>{feedbackKindLabel(f.kind)}</span>
-        <span className={`${s.tag} ${f.seen ? "" : s.tagWarn}`}>{f.seen ? "טופלה" : "חדשה"}</span>
+        <span className={`${s.tag} ${TAG[f.status] ?? ""}`} data-testid="report-status">{reportStatusLabel(f.status)}</span>
       </span>
       <p className={styles.body} dir="auto">{f.message || "—"}</p>
       <span className={s.cardLine2}>
         <bdi dir="ltr">{formatDateTime(f.created_at)}</bdi>
         {f.route ? <> · מהדף <bdi dir="ltr">{f.route}</bdi></> : null}
-        {f.contact ? <> · ליצירת קשר: <bdi dir="ltr">{f.contact}</bdi></> : null}
+        {f.device || f.user_agent ? <> · <bdi dir="ltr">{f.device || browserLabel(f.user_agent)}</bdi></> : null}
       </span>
-      {f.user_id && (
+      {(f.event_id || f.user_id || f.contact) && (
         <span className={s.cardLine2}>
-          <Link to={`/admin/customers/${f.user_id}`} className={`${styles.link} ${s.lineLink}`}><bdi dir="ltr">{f.user_email || "הלקוח"}</bdi></Link>
+          {f.event_id && <>אירוע: <Link to={`/admin/events/${f.event_id}`} className={`${styles.link} ${s.lineLink}`}>{f.event_name || "האירוע"}</Link></>}
+          {f.event_id && f.user_id && " · "}
+          {f.user_id && <Link to={`/admin/customers/${f.user_id}`} className={`${styles.link} ${s.lineLink}`}><bdi dir="ltr">{f.user_email || "הלקוח"}</bdi></Link>}
+          {f.contact ? <> · טלפון / קשר: <bdi dir="ltr">{f.contact}</bdi></> : null}
         </span>
       )}
+      {mail && <span className={s.cardLine2} data-testid="report-mail">{mail}</span>}
       <div className={styles.actions}>
-        <button type="button" className={s.btn} onClick={() => mark(!f.seen)} disabled={busy}>
-          {busy ? "שומר…" : f.seen ? "פתיחה מחדש" : "סימון כטופלה"}
-        </button>
+        <div className={c.segment} role="group" aria-label="מצב הפנייה">
+          {REPORT_STATUSES.map((st) => (
+            <button key={st} type="button" className={c.segBtn} aria-pressed={f.status === st}
+              onClick={() => setStatus(st)} disabled={busy}>{reportStatusLabel(st)}</button>
+          ))}
+        </div>
         {to && <a className={styles.linkBtn} href={replyHref(to)}>השיבו במייל</a>}
         {err && <span className={styles.bad} role="alert">{err}</span>}
       </div>

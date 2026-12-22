@@ -54,8 +54,8 @@ export function clearState(key = STORAGE_KEY) {
 export function isCloudBacked(ev) {
   if (!cloudHoldsEventData(ev)) return false;
   // The floor-plan sketch never leaves the device (cloudSync.js sends positions
-  // and fixtures, never `image`; FloorPlanEditor tells the host "נשמרת במכשיר
-  // שלכם בלבד"). An event that holds one is therefore NOT fully in the cloud,
+  // and fixtures, never `image`; the hall tells the host the photo "נשמר רק במכשיר
+  // הזה"). An event that holds one is therefore NOT fully in the cloud,
   // however equal its counters are — the sign-out prune deleted the sketch with
   // the event, and the next sign-in brought back everything except it (audit
   // 3.10, L1).
@@ -97,7 +97,7 @@ export function pruneCloudBackedEvents(key) {
  * The sketch is a base64 image — by far the largest thing in storage, and the
  * one thing never synced. When a write hit the quota, NOTHING was written: the
  * guest list typed since the last save was lost on reload along with the
- * image, and FloorPlanEditor had already said "saved". Now the write is
+ * image, and the sketch editor had already said "saved". Now the write is
  * retried without the images: the event data is kept, the images stay in
  * memory for this visit, and the app is told which events' sketches are not
  * on the device — `FLOORPLAN_NOT_SAVED_EVENT` (detail: { eventIds }) and

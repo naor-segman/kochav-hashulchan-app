@@ -148,3 +148,15 @@ export const GROUP_PREFS_HELP =
   "כשנשארים מקומות פנויים בשולחן, היא משלימה אותם רק מקבוצה שסימנתם — למשל חברים מהצבא וחברים מהלימודים. " +
   "בלי סימון, קבוצה מצטרפת לאחרת רק כשחסרים שולחנות. " +
   "הכללים שלכם קודמים להעדפות: מי שנעול נשאר במקומו, \"יחד\" ו\"לא יחד\" נשמרים, ואף אחד לא נשאר בלי מקום בגלל העדפה.";
+
+/**
+ * 195.4 — how many wishes the "העדפות" part holds, for the event map's card:
+ * a table set for a group or a side (159 stage B), a pair of groups that may
+ * fill each other's seats, a group's near/far wish.
+ */
+export function preferenceCount(ev) {
+  const prefs = normalizeGroupPrefs(ev?.groupPrefs);
+  const anchors = (Array.isArray(ev?.tables) ? ev.tables : [])
+    .filter(t => t?.prefer && (t.prefer.group || t.prefer.side)).length;
+  return anchors + prefs.fill.length + Object.keys(prefs.place).length;
+}

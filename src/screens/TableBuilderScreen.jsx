@@ -8,7 +8,6 @@ import EmptyState from "../components/ui/EmptyState.jsx";
 import Logo from "../components/brand/Logo.jsx";
 import Field from "../components/ui/Field.jsx";
 import InfoTip from "../components/ui/InfoTip.jsx";
-import FloorPlanEditor from "../components/floorplan/FloorPlanEditor.jsx";
 import HallBuilder from "../components/hall/HallBuilder.jsx";
 import NextStep from "../components/ui/NextStep.jsx";
 import { buildStep, nextBuildStep, BUILD_STEP_COUNT } from "../data/eventAreas.js";
@@ -24,12 +23,12 @@ import { nextTableNames } from "../utils/tableNames.js";
 import { tablesInOrder, isReserve } from "../utils/tableOrder.js";
 
 // 159: the hall first — the tables drawn, built in a tap, opened by a tap.
-// The list stays for whoever wants every field at once; the sketch is still
-// the optional third.
+// The list stays for whoever wants every field at once. 195.3 (owner 22.12):
+// "סקיצת אולם" is part of the hall now — the map, the tables read off it and
+// arranging them are one tab, in that order ("מיותר לעשות את שתי הלשוניות").
 const TABS = [
   { id: "hall",      label: "האולם",          icon: "chair" },
   { id: "list",      label: "רשימת שולחנות", icon: "hexagon" },
-  { id: "floorplan", label: "סקיצת אולם (רשות)", icon: "building" },
 ];
 
 // The inputs' own min/max, enforced: the HTML attributes only colour the field.
@@ -228,7 +227,7 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
         <span className={base.stepBadge}>
           {"שלב " + step.num + " מתוך " + BUILD_STEP_COUNT + " — " + step.label}
         </span>
-        <span className={base.stepText}>הגדירו כמה שולחנות יש באולם ומה הקיבולת שלהם. אחר כך ממשיכים לאילוצים. כל שינוי נשמר אוטומטית.</span>
+        <span className={base.stepText}>הגדירו כמה שולחנות יש באולם ומה הקיבולת שלהם. אחר כך ממשיכים לאילוצים והעדפות. כל שינוי נשמר אוטומטית.</span>
       </div>
 
       {/* The hall carries its own meter; these say the same for the list. */}
@@ -492,22 +491,9 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
         </>
       )}
 
-      {/* ── Tab: Floor plan ── */}
-      {tab === "floorplan" && (
-        <div className={base.card}>
-          <SectionLabel>מפת אולם — אופציונלי</SectionLabel>
-          <p className={styles.floorPlanHint}>
-            תכונה לרשות בלבד. אם קיבלתם סקיצה של האולם מהמקום — העלו אותה כאן,
-            מקמו עליה את השולחנות ושנו את הגודל שלהם. על המפה רואים מספר שולחן
-            וכמה יושבים בו; מי יושב איפה — במסך "הושבה".
-          </p>
-          <FloorPlanEditor ev={ev} patchEvent={patchEvent} showToast={showToast} />
-        </div>
-      )}
-
       <NextStep
         label={"המשיכו ל" + next.label}
-        hint={ev.constraints.length === 0 ? "אופציונלי — מי חייב לשבת יחד ומי בשום אופן לא"
+        hint={ev.constraints.length === 0 ? "אופציונלי — איפה כל קבוצה יושבת, ומי חייב לשבת יחד ומי לא"
           : ev.constraints.length === 1 ? "אילוץ אחד מוגדר"
           : ev.constraints.length + " אילוצים מוגדרים"}
         onClick={() => go(next.id)}

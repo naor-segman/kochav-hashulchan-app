@@ -5,16 +5,21 @@ import { glyphLabel } from "../../utils/glyphLabel.js";
 import { nextTableNames } from "../../utils/tableNames.js";
 import { uid } from "../../utils/uid.js";
 import { TABLE_KINDS, trayKinds, tablesFor, tableToRemove, kindLabel } from "../../utils/hallKinds.js";
-import { TABLE_SHAPES } from "../../data/constants.js";
+import { TABLE_SHAPES, VENUE_ELEMENTS, venueElement } from "../../data/constants.js";
 import TableSheet from "./TableSheet.jsx";
 import SeatStepper from "./SeatStepper.jsx";
 import FixtureSheet from "./FixtureSheet.jsx";
 import PreferencePicker from "./PreferencePicker.jsx";
-import GroupPrefs from "./GroupPrefs.jsx";
 import { preferenceText } from "../../utils/tablePreference.js";
 import { aspectOf } from "../../utils/eventHelpers.js";
+import { imageSizeOf } from "../../utils/sketchImage.js";
+import { clampSize, SIZE_STEP } from "../floorplan/chipSize.js";
 import HallMap from "./HallMap.jsx";
 import HallDetect from "./HallDetect.jsx";
+import HallSteps from "./HallSteps.jsx";
+import { spreadTables } from "./spreadTables.js";
+import { emptiestSpot } from "./mapDrag.js";
+import sheet from "./TableSheet.module.css";
 import base from "../../styles/screenBase.module.css";
 import styles from "./HallBuilder.module.css";
 
@@ -30,6 +35,14 @@ import styles from "./HallBuilder.module.css";
  *      who the host would prefer to seat there.
  *
  * The list view stays one tab away for whoever wants every field at once.
+ *
+ * 195.3 (owner 22.12) — the hall tab and the sketch tab were one job in two
+ * places: both took the venue's map and ran the AI on it, and only the sketch
+ * could move a table. They are one tab now, in the order it is done
+ * (HallSteps): (1) the map — a photo of it, or none; (2) the tables — read
+ * off the map by the AI, or chosen; (3) arranging them, and the stage, the
+ * dance floor and the bar, on the same map. A sketch from before (a photo
+ * with tables placed on it by hand) opens here as that map, the photo under it.
  */
 /* What a quick build may make (192 T-02). The guess field said max 2000 as an
    attribute only: "99999" — one zero too many — built 8,334 tables in one tap,
@@ -46,6 +59,9 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const [pick, setPick]     = useState(TABLE_KINDS[0].key);
   const [guessSeats, setGuessSeats] = useState("100");
   const [other, setOther]   = useState(null);   // { shape, capacity } while adding a kind of its own
+  // The venue's photo under the map: null = the default (on when the tables
+  // were placed by hand, off when the map was read — the drawing IS the map).
+  const [photoPref, setPhotoPref] = useState(null);
   // After "הוסיפו" the form is replaced by the "שולחן אחר" button again;
   // focus goes back to it instead of to <body> (192 AV-05).
   const otherBtnRef = useRef(null);
@@ -71,14 +87,51 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const seatedAt = useCallback((tid) => seatedMap.get(tid) || 0, [seatedMap]);
   const capacity = tables.reduce((s, t) => s + (t.capacity || 0), 0);
 
+  const fp = ev.floorPlan || {};
+  const image = fp.image || null;
+  const positions = fp.tablePositions || {};
+  // A sketch from before 158 has no proportions, and without them the hall
+  // cannot be drawn as the map it is: read them off the photo, once (195.3).
+  const patchRef = useRef(patchEvent);
+  useEffect(() => { patchRef.current = patchEvent; });
+  useEffect(() => {
+    if (!image || aspectOf(fp.aspect) !== null) return undefined;
+    let live = true;
+    imageSizeOf(image).then(sz => {
+      const a = sz ? aspectOf(sz.width / sz.height) : null;
+      if (!live || a === null) return;
+      patchRef.current(e => (e.floorPlan?.image === image && aspectOf(e.floorPlan?.aspect) === null)
+        ? { ...e, floorPlan: { ...e.floorPlan, aspect: a } } : e);
+    });
+    return () => { live = false; };
+  }, [image, fp.aspect]);
+
+  const withTables = (e, kind, count) => {
+    const names = nextTableNames(e.tables, count);
+    const rows = names.map(name => ({ id: uid(), name, capacity: kind.capacity, type: kind.type || "regular", shape: kind.shape }));
+    return { ...e, tables: [...e.tables, ...rows] };
+  };
   const add = (kind, n = 1) => {
     const count = Math.max(0, Math.min(BUILD_MAX, Math.floor(n) || 0));
     if (count < 1) return;
-    patchEvent(e => {
-      const names = nextTableNames(e.tables, count);
-      const rows = names.map(name => ({ id: uid(), name, capacity: kind.capacity, type: kind.type || "regular", shape: kind.shape }));
-      return { ...e, tables: [...e.tables, ...rows] };
-    });
+    patchEvent(e => withTables(e, kind, count));
+  };
+  // Step 2 with a photo already up (195.3): the tables chosen go straight
+  // onto it, to be moved into place — that is what the photo is there for.
+  const build = (kind, n) => {
+    const count = Math.max(0, Math.min(BUILD_MAX, Math.floor(n) || 0));
+    if (count < 1) return;
+    patchEvent(e => (e.floorPlan?.image ? spreadTables(withTables(e, kind, count)).ev : withTables(e, kind, count)));
+    showToast(image ? `${count} שולחנות על הצילום — גררו כל אחד למקום ✓` : `האולם מוכן — ${count} שולחנות ✓`);
+  };
+  // "פרסו על המפה": every table with no place yet gets one (spreadTables).
+  const spread = () => {
+    const r = spreadTables(ev);
+    if (!r.added) return;
+    patchEvent(e => spreadTables(e).ev);
+    showToast(r.added === 1 ? "שולחן אחד הונח במפה — גררו אותו למקום ✓"
+      : !r.fits ? `${r.added} שולחנות הונחו במפה, וחלקם צפופים — גררו כל אחד למקום שלו`
+      : `${r.added} שולחנות הונחו במפה — גררו כל אחד למקום שלו ✓`, !r.fits && r.added > 1 ? "warn" : undefined);
   };
 
   const takeAway = async (kind) => {
@@ -100,8 +153,8 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
     removeTable(r.id);
   };
 
-  // ── 1. An empty hall ───────────────────────────────────────────────────────
-  if (tables.length === 0 && !manual) {
+  // ── Steps 1 and 2: the map, then the tables ───────────────────────────
+  const emptyHall = (button) => {
     const kind = TABLE_KINDS.find(k => k.key === pick);
     const guessText = String(guessSeats).trim();
     const guessOk = /^\d+$/.test(guessText) && Number(guessText) >= 1 && Number(guessText) <= GUESS_MAX;
@@ -110,9 +163,39 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
     const n = tablesFor(seats, kind.capacity);
     const tooMany = seats > 0 && n > BUILD_MAX;
     return (
+      <>
+      <HallSteps step={image ? 2 : 1} />
       <div className={[base.card, styles.quick].join(" ")} data-tour="tables.quick">
-        <h2 className={styles.quickTitle}>כמה שולחנות צריך?</h2>
-        <p className={styles.quickLead}>בוחרים איזה שולחן יש באולם — ונבנה את האולם לפי הרשימה שלכם. אחר כך משנים כל שולחן כמו שרוצים.</p>
+        {image ? (
+          <>
+            <h2 className={styles.quickTitle}>הצילום של המפה כאן — עכשיו השולחנות</h2>
+            <div className={styles.photoRow}>
+              <figure className={styles.photoFig}>
+                <img className={styles.thumb} src={image} alt="הצילום של מפת האולם" />
+                <figcaption className={styles.photoNote}>הצילום נשמר רק במכשיר הזה.</figcaption>
+              </figure>
+              <div className={styles.photoActions}>
+                {button("stored")}
+                {button("small", false, { note: false })}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className={styles.quickTitle}>מתחילים מהמפה של האולם</h2>
+            <p className={styles.quickLead}>קיבלתם מהאולם מפה או תוכנית? מעלים צילום שלה — ומשם השולחנות, ואז מסדרים אותם. אין מפה? בונים בלחיצה, כאן למטה.</p>
+            {/* 158: the venue's own map — step 1, then the AI reads it (step 2). */}
+            {button("prominent")}
+          </>
+        )}
+
+        <div className={styles.or} role="presentation"><span>{image ? "או בוחרים כמה שולחנות" : "אין לכם מפה?"}</span></div>
+        <h3 className={styles.quickSub}>כמה שולחנות צריך?</h3>
+        <p className={styles.quickLead}>
+          {image
+            ? "בוחרים איזה שולחן יש באולם, והשולחנות יונחו על הצילום — ואז גוררים כל אחד למקום שלו."
+            : "בוחרים איזה שולחן יש באולם — ונבנה את האולם לפי הרשימה שלכם. אחר כך משנים כל שולחן כמו שרוצים."}
+        </p>
 
         {guestSeats > 0 ? (
           <div className={styles.bigNum}><b>{guestSeats}</b><span>מקומות ברשימה שלכם (בלי מי שסירב)</span></div>
@@ -153,15 +236,14 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
         )}
 
         <button type="button" className={[base.btnPrimary, styles.build].join(" ")} disabled={seats < 1 || tooMany}
-          onClick={() => { add(kind, n); showToast(`האולם מוכן — ${n} שולחנות ✓`); }}>
-          בנו לי את האולם ←
+          onClick={() => build(kind, n)}>
+          {image ? "שימו את השולחנות על הצילום ←" : "בנו לי את האולם ←"}
         </button>
         <button type="button" className={styles.manual} onClick={() => setManual(true)}>אבנה בעצמי</button>
-        {/* 158: the other way to start — the venue's own map. */}
-        <HallDetect ev={ev} patchEvent={patchEvent} showToast={showToast} prominent />
       </div>
+      </>
     );
-  }
+  };
 
   // ── 2. The hall ────────────────────────────────────────────────────────────
   const short = guestSeats - capacity;
@@ -169,19 +251,42 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const open = tables.find(t => t.id === openId);
   // 187d — the hall's fixtures (dance floor, stage, an unnamed circle) open too.
   const openFixture = (ev.floorPlan?.elements || []).find(el => el.id === openFixtureId);
-  // A waiting table put on the map (192 T-06) — the same write the sketch's
-  // "click to place" makes.
-  const placeTable = (id, x, y) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}),
-    tablePositions: { ...(e.floorPlan?.tablePositions || {}), [id]: { x, y } } } }));
+  const patchPositions = (fn) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}),
+    tablePositions: fn(e.floorPlan?.tablePositions || {}) } }));
+  // A waiting table put on the map (192 T-06), or a table moved on it
+  // (195.3): its place changes, its size and angle stay.
+  const placeTable = (id, x, y) => patchPositions(tp => ({ ...tp, [id]: { ...(tp[id] || {}), x, y } }));
   const patchFixtures = (fn) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}), elements: fn(e.floorPlan?.elements || []) } }));
+  const moveFixture = (id, x, y) => patchFixtures(els => els.map(el => el.id === id ? { ...el, x, y } : el));
   // 158: once the venue's map gave the hall its proportions and at least one
   // table its place, the hall is drawn as that map — not as a grid.
-  const positions = ev.floorPlan?.tablePositions || {};
-  const asMap = aspectOf(ev.floorPlan?.aspect) !== null
-    && tables.some(t => Number.isFinite(positions[t.id]?.x) && Number.isFinite(positions[t.id]?.y));
+  const placed = (id) => Number.isFinite(positions[id]?.x) && Number.isFinite(positions[id]?.y);
+  const asMap = aspectOf(fp.aspect) !== null && tables.some(t => placed(t.id));
+  const unplacedCount = tables.filter(t => !placed(t.id)).length;
+  // Read off the venue's map (the detection measures every table's length) —
+  // or placed by hand, on a photo or on none.
+  const measured = tables.some(t => placed(t.id) && Number.isFinite(positions[t.id]?.len) && positions[t.id].len > 0);
+  const photoOn = !!image && (photoPref ?? !measured);
+  // − / + on every table on the map at once (157) — a map photographed from
+  // far away needs all of them smaller, not one.
+  const resizeAll = (step) => patchPositions(tp => Object.fromEntries(Object.entries(tp).map(([id, p]) =>
+    [id, p && typeof p === "object" && placed(id) ? { ...p, size: clampSize((p.size ?? 1) + step) } : p])));
+  const resizeOne = (id, step) => patchPositions(tp => (tp[id] ? { ...tp, [id]: { ...tp[id], size: clampSize((tp[id].size ?? 1) + step) } } : tp));
+  const unplace = (id) => patchPositions(tp => { const next = { ...tp }; delete next[id]; return next; });
+  // A stage, a dance floor, a bar… where the room has the most space; then
+  // the host drags it into place.
+  const addFixture = (kind) => {
+    const at = emptiestSpot([
+      ...tables.filter(t => placed(t.id)).map(t => positions[t.id]),
+      ...(fp.elements || []).filter(el => Number.isFinite(el.x) && Number.isFinite(el.y)),
+    ], aspectOf(fp.aspect) ?? 1.5);
+    patchFixtures(els => [...els, { id: uid(), kind, x: at.x, y: at.y }]);
+    showToast(`"${venueElement(kind)?.label || "אחר"}" במפה — גררו למקום הנכון ✓`);
+  };
 
-  return (
+  const builtHall = (button) => (
     <>
+      <HallSteps step={3} />
       <div className={styles.meter} data-tour="tables.meter" role="status">
         <div className={styles.meterRow}>
           <b>{guestSeats > 0 ? `${capacity} מקומות ל-${guestSeats} אורחים` : `${capacity} מקומות באולם`}</b>
@@ -198,11 +303,40 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
 
       <div className={styles.hall} data-tour="tables.hall">
         <div className={styles.hallTop}>
-          <p className={styles.hallHint}>לחצו על שולחן כדי לשנות אותו, או לבחור מי הייתם רוצים שישב בו</p>
-          <HallDetect ev={ev} patchEvent={patchEvent} showToast={showToast} />
+          <p className={styles.hallHint}>
+            {asMap
+              ? "לחצו על שולחן כדי לשנות אותו. גוררים אותו כדי להזיז — בטלפון לוחצים עליו רגע ואז גוררים."
+              : "לחצו על שולחן כדי לשנות אותו, או לבחור מי הייתם רוצים שישב בו"}
+          </p>
+          <div className={styles.hallTools}>
+            {image && !measured && button("stored", true, { note: false })}
+            {button("small")}
+          </div>
         </div>
         {tables.length === 0 && <p className={styles.emptyHall}>האולם ריק — הוסיפו שולחנות מהמגש למטה.</p>}
-        {asMap ? <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} onOpenFixture={setOpenFixtureId} onPlace={placeTable} canExpand /> : (
+        {asMap && (
+          <div className={styles.mapTools} role="group" aria-label="כלי המפה">
+            {image && (
+              <button type="button" className={styles.tool} aria-pressed={photoOn} onClick={() => setPhotoPref(!photoOn)}>
+                <Icon name="building" size={15} />הצילום מתחת למפה
+              </button>
+            )}
+            <span className={styles.sizeGroup} role="group" aria-label="גודל כל השולחנות">
+              <span className={styles.sizeLabel}>גודל השולחנות</span>
+              <button type="button" className={styles.tool} onClick={() => resizeAll(-SIZE_STEP)} aria-label="הקטינו את כל השולחנות">−</button>
+              <button type="button" className={styles.tool} onClick={() => resizeAll(SIZE_STEP)} aria-label="הגדילו את כל השולחנות">+</button>
+            </span>
+            {unplacedCount > 0 && (
+              <button type="button" className={styles.tool} onClick={spread}>
+                <Icon name="sparkle" size={15} />{unplacedCount === 1 ? "הניחו במפה את השולחן שחסר" : `הניחו במפה את ${unplacedCount} שעוד חסרים`}
+              </button>
+            )}
+          </div>
+        )}
+        {asMap ? (
+          <HallMap ev={ev} seatedAt={seatedAt} onOpen={setOpenId} onOpenFixture={setOpenFixtureId} onPlace={placeTable}
+            onMove={placeTable} onMoveFixture={moveFixture} photo={photoOn ? image : null} canExpand />
+        ) : (
         <div className={styles.floor}>
           {tables.map((t, i) => (
             <button key={t.id} type="button" className={styles.table}
@@ -215,10 +349,37 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           ))}
         </div>
         )}
+        {/* Step 3 for a hall built in taps: it becomes a map when the host
+            asks — places change who sits near whom, so never silently. */}
+        {!asMap && tables.length > 0 && (
+          <div className={styles.spread} data-tour="tables.spread">
+            <p className={styles.spreadText}>
+              <b>{image ? "מסדרים על הצילום" : "רוצים שהמפה תיראה כמו האולם?"}</b>
+              {image ? " השולחנות יונחו על הצילום של המפה, ומשם גוררים כל אחד למקום שלו." : " פורסים את השולחנות על מפה, ומזיזים כל אחד למקום שלו — וגם במה, רחבה ובר."}
+            </p>
+            <button type="button" className={base.btnSecondary} onClick={spread}>
+              {image ? "שימו את השולחנות על הצילום" : "פרסו את השולחנות על מפה"}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* 160 — groups: who may fill whose seats, near or far from the stage. */}
-      <GroupPrefs ev={ev} patchEvent={patchEvent} />
+      {/* 195.3 — the sketch's fixtures, on the one map. */}
+      {asMap && (
+        <div className={styles.fixtures} data-tour="tables.fixtures">
+          <p className={styles.trayTitle}>מה עוד יש באולם? לוחצים — והוא מופיע במפה, ומשם גוררים אותו למקום</p>
+          <div className={styles.fixtureChips}>
+            {VENUE_ELEMENTS.map(k => (
+              <button key={k.value} type="button" className={styles.fixtureChip} onClick={() => addFixture(k.value)}>
+                <Icon name={k.icon} size={15} />{k.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 160's groups — which table, who may fill whose seats, near or far —
+          are on "אילוצים והעדפות" now (195.4). */}
 
       <div className={styles.tray} data-tour="tables.tray">
         <p className={styles.trayTitle}>מוסיפים ומורידים — האולם מתעדכן מיד</p>
@@ -271,6 +432,23 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           }}
           onClose={() => setOpenId(null)}
         >
+          {/* 195.3 — its place on the map, from the sheet too: the sketch's
+              resize corner and its ✕ ("off the map", the table stays). */}
+          {asMap && placed(open.id) && (
+            <div className={styles.onMap}>
+              <p className={sheet.label}>במפה</p>
+              <div className={styles.onMapRow}>
+                <span className={styles.sizeGroup} role="group" aria-label="גודל השולחן במפה">
+                  <span className={styles.sizeLabel}>גודל</span>
+                  <button type="button" className={styles.tool} onClick={() => resizeOne(open.id, -SIZE_STEP)} aria-label="הקטינו את השולחן במפה">−</button>
+                  <button type="button" className={styles.tool} onClick={() => resizeOne(open.id, SIZE_STEP)} aria-label="הגדילו את השולחן במפה">+</button>
+                </span>
+                <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => { unplace(open.id); setOpenId(null); }}>
+                  הורידו מהמפה
+                </button>
+              </div>
+            </div>
+          )}
           <PreferencePicker table={open} ev={ev} onChange={(prefer) => patchEvent(e => ({
             ...e,
             tables: e.tables.map(t => {
@@ -289,5 +467,13 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
           onClose={() => setOpenFixtureId(null)} />
       )}
     </>
+  );
+
+  // The hall's one map reader (HallDetect): its reading and its confirm
+  // screen outlive the step the hall is on (195.3).
+  return (
+    <HallDetect ev={ev} patchEvent={patchEvent} showToast={showToast}>
+      {({ button }) => (tables.length === 0 && !manual ? emptyHall(button) : builtHall(button))}
+    </HallDetect>
   );
 }

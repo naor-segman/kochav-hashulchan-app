@@ -1,0 +1,49 @@
+/* 195.3 — the hall tab's three steps, in a row on every width. */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.num {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--border2);
+  font-size: var(--step--2);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--text2);
+  background: var(--surface);
+}
+.text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.text b { font-size: var(--step--1); font-weight: 900; color: var(--text); line-height: 1.25; overflow-wrap: anywhere; }
+.text small { font-size: var(--step--3); font-weight: 600; color: var(--muted); line-height: 1.35; }
+
+/* Where the host is now: ink on the number, a blush ground. */
+.now { border-color: var(--blush-line); background: var(--blush-soft); }
+.now .num { background: var(--text); border-color: var(--text); color: var(--surface); }
+.now .text small { color: var(--text2); }
+/* Behind them: a green ✓. */
+.done .num { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
+/* Ahead: quiet. */
+.next .text b { color: var(--text2); }
+
+/* A phone: the number above the words, so three fit in a row. */
+@media (max-width: 480px) {
+  .step { flex-direction: column; gap: 4px; padding: 6px 8px; }
+}

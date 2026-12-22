@@ -344,3 +344,27 @@
 .placeCursor:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 /* The arrows are said only where there is a keyboard to press them. */
 @media (hover: none) { .keysHint { display: none; } }
+
+/* ── 195.3: arranging on the map itself ───────────────────────────────── */
+/* The venue's photo under our drawing, faint, so the tables stay the thing
+   with weight (`height` explicit: the reset's img height:auto would let it
+   fall short of the room). */
+.photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: fill;
+  opacity: .45;
+  pointer-events: none;
+  user-select: none;
+}
+/* A table or a fixture that moves: grabbed with the mouse, held then dragged
+   with a finger — no callout or text selection on the long press. */
+.movable { cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.movable:active { cursor: grabbing; }
+/* Lifted (a finger rested on it) and moving: above the rest, outlined. */
+[data-lifted], [data-moving] { z-index: 5; }
+[data-lifted] > .table, [data-moving] > .table,
+.fixture[data-lifted], .fixture[data-moving] { outline: 2px dashed var(--accent); outline-offset: 2px; }

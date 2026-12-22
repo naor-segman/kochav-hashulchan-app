@@ -164,7 +164,7 @@ function uniqueTableIds(tables) {
 
 /** { [tableId]: {…} } — a plain object of objects, or {}. See floorPlan in
  *  normalizeEvent. The x/y values themselves are left to the readers, which
- *  already check them (FloorPlanEditor's Number.isFinite). */
+ *  already check them (hallLayout's and HallBuilder's Number.isFinite). */
 function tablePositionsOf(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return {};
   const entries = Object.entries(v);

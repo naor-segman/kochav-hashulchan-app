@@ -22,7 +22,7 @@ describe("buildAttentionItems", () => {
       ["near_cap", "warn", "/admin/customers?f=near_cap"],
     ]);
     expect(items.find((i) => i.id === "ai_today").text).toBe("זיהויי ה־AI היום קרובים למגבלה היומית: 240 מתוך 300");
-    expect(items.find((i) => i.id === "feedback").text).toBe("3 פניות חדשות מלקוחות");
+    expect(items.find((i) => i.id === "feedback").text).toBe("3 תקלות ופניות עוד לא טופלו");
     expect(items.find((i) => i.id === "errors").text).toMatch(/^סוג שגיאה חדש אחד/);
   });
   it("AI: under 80% of the cap is not a row; at the cap it is red", () => {

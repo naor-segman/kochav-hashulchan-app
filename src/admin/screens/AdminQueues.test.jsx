@@ -70,48 +70,59 @@ describe("שגיאות — grouped", () => {
   });
 });
 
-describe("משוב מלקוחות", () => {
-  it("'חדשות' is the server's unseen list with the server's count; contact and date LTR; a reply link", async () => {
+describe("תקלות ופניות (195.7b; was משוב מלקוחות)", () => {
+  const R = "f0000000-0000-4000-8000-000000000003";   // the signed-in report
+  const F1 = "f0000000-0000-4000-8000-000000000001";
+
+  it("'פתוחות' is every report not done, from the server; the counts; event, device and mail line", async () => {
     open(AdminFeedbackScreen, "/admin/feedback");
     const items = await screen.findAllByTestId("feedback-item");
-    expect(items).toHaveLength(1);
-    expect(calls("admin_list_feedback")[0].args.p_seen).toBe(false);
-    expect(screen.getByTestId("list-count").textContent).toBe("מציגים 1 מתוך 1");
-    const it0 = items[0];
-    expect(it0.textContent).toMatch(/רעיון/);
-    for (const b of within(it0).getAllByText("dana.cohen@example.com", { selector: "bdi" })) expect(b.getAttribute("dir")).toBe("ltr");
-    const reply = within(it0).getByRole("link", { name: "השיבו במייל" });
-    expect(reply.getAttribute("href")).toMatch(/^mailto:dana\.cohen@example\.com\?subject=Unica%20Plan/);
+    expect(items).toHaveLength(2);
+    expect(calls("admin_list_reports")[0].args.p_status).toBe("active");
+    expect(screen.getByTestId("report-summary").textContent).toMatch(/^לא טופלו: 2 · בטיפול: 0 · טופלו: 1/);
+    const r = items.find((x) => x.textContent.includes("השולחנות נעלמו"));
+    expect(within(r).getByRole("link", { name: "החתונה של דנה ויוסי" }).getAttribute("href")).toBe("/admin/events/e0000000-0000-4000-8000-000000000001");
+    expect(r.textContent).toContain("iPhone · Safari · 390×844");
+    expect(within(r).getByTestId("report-mail").textContent).toMatch(/מפתח Resend/);
+    expect(within(r).getByTestId("report-status").textContent).toBe("לא טופלה");
+    for (const b of within(r).getAllByText("dana.cohen@example.com", { selector: "bdi" })) expect(b.getAttribute("dir")).toBe("ltr");
+    expect(within(r).getByRole("link", { name: "השיבו במייל" }).getAttribute("href")).toMatch(/^mailto:dana\.cohen@example\.com\?subject=Unica%20Plan/);
+    expect(screen.getByRole("link", { name: "איך מטפלים בפנייה" }).getAttribute("href")).toBe("/admin/guide#support");
   });
 
-  it("mark handled → gone from 'חדשות'; undo reopens it", async () => {
+  it("three statuses: בטיפול keeps it among the open ones, טופלה takes it out", async () => {
     open(AdminFeedbackScreen, "/admin/feedback");
-    const it0 = (await screen.findAllByTestId("feedback-item"))[0];
-    fireEvent.click(within(it0).getByRole("button", { name: "סימון כטופלה" }));
-    expect(await screen.findByText("אין פניות חדשות — הכל טופל.")).toBeTruthy();
-    expect(calls("admin_mark_feedback")[0].args).toEqual({ p_ids: ["f0000000-0000-4000-8000-000000000001"], p_seen: true });
-    fireEvent.click(screen.getByRole("button", { name: "ביטול", exact: true }));
-    expect(await screen.findByTestId("feedback-item")).toBeTruthy();
+    let r = (await screen.findAllByTestId("feedback-item")).find((x) => x.textContent.includes("השולחנות נעלמו"));
+    fireEvent.click(within(r).getByRole("button", { name: "בטיפול" }));
+    await waitFor(() => expect(calls("admin_set_report_status")).toHaveLength(1));
+    expect(calls("admin_set_report_status")[0].args).toEqual({ p_ids: [R], p_status: "in_progress", p_note: null });
+    await waitFor(() => expect(screen.getByTestId("report-summary").textContent).toMatch(/בטיפול: 1/));
+    r = screen.getAllByTestId("feedback-item").find((x) => x.textContent.includes("השולחנות נעלמו"));
+    expect(within(r).getByRole("button", { name: "בטיפול" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(r).getByRole("button", { name: "טופלה" }));
+    await waitFor(() => expect(screen.getAllByTestId("feedback-item")).toHaveLength(1));
+    expect(state.feedbackStatus[R]).toBe("done");
+    expect(state.feedbackSeen[R]).toBe(true);
   });
 
-  it("'טופלו' shows handled ones with 'פתיחה מחדש'; no contact email → no reply link", async () => {
+  it("'טופלו' shows the handled ones; a report with no address has no reply link", async () => {
     open(AdminFeedbackScreen, "/admin/feedback?show=done");
     const it0 = (await screen.findAllByTestId("feedback-item"))[0];
-    expect(calls("admin_list_feedback")[0].args.p_seen).toBe(true);
-    expect(within(it0).getByRole("button", { name: "פתיחה מחדש" })).toBeTruthy();
+    expect(calls("admin_list_reports")[0].args.p_status).toBe("done");
+    expect(within(it0).getByRole("button", { name: "טופלה" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(it0).queryByRole("link", { name: "השיבו במייל" })).toBeNull();
   });
 
-  it("'סמנו את N המוצגות כטופלו' sends exactly the unread ids on screen", async () => {
-    state.feedbackSeen["f0000000-0000-4000-8000-000000000002"] = false;
+  it("'סמנו את N המוצגות כטופלו' sends exactly the open ids on screen", async () => {
     open(AdminFeedbackScreen, "/admin/feedback");
     fireEvent.click(await screen.findByRole("button", { name: "סמנו את 2 המוצגות כטופלו" }));
-    await waitFor(() => expect(calls("admin_mark_feedback")).toHaveLength(1));
-    expect(calls("admin_mark_feedback")[0].args.p_ids.slice().sort()).toEqual(["f0000000-0000-4000-8000-000000000001", "f0000000-0000-4000-8000-000000000002"]);
+    await waitFor(() => expect(calls("admin_set_report_status")).toHaveLength(1));
+    expect(calls("admin_set_report_status")[0].args.p_ids.slice().sort()).toEqual([F1, R]);
+    expect(calls("admin_set_report_status")[0].args.p_status).toBe("done");
   });
 
   it("a failed load is an error — never 'הכל טופל'", async () => {
-    forced.admin_list_feedback = { status: 500, body: { code: "XX000", message: "db down", details: null, hint: null } };
+    forced.admin_list_reports = { status: 500, body: { code: "XX000", message: "db down", details: null, hint: null } };
     const { container } = open(AdminFeedbackScreen, "/admin/feedback");
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(container.textContent).not.toContain("הכל טופל");
