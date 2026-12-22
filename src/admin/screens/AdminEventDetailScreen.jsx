@@ -5,6 +5,7 @@ import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import InlineConfirm from "../components/InlineConfirm.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
 import { EventVersionsSection } from "../components/EventHistory.jsx";
+import { EventManagersSection } from "../components/EventManagers.jsx";
 import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
@@ -112,6 +113,7 @@ export default function AdminEventDetailScreen() {
           <GuestPagesSection ev={ev} />
           <GuestsSection eventId={ev.id} />
           <EventVersionsSection eventId={ev.id} onChanged={q.reload} />
+          <EventManagersSection eventId={ev.id} />
           <details className={`${s.section} ${styles.tech}`}>
             <summary className={styles.techSummary}>פרטים טכניים</summary>
             <dl className={styles.kv}>

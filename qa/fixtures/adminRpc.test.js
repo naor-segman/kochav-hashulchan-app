@@ -11,14 +11,15 @@ import { FIXTURES, makeAdminState, answerRpc, IDS, answerAdminFunction, FUNCTION
 // Every admin function a migration grants to `authenticated` — the ones the
 // panel can call. The service-role-only ones (admin_user_action_finish, the
 // path listers) are the edge function's, never the browser's.
-const MIGS = ["20261213000100_admin_panel.sql", "20261214200100_admin_ops_2.sql", "20261222100100_event_history.sql"];
+const MIGS = ["20261213000100_admin_panel.sql", "20261214200100_admin_ops_2.sql", "20261222100100_event_history.sql",
+  "20261222100300_event_comanager.sql"];
 const sql = MIGS.map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), "utf8")).join("\n");
 const granted = [...new Set([...sql.matchAll(/grant execute on function public\.(admin_\w+)\([^)]*\) to ([\w, ]+);/g)]
   .filter(m => m[2].split(/,\s*/).includes("authenticated")).map(m => m[1]))].sort();
 
 describe("qa/fixtures/adminRpc.js", () => {
   it("has exactly one fixture per admin function the migrations grant to authenticated", () => {
-    expect(granted.length).toBe(38);   // 34 + the event history's four (195.7a)
+    expect(granted.length).toBe(40);   // 34 + the event history's four (195.7a) + the second manager's two (195.7c)
     expect(granted).not.toContain("admin_user_action_finish");
     expect(Object.keys(FIXTURES).sort()).toEqual(granted);
   });
