@@ -164,6 +164,12 @@
   [headers.values]
     X-Robots-Tag = "noindex"
 
+# 195.7c — an invitation to manage an event (a one-time link): never indexed.
+[[headers]]
+  for = "/join/*"
+  [headers.values]
+    X-Robots-Tag = "noindex"
+
 [[headers]]
   for = "/gift/*"
   [headers.values]

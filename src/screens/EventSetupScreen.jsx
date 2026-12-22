@@ -13,6 +13,7 @@ import SectionLabel from "../components/ui/SectionLabel.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./EventSetupScreen.module.css";
 import { setUnsavedWork } from "../utils/unsavedWork.js";
+import EventManagersCard from "../components/managers/EventManagersCard.jsx";
 import { changedFields } from "../utils/formChanges.js";
 import { hebrewCalendarDate, hebrewDateTime, startsAfterSunset } from "../utils/hebrewDate.js";
 
@@ -42,7 +43,7 @@ function formFromEvent(ev) {
   };
 }
 
-export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, showToast }) {
+export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, showToast, userId = null, onLeaveEvent }) {
   const [form, setForm] = useState(() => formFromEvent(ev));
   // What the form was seeded from: the base "changed" is measured against.
   const [initial, setInitial] = useState(() => formFromEvent(ev));
@@ -473,6 +474,9 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
           </button>
         </div>
       )}
+
+      {/* 195.7c — a second manager (the partner): invite, remove, or leave. */}
+      {!isNew && <EventManagersCard activeEvent={ev} userId={userId} showToast={showToast} onLeft={onLeaveEvent} />}
 
       {/* No NextStep card here: "שמרו והמשיכו" in the form already goes on, and
           the second button to the same place sat 600px under it (audit 31.10). */}

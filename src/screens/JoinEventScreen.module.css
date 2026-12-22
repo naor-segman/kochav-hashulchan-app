@@ -1,0 +1,37 @@
+/* /join/:token (195.7c) — one card, the way the account screens are. */
+
+.lead {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: var(--step-1);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.text {
+  margin: 0 0 12px;
+  color: var(--text2);
+  line-height: var(--line-height-normal);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.actions > * {
+  min-height: 44px;
+}
+
+@media (max-width: 480px) {
+  .actions > * {
+    flex: 1;
+  }
+}
