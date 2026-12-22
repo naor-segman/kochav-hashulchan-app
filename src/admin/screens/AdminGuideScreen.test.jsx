@@ -16,13 +16,13 @@ const ROUTES = new Set([...APP.matchAll(/<Route path="([\w/:]+)" element=\{<Admi
 const open = () => render(<MemoryRouter initialEntries={["/admin/guide"]}><AdminGuideScreen /></MemoryRouter>);
 
 describe("מדריך", () => {
-  it("one h1, then the eight sections in the owner's order", () => {
+  it("one h1, then the nine sections in the owner's order", () => {
     open();
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["מדריך"]);
     const h2 = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(h2).toEqual(["בעמוד הזה", ...GUIDE_SECTIONS.map((x) => x.title)]);
     expect(GUIDE_SECTIONS.map((x) => x.title)).toEqual([
-      "הכניסה הראשונה (5 צעדים)", "כל בוקר, דקה", "לקוח ביקש למחוק את החשבון", "לחסום לקוח",
+      "הכניסה הראשונה (5 צעדים)", "כל בוקר, דקה", "איך מטפלים בפנייה", "לקוח ביקש למחוק את החשבון", "לחסום לקוח",
       "להציג הודעה לכל הלקוחות / עבודות תחזוקה", "איבדתי את הטלפון עם הקוד", "מה בשליטתכם ומה לצפייה", "מה עוד לא בנוי",
     ]);
   });
@@ -100,5 +100,19 @@ describe("מדריך", () => {
     const { container } = open();
     expect(container.textContent).toContain(COMPANY.name);
     expect(container.textContent).not.toMatch(/\d\/\d/);
+  });
+
+  it("the support guide (195.7b): the four headings the owner asked for, the steps, the self-delete line", () => {
+    const { container } = open();
+    const sec = container.querySelector("#support");
+    expect([...sec.querySelectorAll("h3")].map((h) => h.textContent)).toEqual([
+      "מה רואים מהפאנל", "מה משנים מרחוק", "מה מסבירים בטלפון (הלקוח עושה לבד)", "מה לא אפשרי", "המייל לא הגיע אליכם?",
+    ]);
+    expect(sec.querySelectorAll("[data-testid=support-steps] > li")).toHaveLength(4);
+    for (const tool of ["אישור המייל ידנית", "שינוי המייל של הלקוח", "החלפת קישור שדלף", "רשימת האורחים לקובץ", "העברת האירוע לחשבון אחר",
+      "גרסאות קודמות", "אירועים שנמחקו"]) {
+      expect(sec.textContent).toContain(tool);
+    }
+    expect(container.querySelector("#delete").textContent).toMatch(/הלקוח יכול גם למחוק לבד/);
   });
 });

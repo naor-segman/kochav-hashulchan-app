@@ -19,12 +19,12 @@ import { clearAllEventSideKeys } from "../utils/accountLeftovers.js";
 import {
   userStorageKey, loadState, clearState, isCloudBacked, cloudHoldsEventData, holdsLocalOnlySketch,
 } from "../utils/storage.js";
-import { supportMailto } from "../data/company.js";
 import { fmtShortDate } from "../utils/dateFormat.js";
 import { authErrorMessage, isAuthInputError } from "../utils/authErrors.js";
 import { openConsentSettings } from "../utils/consent.js";
 import { analyticsConfigured } from "../lib/analytics.js";
 import DailyPushSettings from "../components/notifications/DailyPushSettings.jsx";
+import DeleteAccount from "../components/account/DeleteAccount.jsx";
 
 
 // ── Plan card feature rows ────────────────────────────────────────────────────
@@ -749,19 +749,13 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
           <Icon name="mail" /> שלחו משוב / דווחו על בעיה
         </Link>
 
-        {/* Deleting the whole account is a request, not a button (owner, 2.10):
-            a conversation is the chance to hear why, and maybe to fix it. The
-            privacy page promises it within 30 days. The mail arrives with the
-            account's address so the request can be matched without asking. */}
-        <a
-          className={styles.feedbackLink}
-          href={supportMailto(
-            "בקשה למחיקת החשבון",
-            `שלום,\nאני מבקש/ת למחוק את החשבון ${user.email} ואת כל האירועים שבו.\n\nאם תרצו לספר לנו למה — זה יעזור לנו להשתפר:\n`,
-          )}
-        >
-          בקשה למחיקת החשבון
-        </a>
+        {/* Deleting the whole account: a button since 195.7b (owner 22.12 —
+            "שיוכל לעשות בעצמו"), with the word typed to confirm; it was a
+            mailto before (owner 2.10). The mail route is still what it
+            offers when the server cannot do it. */}
+        <div className={styles.deleteAccount}>
+          <DeleteAccount className={`${styles.feedbackLink} ${styles.linkButton}`} showToast={showToast} />
+        </div>
 
         {analyticsConfigured && (
           <button type="button" className={`${styles.feedbackLink} ${styles.linkButton}`} onClick={openConsentSettings}>

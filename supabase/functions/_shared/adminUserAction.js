@@ -28,12 +28,20 @@
  * panel tells "not deployed yet" from everything else by exactly that
  * (src/admin/lib/adminFunctions.js). A missing customer is 422 not_found.
  *
+ * CONFIRM / CHANGE EMAIL (WORKPLAN 195.7b, 22.12). confirm_email marks the
+ * address confirmed for a customer whose confirmation mail never arrived;
+ * change_email replaces the address — ADMIN ONLY, the owner's decision
+ * ("רק אני"): the customer has no way to do it. The new address is the one
+ * begin NORMALISED and checked (format, not taken by another account), never
+ * the raw body. Both are confirmed on the spot: the owner has spoken to the
+ * customer, which is the confirmation.
+ *
  * @typedef {{ userClient: (authHeader: string) => any, serviceClient: () => any,
  *             env: { ADMIN_ORIGINS?: string }, log?: { error: Function } }} Deps
  */
 import { corsHeaders } from "./cors.js";
 
-export const ADMIN_ACTIONS = ["ban", "unban", "delete", "cleanup_orphans"];
+export const ADMIN_ACTIONS = ["ban", "unban", "delete", "cleanup_orphans", "confirm_email", "change_email"];
 /** GoTrue's ban is a duration; a hundred years is "until unblocked". */
 export const BAN_FOREVER = "876000h";
 export const MAX_BODY_BYTES = 2048;
@@ -151,6 +159,8 @@ export async function handleAdminUserAction(req, deps) {
   }
   const confirmEmail = typeof body.confirm_email === "string" ? body.confirm_email.slice(0, 320) : null;
   const note = typeof body.note === "string" ? body.note.slice(0, 500) : null;
+  const newEmail = typeof body.new_email === "string" ? body.new_email.slice(0, 320) : null;
+  if (action === "change_email" && !newEmail) return reply(400, { code: "bad_request" });
 
   // 1. Who is calling — checked against Auth, not only the signature.
   const userClient = deps.userClient(authHeader);
@@ -164,8 +174,11 @@ export async function handleAdminUserAction(req, deps) {
   if (!caller) return reply(401, { code: "auth" });
 
   // 2. Authorize, guard and audit — in SQL, under the caller's JWT.
+  // p_new_email only when it is used: a server still on the four-argument
+  // begin (before 20261222100200) keeps answering the other actions.
   const { data: begun, error: beginErr } = await userClient.rpc("admin_user_action_begin", {
     p_action: action, p_user: userId, p_confirm_email: confirmEmail, p_note: note,
+    ...(action === "change_email" ? { p_new_email: newEmail } : {}),
   });
   if (beginErr) {
     const [status, out] = beginErrorResponse(beginErr);
@@ -186,6 +199,17 @@ export async function handleAdminUserAction(req, deps) {
     if (action === "ban" || action === "unban") {
       const { error } = await svc.auth.admin.updateUserById(userId, { ban_duration: action === "ban" ? BAN_FOREVER : "none" });
       if (error) actError = `auth: ${String(error.message ?? error)}`;
+    } else if (action === "confirm_email") {
+      const { error } = await svc.auth.admin.updateUserById(userId, { email_confirm: true });
+      if (error) actError = `auth: ${String(error.message ?? error)}`;
+    } else if (action === "change_email") {
+      const to = typeof begun?.new_email === "string" ? begun.new_email : "";
+      if (!to.includes("@")) {
+        actError = "begin returned no new address";
+      } else {
+        const { error } = await svc.auth.admin.updateUserById(userId, { email: to, email_confirm: true });
+        if (error) actError = `auth: ${String(error.message ?? error)}`;
+      }
     } else if (action === "delete") {
       const { data: rows, error: pathErr } = await svc.rpc("admin_storage_paths_for_user", { p_user: userId });
       if (pathErr) {

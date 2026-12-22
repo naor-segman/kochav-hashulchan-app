@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import styles from "./LegalScreen.module.css";
 import Logo from "../components/brand/Logo.jsx";
 import fb from "./FeedbackScreen.module.css";
 import SectionMark from "../components/ui/SectionMark.jsx";
 import Footer from "../components/layout/Footer.jsx";
 import { COMPANY, supportEmail, supportMailto } from "../data/company.js";
-import { submitFeedback } from "../utils/feedbackReport.js";
+import { submitFeedback, submitProblemReport, describeDevice } from "../utils/feedbackReport.js";
+import { useAuth } from "../hooks/useAuth.js";
 
 /* Somewhere to say what went wrong.  Checklist 25.
  *
@@ -21,6 +22,13 @@ import { submitFeedback } from "../utils/feedbackReport.js";
  * which browser, and — until the domain is bought — pointed at a mailbox that
  * does not exist. The mail route is still offered underneath, for anyone who
  * would rather write an email.
+ *
+ * 195.7b — SIGNED IN, it is the problem report: it goes to the report-problem
+ * function (saved for the panel's "תקלות ופניות", emailed to support, and an
+ * automatic "קיבלנו" to the account's own address), with the event and the
+ * screen the app's "דווחו על תקלה" link handed over in the router state, and
+ * the device. The reply goes to the account's email — there is no address
+ * field to type someone else's into. Signed out, nothing changed.
  */
 
 const KINDS = [
@@ -32,7 +40,12 @@ const KINDS = [
 const MAX = 4000;
 
 export default function FeedbackScreen() {
+  const { user } = useAuth();
+  const { state } = useLocation();
+  const [params] = useSearchParams();
+  const fromApp = state && typeof state === "object" ? state : null;
   const [kind, setKind]       = useState("bug");
+  const [mailed, setMailed]   = useState(false);
   const [message, setMessage] = useState("");
   const [contact, setContact] = useState("");
   const [sending, setSending] = useState(false);
@@ -45,8 +58,11 @@ export default function FeedbackScreen() {
     e.preventDefault();
     if (!canSend) return;
     setSending(true);
-    const r = await submitFeedback({ kind, message, contact });
+    const r = user
+      ? await submitProblemReport({ kind, message, contact, eventId: fromApp?.eventId, from: fromApp?.from })
+      : await submitFeedback({ kind, message, contact });
     setSending(false);
+    setMailed(!!(r.ok && r.mailed));
     setResult(r.ok ? "ok" : r.reason);
   }
 
@@ -75,13 +91,26 @@ export default function FeedbackScreen() {
           אנחנו קוראים כל הודעה.
         </p>
 
+        {user && result !== "ok" && (
+          <ul className={fb.context} aria-label="מה יצורף לדיווח">
+            <li className={fb.contextHead}>{params.get("kind") === "bug" ? "דיווח על תקלה — יצורפו אליו:" : "יצורפו להודעה:"}</li>
+            {fromApp?.eventName ? <li>האירוע: <bdi>{fromApp.eventName}</bdi></li> : null}
+            <li>המכשיר: <bdi dir="ltr">{describeDevice()}</bdi></li>
+            <li>נחזור אליכם למייל של החשבון: <bdi dir="ltr">{user.email}</bdi></li>
+          </ul>
+        )}
+
         {result === "ok" ? (
           <div className={fb.ok} role="status">
             <strong>קיבלנו. תודה.</strong>
             <br />
-            {contact.trim()
-              ? "אם נצטרך פרטים נוספים ניצור קשר."
-              : "אם תרצו שנחזור אליכם, השאירו בפעם הבאה דרך ליצור קשר."}
+            {user
+              ? (mailed
+                ? <>שלחנו אישור למייל <bdi dir="ltr">{user.email}</bdi>. ניצור קשר בהקדם — ובמידת הצורך גם בטלפון.</>
+                : "ניצור קשר בהקדם — במייל של החשבון, ובמידת הצורך גם בטלפון.")
+              : contact.trim()
+                ? "אם נצטרך פרטים נוספים ניצור קשר."
+                : "אם תרצו שנחזור אליכם, השאירו בפעם הבאה דרך ליצור קשר."}
             <br />
             <button type="button" className={fb.again} onClick={reset}>
               לכתוב עוד משהו
@@ -126,13 +155,18 @@ export default function FeedbackScreen() {
             </div>
 
             <div className={fb.field}>
-              <label className={fb.label} htmlFor="fbContact">איך לחזור אליכם? (לא חובה)</label>
+              <label className={fb.label} htmlFor="fbContact">
+                {user ? "טלפון לחזרה (לא חובה)" : "איך לחזור אליכם? (לא חובה)"}
+              </label>
               <input
                 id="fbContact"
                 className={fb.input}
                 value={contact}
                 onChange={e => setContact(e.target.value)}
-                placeholder="אימייל או טלפון"
+                placeholder={user ? "מספר טלפון" : "אימייל או טלפון"}
+                type={user ? "tel" : "text"}
+                inputMode={user ? "tel" : undefined}
+                dir={user ? "ltr" : undefined}
                 autoComplete="off"
               />
             </div>
@@ -140,7 +174,9 @@ export default function FeedbackScreen() {
             {result && result !== "ok" && (
               <div className={fb.bad} role="alert">
                 {result === "throttled"
-                  ? "התקבלו הרבה הודעות ברגע זה ולא הצלחנו לשמור את שלכם. נסו שוב בעוד כמה דקות — "
+                  ? (user
+                    ? "שלחתם כמה דיווחים ברצף, ולא הצלחנו לשמור את האחרון. נסו שוב בעוד כמה דקות, או כתבו לנו במייל — "
+                    : "התקבלו הרבה הודעות ברגע זה ולא הצלחנו לשמור את שלכם. נסו שוב בעוד כמה דקות — ")
                   : "לא הצלחנו לשלוח את ההודעה. אפשר לנסות שוב, או לכתוב לנו במייל — "}
                 <a href={supportMailto("משוב")}>{supportEmail()}</a>
               </div>
@@ -158,7 +194,7 @@ export default function FeedbackScreen() {
         )}
 
         <p className={fb.privacy}>
-          יחד עם ההודעה נשמרים המסך שממנו נשלחה וסוג הדפדפן, כדי שנוכל לשחזר את התקלה.
+          יחד עם ההודעה נשמרים המסך שממנו נשלחה וסוג הדפדפן{user ? ", והאירוע שממנו הגעתם" : ""}, כדי שנוכל לשחזר את התקלה.
           לא נשמרים פרטי אורחים, ואם השארתם דרך ליצור קשר — היא משמשת רק כדי לחזור אליכם.
         </p>
       </main>

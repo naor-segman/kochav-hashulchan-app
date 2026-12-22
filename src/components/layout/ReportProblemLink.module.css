@@ -1,0 +1,27 @@
+/* One quiet line at the foot of the app's screens (195.7b). Not a floating
+   button: the seating screen's own floating controls own the corners. */
+.row {
+  margin: 32px 0 0;
+  padding-inline: 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.link:hover { color: var(--accent-text); text-decoration: underline; }
+
+.link:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
