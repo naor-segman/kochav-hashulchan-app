@@ -4,6 +4,7 @@ import ModeTag from "../components/ModeTag.jsx";
 import { QUICK_LINKS } from "../lib/adminUrls.js";
 import { COMPANY } from "../../data/company.js";
 import { GUIDE_SECTIONS } from "../lib/guideSections.js";
+import SupportGuide from "../components/SupportGuide.jsx";
 import s from "./adminScreen.module.css";
 import styles from "./AdminGuideScreen.module.css";
 
@@ -64,6 +65,10 @@ export default function AdminGuideScreen() {
           </ul>
         </Section>
 
+        <Section id="support">
+          <SupportGuide />
+        </Section>
+
         <Section id="delete">
           <p className={styles.p}>לפי החוק מוחקים בתוך 30 יום — וזה גם מה שכתוב במדיניות הפרטיות. הכי פשוט: באותו יום.</p>
           <ol className={styles.steps}>
@@ -74,6 +79,7 @@ export default function AdminGuideScreen() {
           <ul className={styles.bullets}>
             <li><strong>נמחק:</strong> החשבון, האירועים, רשימות האורחים, האישורים, המתנות, הקבצים והפניות של הלקוח.</li>
             <li><strong>נשמר:</strong> רכישות — בלי פרטים מזהים (הנהלת חשבונות). ביומן הפעולות נשמר מי נמחק, מתי ועל ידי מי.</li>
+            <li>הלקוח יכול גם למחוק לבד, במסך "החשבון שלי" → "מחיקת החשבון". ביומן זה מופיע כ"הלקוח מחק את החשבון בעצמו".</li>
             <li>לקוח עם רכישה פעילה בתשלום לא נמחק — הפאנל אומר למה. מנהל לא נמחק: קודם מורידים אותו מניהול במסך <Link to="/admin/admins" className={styles.link}>מנהלים</Link>.</li>
           </ul>
         </Section>

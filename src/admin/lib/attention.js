@@ -55,7 +55,8 @@ export function buildAttentionItems(overview, { health = null, whoami = null, no
   const feedback = n(q.feedback_unseen);
   if (feedback > 0) {
     items.push({ id: "feedback", severity: "warn", to: "/admin/feedback",
-      text: feedback === 1 ? "פנייה חדשה אחת מלקוחות" : `${he(feedback)} פניות חדשות מלקוחות` });
+      // "פתוחות" since 195.7b: not done yet — לא טופלה or בטיפול.
+      text: feedback === 1 ? "תקלה או פנייה אחת עוד לא טופלה" : `${he(feedback)} תקלות ופניות עוד לא טופלו` });
   }
 
   const cap = n(q.ai_cap);

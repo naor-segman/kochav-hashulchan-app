@@ -7,13 +7,17 @@ import { AUDIT_LABELS, auditLabel } from "./auditLabels.js";
  * without a label fails here instead of showing "package.grant" to the owner. */
 const sql = readFileSync(new URL("../../../supabase/migrations/20261213000100_admin_panel.sql", import.meta.url), "utf8");
 const ops2 = readFileSync(new URL("../../../supabase/migrations/20261214200100_admin_ops_2.sql", import.meta.url), "utf8");
+// 195.7b redefines finish (its begin list grows) and logs new actions.
+const support = readFileSync(new URL("../../../supabase/migrations/20261222100200_support_tools.sql", import.meta.url), "utf8");
 // admin_user_action_begin logs 'user.' || p_action — a dynamic name the
 // literal regex sees as "user."; the real names come from finish's list of
 // begin actions, and each of those also gets a '.done' and a '.failed' row.
-const beginActions = (ops2.match(/b\.action not in \(([^)]*)\)/)?.[1] ?? "").match(/'([\w.]+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
+const beginList = (src) => (src.match(/b\.action not in \(([^)]*)\)/)?.[1] ?? "").match(/'([\w.]+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
+const beginActions = beginList(ops2);
+const supportBegin = beginList(support);
 const finishActions = beginActions.flatMap((a) => [`${a}.done`, `${a}.failed`]);
-const logged = [...(sql + ops2).matchAll(/admin_log\('([\w.]+)'/g)].map((m) => m[1]).filter((a) => !a.endsWith("."))
-  .concat(beginActions, finishActions);
+const logged = [...(sql + ops2 + support).matchAll(/admin_log\('([\w.]+)'/g)].map((m) => m[1]).filter((a) => !a.endsWith("."))
+  .concat(beginActions, finishActions, supportBegin, supportBegin.flatMap((a) => [`${a}.done`, `${a}.failed`]));
 const recorded = (sql.match(/p_action not in \(([^)]*)\)/)?.[1] ?? "").match(/'([\w.]+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
 
 describe("auditLabels", () => {
@@ -28,6 +32,10 @@ describe("auditLabels", () => {
     // the dynamic name in begin is exactly 'user.' || one of the user actions
     expect(ops2).toMatch(/admin_log\('user\.' \|\| p_action/);
     expect(ops2).toMatch(/b\.action \|\| case when p_ok then '\.done' else '\.failed' end/);
+  });
+  it("read the support migration (195.7b): finish takes the three new actions too", () => {
+    expect(supportBegin).toEqual([...beginActions, "user.confirm_email", "user.change_email", "user.self_delete"]);
+    for (const a of ["feedback.status", "event.rotate_link", "event.transfer", "guests.export", "user.self_delete"]) expect(logged).toContain(a);
   });
   it("labels every action the server writes, the finish rows' .done / .failed included", () => {
     const missing = [...new Set([...logged, ...recorded])].filter((a) => !(a in AUDIT_LABELS));
@@ -63,6 +71,12 @@ describe("auditChange — before → after in words, never a bare number line", 
     [{ action: "template.save", before: null, after: { name: "חתונה" } }, "נוספה התבנית „חתונה”"],
     [{ action: "template.save", before: { name: "חתונה", is_active: true }, after: { name: "חתונה", is_active: false } }, "„חתונה” הושבתה"],
     [{ action: "template.delete", before: { name: "חתונה" } }, "נמחקה התבנית „חתונה”"],
+    [{ action: "feedback.status", after: { status: "in_progress", count: 2 } }, "2 פניות סומנו „בטיפול”"],
+    [{ action: "user.change_email", before: { email: "a@x.co", new_email: "b@x.co" } }, "מ־a@x.co ל־b@x.co"],
+    [{ action: "event.rotate_link", after: { key: "rsvp" } }, "הוחלף הקישור „אישור הגעה” — הישן הפסיק לעבוד"],
+    [{ action: "event.transfer", before: { email: "a@x.co" }, after: { email: "b@x.co" } }, "מ־a@x.co ל־b@x.co"],
+    [{ action: "guests.export", after: { guests: 40 } }, "ירד קובץ עם 40 שורות אורחים"],
+    [{ action: "user.self_delete", before: { email: "a@x.co", counts: { events: 1 } } }, "a@x.co, 1 אירועים"],
   ];
   it("each action reads as a sentence", () => {
     for (const [row, want] of rows) expect(auditChange(row), row.action).toBe(want);

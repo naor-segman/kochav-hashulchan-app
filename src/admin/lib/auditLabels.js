@@ -36,6 +36,20 @@ export const AUDIT_LABELS = {
   "storage.cleanup_orphans.failed": "ניקוי הקבצים נכשל",
   "template.save":                  "שמירת תבנית פתיחה",
   "template.delete":                "מחיקת תבנית פתיחה",
+  // 20261222100200_support_tools (195.7b).
+  "feedback.status":                "מצב פנייה",
+  "user.confirm_email":             "אישור מייל ידני",
+  "user.confirm_email.done":        "המייל אושר",
+  "user.confirm_email.failed":      "אישור המייל נכשל",
+  "user.change_email":              "שינוי המייל של לקוח",
+  "user.change_email.done":         "המייל שונה",
+  "user.change_email.failed":       "שינוי המייל נכשל",
+  "user.self_delete":               "הלקוח מחק את החשבון בעצמו",
+  "user.self_delete.done":          "החשבון נמחק",
+  "user.self_delete.failed":        "המחיקה העצמית נכשלה",
+  "event.rotate_link":              "החלפת קישור של אירוע",
+  "event.transfer":                 "העברת אירוע לחשבון אחר",
+  "guests.export":                  "רשימת האורחים לקובץ",
 };
 
 export function auditLabel(action) {
@@ -57,6 +71,8 @@ const capValue = (key, v) => {
   return cap.unit === "mb" ? `${n(toShown(cap, v))} מגה־בייט` : n(v);
 };
 const roleWord = (r) => (r === "admin" ? "מנהל" : "לקוח");
+const STATUS_WORD = { open: "לא טופלה", in_progress: "בטיפול", done: "טופלה" };
+const LINK_WORD = { rsvp: "אישור הגעה", invite: "אתר האירוע", gift: "מתנות", album: "אלבום", hostess: "עמדת הכניסה", collab: "טבלה שיתופית" };
 
 /** One line saying what changed; "" when the action has nothing to show. */
 export function auditChange(row) {
@@ -98,6 +114,29 @@ export function auditChange(row) {
       return `בקשה למחוק את ${b.email ?? "החשבון"}, ${n(b.counts?.events ?? 0)} אירועים`;
     case "storage.cleanup_orphans":
       return `${n(b.objects ?? 0)} קבצים לניקוי`;
+    case "feedback.status":
+      return `${n(a.count ?? 0)} פניות סומנו „${STATUS_WORD[a.status] ?? "מצב אחר"}”`;
+    case "user.confirm_email":
+      return `בקשה לאשר את ${b.email ?? "המייל"}`;
+    case "user.change_email":
+      return `מ־${b.email ?? "—"} ל־${b.new_email ?? "—"}`;
+    case "user.self_delete":
+      return `${b.email ?? "החשבון"}, ${n(b.counts?.events ?? 0)} אירועים`;
+    case "event.rotate_link":
+      return `הוחלף הקישור „${LINK_WORD[a.key ?? b.key] ?? "קישור"}” — הישן הפסיק לעבוד`;
+    case "event.transfer":
+      return `מ־${b.email ?? "—"} ל־${a.email ?? "—"}`;
+    case "guests.export":
+      return `ירד קובץ עם ${n(a.guests)} שורות אורחים`;
+    case "user.confirm_email.done":
+    case "user.change_email.done":
+      return "בוצע";
+    case "user.self_delete.done":
+      return `בוצע, ${n(a.files_removed ?? 0)} קבצים נמחקו`;
+    case "user.confirm_email.failed":
+    case "user.change_email.failed":
+    case "user.self_delete.failed":
+      return a.files_removed ? `לא הושלם, ${n(a.files_removed)} קבצים כבר נמחקו` : "לא הושלם";
     case "user.ban.done":
     case "user.unban.done":
       return "בוצע";
