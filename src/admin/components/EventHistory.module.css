@@ -1,0 +1,8 @@
+/* 195.7a — the admin's versions list and deleted events. */
+.row { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 2px; min-height: 44px; flex-wrap: wrap; min-width: 0; }
+.row > [role="group"] { flex: 1 1 100%; }
+.binNote { margin: 0 0 8px; padding: 8px 10px; font-size: var(--step--1); color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn-border); }
+.ok { margin: 0 0 8px; font-size: var(--step--1); font-weight: 600; color: var(--green); }
+.name { color: var(--accent-text); text-decoration: none; }
+.name:hover { text-decoration: underline; }
+.name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

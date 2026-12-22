@@ -36,6 +36,9 @@ export const AUDIT_LABELS = {
   "storage.cleanup_orphans.failed": "ניקוי הקבצים נכשל",
   "template.save":                  "שמירת תבנית פתיחה",
   "template.delete":                "מחיקת תבנית פתיחה",
+  // 20261222100100_event_history (195.7a).
+  "event.restore_version":          "שחזור אירוע לגרסה קודמת",
+  "event.undelete":                 "החזרת אירוע שנמחק",
 };
 
 export function auditLabel(action) {
@@ -57,6 +60,10 @@ const capValue = (key, v) => {
   return cap.unit === "mb" ? `${n(toShown(cap, v))} מגה־בייט` : n(v);
 };
 const roleWord = (r) => (r === "admin" ? "מנהל" : "לקוח");
+const whenWords = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+};
 
 /** One line saying what changed; "" when the action has nothing to show. */
 export function auditChange(row) {
@@ -101,6 +108,11 @@ export function auditChange(row) {
     case "user.ban.done":
     case "user.unban.done":
       return "בוצע";
+    // 195.7a — the version's time, in the owner's own clock (Israel).
+    case "event.restore_version":
+      return b.version_at ? `לגרסה מ־${whenWords(b.version_at)}` : "לגרסה קודמת";
+    case "event.undelete":
+      return "האירוע חזר לרשימת האירועים של הלקוח";
     case "user.delete.done":
     case "storage.cleanup_orphans.done":
       return `בוצע, ${n(a.files_removed ?? 0)} קבצים נמחקו`;

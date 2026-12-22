@@ -114,6 +114,11 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
       { id: 99, at: ago(0, 6), actor: ADMIN_ID, actor_email: ADMIN_EMAIL, action: "package.grant", target_type: "event", target_id: E(1), before: null, after: { plan: "pro", event_id: E(1) }, note: "פיצוי על תקלה" },
     ],
     bonus: { [E(1)]: { extra: 10, note: "ביקשה בוואטסאפ" } },
+    // 20261222100100_event_history (195.7a): per event, its versions; per
+    // customer, the events in the bin.
+    versions: {},
+    bin: { [U(1)]: [{ id: E(90), name: "החינה של דנה", type: "חינה", date: "2027-02-20", guest_count: 64, table_count: 7,
+      deleted_at: ago(3), purge_at: ago(-27), restorable: true }] },
     flags: {},
     notes: {},
     caps: { ai_daily_global_cap: 300, ai_per_event_cap: 30, max_events_per_user: 500, max_event_payload_bytes: 8000000, max_user_payload_bytes: 100000000, system_notes: null },
@@ -689,6 +694,42 @@ export function answerAdminFunction(body, state, { mode = "ok" } = {}) {
 }
 
 /** The body PostgREST sends when a function is not on the server yet. */
+/* 195.7a — the event history RPCs. */
+function versionsOf(s, id) {
+  if (!s.versions[id]) {
+    s.versions[id] = [
+      { id: 503, created_at: ago(0, 2), reason: "deletion", actor: "system", guest_count: 312, guest_rows: 141, table_count: 30, seated_rows: 120, size: 61234 },
+      { id: 502, created_at: ago(0, 9), reason: "auto", actor: "system", guest_count: 320, guest_rows: 145, table_count: 30, seated_rows: 130, size: 62000 },
+      { id: 501, created_at: ago(2), reason: "big_change", actor: "system", guest_count: 340, guest_rows: 152, table_count: 32, seated_rows: 140, size: 64100 },
+    ];
+  }
+  return s.versions[id];
+}
+Object.assign(FIXTURES, {
+  admin_event_versions: (a = {}, s) => {
+    if (!EVENTS.some((x) => x.id === a.p_event)) notFound();
+    return { event_id: a.p_event, deleted_at: null, purge_at: null, versions: versionsOf(s, a.p_event) };
+  },
+  admin_restore_event_version: (a = {}, s) => {
+    const owner = Object.keys(s.versions).find((id) => s.versions[id].some((v) => v.id === a.p_version));
+    if (!owner) notFound();
+    const v = s.versions[owner].find((x) => x.id === a.p_version);
+    s.versions[owner].unshift({ ...v, id: Math.max(...s.versions[owner].map((x) => x.id)) + 1, created_at: new Date().toISOString(), reason: "before_restore", actor: "admin" });
+    s.auditSeq += 1;
+    s.audit.unshift({ id: s.auditSeq, at: new Date().toISOString(), actor: ADMIN_ID, actor_email: ADMIN_EMAIL, action: "event.restore_version", target_type: "event", target_id: owner, before: { version_id: a.p_version }, after: null, note: a.p_note ?? null });
+    return { event_id: owner, version: 15, restored_from: v.created_at, restored_at: Date.now(), audit_id: s.auditSeq };
+  },
+  admin_deleted_events: (a = {}, s) => (s.bin[a.p_user] ?? []).map((e) => ({ ...e })),
+  admin_restore_deleted_event: (a = {}, s) => {
+    const user = Object.keys(s.bin).find((u) => s.bin[u].some((e) => e.id === a.p_event));
+    if (!user) notFound();
+    s.bin[user] = s.bin[user].filter((e) => e.id !== a.p_event);
+    s.auditSeq += 1;
+    s.audit.unshift({ id: s.auditSeq, at: new Date().toISOString(), actor: ADMIN_ID, actor_email: ADMIN_EMAIL, action: "event.undelete", target_type: "event", target_id: a.p_event, before: null, after: null, note: a.p_note ?? null });
+    return { event_id: a.p_event, audit_id: s.auditSeq };
+  },
+});
+
 export function notMigratedBody(name) {
   return { code: "PGRST202", details: "Searched for the function public." + name + " with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.",
     hint: null, message: `Could not find the function public.${name} without parameters in the schema cache` };
