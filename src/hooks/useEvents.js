@@ -7,6 +7,7 @@ import { syncBaseOf, threeWayScalars, threeWayGuests, threeWaySeating, threeWayS
 import { addPendingDelete, markDeleteLanded, readPendingDeletes, withoutPendingDeletes, forgetDelete } from "../utils/pendingEventDeletes.js";
 import { takeDraftCarry, readDeclinedDrafts, addDeclinedDrafts } from "../utils/draftCarry.js";
 import { nextTableNames } from "../utils/tableNames.js";
+import { isSharedWithMe, leaveEvent } from "../utils/eventManagers.js";
 import {
   SYNC_STATUS,
   fetchCloudEvents,
@@ -767,6 +768,8 @@ export function mergeCloudWithLocal(
         messageTemplates: unionByKey(localMatch.messageTemplates, ce.messageTemplates),
         costs:            keepFilledCosts(localMatch.costs, ce.costs),
         cloudId: ce.cloudId ?? localMatch.cloudId ?? null,
+        // Whose row it is, as the cloud says now (195.7c) — never this copy's.
+        ownerId: ce.ownerId ?? localMatch.ownerId ?? null,
         // The concurrency base always comes from the row we just read, whichever
         // side's CONTENT wins — otherwise the next push compares against a
         // version the server has already moved past and conflicts forever.
@@ -1016,6 +1019,13 @@ function fetchEventsWithin(userId, ms) {
     .finally(() => clearTimeout(t));
 }
 
+/* A read from fetchCloudEvents came back whole: nothing was cut off the end.
+ * CLOUD_EVENTS_LIMIT speaks about the account's OWN rows; the events shared
+ * with it (195.7c) ride along in the same answer and are always read whole. */
+function completeRead(rows) {
+  return (Number.isFinite(rows?.ownCount) ? rows.ownCount : rows.length) < CLOUD_EVENTS_LIMIT;
+}
+
 /* Events this device holds that an authoritative read says were deleted on
  * another device (the same rule as the drop loop at the bottom of
  * mergeCloudWithLocal). Said to the host (audit SY-09, 11.12): the open event
@@ -1062,8 +1072,15 @@ export function leftBehindNotice(count) {
 export const OTHER_TAB_NOTE =
   "בלשונית אחרת בדפדפן הזה נכנסו לחשבון אחר. השינויים כאן שמורים במכשיר הזה ועוד לא נשלחו לענן — רעננו את הדף.";
 
-export function droppedNotice(dropped) {
+export function droppedNotice(dropped, userId = null) {
   if (!dropped.length) return null;
+  // An event shared with this account was not "deleted on another device":
+  // its owner removed this account, or deleted it (195.7c).
+  if (userId && dropped.every(e => isSharedWithMe(e, userId))) {
+    return dropped.length === 1
+      ? `האירוע "${dropped[0].name || "ללא שם"}" כבר לא משותף איתכם — מי שיצר אותו הסיר את השיתוף או מחק אותו.`
+      : `${dropped.length} אירועים כבר לא משותפים איתכם.`;
+  }
   const lostEdits = dropped.some(e => e.version !== e.syncedVersion);
   const what = dropped.length === 1 ? `האירוע "${dropped[0].name || "ללא שם"}" נמחק במכשיר אחר` : `${dropped.length} אירועים נמחקו במכשיר אחר`;
   return lostEdits ? `${what}. שינויים שעשיתם בו כאן ולא הספיקו להישמר בענן — לא נשמרו.` : `${what}.`;
@@ -1425,11 +1442,11 @@ export function useEvents(user, { paused = false } = {}) {
         // The fetch resolved, so it did not error, and it came back short of
         // the page limit, so nothing was cut off the end. Both have to hold
         // before an event missing from this list can be read as deleted.
-        const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
+        const authoritative = completeRead(fetched);
         setCloudCapped(!authoritative);
         const cloudEvents = withoutPendingDeletes(userId, fetched,
           { authoritative, retry: (id) => sendCloudDelete(id, userId) });
-        notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }))
+        notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }), userId)
           || restoredNotice(eventsRef.current, cloudEvents));
         setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, {
           cloudIsAuthoritative: authoritative,
@@ -1478,7 +1495,7 @@ export function useEvents(user, { paused = false } = {}) {
           let row = null;
           try { row = ev.cloudId ? await fetchCloudEvent(ev.cloudId) : null; } catch { row = null; }
           const fetched = row ? [row] : await fetchCloudEvents(uid);
-          const authoritative = row ? false : fetched.length < CLOUD_EVENTS_LIMIT;
+          const authoritative = row ? false : completeRead(fetched);
           if (ownerRef.current !== uid) return;
           const cloudEvents = withoutPendingDeletes(uid, fetched,
             { authoritative, retry: (id) => sendCloudDelete(id, uid) });
@@ -1499,7 +1516,7 @@ export function useEvents(user, { paused = false } = {}) {
             unpushedIds: new Set([ev.id]),
           };
           const next = mergeCloudWithLocal(eventsRef.current, cloudEvents, mergeOpts);
-          notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, mergeOpts))
+          notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, mergeOpts), uid)
             || restoredNotice(eventsRef.current, cloudEvents)
             || lostRowsNotice(ev, next.find(e => e.id === ev.id)));
           // The STATE is merged against the latest state, not the snapshot
@@ -1628,7 +1645,9 @@ export function useEvents(user, { paused = false } = {}) {
       });
   }, [pushUpdate, adoptRow, otherTabAccount, writeFailed]);
 
-  const removeEvent = useCallback((id) => {
+  // `localOnly` (195.7c): the server already let go — a shared event this
+  // account just left — so nothing is sent, the copy here only goes.
+  const removeEvent = useCallback((id, { localOnly = false } = {}) => {
     // Capture cloudId before removing from state.
     const ev = eventsRef.current.find(e => e.id === id);
 
@@ -1639,7 +1658,15 @@ export function useEvents(user, { paused = false } = {}) {
     setEvents(prev => prev.filter(e => e.id !== id));
 
     const currentUser = userRef.current;
-    if (!currentUser || !isSupabaseConfigured) return;
+    if (!currentUser || !isSupabaseConfigured || localOnly) return;
+    // 195.7c — an event shared with this account is its owner's: "delete" here
+    // is leaving it. Only the owner deletes it (the server refuses anyone
+    // else). If leaving fails — offline — it is still the owner's and still
+    // shared, and the next read brings it back: the recoverable side.
+    if (ev?.cloudId && isSharedWithMe(ev, currentUser.id)) {
+      leaveEvent(ev.cloudId).catch(() => { /* comes back on the next read */ });
+      return;
+    }
     if (ev?.cloudId) {
       sendCloudDelete(ev.cloudId, currentUser.id);
     } else if (ev) {
@@ -1771,11 +1798,11 @@ export function useEvents(user, { paused = false } = {}) {
       // Read with another tab's account: it sees none of these rows, and an
       // empty answer is not a deletion.
       if (otherTabAccount(uid)) return true;
-      const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
+      const authoritative = completeRead(fetched);
       setCloudCapped(!authoritative);
       const cloudEvents = withoutPendingDeletes(uid, fetched,
         { authoritative, retry: (id) => sendCloudDelete(id, uid) });
-      notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }))
+      notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }), uid)
         || restoredNotice(eventsRef.current, cloudEvents));
       setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }));
       if (loadFailedRef.current) { setLoadFailed(false); setSyncStatus(SYNC_STATUS.SYNCED); }

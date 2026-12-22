@@ -18,7 +18,9 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 // "entrance" was missing — /entrance/<token> is the door station, and its
 // token is the hostess link. Caught only by the uuid rule below, by luck of
 // the token's shape. 28.9 audit.
-const TOKEN_ROUTES = GUEST_ROUTE_PREFIXES;
+// "join" is a HOST page (/join/<invitation token>, 195.7c) — the token is a
+// one-time key to manage someone's event, so it is scrubbed the same way.
+const TOKEN_ROUTES = [...GUEST_ROUTE_PREFIXES, "join"];
 
 export function scrubRoute(pathname) {
   // The query and the hash are handled on their own (29.9 review): the site's

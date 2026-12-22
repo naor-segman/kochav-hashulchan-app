@@ -125,6 +125,8 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
     // 20261222100100_event_history (195.7a): per event, its versions; per
     // customer, the events in the bin.
     versions: {},
+    // 20261222100300_event_comanager (195.7c): the second manager per event.
+    managers: { [E(1)]: [{ user_id: "c0000000-0000-4000-8000-0000000000b2", email: "yossi.levi@example.com", since: ago(5) }] },
     bin: { [U(1)]: [{ id: E(90), name: "החינה של דנה", type: "חינה", date: "2027-02-20", guest_count: 64, table_count: 7,
       deleted_at: ago(3), purge_at: ago(-27), restorable: true }] },
     // 20261222100400_package_records (195.8): the admin's number per event.
@@ -846,6 +848,25 @@ Object.assign(FIXTURES, {
     s.auditSeq += 1;
     s.audit.unshift({ id: s.auditSeq, at: new Date().toISOString(), actor: ADMIN_ID, actor_email: ADMIN_EMAIL, action: "event.undelete", target_type: "event", target_id: a.p_event, before: null, after: null, note: a.p_note ?? null });
     return { event_id: a.p_event, audit_id: s.auditSeq };
+  },
+});
+
+/* 195.7c — the event's second manager. */
+Object.assign(FIXTURES, {
+  admin_event_managers: (a = {}, s) => {
+    const ev = EVENTS.find((x) => x.id === a.p_event);
+    if (!ev) notFound();
+    return { event_id: ev.id, owner: { user_id: ev.owner_id, email: ev.owner_email },
+      managers: (s.managers[ev.id] ?? []).map((m) => ({ ...m })), invite: null };
+  },
+  admin_remove_event_manager: (a = {}, s) => {
+    if (!EVENTS.some((x) => x.id === a.p_event)) notFound();
+    const before = s.managers[a.p_event] ?? [];
+    s.managers[a.p_event] = [];
+    s.auditSeq += 1;
+    s.audit.unshift({ id: s.auditSeq, at: new Date().toISOString(), actor: ADMIN_ID, actor_email: ADMIN_EMAIL, action: "event.remove_manager", target_type: "event", target_id: a.p_event,
+      before: { managers: before.map((m) => ({ user_id: m.user_id, email: m.email })) }, after: { removed: before.length, invites_cancelled: 0 }, note: a.p_note ?? null });
+    return { removed: before.length, invites_cancelled: 0, audit_id: s.auditSeq };
   },
 });
 

@@ -6,6 +6,7 @@ import InlineConfirm from "../components/InlineConfirm.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
 import { RotateLinkRow, TransferEventRow, ExportGuestsRow, SyncStatusSection } from "../components/EventSupportTools.jsx";
 import { EventVersionsSection } from "../components/EventHistory.jsx";
+import { EventManagersSection } from "../components/EventManagers.jsx";
 import EventRecordsControl from "../components/EventRecordsControl.jsx";
 import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
@@ -120,6 +121,7 @@ export default function AdminEventDetailScreen() {
           <GuestsSection eventId={ev.id} />
           <SyncStatusSection eventId={ev.id} />
           <EventVersionsSection eventId={ev.id} onChanged={q.reload} />
+          <EventManagersSection eventId={ev.id} />
           <details className={`${s.section} ${styles.tech}`}>
             <summary className={styles.techSummary}>פרטים טכניים</summary>
             <dl className={styles.kv}>

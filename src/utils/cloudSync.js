@@ -162,6 +162,11 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     // optimistic-concurrency predicate in updateCloudEvent.
     syncedVersion:    cloudRow.version ?? p.version ?? 1,
     cloudId:          cloudRow.id,
+    // 195.7c — whose event this is (events.user_id). Client-side bookkeeping,
+    // like syncedVersion: a column, not part of `payload`. Differs from the
+    // signed-in account on an event SHARED with it (a second manager): the
+    // save then names the owner, and "delete" means "leave".
+    ownerId:          cloudRow.user_id ?? null,
     lockedGuests:     Array.isArray(p.lockedGuests) ? p.lockedGuests : [],
     dismissedDuplicates: Array.isArray(p.dismissedDuplicates) ? p.dismissedDuplicates : [],
     lockedTables:     Array.isArray(p.lockedTables) ? p.lockedTables : [],
@@ -355,7 +360,11 @@ export async function updateCloudEvent(localEvent, userId) {
   if (!isSupabaseConfigured || !supabase) return null;
   if (!localEvent.cloudId) throw new Error("updateCloudEvent: missing cloudId");
 
-  const row = mapLocalEventToCloudPayload(localEvent, userId);
+  // 195.7c — an event shared with this account is still its owner's: the row
+  // keeps the owner's user_id (the server refuses any other), and the filter
+  // names the owner. RLS decides whether this account may write it at all.
+  const owner = localEvent.ownerId || userId;
+  const row = mapLocalEventToCloudPayload(localEvent, owner);
   // Optimistic concurrency. This used to be a full-row overwrite filtered only
   // on id + user_id, and the cloud is fetched ONCE per login and never re-read
   // — so a tab left open since morning pushed a payload built from a snapshot
@@ -374,7 +383,7 @@ export async function updateCloudEvent(localEvent, userId) {
     .from("events")
     .update(row)
     .eq("id", localEvent.cloudId)
-    .eq("user_id", userId);
+    .eq("user_id", owner);
   if (base !== null) q = q.eq("version", base);
 
   const { data, error, status } = await q.select("version");
@@ -464,8 +473,43 @@ export async function fetchCloudEvents(userId, { signal } = {}) {
   const { data, error } = await q;
 
   if (error) throw error;
+  const own = (data ?? []).map(mapCloudEventToLocalEvent);
+  const shared = await fetchSharedCloudEvents(userId, { signal });
+  const out = shared.length ? own.concat(shared.filter(e => !own.some(o => o.cloudId === e.cloudId))) : own;
+  // What CLOUD_EVENTS_LIMIT speaks about: the account's OWN rows. The shared
+  // ones are read whole (at most SHARED_EVENTS_MAX, a server ceiling), so they
+  // never make a complete read look cut off.
+  out.ownCount = own.length;
+  return out;
+}
+
+/** The server's ceiling on events shared with one account (accept_event_manager_invite). */
+export const SHARED_EVENTS_MAX = 20;
+
+/**
+ * 195.7c — the events another account shared with this one (this account is
+ * their second manager). The memberships first — this account's own rows of
+ * event_managers — then those events by id, so the read is by key. A server
+ * without the migration answers with an error for the table: no shared
+ * events, the account's own read stands.
+ */
+async function fetchSharedCloudEvents(userId, { signal } = {}) {
+  let mq = supabase.from("event_managers").select("event_id").eq("user_id", userId).limit(SHARED_EVENTS_MAX + 1);
+  if (signal) mq = mq.abortSignal(signal);
+  const { data: memberships, error: mErr } = await mq;
+  if (mErr) {
+    if (/^(PGRST205|42P01)$/.test(String(mErr.code ?? ""))) return [];
+    throw mErr;
+  }
+  const ids = (memberships ?? []).map(m => m.event_id).filter(Boolean);
+  if (!ids.length) return [];
+  let q = supabase.from("events").select("*").in("id", ids);
+  if (signal) q = q.abortSignal(signal);
+  const { data, error } = await q;
+  if (error) throw error;
   return (data ?? []).map(mapCloudEventToLocalEvent);
 }
+
 
 /**
  * ONE event's row, for conflict recovery (audit G1-09, 11.12): every conflict

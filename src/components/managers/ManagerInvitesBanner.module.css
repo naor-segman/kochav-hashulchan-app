@@ -1,0 +1,103 @@
+/* 195.7c — "הוזמנתם לנהל את…": a hairline box above the events, like the
+   bin under them. */
+
+.banner {
+  margin-block-end: 20px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.item + .item {
+  border-block-start: 1px solid var(--border);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.from {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.accept,
+.decline {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 0;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.accept {
+  background: var(--cta);
+  border: 1px solid var(--cta);
+  color: var(--on-accent);
+}
+
+.accept:hover:not(:disabled) {
+  background: var(--cta-dark);
+  border-color: var(--cta-dark);
+}
+
+.decline {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text2);
+}
+
+.decline:hover:not(:disabled) {
+  background: var(--bg);
+}
+
+.accept:focus-visible,
+.decline:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.accept:disabled,
+.decline:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.note {
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--text2);
+  font-size: var(--step--1);
+}
+
+@media (max-width: 480px) {
+  .item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .actions > * {
+    flex: 1;
+  }
+}

@@ -172,6 +172,8 @@ const EXPECTED_DIFFS = {
   cloudId: "cloud-uuid-1",
   // This client's knowledge of the row, set by the fromCloud mapper.
   syncedVersion: 4,
+  // Whose row it is (events.user_id), set by the fromCloud mapper (195.7c).
+  ownerId: "user-1",
 };
 
 function pipeline(local) {
@@ -241,6 +243,7 @@ const ALLOWED_AT_DEFAULT = {
   syncedVersion: "set by the fromCloud mapper; see EXPECTED_DIFFS",
   syncBase:      "the merge ancestor, rebuilt locally after each sync (syncBase.js)",
   localEdits:    "counts this device's edits; no cloud row carries it",
+  ownerId:       "the row's user_id, set by the fromCloud mapper (195.7c); see EXPECTED_DIFFS",
 };
 
 // Paths whose default is RANDOM (uid() ids, Date.now()) differ from MAXIMAL
