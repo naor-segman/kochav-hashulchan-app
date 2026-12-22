@@ -119,7 +119,7 @@ export async function handleProblemReport(req, deps) {
   } else {
     try {
       const toSupport = deps.makeSender({ apiKey: key, from: EMAIL_FROM, ...(confirmed ? { replyTo: user.email } : {}) });
-      const s = await toSupport(supportReportEmail({ report: rep, userEmail: user.email }), `report-${rep.id}-support`);
+      const s = await toSupport(supportReportEmail({ report: rep, userEmail: user.email, replyReachesCustomer: confirmed }), `report-${rep.id}-support`);
       mail.support = s.ok ? "sent" : "failed";
       if (!s.ok) log.error("report-problem: support mail failed", rep.id, s.status);
       if (!confirmed) {

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { handleProblemReport } from "../functions/_shared/problemReport.js";
-import { supportReportEmail, customerReceiptEmail, SUPPORT_ADDRESS } from "../functions/_shared/problemReportEmail.js";
+import { supportReportEmail, customerReceiptEmail, SUPPORT_ADDRESS, REPLY_REACHES, REPLY_UNCONFIRMED } from "../functions/_shared/problemReportEmail.js";
 import { COMPANY } from "../../src/data/company.js";
 
 /* report-problem (195.7b) with fake clients. The SQL half (ceilings, the
@@ -113,6 +113,17 @@ describe("report-problem: the mail", () => {
     expect(r.sent.map((x) => x.mail.to)).toEqual([SUPPORT_ADDRESS]);
     expect(r.sent[0].opts.replyTo).toBeUndefined();
     expect(r.calls.at(-1)[2]).toMatchObject({ p_support: "sent", p_customer: "skipped", p_reason: "unconfirmed" });
+    // 195 review #6: and the support mail does not promise that a reply reaches the customer.
+    expect(r.sent[0].mail.text).toContain(REPLY_UNCONFIRMED);
+    expect(r.sent[0].mail.text).not.toContain(REPLY_REACHES);
+    expect(r.sent[0].mail.html).not.toContain(REPLY_REACHES);
+  });
+  it("a CONFIRMED address: reply-to is the customer, and the mail says a reply reaches them", async () => {
+    const r = await run(BODY);
+    expect(r.sent[0].opts.replyTo).toBe("host@x.test");
+    expect(r.sent[0].mail.text).toContain(REPLY_REACHES);
+    expect(r.sent[0].mail.html).toContain(REPLY_REACHES);
+    expect(r.sent[0].mail.text).not.toContain(REPLY_UNCONFIRMED);
   });
   it("the day's receipts used up (reply_ok false): support only", async () => {
     const r = await run(BODY, undefined, { submit: () => ({ data: { ...REPORT, reply_ok: false }, error: null }) });
