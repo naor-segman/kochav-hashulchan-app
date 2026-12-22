@@ -248,7 +248,10 @@ begin
            'route', f.route, 'user_agent', f.user_agent, 'device', f.device,
            'created_at', f.created_at, 'status', f.status, 'status_at', f.status_at,
            'event_id', f.event_id, 'event_name', f.event_name,
-           'event_exists', f.event_id is not null,
+           -- event_id is set null when the row is really deleted; a row in
+           -- the bin still exists, and says so (195 review #11).
+           'event_exists', exists (select 1 from public.events ev where ev.id = f.event_id and ev.deleted_at is null),
+           'event_in_bin', exists (select 1 from public.events ev where ev.id = f.event_id and ev.deleted_at is not null),
            'mail', f.mail, 'user_id', f.user_id, 'user_email', p.email)
          order by f.created_at desc, f.id desc), '[]'::jsonb)
     into v_rows

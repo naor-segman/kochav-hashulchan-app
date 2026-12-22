@@ -88,6 +88,17 @@ describe("תקלות ופניות (195.7b; was משוב מלקוחות)", () => 
     for (const b of within(r).getAllByText("dana.cohen@example.com", { selector: "bdi" })) expect(b.getAttribute("dir")).toBe("ltr");
     expect(within(r).getByRole("link", { name: "השיבו במייל" }).getAttribute("href")).toMatch(/^mailto:dana\.cohen@example\.com\?subject=Unica%20Plan/);
     expect(screen.getByRole("link", { name: "איך מטפלים בפנייה" }).getAttribute("href")).toBe("/admin/guide#support");
+    expect(within(r).queryByTestId("report-event-bin")).toBeNull();
+  });
+
+  // 195 review #11: event_exists was true for an event in the bin — the
+  // report now says where the event is.
+  it("a report about an event now in the bin says 'בסל המחזור'", async () => {
+    state.bin["c0000000-0000-4000-8000-000000000001"] = [{ id: "e0000000-0000-4000-8000-000000000001", name: "החתונה של דנה ויוסי", deleted_at: "2026-12-20T10:00:00Z", purge_at: "2027-01-19T10:00:00Z", restorable: true }];
+    open(AdminFeedbackScreen, "/admin/feedback");
+    const items = await screen.findAllByTestId("feedback-item");
+    const r = items.find((x) => x.textContent.includes("השולחנות נעלמו"));
+    expect(within(r).getByTestId("report-event-bin").textContent).toBe("בסל המחזור");
   });
 
   it("three statuses: בטיפול keeps it among the open ones, טופלה takes it out", async () => {

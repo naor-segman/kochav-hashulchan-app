@@ -366,7 +366,10 @@ export const FIXTURES = {
     const want = { active: ["open", "in_progress"], all: ["open", "in_progress", "done"], open: ["open"], in_progress: ["in_progress"], done: ["done"] }[a.p_status ?? "active"];
     if (!want) invalid("מצב לא מוכר");
     // eslint-disable-next-line no-unused-vars -- `seen` is not in this function's answer
-    const rows = ALL_REPORTS.map(({ seen, ...f }) => ({ ...f, status: s.feedbackStatus[f.id], status_at: null, event_exists: !!f.event_id }))
+    // 195 review #11: a report about an event in the bin says so.
+    const inBin = (id) => !!id && Object.values(s.bin).some((list) => list.some((b) => b.id === id));
+    const rows = ALL_REPORTS.map(({ seen, ...f }) => ({ ...f, status: s.feedbackStatus[f.id], status_at: null,
+      event_exists: !!f.event_id && !inBin(f.event_id), event_in_bin: inBin(f.event_id) }))
       .filter((f) => want.includes(f.status)).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
     const all = Object.values(s.feedbackStatus);
     return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }),

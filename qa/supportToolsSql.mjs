@@ -236,6 +236,23 @@ callJ(A, 'admin_mark_feedback', `array['${r4.id}'::uuid], true`);
 pass('the old "mark seen" RPC still works and lands on done', q(`select status from public.feedback where id = '${r4.id}'`) === 'done');
 const mk = callJ(A, 'admin_mark_feedback', `array['${r4.id}'::uuid], false`);
 pass('…and reopening lands on open', q(`select status from public.feedback where id = '${r4.id}'`) === 'open' && mk.count === 1);
+// 195 review #11: "mark as handled" on a report IN PROGRESS, then undo — it
+// goes back to in progress, not to open (seen has two states, status three).
+callJ(A, 'admin_set_report_status', `array['${r5.id}'::uuid], 'in_progress'`);
+const mk2 = callJ(A, 'admin_mark_feedback', `array['${r5.id}'::uuid], true`);
+const und = callJ(A, 'admin_undo', `${mk2.audit_id}`);
+pass('undoing "mark as handled" puts an in-progress report back IN PROGRESS', und.conflict === false
+  && q(`select status || '/' || seen from public.feedback where id = '${r5.id}'`) === 'in_progress/false',
+  q(`select status || '/' || seen from public.feedback where id = '${r5.id}'`));
+const mk3 = callJ(A, 'admin_mark_feedback', `array['${r4.id}'::uuid], true`);
+callJ(A, 'admin_undo', `${mk3.audit_id}`);
+pass('…and an open one back to open', q(`select status from public.feedback where id = '${r4.id}'`) === 'open');
+// 195 review #11: a report about an event now in the bin says so.
+q(`update public.feedback set event_id = '${EBIN}' where id = '${r5.id}'`);
+const withBin = callJ(A, 'admin_list_reports', `'all', null, 50`).rows;
+const rb = withBin.find(r => r.id === r5.id), rl = withBin.find(r => r.id === rep.id);
+pass('a report about a binned event: event_exists false, event_in_bin true; a live one the other way round',
+  rb && rb.event_exists === false && rb.event_in_bin === true && rl && rl.event_exists === true && rl.event_in_bin === false, JSON.stringify({ rb: rb && [rb.event_exists, rb.event_in_bin], rl: rl && [rl.event_exists, rl.event_in_bin] }));
 pass('an unknown status is refused', call(A, 'admin_set_report_status', `array['${rep.id}'::uuid], 'closed'`).state === '22023');
 pass('an unknown list filter is refused', call(A, 'admin_list_reports', `'x', null, 50`).state === '22023');
 const page = callJ(A, 'admin_list_reports', `'all', null, 2`);

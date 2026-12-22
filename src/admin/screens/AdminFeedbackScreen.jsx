@@ -106,6 +106,7 @@ function ReportItem({ f, onChanged }) {
       {(f.event_id || f.user_id || f.contact) && (
         <span className={s.cardLine2}>
           {f.event_id && <>אירוע: <Link to={`/admin/events/${f.event_id}`} className={`${styles.link} ${s.lineLink}`}>{f.event_name || "האירוע"}</Link></>}
+          {f.event_in_bin && <> <span className={`${s.tag} ${s.tagWarn}`} data-testid="report-event-bin">בסל המחזור</span></>}
           {f.event_id && f.user_id && " · "}
           {f.user_id && <Link to={`/admin/customers/${f.user_id}`} className={`${styles.link} ${s.lineLink}`}><bdi dir="ltr">{f.user_email || "הלקוח"}</bdi></Link>}
           {f.contact ? <> · טלפון / קשר: <bdi dir="ltr">{f.contact}</bdi></> : null}
