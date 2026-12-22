@@ -13800,6 +13800,8 @@ grant execute on function public.event_records(uuid) to authenticated;
 --
 --   #4   the admin's counts and lists leave binned events out (and the
 --        events list can show only them).
+--   #13  events_enforce_caps measures the account ceiling over the event
+--        OWNER's live events, so it holds for a co-manager's saves.
 --   #11  admin_mark_feedback keeps each report's previous status; admin_undo
 --        puts it back (an "in progress" report came back "open").
 --
@@ -14550,3 +14552,91 @@ end;
 $$;
 revoke all on function public.admin_caps(jsonb) from public, anon;
 grant execute on function public.admin_caps(jsonb) to authenticated;
+
+-- ── #13 — the account ceiling holds for a co-manager's saves too ─────────────
+-- events_enforce_caps is SECURITY INVOKER on purpose (current_user must be
+-- the writer), so its sum of the account's stored bytes ran under the
+-- WRITER's RLS. For the owner that is their live events — right. For the
+-- second manager (195.7c) it is the shared event only: the owner's other
+-- events counted as zero, and the owner's ceiling was never reached by
+-- the partner's saves. The sum is now read by a definer helper, over the
+-- OWNER's live events (exactly what the owner's RLS shows), and it answers
+-- only for the caller's own account or the owner of an event the caller
+-- co-manages — it is not a way to read anyone's usage.
+create or replace function public.event_owner_live_bytes(p_owner uuid, p_except uuid)
+returns bigint language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null or (p_owner is distinct from auth.uid() and not exists (
+       select 1 from public.events e join public.event_managers m on m.event_id = e.id
+        where e.id = p_except and e.user_id = p_owner and m.user_id = auth.uid())) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  return (select coalesce(sum(pg_column_size(e.payload)), 0) from public.events e
+           where e.user_id = p_owner and e.deleted_at is null and e.id is distinct from p_except);
+end $$;
+revoke all on function public.event_owner_live_bytes(uuid, uuid) from public, anon;
+grant execute on function public.event_owner_live_bytes(uuid, uuid) to authenticated;
+
+-- The body of 20261004000000_abuse_caps with (c) through the helper; (a) and
+-- (b) unchanged.
+create or replace function public.events_enforce_caps()
+returns trigger language plpgsql volatile set search_path = public, pg_temp as $$
+declare
+  c        record;
+  n        integer;
+  new_size bigint;
+  old_size bigint;
+  stored   bigint;
+begin
+  if current_user <> 'authenticated' then
+    return new;
+  end if;
+
+  select * into c from public.usage_caps();
+
+  -- (a) How many events. Serialised per account, or two creates at 499 both
+  -- pass. Under READ COMMITTED the count below is a new statement, so after
+  -- the lock it sees the other create's committed row.
+  if tg_op = 'INSERT' or new.user_id is distinct from old.user_id then
+    perform pg_advisory_xact_lock(hashtextextended('events:' || coalesce(new.user_id::text, ''), 0));
+    select count(*) into n from public.events
+     where user_id = new.user_id and id is distinct from new.id;
+    if n >= c.max_events and not public.is_admin() then
+      raise exception 'event_quota:count — at most % events per account', c.max_events
+        using hint = format('הגעתם למספר האירועים המרבי בחשבון (%s).', c.max_events);
+    end if;
+  end if;
+
+  -- (b) One event's size — the text the client sent, as the preflight measures.
+  new_size := coalesce(octet_length(new.payload::text), 0);
+  if new_size > c.max_payload_bytes then
+    if tg_op = 'UPDATE' then old_size := coalesce(octet_length(old.payload::text), 0); end if;
+    if (tg_op = 'INSERT' or new_size > old_size) and not public.is_admin() then
+      raise exception 'event_quota:size — payload is % bytes, the ceiling is %', new_size, c.max_payload_bytes
+        using hint = 'האירוע גדול מכדי להישמר בענן.';
+    end if;
+  end if;
+
+  -- (c) The account's total, as stored on disk (pg_column_size reads the
+  -- stored, compressed size without unpacking any row) — the OWNER's account
+  -- (195 review #13): read under the writer's RLS, a co-manager saw only the
+  -- shared event itself, so the owner's other events summed to nothing and
+  -- the ceiling never held for the second manager's saves.
+  stored := public.event_owner_live_bytes(new.user_id, new.id);
+  if stored + new_size > c.max_user_bytes then
+    if tg_op = 'UPDATE' and old_size is null then old_size := coalesce(octet_length(old.payload::text), 0); end if;
+    if (tg_op = 'INSERT' or new_size > old_size) and not public.is_admin() then
+      raise exception 'event_quota:total — the account holds % bytes, the ceiling is %', stored + new_size, c.max_user_bytes
+        using hint = case when new.user_id = auth.uid() then 'נגמר מקום האחסון בענן בחשבון.'
+                          else 'נגמר מקום האחסון בענן בחשבון של מי שיצר את האירוע.' end;
+    end if;
+  end if;
+
+  return new;
+end; $$;
+revoke all on function public.events_enforce_caps() from public, anon, authenticated;
+
+drop trigger if exists trg_events_enforce_caps on public.events;
+create trigger trg_events_enforce_caps
+  before insert or update on public.events
+  for each row execute function public.events_enforce_caps();
