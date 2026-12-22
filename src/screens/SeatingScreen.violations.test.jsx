@@ -62,12 +62,27 @@ describe("violations card carries the fix (M-04)", () => {
     expect(button(/^תקנו$/, row)).toBeUndefined();
   });
 
-  it("the assistant does not list the same problem again", async () => {
-    mount(ev());
-    await act(async () => { button(/עוזר חכם/).click(); });
-    const panel = button(/עוזר חכם/).closest("div");
-    expect(panel.textContent).not.toMatch(/חורג מהקיבולת/);
+  // 195.5 reverses M-04 for the floating assistant only: its button says
+  // "בעיה אחת", so its panel must show that problem and its fix — a tap that
+  // listed nothing would be a dead end. The card on the page keeps it too.
+  it("the floating assistant names the problem it counts, with its one-tap fix", async () => {
+    const { ev: now } = mount(ev());
+    const fab = document.querySelector('[data-tour="seating.assistant"]');
+    expect(fab.textContent).toMatch(/בעיה אחת/);
+    await act(async () => { fab.click(); });
+    const panel = document.querySelector("dialog");
+    expect(panel.textContent).toMatch(/שולחן 1 חורג מהקיבולת/);
     expect(card().textContent).toMatch(/שולחן 1: 11 מושבים על 10 מקומות/);
+    const apply = [...panel.querySelectorAll("button")].find(b => /^החילו: החזירו את מאיה לוי/.test(b.getAttribute("aria-label") || ""));
+    await act(async () => { apply.click(); });
+    expect(document.querySelector("dialog")).toBeNull();   // closed for the confirm
+    await act(async () => { button(/^אישור$/).click(); });
+    expect(now().seating.b).toBeUndefined();
+    // Its own undo step: one "בטלו" puts her back.
+    await act(async () => { button(/^\s*בטלו\s*$/).click(); });
+    expect(now().seating.b).toBe("t1");
+    // And nothing of the old card is left at the bottom of the page.
+    expect([...document.querySelectorAll("button[aria-expanded]")].filter(b => /עוזר חכם/.test(b.textContent) && !b.hasAttribute("data-tour"))).toEqual([]);
   });
 });
 
