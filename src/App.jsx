@@ -101,6 +101,7 @@ const RSVPResponsesScreen = lazy(() => import("./screens/RSVPResponsesScreen.jsx
 const CollabReviewScreen  = lazy(() => import("./screens/CollabReviewScreen.jsx"));
 const EventSiteEditorScreen = lazy(() => import("./screens/EventSiteEditorScreen.jsx"));
 const ShareLinksScreen      = lazy(() => import("./screens/ShareLinksScreen.jsx"));
+const EventHistoryScreen    = lazy(() => import("./screens/EventHistoryScreen.jsx"));
 // Legal / policy pages — lazy, rarely visited
 const HelpScreen          = lazy(() => import("./screens/HelpScreen.jsx"));
 const FeedbackScreen      = lazy(() => import("./screens/FeedbackScreen.jsx"));
@@ -114,7 +115,7 @@ const AccessibilityScreen = lazy(() => import("./screens/AccessibilityScreen.jsx
 // Reads eventId from the URL, validates it, provides patchEvent/go/showToast
 // to child screens using the same prop API they already use.
 
-function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, refusedIds, ready }) {
+function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, refusedIds, ready, adoptRestored }) {
   const { eventId } = useParams();
   const navigate    = useNavigate();
   const location    = useLocation();
@@ -199,6 +200,8 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, ref
         <Route path="seating"     element={<Suspense fallback={<Loading />}><SeatingScreen {...sp} /></Suspense>} />
         <Route path="site"        element={<Suspense fallback={<Loading />}><EventSiteEditorScreen {...sp} /></Suspense>} />
         <Route path="share"       element={<Suspense fallback={<Loading />}><ShareLinksScreen {...sp} /></Suspense>} />
+        {/* 195.7a — earlier versions of the event, and putting one back. */}
+        <Route path="history"     element={<Suspense fallback={<Loading />}><EventHistoryScreen activeEvent={activeEvent} showToast={showToast} onRestored={adoptRestored} /></Suspense>} />
         <Route path="rsvps"       element={<Suspense fallback={<Loading />}><RSVPResponsesScreen {...sp} syncStatus={syncStatus} /></Suspense>} />
         <Route path="collab"      element={<Suspense fallback={<Loading />}><CollabReviewScreen {...sp} /></Suspense>} />
         <Route path="costs"       element={<Suspense fallback={<Loading />}><CostScreen key={activeEvent.id} activeEvent={activeEvent} patchEvent={patchEvent} go={go} showToast={showToast} /></Suspense>} />
@@ -267,7 +270,7 @@ export default function App() {
 function AppRoutes() {
   const { user, loading: authLoading, cloudPaused }                     = useAuth();
   const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncErrorSaid, refusedIds, syncNotice, eventsReady, cloudCapped,
-          loadFailed, retryLoad,
+          loadFailed, retryLoad, adoptRestored,
           guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user, { paused: cloudPaused });
   // A signed-in device whose session is still being restored, or whose list
   // is still on its way from the cloud with nothing local yet. The signed-out
@@ -370,9 +373,11 @@ function AppRoutes() {
   }, [addEvent, navigate, unpaidEvents, events, showToast]);
 
   const deleteEvent = useCallback((id) => {
+    // 195.7a — an event in the cloud goes to "אירועים שנמחקו" for 30 days.
+    const inCloud = !!user && !!events.find(e => e.id === id)?.cloudId;
     removeEvent(id);
-    showToast("האירוע נמחק לצמיתות");
-  }, [removeEvent, showToast]);
+    showToast(inCloud ? "האירוע נמחק. אפשר להחזיר אותו מ\"אירועים שנמחקו\" בתוך 30 יום" : "האירוע נמחק לצמיתות");
+  }, [removeEvent, showToast, user, events]);
 
   const handleDuplicateEvent = useCallback((id) => {
     const gate = canCreateEvent(unpaidEvents(events));
@@ -456,6 +461,8 @@ function AppRoutes() {
               onOpenEvent={id => { navigate(`/events/${id}`); window.scrollTo(0, 0); }}
               onDeleteEvent={deleteEvent}
               onDuplicateEvent={handleDuplicateEvent}
+              onRestoreEvent={adoptRestored}
+              showToast={showToast}
             />}
             <Toast msg={toast?.msg} variant={toast?.variant} />
           </Shell>
@@ -594,6 +601,7 @@ function AppRoutes() {
             syncStatus={syncStatus}
             refusedIds={refusedIds}
             ready={!authLoading && eventsReady}
+            adoptRestored={adoptRestored}
           />
         }
       />
