@@ -7,6 +7,7 @@ import Chip from "../components/ui/Chip.jsx";
 import Icon from "../components/ui/Icon.jsx";
 import TableGlyph from "../components/ui/TableGlyph.jsx";
 import StartScreen from "./StartScreen.jsx";
+import DeletedEventsPanel from "../components/history/DeletedEventsPanel.jsx";
 import base from "../styles/screenBase.module.css";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 import styles from "./DashboardScreen.module.css";
@@ -21,7 +22,7 @@ import { markDraftCarry } from "../utils/draftCarry.js";
    for. Defaulting to 0 rather than events.length keeps the gate open when the
    prop is missing: a screen that hides the "new event" button because a prop
    did not arrive is worse than one that lets a free user try. */
-export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, loadFailed = false, onRetryLoad, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent }) {
+export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, loadFailed = false, onRetryLoad, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent, onRestoreEvent, showToast }) {
   const { confirm, dialog } = useConfirm();
   const location = useLocation();
   const navigate = useNavigate();
@@ -94,8 +95,18 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
       </div>
     );
   }
+  // 195.7a — the bin, for a signed-in host. Renders nothing while it is empty.
+  const bin = (
+    <DeletedEventsPanel signedIn={signedIn} refreshKey={events.length} onRestored={onRestoreEvent} showToast={showToast} />
+  );
+
   if (!hasEvents) {
-    return <>{missingNote && <div className={base.pageWide}>{missingNote}</div>}<StartScreen onStart={onStartEvent} signedIn={signedIn} /></>;
+    // The host who deleted their only event lands here — the bin is above the
+    // start form, or the way back would be one screen they never see.
+    return <>
+      {(missingNote || signedIn) && <div className={base.pageWide}>{missingNote}{bin}</div>}
+      <StartScreen onStart={onStartEvent} signedIn={signedIn} />
+    </>;
   }
 
   return (
@@ -306,10 +317,17 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                           const paidNote = isPaid(ev)
                             ? "\n\nלאירוע הזה נרכשה חבילה. היא שייכת לאירוע הזה בלבד ותאבד עם המחיקה — היא לא עוברת לאירוע אחר."
                             : "";
-                          if (!await confirm(
-                            "למחוק לצמיתות את \"" + (ev.name || "אירוע ללא שם") + "\"?" +
-                            dataNote + paidNote + "\n\nפעולה זו אינה ניתנת לביטול.",
-                            { danger: true, confirmLabel: "מחקו לצמיתות" }
+                          // 195.7a — an event in the cloud goes to the bin for
+                          // 30 days (with its package); one that never reached
+                          // the cloud is still gone at once.
+                          const toBin = signedIn && !!ev.cloudId;
+                          if (!await confirm(toBin
+                            ? "למחוק את \"" + (ev.name || "אירוע ללא שם") + "\"?" + dataNote +
+                              (isPaid(ev) ? "\n\nלאירוע הזה נרכשה חבילה. היא שייכת לאירוע הזה בלבד — אם תחזירו אותו היא חוזרת איתו, ואחרי 30 יום היא תאבד." : "") +
+                              "\n\nהאירוע יעבור ל\"אירועים שנמחקו\" שבתחתית המסך. אפשר להחזיר אותו משם בתוך 30 יום; אחרי זה הוא יימחק לצמיתות."
+                            : "למחוק לצמיתות את \"" + (ev.name || "אירוע ללא שם") + "\"?" +
+                              dataNote + paidNote + "\n\nפעולה זו אינה ניתנת לביטול.",
+                            { danger: true, confirmLabel: toBin ? "מחקו" : "מחקו לצמיתות" }
                           )) return;
                           onDeleteEvent(ev.id);
                         }}
@@ -437,6 +455,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           </div>
       </section>
 
+      {bin}
     </div>
   );
 }

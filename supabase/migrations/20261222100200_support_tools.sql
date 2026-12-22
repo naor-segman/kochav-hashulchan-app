@@ -4,6 +4,7 @@
 -- statuses, the admin's remote tools, and deleting your own account.
 --
 -- Depends on 20260830000100_feedback (feedback, submit_feedback),
+-- 20261222100100_event_history (events.deleted_at — the recycle bin),
 -- 20261213000100_admin_panel (admin_assert, admin_log, admin_audit_log,
 -- admin_clamp, admin_cursor_*, admin_notes, ai_event_bonus) and
 -- 20261214200100_admin_ops_2 (admin_user_action_begin / _finish,
@@ -156,7 +157,7 @@ begin
   -- not refused — the report matters more than the link.
   if p_event is not null then
     select e.id, left(e.name, 200) into v_event, v_ename
-      from public.events e where e.id = p_event and e.user_id = v_uid;
+      from public.events e where e.id = p_event and e.user_id = v_uid and e.deleted_at is null;
   end if;
 
   insert into public.feedback (user_id, kind, message, contact, route, user_agent, device, event_id, event_name, status)
@@ -625,6 +626,12 @@ begin
   if not found then
     raise exception 'not found' using errcode = 'P0002';
   end if;
+  -- In the bin (195.7a) the links are already off — moved aside into
+  -- deleted_tokens, and restored from there when the event comes back. A new
+  -- token written now would be thrown away by that restore.
+  if e.deleted_at is not null then
+    raise exception 'האירוע בסל המחזור, והקישורים שלו כבויים. מחזירים אותו קודם (דף הלקוח ← אירועים שנמחקו), ואז מחליפים' using errcode = '22023';
+  end if;
   v_had := case p_key
              when 'rsvp' then e.rsvp_token is not null
              when 'invite' then e.invite_token is not null
@@ -670,7 +677,8 @@ grant execute on function public.admin_rotate_event_link(uuid, text, text) to au
 -- The purchases attached to THIS event move with it — the entitlement joins
 -- on the event's owner (event_entitlement_plan), so leaving them behind
 -- would turn a paid event free. Account-wide grants stay where they are.
--- Refused: an unknown address, the same owner, an admin target.
+-- Refused: an unknown address, the same owner, an admin target, and an event
+-- in the bin (195.7a) — it would land in the new account's bin, not its list.
 create or replace function public.admin_transfer_event(p_event uuid, p_to_email text, p_note text default null)
 returns jsonb
 language plpgsql volatile security definer set search_path = public, pg_temp
@@ -688,6 +696,9 @@ begin
   select * into e from public.events where id = p_event for update;
   if not found then
     raise exception 'not found' using errcode = 'P0002';
+  end if;
+  if e.deleted_at is not null then
+    raise exception 'האירוע בסל המחזור של הלקוח — מחזירים אותו קודם, ואז מעבירים' using errcode = '22023';
   end if;
   select p.id, p.email, p.role into v_to, v_to_em, v_role
     from public.profiles p where lower(p.email) = lower(btrim(coalesce(p_to_email, '')))
@@ -739,6 +750,7 @@ begin
   v_applied := case when jsonb_typeof(e.payload -> 'rsvpApplied') = 'array' then e.payload -> 'rsvpApplied' else '[]'::jsonb end;
   return jsonb_build_object(
     'cloud_updated_at', e.updated_at,
+    'deleted_at', e.deleted_at,
     'device_updated_at', case when v_dev_ms is not null then to_timestamp(v_dev_ms / 1000) end,
     'version', e.version,
     'created_at', e.created_at,
@@ -794,7 +806,8 @@ begin
 
   v_audit := public.admin_log('guests.export', 'event', p_id::text, null,
                jsonb_build_object('guests', jsonb_array_length(v_guests)), p_reason);
-  return jsonb_build_object('guests', v_guests, 'audit_id', v_audit, 'event_name', e.name,
+  -- A binned event exports too ("נמחק לי האירוע, תשלחו לי את הרשימה").
+  return jsonb_build_object('guests', v_guests, 'audit_id', v_audit, 'event_name', e.name, 'deleted_at', e.deleted_at,
     'labels', jsonb_build_object(
       'type', e.type,
       'sideLabels', case when jsonb_typeof(e.payload -> 'sideLabels') = 'object' then e.payload -> 'sideLabels' end,

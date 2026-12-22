@@ -6,6 +6,7 @@ import InlineConfirm from "../components/InlineConfirm.jsx";
 import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
 import { ConfirmEmailRow, ChangeEmailRow } from "../components/CustomerSupportTools.jsx";
+import { DeletedEventsSection } from "../components/EventHistory.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
 import { invokeAdminAction } from "../lib/adminFunctions.js";
@@ -25,7 +26,7 @@ import styles from "./AdminCustomerScreen.module.css";
 
 const HELP = {
   see: ["פרטי החשבון, האירועים, הרכישות, הפניות ופעולות המנהל על הלקוח הזה"],
-  change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור",
+  change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "החזרת אירוע שהלקוח מחק (30 יום)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור",
     "אישור המייל ידנית, ושינוי המייל של הלקוח (רק מכאן)", "הערה פנימית — רק מנהלים רואים אותה",
     "חסימת חשבון וביטול חסימה (אישור אחד)", "מחיקת חשבון — מקלידים את המייל של הלקוח לאישור. לא ניתן לבטל"],
   code: ["לא ניתן לחסום או למחוק מנהל או את החשבון שלכם", "חשבון עם רכישה פעילה בתשלום לא נמחק — השרת מסרב ואומר למה"],
@@ -115,7 +116,7 @@ export default function AdminCustomerScreen() {
 
         <div className={styles.main}>
           <TimelineSection detail={u} />
-          <EventsSection events={u.events} ownerId={u.id} />
+          <EventsWithBin events={u.events} ownerId={u.id} onChanged={q.reload} />
           <PurchasesSection purchases={u.purchases} />
           <ContactsSection feedback={u.feedback} errors={u.errors} />
           <AuditSection audit={u.audit} />
@@ -383,6 +384,21 @@ function TimelineSection({ detail }) {
         </>
       )}
     </section>
+  );
+}
+
+/* 195.7a — the customer's deleted events. admin_user_detail lists every row
+ * of the account, the binned ones too; they are taken out of "האירועים" and
+ * shown under "אירועים שנמחקו", with "החזרה". */
+function EventsWithBin({ events, ownerId, onChanged }) {
+  const bin = useAdminQuery("admin_deleted_events", { p_user: ownerId }, { pollMs: 0 });
+  const deleted = Array.isArray(bin.data) ? bin.data : [];
+  const binned = new Set(deleted.map((e) => e.id));
+  return (
+    <>
+      <EventsSection events={(events ?? []).filter((e) => !binned.has(e.id))} ownerId={ownerId} />
+      <DeletedEventsSection deleted={deleted} onChanged={() => { bin.reload(); onChanged?.(); }} />
+    </>
   );
 }
 

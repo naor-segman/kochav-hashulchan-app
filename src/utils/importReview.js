@@ -74,7 +74,9 @@ function warningsFor(row, existingKeys) {
   }
   // "+2" with no names is three seats and only one person we can print. The
   // host may well not know the names yet, so this is a flag and never a block.
-  if (looksUnsure(row.name)) out.push("unsure");
+  // `unsure` from the parser (195.1): the line could be one person or two
+  // ("כהן, דוד" / "דניאל, אודליה") — nothing in the name alone says so.
+  if (row.unsure || looksUnsure(row.name)) out.push("unsure");
   const seats = row.count || 1;
   // FILLED names: a partner placeholder ("+ בת זוג") is a seat with an empty
   // name, and counting entries let it pass unflagged (fifth review 30.9).
@@ -116,6 +118,7 @@ export function buildImportRows(parsed, existingGuests = []) {
     companions: Array.isArray(r.companions) ? [...r.companions] : [],
     // A second phone in the same cell lands here (סב91) — carried to the guest.
     notes:      typeof r.notes === "string" ? r.notes : "",
+    ...(r.unsure ? { unsure: true } : {}),
     // From a spreadsheet (153) each row may carry its own side and group; a
     // pasted list has neither, and the panel's choice applies to all of it.
     ...(r.side === "bride" || r.side === "groom" ? { side: r.side } : {}),
@@ -167,6 +170,9 @@ export function editImportRow(rows, id, patch, existingGuests = []) {
   const edited = (rows || []).map(r => {
     if (r.id !== id) return r;
     const next = { ...r, ...patch };
+    // The host looked and changed who is in the row: the parser's doubt is
+    // answered (195.1). Same as looksUnsure, which re-reads the new name.
+    if (patch.name !== undefined || patch.count !== undefined || patch.companions !== undefined || patch.companionsText !== undefined) delete next.unsure;
 
     // The phone box, while the host types in it (`typing`), is a draft shown
     // as typed (192, G-07). Normalised on every keystroke, "+44 7911 123456"

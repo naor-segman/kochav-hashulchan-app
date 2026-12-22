@@ -7,6 +7,7 @@ import { isStoredPhoto } from "./sitePhotos.js";
 import { normalizeCardDesign } from "../data/cardDesign.js";
 import { vendorFileRefs } from "./vendorFileRefs.js";
 import { normalizeGroupPrefs } from "./groupPrefs.js";
+import { normalizeTaskTopics } from "./taskTopics.js";
 import { normalizePersonalGreeting } from "./personalGreeting.js";
 
 // ── Event schema helpers ──────────────────────────────────────────────────────
@@ -231,6 +232,9 @@ export function normalizeEvent(ev) {
     // 160 — which groups may fill each other's empty seats, and a group's
     // near/far wish about a fixture in the hall (utils/groupPrefs.js).
     groupPrefs: normalizeGroupPrefs(ev.groupPrefs),
+    // 195.6 — the tasks board's topics as the host changed them: renamed and
+    // deleted built-ins, and their own (utils/taskTopics.js).
+    taskTopics: normalizeTaskTopics(ev.taskTopics),
     // Collections — default to empty arrays/objects
     tables,
     guests,
@@ -333,6 +337,11 @@ export function normalizeEvent(ev) {
     // gets the dead link back — and a second device with an older copy pushes
     // it back too. Whichever side rotated more recently wins the whole set.
     tokensRotatedAt: Number.isFinite(ev.tokensRotatedAt) ? ev.tokensRotatedAt : null,
+    // 195.7a — when the cloud copy was last put back to an earlier version
+    // (restore_event_version stamps it, server-side ms). A device whose copy
+    // carries an older stamp takes the restored copy whole instead of merging
+    // it (mergeCloudWithLocal), so its next save cannot undo the restore.
+    restoredAt: Number.isFinite(ev.restoredAt) ? ev.restoredAt : null,
     // …and per LINK since 29.9: one shared timestamp let a later rotation of
     // the door link, on a device holding an older copy, bring back a family-
     // table link revoked elsewhere (review 29.9). See mergeTokens.
@@ -609,6 +618,9 @@ export function duplicateEvent(ev) {
     customGroups:     Array.isArray(ev.customGroups) ? [...ev.customGroups] : [],
     customTableTypes: Array.isArray(ev.customTableTypes) ? [...ev.customTableTypes] : [],
     groupPrefs:       normalizeGroupPrefs(ev.groupPrefs),
+    // The tasks carry over with their topics, so the topics must too — a
+    // fresh copy, never the original's object.
+    taskTopics:       normalizeTaskTopics(ev.taskTopics),
     sideLabels:       ev.sideLabels ? { ...ev.sideLabels } : (ev.sideLabels ?? null),
     cardDesign:       copyCardDesign(ev.cardDesign),
     eventSite:        stripSharedPhotos(ev.eventSite ? JSON.parse(JSON.stringify(ev.eventSite)) : (ev.eventSite ?? null), "eventSite"),
@@ -622,6 +634,8 @@ export function duplicateEvent(ev) {
     // nothing about them.
     tokensRotatedAt: null,
     tokenRotations:  {},
+    // A copy has no history of its own (195.7a).
+    restoredAt:      null,
     cloudId:     null,
     // A copy has never been pushed, so it has no server version to compare
     // against. Carrying the original's meant the copy's FIRST push would send

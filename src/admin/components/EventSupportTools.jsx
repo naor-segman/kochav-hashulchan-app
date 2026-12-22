@@ -135,6 +135,7 @@ export function SyncStatusSection({ eventId }) {
       ) : (
         <>
           <ul className={s.list}>
+            {st.deleted_at && <li><strong>בסל המחזור</strong> מאז <bdi dir="ltr">{formatDateTime(st.deleted_at)}</bdi> — הלקוח לא רואה אותו, והקישורים שלו כבויים.</li>}
             <li>נשמר בענן לאחרונה: <bdi dir="ltr">{formatDateTime(st.cloud_updated_at)}</bdi></li>
             {st.device_updated_at && <li>השינוי האחרון במכשיר של הלקוח (לפי השעון שלו): <bdi dir="ltr">{formatDateTime(st.device_updated_at)}</bdi></li>}
             <li>הלקוח נכנס לאחרונה: {st.owner_last_sign_in ? <bdi dir="ltr">{formatDateTime(st.owner_last_sign_in)}</bdi> : "לא ידוע"}</li>

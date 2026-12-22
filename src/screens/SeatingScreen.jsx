@@ -188,7 +188,9 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
     for (const s of suggestions) if (VIOL_MIRRORS.includes(s.type)) m.set(s.id, s);
     return m;
   }, [suggestions]);
-  const panelSuggestions = useMemo(() => suggestions.filter(s => !VIOL_MIRRORS.includes(s.type)), [suggestions]);
+  // The floating assistant (195.5) lists them all, the violations' own fixes
+  // included: its button says "2 בעיות", and a tap that showed none of the
+  // two would be a dead end. The card above the board keeps them in place.
   const violationFix = (v) => fixFor.get(
     v.type === "capacity" ? "overloaded_" + v.tableId
       : (v.type === "together" ? "together_" : "apart_") + v.guestA + "_" + v.guestB);
@@ -589,9 +591,11 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
       : `${tableLabel(t)} ננעל — חישוב מחדש לא יזיז את היושבים בו`);
   }, [patchEvent, showToast, ev.tables, lockedTablesSet]);
 
+  // Resolves true when the suggestion was applied, false when there was
+  // nothing to do or the host said no — the assistant reopens on a "no".
   const handleApplySuggestion = async (suggestion) => {
     const { applyAction } = suggestion;
-    if (!applyAction) return;
+    if (!applyAction) return false;
 
     let confirmMsg = "";
     if (applyAction.type === "unassignGuest") {
@@ -604,7 +608,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
       confirmMsg = `לשבץ אוטומטית את ${applyAction.count} הרשומות שנותרו? השיבוצים הקיימים יישמרו במקומם.`;
     }
 
-    if (!await confirm(confirmMsg)) return;
+    if (!await confirm(confirmMsg)) return false;
 
     pushHistory();
 
@@ -653,6 +657,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
       else if (added > 0) showToast(`שובצו ${added} מתוך ${unassigned.length} — ${left.length === 1 ? "אחת עדיין ממתינה" : `${left.length} עדיין ממתינות`}. ` + why(), "warn");
       else showToast("לא שובצה אף רשומה — " + why(), "err");
     }
+    return true;
   };
 
   /* The export reads the DECLARED gifts first (checklist 92), because the gift
@@ -1224,13 +1229,22 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
             </div>
           </div>
 
-          {/* Advice, after the work — closed until opened (192 SEAT-01). */}
+          {/* The smart assistant floats over the screen (195.5): it was a
+              closed card under the last table (192 SEAT-01) that nobody
+              reached. Inert, and its button disabled, while the engine runs
+              (192 P-04); out of the way while a guest is dragged. */}
           {(ev.guests.length > 0 && ev.tables.length > 0) && (
             <div inert={running}>
               <SuggestionsPanel
-                suggestions={panelSuggestions}
+                suggestions={suggestions}
                 qualityScore={qualityScore}
                 onApply={handleApplySuggestion}
+                problems={violations.length}
+                waiting={nAssigned > 0 ? unassigned.length : 0}
+                onRerun={rerunHelps ? runAuto : undefined}
+                onUndo={seatingHistory.length > 0 ? undo : undefined}
+                busy={running}
+                hidden={!!activeId}
               />
             </div>
           )}

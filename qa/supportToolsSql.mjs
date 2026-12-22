@@ -32,13 +32,17 @@ if (process.argv.includes('--prove-fail')) {
     { name: 'no per-user ceiling on problem reports',
       from: 'if v_hour >= 5 or v_day >= 20 then', to: 'if false then' },
     { name: 'a report may name somebody else\'s event',
-      from: 'from public.events e where e.id = p_event and e.user_id = v_uid;', to: 'from public.events e where e.id = p_event;' },
+      from: 'from public.events e where e.id = p_event and e.user_id = v_uid and e.deleted_at is null;', to: 'from public.events e where e.id = p_event and e.deleted_at is null;' },
     { name: 'the transfer leaves the event\'s purchases behind',
       from: 'update public.subscriptions set user_id = v_to where id = any (v_subs);', to: '' },
     { name: 'the rotation does not mark tokenRotations',
       from: "'tokenRotations', v_rot || jsonb_build_object(p_key, v_ms),", to: "'tokenRotations', v_rot," },
     { name: 'existing seen rows are not migrated to done',
       from: "update public.feedback set status = 'done', status_at = coalesce(status_at, created_at)\n where seen and status = 'open';", to: '' },
+    { name: 'a binned event can be transferred',
+      from: "  if e.deleted_at is not null then\n    raise exception 'האירוע בסל המחזור של הלקוח", to: "  if false then\n    raise exception 'האירוע בסל המחזור של הלקוח" },
+    { name: 'a binned event\'s link can be replaced',
+      from: "  if e.deleted_at is not null then\n    raise exception 'האירוע בסל המחזור, והקישורים", to: "  if false then\n    raise exception 'האירוע בסל המחזור, והקישורים" },
     { name: 'self-delete without the typed word',
       from: "if p_confirm is null or btrim(p_confirm) <> 'מחיקה' then", to: 'if false then' },
   ];
@@ -95,6 +99,8 @@ const EB2 = '11111111-1111-4111-8111-111111111112';
 const EC = '33333333-3333-4333-8333-333333333333';
 const ES = '55555555-5555-4555-8555-555555555555';
 const SUB = '77777777-7777-4777-8777-777777777777';
+const EBIN = '88888888-8888-4888-8888-888888888888';   // B's event in the recycle bin (195.7a)
+const ES2 = '55555555-5555-4555-8555-555555555556';   // S's second event: S bins it, then deletes the account
 const NEWFN = ['submit_problem_report(text,text,text,text,text,text,uuid)', 'problem_report_mail_result(uuid,text,text,text)',
   'admin_list_reports(text,jsonb,integer)', 'admin_set_report_status(uuid[],text,text)',
   'admin_user_action_begin(text,uuid,text,text,text)', 'account_delete_begin(text)', 'admin_user_action_finish(bigint,boolean,jsonb)',
@@ -125,7 +131,12 @@ q(`insert into public.events (id, user_id, name, type, date, rsvp_token, invite_
       'seating', jsonb_build_object('g1', 't1'))),
    ('${EB2}', '${B}', 'חינה', 'חינה', null, null, null, null, null, '{}'::jsonb),
    ('${EC}', '${C}', 'בר מצווה', 'בר מצווה', null, null, null, null, null, '{}'::jsonb),
-   ('${ES}', '${S}', 'ברית', 'ברית', null, null, null, null, null, '{}'::jsonb)`);
+   ('${ES}', '${S}', 'ברית', 'ברית', null, null, null, null, null, '{}'::jsonb),
+   ('${ES2}', '${S}', 'שבע ברכות', 'אחר', null, 'rsvp-s2', null, null, null, '{}'::jsonb),
+   ('${EBIN}', '${B}', 'אירוע שנמחק', 'חתונה', null, null, null, null, null,
+    jsonb_build_object('guests', jsonb_build_array(jsonb_build_object('id', 'x1', 'name', 'אורח מהסל'))))`);
+// Binned the way 195.7a bins: deleted_at set, the links moved aside.
+q(`update public.events set deleted_at = now() - interval '2 days', deleted_tokens = '{"rsvp": "rsvp-binned"}'::jsonb where id = '${EBIN}'`);
 q(`insert into public.subscriptions (id, user_id, event_id, plan, status, is_manually_managed) values
    ('${SUB}', '${B}', '${EB}', 'pro', 'active', false),
    (gen_random_uuid(), '${C}', '${EC}', 'pro', 'active', false)`);
@@ -183,9 +194,12 @@ pass('stored open, unseen, with the device and the event', row === `open/false/3
 const again = callJ(B, 'submit_problem_report', `'bug', 'השולחנות נעלמו', null, null, null, null, '${EB}'`);
 pass('the same text within 10 minutes is a double tap: same row, not fresh', again.ok && again.fresh === false && again.id === rep.id, JSON.stringify(again));
 const foreign = callJ(B, 'submit_problem_report', `'bug', 'על אירוע של מישהו אחר', null, null, null, null, '${EC}'`);
+
 pass('somebody else\'s event is dropped, the report kept', foreign.ok && foreign.event_name === null && q(`select event_id is null from public.feedback where id = '${foreign.id}'`) === 't');
-const kinds = callJ(B, 'submit_problem_report', `'hack', 'סוג מוזר'`);
+// One call, two checks (the per-user ceiling below counts every stored report).
+const kinds = callJ(B, 'submit_problem_report', `'hack', 'על אירוע מהסל', null, null, null, null, '${EBIN}'`);
 pass('an unknown kind becomes other', kinds.kind === 'other');
+pass('an event in the bin is dropped from a report too', kinds.ok && kinds.event_name === null);
 pass('empty is refused softly', callJ(B, 'submit_problem_report', `'bug', '   '`).reason === 'empty');
 const r4 = callJ(B, 'submit_problem_report', `'bug', 'רביעי'`);
 pass('the 4th report of the day still stores, but no auto-reply', r4.ok && r4.reply_ok === false, JSON.stringify(r4));
@@ -260,14 +274,17 @@ pass('an admin cannot delete themselves this way', call(A, 'account_delete_begin
 pass('an active PAID purchase blocks it', call(C, 'account_delete_begin', `'מחיקה'`).err?.includes('רכישה פעילה'));
 pass('anon cannot call it', call('anon', 'account_delete_begin', `'מחיקה'`).state === '42501');
 callJ(S, 'submit_problem_report', `'other', 'לפני שאני עוזב'`);
+sh(`delete from public.events where id = '${ES2}'`, S);   // the customer's DELETE → the bin (195.7a)
+pass('(setup) the customer\'s own delete put the event in the bin, not away', q(`select deleted_at is not null from public.events where id = '${ES2}'`) === 't');
 const sd = callJ(S, 'account_delete_begin', `' מחיקה '`);
 const sdRow = JSON.parse(q(`select to_jsonb(a) from public.admin_audit_log a where id = ${sd.audit_id}`));
-pass('the audit row: the customer is the actor, with a snapshot', sdRow.actor === S && sdRow.action === 'user.self_delete' && sdRow.before.counts.events === 1 && sdRow.before.feedback_count === 1, JSON.stringify(sdRow).slice(0, 200));
+pass('the audit row: the customer is the actor, with a snapshot (the binned event counted)', sdRow.actor === S && sdRow.action === 'user.self_delete' && sdRow.before.counts.events === 2 && sdRow.before.feedback_count === 1, JSON.stringify(sdRow).slice(0, 200));
 pass('a second tap while it runs is refused', call(S, 'account_delete_begin', `'מחיקה'`).err?.includes('בתהליך'));
 q(`delete from auth.users where id = '${S}'`);   // what deleteUser does (profiles/events cascade)
 J(call('service', 'admin_user_action_finish', `${sd.audit_id}, true, '{"files_removed": 0}'::jsonb`));
 pass('finish cleans the rows with no FK: feedback and notes', q(`select count(*) from public.feedback where message = 'לפני שאני עוזב'`) === '0'
   && q(`select count(*) from public.admin_notes where target_id = '${S}'`) === '0' && q(`select count(*) from public.events where id = '${ES}'`) === '0');
+pass('the account deletion HARD-deletes the binned event too (no row left in the bin)', q(`select count(*) from public.events where id = '${ES2}'`) === '0');
 pass('…and the audit trail survives', q(`select count(*) from public.admin_audit_log where target_id = '${S}'`) === '2');
 
 // ── 8. replace a leaked link ───────────────────────────────────────────────
@@ -287,10 +304,16 @@ const ev2 = JSON.parse(q(`select payload from public.events where id = '${EB}'`)
 pass('album: payload.albumToken and tokens.album both replaced', ev2.albumToken !== 'album-old' && ev2.tokens.album === ev2.albumToken && ev2.tokenRotations.rsvp === ev.payload.tokenRotations.rsvp);
 pass('a link the event never had is refused', call(A, 'admin_rotate_event_link', `'${EB}', 'collab'`).state === '22023');
 pass('an unknown link is refused', call(A, 'admin_rotate_event_link', `'${EB}', 'secret'`).state === '22023');
+const binRot = call(A, 'admin_rotate_event_link', `'${EBIN}', 'rsvp'`);
+pass('a binned event\'s link is not replaced — the bin keeps its links aside; restore first', !binRot.ok && binRot.err.includes('בסל המחזור')
+  && q(`select deleted_tokens->>'rsvp' from public.events where id = '${EBIN}'`) === 'rsvp-binned', binRot.err);
 
 // ── 9. sync status and export ──────────────────────────────────────────────
 const ss = callJ(A, 'admin_event_sync_status', `'${EB}'`);
 pass('sync status: device time, guests, one RSVP not taken in yet', String(ss.device_updated_at).startsWith('2025-12-22') && ss.guest_rows === 2 && ss.table_rows === 1 && ss.rsvp_not_applied === 1 && ss.payload_bytes > 0, JSON.stringify(ss));
+const exBin = callJ(A, 'admin_event_guests_export', `'${EBIN}'`);
+pass('a binned event still exports, and says it is in the bin', exBin.guests.length === 1 && !!exBin.deleted_at);
+pass('sync status says when an event went to the bin', !!callJ(A, 'admin_event_sync_status', `'${EBIN}'`).deleted_at && callJ(A, 'admin_event_sync_status', `'${EB}'`).deleted_at === null);
 const ex = callJ(A, 'admin_event_guests_export', `'${EB}', 'ביקש קובץ'`);
 pass('export: rows with table and RSVP, logged as guests.export', ex.guests.length === 2 && ex.guests[0].table === 'שולחן 1' && ex.guests[0].rsvp === 'confirmed' && ex.guests[0].count === 2
   && q(`select action from public.admin_audit_log where id = ${ex.audit_id}`) === 'guests.export');
@@ -300,6 +323,8 @@ pass('pro before the transfer', q(`select public.event_entitlement_plan('${EB}')
 pass('an unknown address is refused', call(A, 'admin_transfer_event', `'${EB}', 'nobody@x.test'`).err?.includes('אין חשבון'));
 pass('the same owner is refused', call(A, 'admin_transfer_event', `'${EB}', 'new.host@x.test'`).err?.includes('כבר בחשבון'));
 pass('an admin target is refused', call(A, 'admin_transfer_event', `'${EB}', 'admin2@x.test'`).state === '22023');
+const binTr = call(A, 'admin_transfer_event', `'${EBIN}', 'partner@x.test'`);
+pass('a binned event is not transferred — said why', !binTr.ok && binTr.err.includes('בסל המחזור') && q(`select user_id from public.events where id = '${EBIN}'`) === B, binTr.err);
 const tr = callJ(A, 'admin_transfer_event', `'${EB}', ' partner@x.test ', 'בן הזוג'`);
 pass('moved, with its purchase', tr.to_user === R && tr.subscriptions_moved === 1
   && q(`select user_id from public.events where id = '${EB}'`) === R && q(`select user_id from public.subscriptions where id = '${SUB}'`) === R);

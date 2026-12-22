@@ -78,3 +78,15 @@ export function withoutPendingDeletes(userId, cloudEvents, { authoritative, retr
   }
   return kept;
 }
+
+/**
+ * The event came back out of the bin (195.7a): stop hiding its row, and stop
+ * sending its delete. Without this a landed mark kept the restored event out
+ * of every load on this device for up to a day.
+ */
+export function forgetDelete(userId, cloudId) {
+  if (!userId || !cloudId) return;
+  const m = read(userId);
+  if (!m.delete(cloudId)) return;
+  write(userId, m);
+}

@@ -45,12 +45,19 @@ export const SCALAR_FIELDS = [
   // 160 — the host's group pairs and near/far wishes. Missing, a stale
   // laptop's unrelated edit put back a pair the phone had just removed.
   "groupPrefs",
+  // 195.6 — the tasks board's topics, the same argument: a stale laptop's
+  // unrelated edit must not bring back a topic the phone deleted.
+  "taskTopics",
   // Lists and maps the merge UNIONS but that keep no record of deletions. A
   // union brings back what the other device removed — a custom group, a
   // "sent" mark the host reset, an edited template put back to default — and
   // since סב67 a stale laptop merely opening the app pushed it back (fifth
   // review 30.9). Against the base: only the cloud changed it → the cloud's.
   "customGroups", "customTableTypes", "messagesSent", "messageTemplates",
+  // 195.7a — the server's restore stamp. Two copies that differ on it never
+  // reach this merge (the newer stamp is taken whole); listed so it follows
+  // the base like every other single value, not "newer updatedAt wins".
+  "restoredAt",
 ];
 
 export function canonical(v) {
