@@ -36,6 +36,8 @@ export const AUDIT_LABELS = {
   "storage.cleanup_orphans.failed": "ניקוי הקבצים נכשל",
   "template.save":                  "שמירת תבנית פתיחה",
   "template.delete":                "מחיקת תבנית פתיחה",
+  // 20261222100400_package_records (195.8)
+  "records.set":                    "שינוי רשומות בחבילה לאירוע",
 };
 
 export function auditLabel(action) {
@@ -118,6 +120,10 @@ export function auditChange(row) {
     }
     case "template.delete":
       return `נמחקה התבנית „${b.name ?? "תבנית"}”`;
+    case "records.set": {
+      const was = (v) => (v === null || v === undefined ? "ברירת המחדל" : `${n(v)} רשומות`);
+      return `רשומות לאירוע: מ־${was(b.records)} ל־${was(a.records)}`;
+    }
     default:
       return "";
   }

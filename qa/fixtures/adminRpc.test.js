@@ -11,14 +11,14 @@ import { FIXTURES, makeAdminState, answerRpc, IDS, answerAdminFunction, FUNCTION
 // Every admin function a migration grants to `authenticated` — the ones the
 // panel can call. The service-role-only ones (admin_user_action_finish, the
 // path listers) are the edge function's, never the browser's.
-const MIGS = ["20261213000100_admin_panel.sql", "20261214200100_admin_ops_2.sql"];
+const MIGS = ["20261213000100_admin_panel.sql", "20261214200100_admin_ops_2.sql", "20261222100400_package_records.sql"];
 const sql = MIGS.map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), "utf8")).join("\n");
 const granted = [...new Set([...sql.matchAll(/grant execute on function public\.(admin_\w+)\([^)]*\) to ([\w, ]+);/g)]
   .filter(m => m[2].split(/,\s*/).includes("authenticated")).map(m => m[1]))].sort();
 
 describe("qa/fixtures/adminRpc.js", () => {
   it("has exactly one fixture per admin function the migrations grant to authenticated", () => {
-    expect(granted.length).toBe(34);
+    expect(granted.length).toBe(36);   // 34 + admin_event_records, admin_set_event_records (195.8)
     expect(granted).not.toContain("admin_user_action_finish");
     expect(Object.keys(FIXTURES).sort()).toEqual(granted);
   });
@@ -38,6 +38,19 @@ describe("qa/fixtures/adminRpc.js", () => {
     expect(answerRpc("admin_undo", { p_audit_id: w.body.audit_id }, s).body.conflict).toBe(false);
     expect(answerRpc("admin_event_detail", { p_id: ev }, s).body.ai.bonus).toBe(10);
     expect(answerRpc("admin_undo", { p_audit_id: w.body.audit_id }, s).body).toEqual({ conflict: true, reason: "already_undone" });
+  });
+
+  it("records (195.8): a number written is read back, the same number again logs nothing, null clears", () => {
+    const s = makeAdminState();
+    const ev = IDS.events[0];
+    expect(answerRpc("admin_event_records", { p_event: ev }, s).body).toMatchObject({ purchased: 300, override: null, used: 270 });
+    const w = answerRpc("admin_set_event_records", { p_event: ev, p_records: 400, p_note: "x" }, s);
+    expect(w.body.audit_id).toBeTypeOf("number");
+    expect(answerRpc("admin_event_records", { p_event: ev }, s).body.override).toBe(400);
+    expect(answerRpc("admin_set_event_records", { p_event: ev, p_records: 400 }, s).body.audit_id).toBeNull();
+    answerRpc("admin_set_event_records", { p_event: ev, p_records: null }, s);
+    expect(answerRpc("admin_event_records", { p_event: ev }, s).body.override).toBeNull();
+    expect(answerRpc("admin_set_event_records", { p_event: ev, p_records: 0 }, s)).toMatchObject({ status: 400, body: { code: "22023" } });
   });
 
   it("out of bounds is a 22023 with the server's Hebrew message", () => {

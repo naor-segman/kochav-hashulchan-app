@@ -7,12 +7,13 @@ import { AUDIT_LABELS, auditLabel } from "./auditLabels.js";
  * without a label fails here instead of showing "package.grant" to the owner. */
 const sql = readFileSync(new URL("../../../supabase/migrations/20261213000100_admin_panel.sql", import.meta.url), "utf8");
 const ops2 = readFileSync(new URL("../../../supabase/migrations/20261214200100_admin_ops_2.sql", import.meta.url), "utf8");
+const records = readFileSync(new URL("../../../supabase/migrations/20261222100400_package_records.sql", import.meta.url), "utf8");   // 195.8
 // admin_user_action_begin logs 'user.' || p_action — a dynamic name the
 // literal regex sees as "user."; the real names come from finish's list of
 // begin actions, and each of those also gets a '.done' and a '.failed' row.
 const beginActions = (ops2.match(/b\.action not in \(([^)]*)\)/)?.[1] ?? "").match(/'([\w.]+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
 const finishActions = beginActions.flatMap((a) => [`${a}.done`, `${a}.failed`]);
-const logged = [...(sql + ops2).matchAll(/admin_log\('([\w.]+)'/g)].map((m) => m[1]).filter((a) => !a.endsWith("."))
+const logged = [...(sql + ops2 + records).matchAll(/admin_log\('([\w.]+)'/g)].map((m) => m[1]).filter((a) => !a.endsWith("."))
   .concat(beginActions, finishActions);
 const recorded = (sql.match(/p_action not in \(([^)]*)\)/)?.[1] ?? "").match(/'([\w.]+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
 
@@ -45,6 +46,8 @@ describe("auditChange — before → after in words, never a bare number line", 
     [{ action: "package.grant", after: { plan: "pro", event_id: "e1" } }, "ניתנה „רץ אוטומטי” לאירוע"],
     [{ action: "package.revoke", before: { plan: "enterprise" }, after: { plan: "enterprise" } }, "בוטלה „הכל עלינו — כולל שיחות”"],
     [{ action: "ai_bonus.set", before: { extra: 10 }, after: { extra: 15 } }, "תוספת זיהויים: מ־10 ל־15"],
+    [{ action: "records.set", before: { records: null, purchased: 300 }, after: { records: 400 } }, "רשומות לאירוע: מ־ברירת המחדל ל־400 רשומות"],
+    [{ action: "records.set", before: { records: 400 }, after: { records: null } }, "רשומות לאירוע: מ־400 רשומות ל־ברירת המחדל"],
     [{ action: "caps.update", before: { ai_daily_global_cap: 300, max_event_payload_bytes: 8e6 }, after: { ai_daily_global_cap: 400, max_event_payload_bytes: 12e6 } },
       "זיהויי AI ביום, לכל המערכת: מ־300 ל־400 · גודל אירוע: מ־8 מגה־בייט ל־12 מגה־בייט"],
     [{ action: "event_flag.set", before: { key: "k", value: null }, after: { key: "k", value: true } }, "k: מ־ברירת המחדל ל־פתוח"],
