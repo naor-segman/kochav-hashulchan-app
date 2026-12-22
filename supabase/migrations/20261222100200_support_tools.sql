@@ -204,7 +204,8 @@ grant execute on function public.problem_report_mail_result(uuid, text, text, te
 -- ── c. The "תקלות" screen ───────────────────────────────────────────────────
 
 -- p_status: open | in_progress | done | active (open + in_progress) | all.
--- `counts` comes with the first page, for the chips.
+-- `summary` (the three counts) comes with the first page, for the chips —
+-- useAdminList keeps a first-page `summary` (src/admin/lib/useAdminList.js).
 create or replace function public.admin_list_reports(
   p_status text default 'active', p_cursor jsonb default null, p_limit integer default 50)
 returns jsonb
@@ -219,7 +220,7 @@ declare
   v_last  jsonb;
   v_next  jsonb;
   v_total integer;
-  v_counts jsonb;
+  v_summary jsonb;
 begin
   perform public.admin_assert('read');
   v_st := case coalesce(p_status, 'active')
@@ -268,9 +269,9 @@ begin
              'open', count(*) filter (where x.status = 'open'),
              'in_progress', count(*) filter (where x.status = 'in_progress'),
              'done', count(*) filter (where x.status = 'done'))
-      into v_counts from public.feedback x;
+      into v_summary from public.feedback x;
   end if;
-  return jsonb_build_object('rows', v_rows, 'next_cursor', v_next, 'counts', v_counts,
+  return jsonb_build_object('rows', v_rows, 'next_cursor', v_next, 'summary', v_summary,
     'total', least(v_total, 10000), 'total_capped', coalesce(v_total > 10000, false));
 end;
 $$;

@@ -355,7 +355,8 @@ export const FIXTURES = {
   admin_list_reports: (a = {}, s) => {
     const want = { active: ["open", "in_progress"], all: ["open", "in_progress", "done"], open: ["open"], in_progress: ["in_progress"], done: ["done"] }[a.p_status ?? "active"];
     if (!want) invalid("מצב לא מוכר");
-    const rows = ALL_REPORTS.map((f) => ({ ...f, status: s.feedbackStatus[f.id], status_at: null, seen: s.feedbackStatus[f.id] === "done", event_exists: !!f.event_id }))
+    // eslint-disable-next-line no-unused-vars -- `seen` is not in this function's answer
+    const rows = ALL_REPORTS.map(({ seen, ...f }) => ({ ...f, status: s.feedbackStatus[f.id], status_at: null, event_exists: !!f.event_id }))
       .filter((f) => want.includes(f.status)).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
     const all = Object.values(s.feedbackStatus);
     return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }),

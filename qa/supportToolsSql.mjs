@@ -14,6 +14,7 @@ import { spawnSync } from 'child_process';
 import { readFileSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { newDb, applyAll, allMigs, runScript, mig, psql, MIGDIR, HOST, PORT } from './migrationFlight/lib.mjs';
+import { FIXTURES, makeAdminState, IDS } from './fixtures/adminRpc.js';
 
 const NEW = '20261222100200_support_tools.sql';
 const DB = 'supporttools';
@@ -202,7 +203,7 @@ pass('a bad value is refused', call('service', 'problem_report_mail_result', `'$
 
 // ── 5. the admin screen ────────────────────────────────────────────────────
 const act = callJ(A, 'admin_list_reports', `'active', null, 50`);
-pass('active = open + in progress, with counts', act.rows.every(r => r.status !== 'done') && act.counts.open >= 5 && act.counts.done === 1, JSON.stringify(act.counts));
+pass('active = open + in progress, with the counts in summary', act.rows.every(r => r.status !== 'done') && act.summary.open >= 5 && act.summary.done === 1, JSON.stringify(act.summary));
 pass('a row carries the event, the device, the mail and the email', (() => { const x = act.rows.find(r => r.id === rep.id); return x && x.event_name && x.device === '390×844' && x.mail?.support === 'skipped' && x.user_email === 'host@x.test'; })());
 const st = callJ(A, 'admin_set_report_status', `array['${rep.id}'::uuid, '${r4.id}'::uuid], 'in_progress', 'התקשרתי'`);
 pass('status → in progress, two rows, audited', st.count === 2 && st.audit_id > 0);
@@ -308,6 +309,46 @@ const tra = JSON.parse(q(`select to_jsonb(a) from public.admin_audit_log a where
 pass('audited from → to', tra.action === 'event.transfer' && tra.before.user_id === B && tra.after.user_id === R && tra.before.subscriptions.length === 1);
 pass('the new owner reads it under RLS, the old one does not',
   sh(`select count(*) from public.events where id = '${EB}'`, R).out === '1' && sh(`select count(*) from public.events where id = '${EB}'`, B).out === '0');
+
+// ── 11. the browser fixtures have the real shapes ──────────────────────────
+// qa/fixtures/adminRpc.js answers the panel in the unit tests and the browser
+// harness; a key only one side has is a screen that passes on the mock and
+// breaks live. Same rule as qa/adminRpcSql.mjs §8b, for the six new RPCs.
+{
+  const OPAQUE = new Set(['before', 'after', 'labels', 'mail', 'summary']);
+  const shape = (v, d = 0) => Array.isArray(v) ? (v.length && d < 3 ? [shape(v[0], d + 1)] : [])
+    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, d < 3 && !OPAQUE.has(k) ? shape(v[k], d + 1) : null])) : null;
+  const diff = (a, b, path = '') => {
+    if (Array.isArray(a) && Array.isArray(b)) return a.length && b.length ? diff(a[0], b[0], path + '[0]') : [];
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+      const out = [];
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        if (!(k in a)) out.push(`${path}.${k} only on the server`);
+        else if (!(k in b)) out.push(`${path}.${k} only in the fixture`);
+        else out.push(...diff(a[k], b[k], `${path}.${k}`));
+      }
+      return out;
+    }
+    return [];
+  };
+  const fx = makeAdminState();
+  const open = q(`select id from public.feedback where status <> 'done' order by created_at desc limit 1`);
+  const shapes = [
+    ['admin_list_reports', `'all', null, 50`, { p_status: 'all' }],
+    ['admin_event_sync_status', `'${EB}'`, { p_id: IDS.E(1) }],
+    ['admin_event_guests_export', `'${EB}', null`, { p_id: IDS.E(1) }],
+    ['admin_set_report_status', `array['${open}'::uuid], 'in_progress'`, { p_ids: ['f0000000-0000-4000-8000-000000000003'], p_status: 'in_progress' }],
+    ['admin_rotate_event_link', `'${EB}', 'invite'`, { p_event: IDS.E(1), p_key: 'invite' }],
+    ['admin_transfer_event', `'${EB2}', 'partner@x.test'`, { p_event: IDS.E(2), p_to_email: 'yossi.levi@example.com' }],
+  ];
+  const drift = [];
+  for (const [fn, sqlArgs, fxArgs] of shapes) {
+    const real = call(A, fn, sqlArgs);
+    if (!real.ok) { drift.push(`${fn}: server error ${real.err}`); continue; }
+    drift.push(...diff(shape(FIXTURES[fn](fxArgs, fx)), shape(JSON.parse(real.out || 'null'))).map(d => `${fn}${d}`));
+  }
+  pass(`${shapes.length} new fixtures have exactly the keys the real functions return`, drift.length === 0, drift.slice(0, 8).join(' | '));
+}
 
 const ok = checks.every(Boolean);
 console.log(`\n${checks.filter(Boolean).length}/${checks.length} passed`);
