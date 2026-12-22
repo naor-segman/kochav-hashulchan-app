@@ -27,7 +27,7 @@
  * "דוד לוי" line still produces exactly `{ name, phone }` and nothing
  * downstream has to learn a new shape for the common case.
  */
-import { naturalize } from "./naturalGuestLine.js";
+import { naturalize, splitParty } from "./naturalGuestLine.js";
 
 // Bidi control marks. Copying an RTL line out of WhatsApp or a spreadsheet
 // carries LRM/RLM/isolates that sit INVISIBLY between the name and the "+1",
@@ -135,7 +135,10 @@ function cleanName(s) {
 // "+1", "+ 2", "עמיר+1" — the plus is glued to the name as often as not.
 // The (?!\d) is what keeps it away from a phone: "+972…" must NOT read as
 // "+97 companions", and a bare "+9" followed by more digits is never a count.
-const PLUS_RE = /\+\s*(\d{1,2})(?!\d)/;
+// "+2 ילדים", "+1 בן זוג" (195.1): the noun goes with the number — left
+// behind, "אבי לוי + אשתו + 2 ילדים" was a guest called "…אשתו ילדים". A
+// partner noun is the one seat whose name is not known yet.
+const PLUS_RE = /\+\s*(\d{1,2})(?!\d)(?:\s*(?:(ילדים|ילדות|ילד|ילדה|אנשים|איש|נפשות|מלווים|מלוות|נוספים|נוספות|חברים|חברות|אורחים)|(בן\s*\/\s*בת\s+זוג|בן\s+זוג|בת\s+זוג|מלווה(?:\s*\/\s*ת)?))(?=\s|$))?/u;
 
 // A guest row can hold at most this many seats — the same ceiling seatCount()
 // in guestForm.js enforces, so a typo'd "+99" cannot create a row the edit
@@ -348,7 +351,8 @@ function readCount(rest, { explicitOnly = false } = {}) {
  * name after the plus becomes a companion, which is exactly what the host
  * meant and what the printed place card needs.
  */
-const PLUS_NAME_RE = /\s\+\s*([\p{L}][\p{L}\s'"״׳-]{0,40})$/u;
+// The plus glued to the name too — "יוסי+אשתו", "דנה+יוסי" (195.1).
+const PLUS_NAME_RE = /(?:\s|(?<=\p{L}))\+\s*([\p{L}][\p{L}\s'"״׳-]{0,40})$/u;
 
 /**
  * One tab-separated line from a spreadsheet.
@@ -409,6 +413,7 @@ function parseColumns(line) {
   const seats = Math.min(MAX_SEATS, Math.max(count || 1, person.count || 1));
   if (seats > 1) { row.count = seats; row.companions = (person.companions || []).slice(0, seats - 1); }
   if (morePhones.length) row.notes = extraPhonesNote(morePhones);
+  if (person.unsure) row.unsure = true;
   return row;
 }
 
@@ -446,22 +451,25 @@ function parseOnePerson(segment, { bareCount = true } = {}) {
   const plus = rest.match(PLUS_RE);
   if (plus) rest = rest.replace(plus[0], " ");
   let declared = plus ? parseInt(plus[1], 10) : null;
+  // "+N" is that many MORE than the people the line names outside a bracket
+  // (195.1): "דניאל ואודליה +1" is three seats, "אבי + אשתו + 2 ילדים" four.
+  // A bracket after it names the +N itself, as it always did.
+  const extra = declared;
 
   // "דנה + יוסי" — the plus with a name after it rather than a number.
   let plusNames = [];
-  if (declared == null) {
-    // Every "+ name" group at the end, not only the last: "דנה כהן + בת זוג
-    // + ילד" read only "+ ילד", and the guest was called "דנה כהן + בת זוג"
-    // with one seat too few (91). Peeled from the right, kept in line order.
-    for (let pn = rest.match(PLUS_NAME_RE); pn; pn = rest.match(PLUS_NAME_RE)) {
-      // Not filtered for empty names: "+ בת זוג" IS a seat, whose name is the
-      // empty string (fifth review 30.9 — filtered, the seat was lost and
-      // "+ בת זוג" stayed in the guest's name).
-      const names = splitCompanions(pn[1], null);
-      if (!names.length) break;
-      plusNames = names.concat(plusNames);
-      rest = rest.slice(0, pn.index) + " " + rest.slice(pn.index + pn[0].length);
-    }
+  // Every "+ name" group at the end, not only the last: "דנה כהן + בת זוג
+  // + ילד" read only "+ ילד", and the guest was called "דנה כהן + בת זוג"
+  // with one seat too few (91). Peeled from the right, kept in line order.
+  // Read next to a "+2" as well (195.1) — it used to be skipped there.
+  for (let pn = rest.match(PLUS_NAME_RE); pn; pn = rest.match(PLUS_NAME_RE)) {
+    // Not filtered for empty names: "+ בת זוג" IS a seat, whose name is the
+    // empty string (fifth review 30.9 — filtered, the seat was lost and
+    // "+ בת זוג" stayed in the guest's name).
+    const names = splitCompanions(pn[1], null);
+    if (!names.length) break;
+    plusNames = names.concat(plusNames);
+    rest = rest.slice(0, pn.index) + " " + rest.slice(pn.index + pn[0].length);
   }
 
   // The LAST "(…)" on the line — "דוד (מהעבודה) +1 (שרה)" means שרה.
@@ -479,6 +487,8 @@ function parseOnePerson(segment, { bareCount = true } = {}) {
   const usesParen = paren && (declared != null || companions.length >= 2 || companions.includes(""));
   if (usesParen) rest = rest.slice(0, paren.index) + " " + rest.slice(paren.index + paren[0].length);
   else companions = [];
+  // "+1 בן זוג" — the +1 is the partner, name not known yet.
+  if (plus?.[3] && !usesParen) companions = [""];
 
   // "משפחת לוי (דוד ושרה)" — the family is the two people named, not a third
   // seat for the word "משפחת". The owner's rule (1.10, 117): every name is a
@@ -497,28 +507,45 @@ function parseOnePerson(segment, { bareCount = true } = {}) {
   }
 
   // Only look for the other count notations once the "+N" and the bracket are
-  // gone, so "+1 (שרה)" is never re-read as a trailing number.
+  // gone, so "+1 (שרה)" is never re-read as a trailing number. These state
+  // the TOTAL ("משפחת כהן 5", "דניאל ואודליה (2)").
+  let total = null;
   if (declared == null && !companions.length) {
     const c = readCount(rest, { explicitOnly: !bareCount });
-    if (c) { declared = c.count - 1; rest = c.rest; }
+    if (c) { total = c.count; rest = c.rest; }
   }
-  if (plusNames.length) companions = companions.concat(plusNames);
 
-  const name = cleanName(rest.replace(/[,;|]+/g, " "));
+  let name = cleanName(rest.replace(/[,;|]+/g, " "));
   if (!name) return null;
   // A line that is only a phone number gives us nobody to seat.
   if (!/\p{L}/u.test(name)) return null;
 
+  // "דניאל ואודליה", "דני ומיכל כהן", "Dan & Maya" — several people in the
+  // name itself (195.1); next to a "+2 (…)" too ("מיכאל וגבריאל +2 (רפאל,
+  // אוריאל)" is four).
+  let partners = [];
+  let unsure = false;
+  const party = splitParty(cleanName(rest.replace(/[;|]+/g, " ")));
+  if (party?.main) { name = party.main; partners = party.companions; }
+  else if (party?.unsure) unsure = true;
+
   // The names win when they disagree with the number: "+1 (שרה, יונתן)" is
   // three seats. A "+2" with no names is three seats and no names to show.
-  const count = Math.min(MAX_SEATS, 1 + Math.max(declared || 0, companions.length));
+  const named = partners.length + plusNames.length;
+  const seats = extra != null
+    ? 1 + named + Math.max(extra, companions.length)
+    : Math.max(total || 1, 1 + named + companions.length);
+  const all = [...partners, ...companions, ...plusNames];
+  const count = Math.min(MAX_SEATS, seats);
   const row = { name, phone };
   // `count` is clamped to MAX_SEATS; `companions` has to be clamped WITH it, or
   // a bracket holding 60 names produces companions.length 60 against count 50 —
   // the one shape the rest of the app treats as impossible
   // (companions.length <= count - 1). Absurd input, but every downstream reader
   // re-clamping is not the same as the gateway being right.
-  if (count > 1) { row.count = count; row.companions = companions.slice(0, count - 1); }
+  if (count > 1) { row.count = count; row.companions = all.slice(0, count - 1); }
+  // Could be one person or two ("כהן, דוד" / "רונית ורד") — the review asks.
+  if (unsure) row.unsure = true;
   return row;
 }
 
@@ -679,9 +706,11 @@ function commaNames(line) {
 }
 
 /**
- * @returns {{name: string, phone: string, count?: number, companions?: string[]}[]}
+ * @returns {{name: string, phone: string, count?: number, companions?: string[], unsure?: true}[]}
  *   one entry per group. `count` / `companions` appear only when the line
  *   declared companions, so an ordinary line is still exactly `{name, phone}`.
+ *   `unsure` only when the line could be one person or two (195.1) — the
+ *   review flags it.
  */
 export function parseGuestList(text) {
   const out  = [];
