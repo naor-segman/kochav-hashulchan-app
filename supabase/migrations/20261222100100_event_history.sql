@@ -563,26 +563,46 @@ grant execute on function public.admin_restore_deleted_event(uuid, text) to auth
 -- purge-event-photos (service role) removes a due event's files, then calls
 -- finalize. Files first, as with the photo retention: the reverse order would
 -- leave files nothing points at.
+--
+-- Every row handed out is stamped here; finalize deletes the row (and the
+-- stamp, by the cascade). A row whose purge keeps failing therefore goes to
+-- the back of the queue instead of filling every night's batch and starving
+-- the rest (195 review #8). `tries` is for the person looking into it.
+create table if not exists public.event_bin_purge_tries (
+  event_id uuid primary key references public.events(id) on delete cascade,
+  tries    integer not null default 1,
+  tried_at timestamptz not null default now()
+);
+alter table public.event_bin_purge_tries enable row level security;
+revoke all on table public.event_bin_purge_tries from public, anon, authenticated;
+
 create or replace function public.event_bin_purge_due(batch_limit integer default 100)
 returns table (event_id uuid, objects jsonb)
-language plpgsql stable security definer set search_path = public, pg_temp as $$
+language plpgsql volatile security definer set search_path = public, pg_temp as $$
+#variable_conflict use_column
+declare
+  ids uuid[];
 begin
+  ids := array(select e.id from public.events e
+                 left join public.event_bin_purge_tries t on t.event_id = e.id
+                where e.deleted_at is not null and e.deleted_at <= now() - interval '30 days'
+                order by t.tried_at asc nulls first, e.deleted_at, e.id
+                limit greatest(coalesce(batch_limit, 100), 1));
+  insert into public.event_bin_purge_tries as t (event_id, tries, tried_at)
+    select i, 1, now() from unnest(ids) i
+  on conflict (event_id) do update set tries = t.tries + 1, tried_at = now();
   if to_regclass('storage.objects') is null then
-    return query select e.id, '[]'::jsonb from public.events e
-                  where e.deleted_at is not null and e.deleted_at <= now() - interval '30 days'
-                  order by e.deleted_at limit greatest(coalesce(batch_limit, 100), 1);
+    return query select u.i, '[]'::jsonb from unnest(ids) with ordinality u(i, n) order by u.n;
     return;
   end if;
   return query execute $q$
-    select e.id,
+    select u.i,
            coalesce((select jsonb_agg(jsonb_build_object('bucket', o.bucket_id, 'name', o.name) order by o.bucket_id, o.name)
                        from storage.objects o
                       where o.bucket_id in ('event-site', 'event-album', 'vendor-files')
-                        and (storage.foldername(o.name))[1] = e.id::text), '[]'::jsonb)
-      from public.events e
-     where e.deleted_at is not null and e.deleted_at <= now() - interval '30 days'
-     order by e.deleted_at
-     limit $1$q$ using greatest(coalesce(batch_limit, 100), 1);
+                        and (storage.foldername(o.name))[1] = u.i::text), '[]'::jsonb)
+      from unnest($1) with ordinality u(i, n)
+     order by u.n$q$ using ids;
 end $$;
 revoke all on function public.event_bin_purge_due(integer) from public, anon, authenticated;
 grant execute on function public.event_bin_purge_due(integer) to service_role;

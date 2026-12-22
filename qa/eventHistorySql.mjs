@@ -61,6 +61,8 @@ if (arg('prove-fail')) {
       to: "  perform set_config('app.event_hard_delete', 'on', true);\n  delete from public.events d\n   where d.id in (" },
     { name: 'the backstop leaves no heartbeat',
       from: "  values ('event_history_sweep', ne = 0,", to: "  values ('some_other_job', ne = 0," },
+    { name: 'the purge queue does not rotate (failing rows starve the rest)',
+      from: "order by t.tried_at asc nulls first, e.deleted_at, e.id", to: "order by e.deleted_at, e.id" },
     { name: 'the admin restore without admin_assert',
       from: /(create or replace function public\.admin_restore_event_version[\s\S]*?)perform public\.admin_assert\('write'\);/, to: '$1' },
   ];
@@ -388,6 +390,25 @@ q(`insert into public.rsvp_responses (event_id, guest_name, attending) values ('
   pass('…and leaves a heartbeat saying which event it took before its files', hb && hb.ok === false && hb.ids.includes(EA2), JSON.stringify(hb));
   J(sh(`select public.event_history_sweep()`));
   pass('…a night with nothing for the backstop is ok again', q(`select ok::text from public.system_heartbeat where key = 'event_history_sweep'`) === 'true');
+}
+
+// ── 9b. a purge that keeps failing does not starve the rest (195 review #8) ──
+{
+  q(`insert into public.events (id, user_id, name, deleted_at) values
+     ('44444444-4444-4444-8444-444444444441', '${B}', 'q1', now() - interval '35 days'),
+     ('44444444-4444-4444-8444-444444444442', '${B}', 'q2', now() - interval '34 days'),
+     ('44444444-4444-4444-8444-444444444443', '${B}', 'q3', now() - interval '33 days')`);
+  const batch = () => J(sh(`select coalesce(jsonb_agg(event_id), '[]') from public.event_bin_purge_due(2)`, 'service'));
+  const first = batch();
+  // Neither is finalized — their removal "failed". The next night:
+  const second = batch();
+  pass('a row handed out and not purged goes to the back of the queue', first.length === 2 && second[0] === '44444444-4444-4444-8444-444444444443'
+    && !first.includes(second[0]), JSON.stringify({ first, second }));
+  pass('…with its tries counted', q(`select tries from public.event_bin_purge_tries where event_id = '44444444-4444-4444-8444-444444444441'`) === '2');
+  for (const id of ['1', '2', '3']) sh(`select public.event_bin_purge_finalize('44444444-4444-4444-8444-44444444444${id}')`, 'service');
+  pass('finalize takes the stamp with the row', q(`select count(*) from public.event_bin_purge_tries`) === '0');
+  const tbl = sh(`select count(*) from public.event_bin_purge_tries`, B);
+  pass('a host cannot read the purge queue', !tbl.ok && tbl.state === '42501', tbl.state);
 }
 
 // ── 10. the bin's ceiling, and real deletes ─────────────────────────────────
