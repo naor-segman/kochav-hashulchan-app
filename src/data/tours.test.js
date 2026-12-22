@@ -100,6 +100,17 @@ describe("tours — the texts keep up with the screens", () => {
     expect(help).toContain(`יש ${NUM[n]} דרכים`);
   });
 
+  // 195.5: the assistant left the bottom of the page for a floating button.
+  it("seating points at the floating assistant, not at a card under the tables", () => {
+    const a = step("seating", "seating.assistant");
+    expect(a).toBeTruthy();
+    for (const word of ["בפינה", "הציון", "שולחן עמוס", "אילוץ", "ממתינים", "בטלו"]) expect(a.text).toContain(word);
+    expect(step("seating", "seating.tables").text).not.toMatch(/העוזר/);
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain("העוזר החכם הוא הכפתור שבפינת המסך");
+    expect(help).not.toContain("העוזר החכם ורשימת הודעות הווטסאפ נמצאים מתחת לשולחנות");
+  });
+
   it("seating says a reserve table is filled only on the host's yes (188)", () => {
     expect(step("seating", "seating.run").text).toMatch(/רזרבה.*תישאלו/);
   });
