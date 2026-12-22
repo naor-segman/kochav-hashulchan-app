@@ -142,7 +142,11 @@
 .bad a { color: inherit; }
 
 .again {
-  margin-top: 12px;
+  margin-top: 4px;
+  /* 44px to tap (195.7b, measured 22px tall in qa/supportUi.mjs). */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   background: none;
   border: none;
   padding: 0;

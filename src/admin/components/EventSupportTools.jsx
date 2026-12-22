@@ -128,7 +128,7 @@ export function SyncStatusSection({ eventId }) {
     <section className={s.section} aria-labelledby="sync-h" data-testid="sync-status">
       <div className={s.sectionHead}>
         <h2 id="sync-h" className={s.sectionTitle}>שמירה בענן</h2>
-        <button type="button" className={s.sectionMore} onClick={q.reload} disabled={q.refreshing}>{q.refreshing ? "מרעננים…" : "רענון"}</button>
+        <button type="button" className={s.btn} onClick={q.reload} disabled={q.refreshing}>{q.refreshing ? "מרעננים…" : "רענון"}</button>
       </div>
       {q.loading ? <p className={s.muted} role="status">טוענים…</p> : !st ? (
         <p className={s.muted} role="alert">{rpcErrorMessage(q.error)}</p>
