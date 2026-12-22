@@ -25,3 +25,5 @@
 .linkBtn:hover { border-color: var(--text2); }
 .linkBtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .bulk { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-block-end: 10px; }
+/* 195.7b — the three counts above the reports, and the guide's link. */
+.summaryLine { margin: 0 0 10px; font-size: var(--step--1); color: var(--text2); }

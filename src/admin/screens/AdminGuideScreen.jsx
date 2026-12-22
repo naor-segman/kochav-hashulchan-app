@@ -50,7 +50,7 @@ export default function AdminGuideScreen() {
           <ol className={styles.steps}>
             <li>מפעילים <Link to="/admin/settings#mfa" className={styles.link}>כניסה בשני שלבים</Link> — בשני מכשירים: הטלפון, ועוד מכשיר אחד (טלפון נוסף או מנהל הסיסמאות במחשב). שתי דקות.</li>
             <li>עוברים על <Link to="/admin/dashboard" className={styles.link}>"מחכה לכם"</Link> בסקירה. שורה אדומה קודם.</li>
-            <li>מסמנים את השגיאה הישנה ואת המשוב כטופלו — במסכי <Link to="/admin/errors" className={styles.link}>שגיאות</Link> ו<Link to="/admin/feedback" className={styles.link}>משוב מלקוחות</Link>.</li>
+            <li>מסמנים את השגיאה הישנה ואת המשוב כטופלו — במסכי <Link to="/admin/errors" className={styles.link}>שגיאות</Link> ו<Link to="/admin/feedback" className={styles.link}>תקלות ופניות</Link>.</li>
             <li>בודקים שזה מופיע ב<Link to="/admin/audit" className={styles.link}>יומן הפעולות</Link> — כל שינוי בפאנל נרשם שם: מי, מתי ומה היה לפני.</li>
             <li>מציצים ב<Link to="/admin/health" className={styles.link}>מצב המערכת</Link> — האם הניקוי הלילי רץ, וכמה מקום תופסים הקבצים.</li>
           </ol>

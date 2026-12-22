@@ -41,7 +41,7 @@ const NEW = {
   Limits:    "מגבלות שימוש",
   Overrides: "חריגות לאירועים",
   Errors:    "שגיאות",
-  Feedback:  "משוב מלקוחות",
+  Feedback:  "תקלות ופניות",
   Ai:        "שימוש ב־AI",
   Audit:     "יומן פעולות",
   Admins:    "מנהלים",
