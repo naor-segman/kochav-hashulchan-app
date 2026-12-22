@@ -264,6 +264,10 @@ export function normalizeEvent(ev) {
     // synced, in which case the update falls back to the old unconditional
     // write rather than blocking a legacy event from syncing at all.
     syncedVersion: Number.isFinite(ev.syncedVersion) ? ev.syncedVersion : null,
+    // 195.7c — the account that owns the cloud row (events.user_id), from the
+    // last read. Client-side only, like syncedVersion. Another account's id
+    // here means the event is SHARED with this one (a second manager).
+    ownerId: typeof ev.ownerId === "string" && ev.ownerId ? ev.ownerId : null,
     localEdits: Number.isFinite(ev.localEdits) ? ev.localEdits : 0,
     // Fingerprints of the scalar fields as the cloud held them at
     // `syncedVersion` — the common ancestor for the merge (סב55, syncBase.js).
@@ -637,6 +641,8 @@ export function duplicateEvent(ev) {
     // A copy has no history of its own (195.7a).
     restoredAt:      null,
     cloudId:     null,
+    // A copy is this account's own event, even of one shared with it (195.7c).
+    ownerId:     null,
     // A copy has never been pushed, so it has no server version to compare
     // against. Carrying the original's meant the copy's FIRST push would send
     // `.eq("version", <the original's base>)` — which matches nothing, raises
