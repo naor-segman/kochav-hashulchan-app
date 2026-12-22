@@ -108,18 +108,22 @@ begin
   if not found then return false; end if;
 
   -- The bin's own ceiling: the newest 30, within the account's byte ceiling.
+  -- The oldest beyond it are NOT deleted here: their files would stay in
+  -- storage with nothing pointing at them, and the owner can no longer remove
+  -- them (195 review #3). They are made due for tonight's purge instead —
+  -- files first, then the row — exactly as "למחוק לצמיתות" does. Rows already
+  -- due are left out of the count.
   select * into c from public.usage_caps();
-  perform set_config('app.event_hard_delete', 'on', true);
-  delete from public.events d
+  update public.events d set deleted_at = now() - interval '30 days 1 minute'
    where d.id in (
      select x.id from (
        select e.id,
               row_number() over (order by e.deleted_at desc, e.id) as rn,
               sum(pg_column_size(e.payload)) over (order by e.deleted_at desc, e.id) as cum
          from public.events e
-        where e.user_id = uid and e.deleted_at is not null) x
+        where e.user_id = uid and e.deleted_at is not null
+          and e.deleted_at > now() - interval '30 days') x
       where x.rn > 30 or (x.rn > 1 and x.cum > c.max_user_bytes));
-  perform set_config('app.event_hard_delete', 'off', true);
   return true;
 end $$;
 revoke all on function public.event_soft_delete_apply(uuid) from public, anon;
@@ -600,21 +604,35 @@ grant execute on function public.event_bin_purge_finalize(uuid) to service_role;
 
 -- Nightly: versions past 30 days (an event nobody edits never reaches the
 -- trigger's own pruning), and — a backstop for a purge run that is not
--- scheduled or keeps failing — rows a week past their date. Their files, if
--- any, then show up in the admin's "קבצים שלא שייכים לאף אירוע".
+-- scheduled or keeps failing — rows a week past their date. That is the ONE
+-- place a binned row goes before its files (the bin's own ceiling makes rows
+-- due instead, 195 review #3): it runs only when the purge did not, for a
+-- week. So it says so — a warning in the database log and a heartbeat row
+-- ('event_history_sweep', ok = false, with the event ids) — and the files
+-- then show up in the admin's "קבצים שלא שייכים לאף אירוע".
 create or replace function public.event_history_sweep()
 returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
-  nv integer;
-  ne integer;
+  nv  integer;
+  ne  integer;
+  ids jsonb;
 begin
   delete from public.event_versions where created_at < now() - interval '30 days';
   get diagnostics nv = row_count;
   perform set_config('app.event_hard_delete', 'on', true);
-  delete from public.events where deleted_at is not null and deleted_at < now() - interval '37 days';
-  get diagnostics ne = row_count;
+  with gone as (
+    delete from public.events where deleted_at is not null and deleted_at < now() - interval '37 days'
+    returning id)
+  select coalesce(jsonb_agg(id), '[]'::jsonb) into ids from gone;
   perform set_config('app.event_hard_delete', 'off', true);
-  return jsonb_build_object('versions', nv, 'events', ne);
+  ne := jsonb_array_length(ids);
+  if ne > 0 then
+    raise warning 'event_history_sweep: % binned event(s) past 37 days deleted by the backstop — the nightly purge did not remove them; their files are orphaned: %', ne, ids;
+  end if;
+  insert into public.system_heartbeat (key, ok, at, detail)
+  values ('event_history_sweep', ne = 0, now(), jsonb_build_object('versions', nv, 'events', ne, 'event_ids', ids))
+  on conflict (key) do update set ok = excluded.ok, at = excluded.at, detail = excluded.detail;
+  return jsonb_build_object('versions', nv, 'events', ne, 'event_ids', ids);
 end $$;
 revoke all on function public.event_history_sweep() from public, anon, authenticated;
 

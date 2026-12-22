@@ -56,6 +56,11 @@ if (arg('prove-fail')) {
       from: "where x.rn > 40 or x.cum > 40000000", to: "where false" },
     { name: 'restored rows stay tombstoned',
       from: "select m.key, m.value from jsonb_each(merged) m where not (m.key = any(v_ids))", to: "select m.key, m.value from jsonb_each(merged) m" },
+    { name: 'the bin overflow deletes the rows (and strands their files) again',
+      from: "  update public.events d set deleted_at = now() - interval '30 days 1 minute'\n   where d.id in (",
+      to: "  perform set_config('app.event_hard_delete', 'on', true);\n  delete from public.events d\n   where d.id in (" },
+    { name: 'the backstop leaves no heartbeat',
+      from: "  values ('event_history_sweep', ne = 0,", to: "  values ('some_other_job', ne = 0," },
     { name: 'the admin restore without admin_assert',
       from: /(create or replace function public\.admin_restore_event_version[\s\S]*?)perform public\.admin_assert\('write'\);/, to: '$1' },
   ];
@@ -377,6 +382,12 @@ q(`insert into public.rsvp_responses (event_id, guest_name, attending) values ('
   q(`update public.events set deleted_at = now() - interval '38 days' where id = '${EA2}'`);
   const sw = J(sh(`select public.event_history_sweep()`));
   pass('the nightly backstop removes a binned row past 37 days', sw.events === 1 && q(`select count(*) from public.events where id = '${EA2}'`) === '0', JSON.stringify(sw));
+  // 195 review #3: the backstop is the one path that deletes before the files
+  // — it says so, with the ids, where the admin's health check can read it.
+  const hb = JSON.parse(q(`select jsonb_build_object('ok', ok, 'ids', detail -> 'event_ids') from public.system_heartbeat where key = 'event_history_sweep'`));
+  pass('…and leaves a heartbeat saying which event it took before its files', hb && hb.ok === false && hb.ids.includes(EA2), JSON.stringify(hb));
+  J(sh(`select public.event_history_sweep()`));
+  pass('…a night with nothing for the backstop is ok again', q(`select ok::text from public.system_heartbeat where key = 'event_history_sweep'`) === 'true');
 }
 
 // ── 10. the bin's ceiling, and real deletes ─────────────────────────────────
@@ -385,8 +396,13 @@ q(`insert into public.rsvp_responses (event_id, guest_name, attending) values ('
   for (let i = 0; i < 4; i++) {
     sh(`delete from public.events where id in (select id from public.events where user_id = '${B}' and deleted_at is null and name like 'e%' order by name limit 8)`, B);
   }
-  const inBin = q(`select count(*) from public.events where user_id = '${B}' and deleted_at is not null`);
-  pass('at most 30 events in the bin; the oldest beyond it go for good', inBin === '30', inBin);
+  const inBin = q(`select count(*) from public.events where user_id = '${B}' and deleted_at > now() - interval '30 days'`);
+  pass('at most 30 events in the bin', inBin === '30' && J(sh(`select public.my_deleted_events()`, B)).length === 30, inBin);
+  // 195 review #3: the two beyond it are not deleted on the spot (their files
+  // would be stranded) — they are due tonight, files first, then the row.
+  const over = JSON.parse(q(`select coalesce(jsonb_agg(id), '[]') from public.events where user_id = '${B}' and deleted_at <= now() - interval '30 days'`));
+  const dueNow = J(sh(`select coalesce(jsonb_agg(event_id), '[]') from public.event_bin_purge_due(50)`, 'service'));
+  pass('…the oldest beyond it are made due for the purge, not deleted with their files', over.length === 2 && over.every(id => dueNow.includes(id)), JSON.stringify({ over: over.length, due: dueNow.length }));
   const viaService = sh(`delete from public.events where id = '${EA}'`, 'service');
   pass('a service-role delete is a real delete', viaService.ok && q(`select count(*) from public.events where id = '${EA}'`) === '0');
   const cascade = sh(`delete from auth.users where id = '${C}'`);
