@@ -73,6 +73,8 @@ const MAXIMAL = {
   groupPrefs: { fill: [["לימודים", "צבא"]], place: { "משפחה": { want: "far", kind: "stage" } } },
   tasks: [{ id: "k1", title: "לסגור אולם", status: "doing", priority: "high",
             due: "2027-05-01", note: "לבקש הנחה" }],
+  // 195.6 — a renamed built-in, a deleted one and a topic of the host's own.
+  taskTopics: { labels: { venue: "האולם שלנו" }, hidden: ["invites"], custom: [{ id: "t-1", label: "ירח דבש" }] },
   vendors: [{ id: "v1", name: "להקת הכוכבים", category: "music", status: "booked",
               payment: "partial", price: 6000, paid: 2000, phone: "0501112233",
               contact: "אבי", note: "כולל הגברה",
@@ -317,6 +319,7 @@ describe("full cloud round-trip", () => {
     expect(n2.vendors).toEqual(MAXIMAL.vendors);
     expect(n2.vendors[0].files).toEqual(MAXIMAL.vendors[0].files);   // 169
     expect(n2.tasks).toEqual(MAXIMAL.tasks);
+    expect(n2.taskTopics).toEqual(MAXIMAL.taskTopics);   // 195.6
     expect(n2.messagesSent).toEqual(MAXIMAL.messagesSent);
     // Dropped from the UP mapper, the other device never hears about the
     // delete and resurrects the row; dropped from the DOWN mapper, this device

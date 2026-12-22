@@ -45,6 +45,9 @@ export const SCALAR_FIELDS = [
   // 160 — the host's group pairs and near/far wishes. Missing, a stale
   // laptop's unrelated edit put back a pair the phone had just removed.
   "groupPrefs",
+  // 195.6 — the tasks board's topics, the same argument: a stale laptop's
+  // unrelated edit must not bring back a topic the phone deleted.
+  "taskTopics",
   // Lists and maps the merge UNIONS but that keep no record of deletions. A
   // union brings back what the other device removed — a custom group, a
   // "sent" mark the host reset, an edited template put back to default — and

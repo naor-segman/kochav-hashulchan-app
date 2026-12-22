@@ -82,11 +82,15 @@ export function timelineGroups(tasks, eventDate, today) {
   return groups;
 }
 
-/** Open tasks by category, in TASK_CATEGORIES order, empty ones left out. */
-export function categoryGroups(tasks) {
+/**
+ * Open tasks by topic, in the event's topic order, empty ones left out.
+ * `topics` is eventTopics(ev) (195.6); without it, the seven built-ins.
+ */
+export function categoryGroups(tasks, topics = TASK_CATEGORIES) {
   const open = tasks.filter(t => t.status !== "done");
-  return TASK_CATEGORIES
-    .map(c => ({ key: c.value, label: c.label, list: open.filter(t => taskCategory(t) === c.value).sort(byDue) }))
+  const valid = topics.map(c => c.value);
+  return topics
+    .map(c => ({ key: c.value, label: c.label, list: open.filter(t => taskCategory(t, valid) === c.value).sort(byDue) }))
     .filter(g => g.list.length);
 }
 

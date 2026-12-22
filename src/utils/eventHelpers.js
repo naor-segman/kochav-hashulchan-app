@@ -7,6 +7,7 @@ import { isStoredPhoto } from "./sitePhotos.js";
 import { normalizeCardDesign } from "../data/cardDesign.js";
 import { vendorFileRefs } from "./vendorFileRefs.js";
 import { normalizeGroupPrefs } from "./groupPrefs.js";
+import { normalizeTaskTopics } from "./taskTopics.js";
 import { normalizePersonalGreeting } from "./personalGreeting.js";
 
 // ── Event schema helpers ──────────────────────────────────────────────────────
@@ -231,6 +232,9 @@ export function normalizeEvent(ev) {
     // 160 — which groups may fill each other's empty seats, and a group's
     // near/far wish about a fixture in the hall (utils/groupPrefs.js).
     groupPrefs: normalizeGroupPrefs(ev.groupPrefs),
+    // 195.6 — the tasks board's topics as the host changed them: renamed and
+    // deleted built-ins, and their own (utils/taskTopics.js).
+    taskTopics: normalizeTaskTopics(ev.taskTopics),
     // Collections — default to empty arrays/objects
     tables,
     guests,
@@ -609,6 +613,9 @@ export function duplicateEvent(ev) {
     customGroups:     Array.isArray(ev.customGroups) ? [...ev.customGroups] : [],
     customTableTypes: Array.isArray(ev.customTableTypes) ? [...ev.customTableTypes] : [],
     groupPrefs:       normalizeGroupPrefs(ev.groupPrefs),
+    // The tasks carry over with their topics, so the topics must too — a
+    // fresh copy, never the original's object.
+    taskTopics:       normalizeTaskTopics(ev.taskTopics),
     sideLabels:       ev.sideLabels ? { ...ev.sideLabels } : (ev.sideLabels ?? null),
     cardDesign:       copyCardDesign(ev.cardDesign),
     eventSite:        stripSharedPhotos(ev.eventSite ? JSON.parse(JSON.stringify(ev.eventSite)) : (ev.eventSite ?? null), "eventSite"),
