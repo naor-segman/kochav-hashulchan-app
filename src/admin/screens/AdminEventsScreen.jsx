@@ -29,6 +29,8 @@ const SELECTS = [
     { value: "", label: "הכל" },
     { value: "has_override", label: "עם חריגה" },
     { value: "ai_capped", label: "הגיעו למגבלת AI" },
+    // 195 review #4: events customers deleted are out of every other view.
+    { value: "binned", label: "בסל המחזור" },
   ] },
 ];
 const SORTS = [
@@ -37,7 +39,8 @@ const SORTS = [
   { value: "created", label: "נוצרו לאחרונה" },
 ];
 const HELP = {
-  see: ["כל האירועים במערכת: תאריך, בעלים, כמה אורחים ושולחנות, כמה הושבו ואישרו הגעה", "„השבוע” ו„בחודש הקרוב” נספרים לפי התאריך בישראל"],
+  see: ["כל האירועים במערכת: תאריך, בעלים, כמה אורחים ושולחנות, כמה הושבו ואישרו הגעה", "„השבוע” ו„בחודש הקרוב” נספרים לפי התאריך בישראל",
+    "אירוע שלקוח מחק לא מופיע כאן — „מיוחדים ← בסל המחזור” מראה אותם"],
   change: ["לוחצים על אירוע כדי לתת לו זיהויי AI נוספים או חבילה"],
   code: ["עריכת תוכן האירוע — אף פעם מכאן: האירוע שייך ללקוח", "מחיקת אירוע"],
 };
@@ -45,6 +48,7 @@ const STATUS = { statusEmpty: "", statusWarning: s.tagWarn, statusReady: s.tagOk
 const STATUS_KEYS = Object.fromEntries(Object.keys(STATUS).map((k) => [k, k]));
 
 function Status({ ev }) {
+  if (ev.deleted_at) return <span className={`${s.tag} ${s.tagRed}`} data-testid="event-binned">בסל המחזור</span>;
   const st = deriveEventStatus(ev, STATUS_KEYS);
   return <span className={`${s.tag} ${STATUS[st.cls] ?? ""}`}>{st.label}</span>;
 }

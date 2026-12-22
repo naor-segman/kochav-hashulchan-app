@@ -1381,6 +1381,17 @@
   text-transform: none;
 }
 
+/* 195.7c — "משותף איתכם": a fact, not a warning. */
+.sharedBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: 8px;
+  color: var(--accent-text);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 /* Signed out: where the events are (audit 192 SY-08). Neutral band — a fact,
    not a warning; the links are --accent-text on the --surface ground. */
 .guestNote {

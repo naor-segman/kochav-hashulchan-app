@@ -192,6 +192,16 @@ if (fnName === "purge-event-photos") {
   await scenario("remove-fails", { ...opt, routes: (k) => due(k) ?? (k.includes("/storage/v1/object") ? json({ statusCode: "500", error: SECRET, message: SECRET }, 500) : null) });
   await scenario("finalize-fails", { ...opt, routes: (k) => due(k) ?? (k.includes("/storage/v1/object") ? json([]) : k.includes("/rpc/photo_purge_finalize") ? json({ code: "XX000", message: SECRET }, 500) : null) });
   await scenario("purge-ok", { ...opt, routes: (k) => due(k) ?? (k.includes("/storage/v1/object") ? json([]) : null) });
+  // 195.7a — the recycle bin: an event deleted 30 days ago loses its files, then the row.
+  const binEv = "44444444-4444-4444-8444-444444444444";
+  const noPhotos = (k) => k.includes("/rpc/photo_purge_due") ? json([]) : null;
+  const binDue = (k) => noPhotos(k) ?? (k.includes("/rpc/event_bin_purge_due") ? json([{ event_id: binEv, objects: [
+    { bucket: "event-site", name: `${binEv}/cover.jpg` }, { bucket: "vendor-files", name: `${binEv}/v1/quote.pdf` },
+    { bucket: "event-site", name: `${ev}/not-this-event.jpg` }, { bucket: "avatars", name: `${binEv}/x.jpg` }] }]) : null);
+  const binFin = (k) => k.includes("/rpc/event_bin_purge_finalize") ? json(true) : null;
+  await scenario("bin-ok", { ...opt, routes: (k) => binDue(k) ?? binFin(k) ?? (k.includes("/storage/v1/object") ? json([]) : null) });
+  await scenario("bin-remove-fails", { ...opt, routes: (k) => binDue(k) ?? binFin(k) ?? (k.includes("/storage/v1/object/vendor-files") ? json({ statusCode: "500", error: SECRET, message: SECRET }, 500) : k.includes("/storage/v1/object") ? json([]) : null) });
+  await scenario("bin-not-migrated", { ...opt, routes: (k) => noPhotos(k) ?? (k.includes("/rpc/event_bin_purge_due") ? json({ code: "PGRST202", message: "not found" }, 404) : null) ?? (k.includes("/storage/v1/object") ? json([]) : null) });
 }
 
 if (fnName === "create-billing-portal") {

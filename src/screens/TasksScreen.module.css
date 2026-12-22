@@ -417,3 +417,58 @@
   .column { min-height: 0; }
   .colEmpty { display: none; }
 }
+
+/* ── 195.6 — the host's topics: a pencil beside every name ──────────────── */
+.topicItem { display: inline-flex; align-items: center; gap: 2px; }
+.topicName {
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text2);
+  padding: 5px 2px;
+}
+.topicPen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-family: inherit;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color var(--transition), background var(--transition);
+}
+.topicPen:hover { color: var(--text); background: var(--bg); }
+.topicEditor { display: flex; flex-direction: column; gap: 4px; flex-basis: 100%; margin-bottom: 8px; }
+.topicEditRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.topicInput { width: 200px; max-width: 100%; }
+.topicBar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* The pencil's box is 24px; its tappable area is 44px, centred, so it reaches
+   10px past each side. 10px between it and its name, and between it and the
+   next chip, keeps the two areas from overlapping (the overlap .taskIcons
+   above had to be designed out). */
+@media (pointer: coarse) {
+  .topicItem { gap: 10px; }
+  .topicChips { column-gap: 10px; row-gap: 16px; }
+  .topicPen { position: relative; }
+  .topicPen::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 44px;
+  }
+}

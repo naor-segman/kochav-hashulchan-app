@@ -166,6 +166,8 @@ const NO_OWN_MAIN = new Set([
   "Shell", "DashboardScreen", "StartScreen", "EventRoutes",
   // In the app frame since 1.11.
   "AccountScreen",
+  // 195.7c — the invitation to manage an event, in the app frame too.
+  "JoinEventScreen",
   // Thin wrappers around EventSiteScreen / AnnouncementScreen (above).
   "EventSitePreview", "AnnouncementPreview",
   // The greeter's EntranceScreen (above) inside the auth provider (192 P-11).

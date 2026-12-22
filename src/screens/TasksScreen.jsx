@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../components/ui/Icon.jsx";
 import { uid } from "../utils/uid.js";
 import { fmtDate } from "../utils/dateFormat.js";
-import { TASK_PRIORITIES, TASK_STATUSES, TASK_CATEGORIES, starterTasks, seedTaskDue, localISODate, taskCategory } from "../data/taskTemplates.js";
+import { TASK_PRIORITIES, TASK_STATUSES, starterTasks, seedTaskDue, localISODate } from "../data/taskTemplates.js";
 import { timelineGroups, categoryGroups, ownerNames, isLate } from "../utils/taskGroups.js";
+import { eventTopics, topicOf, validateTopicName, addTopic, renameTopic, deleteTopic, GENERAL_TOPIC, TOPIC_NAME_MAX } from "../utils/taskTopics.js";
 import EmptyState from "../components/ui/EmptyState.jsx";
 import Field from "../components/ui/Field.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
@@ -40,10 +41,88 @@ const daysBefore = (iso, days) => {
   const [y, m, d] = iso.split("-").map(Number);
   return localISODate(new Date(y, m - 1, d - days));
 };
-const catLabel = t => TASK_CATEGORIES.find(c => c.value === taskCategory(t))?.label;
 // toISOString() gives the UTC date, so between local midnight and 03:00 in
 // Israel a task due yesterday was neither counted as overdue nor flagged.
 const todayISO = () => localISODate();
+
+/* 195.6 — the pencil beside a topic's name. It follows the name in the DOM,
+   so in an RTL line it paints on the name's LEFT, where the owner asked for
+   it ("מצד שמאל לשם של הנושא", 22.12). */
+function TopicPen({ topic, onClick }) {
+  return (
+    <button type="button" className={styles.topicPen} onClick={onClick}
+      aria-label={`עריכת הנושא ${topic.label}`} title="שינוי שם או מחיקה">
+      <Icon name="edit" size={14} />
+    </button>
+  );
+}
+
+/** Rename or delete one topic, in place. "כללי" is renamed but never deleted. */
+function TopicEditor({ topic, topics, onSave, onDelete, onCancel }) {
+  const [name, setName] = useState(topic.label);
+  const [err, setErr] = useState(null);
+  const general = topic.value === GENERAL_TOPIC;
+  const save = () => {
+    const r = validateTopicName(name, topics, topic.value);
+    if (r.error) { setErr(r.error); return; }
+    onSave(r.name);
+  };
+  const errId = `topic-err-${topic.value}`;
+  return (
+    <div className={styles.topicEditor} role="group" aria-label={`עריכת הנושא ${topic.label}`}>
+      <div className={styles.topicEditRow}>
+        <input className={[base.input, styles.topicInput].join(" ")} value={name} autoFocus
+          aria-label="שם הנושא" maxLength={TOPIC_NAME_MAX}
+          aria-invalid={err ? true : undefined} aria-describedby={err ? errId : undefined}
+          onChange={e => { setName(e.target.value); setErr(null); }}
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") onCancel(); }} />
+        <button type="button" className={base.btnSm} onClick={save}>שמירה</button>
+        {!general && (
+          <button type="button" className={[base.btnSm, base.btnDanger].join(" ")} onClick={onDelete}>
+            <Icon name="trash" size={13} /> מחיקה
+          </button>
+        )}
+        <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={onCancel}>ביטול</button>
+      </div>
+      {err && <p id={errId} role="alert" className={base.fieldError}>{err}</p>}
+      {general && <p className={base.fieldHint}>הנושא הזה נשאר תמיד — אליו עוברות המשימות של נושא שנמחק.</p>}
+    </div>
+  );
+}
+
+/** "+ נושא חדש": a chip that opens a name box. */
+function NewTopic({ topics, onAdd }) {
+  const [name, setName] = useState(null);   // null = closed
+  const [err, setErr] = useState(null);
+  const close = () => { setName(null); setErr(null); };
+  const add = () => {
+    const r = validateTopicName(name ?? "", topics);
+    if (r.error) { setErr(r.error); return; }
+    onAdd(r.name);
+    close();
+  };
+  if (name === null) {
+    return (
+      <button type="button" className={[styles.chip, styles.chipAdd].join(" ")} onClick={() => setName("")}>
+        <Icon name="plus" size={12} /> נושא חדש
+      </button>
+    );
+  }
+  return (
+    <div className={styles.topicEditor}>
+      <div className={styles.topicEditRow}>
+        <input className={[base.input, styles.topicInput].join(" ")} value={name} autoFocus
+          aria-label="שם הנושא החדש" placeholder="למשל: ירח דבש" maxLength={TOPIC_NAME_MAX}
+          aria-invalid={err ? true : undefined} aria-describedby={err ? "topic-err-new" : undefined}
+          onChange={e => { setName(e.target.value); setErr(null); }}
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); add(); } if (e.key === "Escape") close(); }} />
+        <button type="button" className={base.btnSm} onClick={add}>הוספה</button>
+        <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={close}>ביטול</button>
+      </div>
+      {err && <p id="topic-err-new" role="alert" className={base.fieldError}>{err}</p>}
+    </div>
+  );
+}
 
 export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) {
   const { confirm, dialog } = useConfirm();
@@ -52,7 +131,10 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
      screen) — it was a toast at the bottom, gone in three seconds. */
   const [titleErr, setTitleErr] = useState(null);
   const titleRef = useRef(null);
-  const resetForm = () => { setForm(EMPTY); setTitleErr(null); };
+  // 195.6 — which topic's editor is open, and where: "form:<value>" or
+  // "board:<value>". One at a time.
+  const [topicEdit, setTopicEdit] = useState(null);
+  const resetForm = () => { setForm(EMPTY); setTitleErr(null); setTopicEdit(null); };
   const [editId, setEditId] = useState(null);
   const [adding, setAdding] = useState(false);
   const [view, setViewState] = useState(readView);
@@ -62,6 +144,10 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
   const [newName, setNewName] = useState(null);   // the "+ שם חדש" box; null = closed
 
   const allTasks = useMemo(() => Array.isArray(ev.tasks) ? ev.tasks : [], [ev.tasks]);
+  // 195.6 — this event's topics: the built-ins it kept, renamed as the host
+  // named them, and the host's own; "כללי" last.
+  const topics = useMemo(() => eventTopics({ taskTopics: ev.taskTopics }), [ev.taskTopics]);
+  const catLabel = t => topics.find(c => c.value === topicOf(t, topics))?.label;
   const names = useMemo(() => ownerNames(allTasks), [allTasks]);
   const anyOwner = allTasks.some(t => (t.owner || "").trim());
   // A filter on a name no task carries any more would hide everything.
@@ -72,9 +158,13 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
   );
   const today = todayISO();
   const groups = useMemo(
-    () => view === "category" ? categoryGroups(tasks) : timelineGroups(tasks, ev.date, today),
-    [view, tasks, ev.date, today],
+    () => view === "category" ? categoryGroups(tasks, topics) : timelineGroups(tasks, ev.date, today),
+    [view, tasks, topics, ev.date, today],
   );
+
+  // The topics no open task is under — listed at the foot of the topic view,
+  // so they too can be renamed or deleted from the board.
+  const idleTopics = view === "category" ? topics.filter(c => !groups.some(g => g.key === c.value)) : [];
 
   const byStatus = useMemo(() => {
     const groups = { todo: [], doing: [], done: [] };
@@ -124,7 +214,7 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
     setTitleErr(null);
     setEditId(t.id);
     setForm({ title: t.title, note: t.note || "", due: t.due || "", priority: t.priority || "normal",
-              category: taskCategory(t), owner: (t.owner || "").trim() });
+              category: topicOf(t, topics), owner: (t.owner || "").trim() });
     setNewName(null);
     setAdding(true);
     setEditTick(n => n + 1);
@@ -160,6 +250,36 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
     write(list => [...list, ...rows]);
     showToast(rows.length + " משימות נוספו — ערכו או מחקו לפי הצורך ✓");
   };
+
+  // 195.6 — add, rename, delete a topic. Each reads the event it is handed,
+  // not this render's copy, like every other write here.
+  const newTopic = name => {
+    const id = "t-" + uid();
+    const { value } = addTopic(ev.taskTopics, name, id);
+    patchEvent(e => ({ ...e, taskTopics: addTopic(e.taskTopics, name, id).taskTopics }));
+    showToast(`הנושא "${name}" נוסף ✓`);
+    return value;
+  };
+  const saveTopic = (topic, name) => {
+    setTopicEdit(null);
+    if (name === topic.label) return;
+    patchEvent(e => ({ ...e, taskTopics: renameTopic(e.taskTopics, topic.value, name) }));
+    showToast("שם הנושא עודכן ✓");
+  };
+  const removeTopic = async (topic) => {
+    const n = allTasks.filter(t => topicOf(t, topics) === topic.value).length;
+    const general = topics.find(c => c.value === GENERAL_TOPIC)?.label;
+    const moved = n === 0 ? "" : n === 1 ? ` המשימה שלו תעבור ל"${general}".` : ` ${n} המשימות שלו יעברו ל"${general}".`;
+    if (!await confirm(`למחוק את הנושא "${topic.label}"?${moved}`, { danger: true, confirmLabel: "מחקו" })) return;
+    patchEvent(e => ({ ...e, ...deleteTopic(e, topic.value) }));
+    setForm(p => (p.category === topic.value ? { ...p, category: GENERAL_TOPIC } : p));
+    setTopicEdit(null);
+    showToast(`הנושא "${topic.label}" נמחק`);
+  };
+  const topicEditor = topic => (
+    <TopicEditor key={"edit-" + topic.value} topic={topic} topics={topics}
+      onSave={name => saveTopic(topic, name)} onDelete={() => removeTopic(topic)} onCancel={() => setTopicEdit(null)} />
+  );
 
   const card = (t, { showCat = false } = {}) => {
     const late = isLate(t, today);
@@ -293,16 +413,27 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
                   {TASK_PRIORITIES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </Field>
-              <Field label="נושא">
-                <select className={base.select} value={form.category}
-                  onChange={e => setForm(p => ({ ...p, category: e.target.value }))}>
-                  {TASK_CATEGORIES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-              </Field>
               <Field label="הערה" hint="אופציונלי">
                 <input className={base.input} value={form.note} placeholder="פרטים, מספר טלפון, סכום…"
                   onChange={e => setForm(p => ({ ...p, note: e.target.value }))} />
               </Field>
+            </div>
+            {/* 195.6 — the topic, one tap each, every name with its pencil, and
+                "+ נושא חדש". Chips, not a <select>: an option cannot hold a
+                pencil, and the list is the event's own now. */}
+            <div className={styles.ownerField} role="group" aria-label="נושא">
+              <span className={styles.ownerLabel}>נושא</span>
+              <div className={[styles.chips, styles.topicChips].join(" ")}>
+                {topics.map(c => topicEdit === "form:" + c.value ? topicEditor(c) : (
+                  <span key={c.value} className={styles.topicItem}>
+                    <button type="button" aria-pressed={form.category === c.value}
+                      className={[styles.chip, form.category === c.value ? styles.chipOn : ""].filter(Boolean).join(" ")}
+                      onClick={() => setForm(p => ({ ...p, category: c.value }))}>{c.label}</button>
+                    <TopicPen topic={c} onClick={() => setTopicEdit("form:" + c.value)} />
+                  </span>
+                ))}
+                <NewTopic topics={topics} onAdd={name => { const value = newTopic(name); setForm(p => ({ ...p, category: value })); }} />
+              </div>
             </div>
             {/* "באחריות" — the names already used in this event, one tap each
                 (owner, 7.12: "שהשם הזה ישמר ויוכלו רק ללחוץ לבחור אותו"). */}
@@ -378,12 +509,33 @@ export default function TasksScreen({ activeEvent: ev, patchEvent, showToast }) 
             {groups.length === 0 && <p className={styles.colEmpty}>{done ? "כל המשימות הושלמו 🎉" : "אין משימות"}</p>}
             {groups.map(g => (
               <section key={g.key} className={styles.group} aria-label={g.label} data-late={g.key === "late" ? "1" : undefined}>
-                <h3 className={styles.groupHead}>{g.label} <span className={styles.groupN}>{g.list.length}</span></h3>
+                <h3 className={styles.groupHead}>
+                  {g.label}
+                  {view === "category" && <TopicPen topic={topics.find(c => c.value === g.key)} onClick={() => setTopicEdit("board:" + g.key)} />}
+                  <span className={styles.groupN}>{g.list.length}</span>
+                </h3>
+                {view === "category" && topicEdit === "board:" + g.key && topicEditor(topics.find(c => c.value === g.key))}
                 <div className={styles.groupList}>
                   {g.list.map(t => card(t, { showCat: view === "timeline" }))}
                 </div>
               </section>
             ))}
+            {/* 195.6 — every topic can be renamed or deleted from the board,
+                the ones with no open task too, and a new one added. */}
+            {view === "category" && (
+              <div className={styles.topicBar} role="group" aria-label="נושאים">
+                {idleTopics.length > 0 && <span className={styles.ownerLabel}>נושאים בלי משימות פתוחות</span>}
+                <div className={[styles.chips, styles.topicChips].join(" ")}>
+                  {idleTopics.map(c => topicEdit === "board:" + c.value ? topicEditor(c) : (
+                    <span key={c.value} className={styles.topicItem}>
+                      <span className={styles.topicName}>{c.label}</span>
+                      <TopicPen topic={c} onClick={() => setTopicEdit("board:" + c.value)} />
+                    </span>
+                  ))}
+                  <NewTopic topics={topics} onAdd={newTopic} />
+                </div>
+              </div>
+            )}
             {done > 0 && (
               <div className={styles.doneFold}>
                 <button type="button" className={styles.doneToggle} aria-expanded={showDone} onClick={() => setShowDone(x => !x)}>

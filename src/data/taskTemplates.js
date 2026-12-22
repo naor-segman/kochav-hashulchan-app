@@ -136,10 +136,16 @@ const CATEGORY_BY_TITLE = new Map(
   [WEDDING, MITZVAH, BUSINESS, SOCIAL, BRIT, BRITA].flat().map(r => [r.title, r.category]),
 );
 
-/** The category a task is shown under: its own, else its starter row's, else "general". */
-export function taskCategory(t) {
-  if (t?.category && TASK_CATEGORIES.some(c => c.value === t.category)) return t.category;
-  return CATEGORY_BY_TITLE.get((t?.title || "").trim()) || "general";
+/**
+ * The category a task is shown under: its own, else its starter row's, else
+ * "general". `valid` is the event's topics (195.6, utils/taskTopics.js) — a
+ * topic the host deleted, or one only another device knows, is no topic, and
+ * the task lands in "כללי" rather than in a group nobody can see.
+ */
+export function taskCategory(t, valid = TASK_CATEGORIES.map(c => c.value)) {
+  if (t?.category && valid.includes(t.category)) return t.category;
+  const byTitle = CATEGORY_BY_TITLE.get((t?.title || "").trim());
+  return byTitle && valid.includes(byTitle) ? byTitle : "general";
 }
 
 /** Seed rows for an event type — plain data, no ids or dates yet. */

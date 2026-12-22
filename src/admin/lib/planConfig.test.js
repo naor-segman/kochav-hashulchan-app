@@ -59,7 +59,7 @@ describe("planConfig — the plan limits featureGates actually checks", () => {
     expect(PLAN_LIMITS.pro.advancedExports).toBe(true);
     /* TRUE, and it was false — the one gate that contradicted something we
        charge for. pricing.js sells table detection from an uploaded venue sketch
-       inside this ₪690 package, and that is FloorPlanEditor.handleDetect behind
+       inside this ₪690 package, and that is HallDetect (the hall map reader, 195.3) behind
        canUseAI(plan) → this flag. */
     expect(PLAN_LIMITS.pro.aiFeatures).toBe(true);
     expect(PLAN_LIMITS.pro.collaboration).toBe(true);

@@ -64,3 +64,13 @@ verify_jwt = false
 # (admin_assert) whether this caller may act. CORS comes from ADMIN_ORIGINS.
 [functions.admin-user-action]
 verify_jwt = true
+
+# 195.7b — a signed-in customer's problem report (saved, emailed to support,
+# an automatic receipt to the account's own confirmed address). Signed-in only.
+[functions.report-problem]
+verify_jwt = true
+
+# 195.7b — a customer deletes their own account. Signed-in only; the account is
+# always the caller's own, and account_delete_begin decides in SQL.
+[functions.account-delete]
+verify_jwt = true

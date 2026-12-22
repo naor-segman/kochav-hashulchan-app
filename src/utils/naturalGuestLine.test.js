@@ -69,7 +69,10 @@ describe("what the rules cannot settle is flagged, not guessed (154)", () => {
     ["אריאל ישראל עם הילדים", true],
     ["אריאל ישראל ומשפחה", true],
     ["אריאל ישראל והילדים", true],
-    ["דנה ויוסי", true],
+    // Was "דנה ויוסי" → flagged. The owner settled it 22.12 (195.1): two first
+    // names joined by ו are two people — see parseGuestList.corpus195.test.js.
+    // What is still asked is the ו-NAME: Vered, or "and רד"?
+    ["רונית ורד", true],
     ["אריאל ישראל", false],
     ["משפחת כהן", false],
     ["דוד וייס", false],

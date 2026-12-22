@@ -9,7 +9,8 @@ import { handleAdminUserAction } from "../_shared/adminUserAction.js";
 // in supabase/tests/adminUserAction.test.js); this only builds the clients.
 //
 // Request  (POST, JSON ≤ 2 KB): { action: "ban" | "unban" | "delete" |
-//   "cleanup_orphans", user_id?, confirm_email?, note? } with the admin's own
+//   "cleanup_orphans" | "confirm_email" | "change_email" (195.7b),
+//   user_id?, confirm_email?, note?, new_email? } with the admin's own
 //   `Authorization: Bearer <jwt>`.
 // Response: 200 { ok, action, files_removed } · 401 auth · 403 forbidden/mfa ·
 //   422 invalid/not_found · 503 not_migrated · 500 failed. Never 404.
@@ -18,7 +19,8 @@ import { handleAdminUserAction } from "../_shared/adminUserAction.js";
 // (admin_assert('write'), aal2 once a factor is verified). The service-role
 // client only acts after that, and admin_user_action_finish records the result.
 //
-// Deploy (the lead, after 20261214200100_admin_ops_2 is applied):
+// Deploy (the lead, after 20261214200100_admin_ops_2 is applied; the two
+// email actions need 20261222100200_support_tools):
 //   supabase functions deploy admin-user-action
 // `verify_jwt = true` in supabase/config.toml.
 //

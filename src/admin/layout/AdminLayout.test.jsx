@@ -49,7 +49,8 @@ describe("AdminLayout — 1024px and up", () => {
     expect(within(side).getByRole("link", { name: /סקירה/ }).getAttribute("aria-current")).toBe("page");
     // fixture: one unseen error group, one unseen feedback
     expect(within(side).getByRole("link", { name: /שגיאות/ }).textContent).toMatch(/1$/);
-    expect(within(side).getByRole("link", { name: /משוב/ }).textContent).toMatch(/1$/);
+    // 2 since 195.7b: the fixture holds a signed-in problem report as well.
+    expect(within(side).getByRole("link", { name: /תקלות ופניות/ }).textContent).toMatch(/2$/);
     // Every screen is built (track 3): every row is a link, none wears "בשלב הבא".
     expect(side.querySelector("[aria-disabled]")).toBeNull();
     expect(side.textContent).not.toContain("בשלב הבא");

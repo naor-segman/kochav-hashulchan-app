@@ -192,7 +192,7 @@ export function canUseAdvancedExports(plan) {
   /* The plan NAME comes from getPlanLabel, it is not typed here. These three
      strings said "מקצועי" and "ארגוני" — the labels the packages had before they
      were renamed to הרשימה בידיים / בלי הפתעות / אנחנו שם איתכם. Two of them are
-     customer-facing (canUseAI's note reaches FloorPlanEditor), so a customer would
+     customer-facing (canUseAI's note reaches HallDetect), so a customer would
      have been sent to a plan that does not appear anywhere on the site. */
   return {
     withinPlan:  advancedExports,
@@ -207,7 +207,7 @@ export function canUseAdvancedExports(plan) {
 /**
  * Whether the plan includes the AI features — today that is ONE thing, and it is
  * not seating: table detection from an uploaded venue sketch
- * (FloorPlanEditor.handleDetect). Available from the ₪690 package up, because
+ * (HallDetect, 195.3). Available from the ₪690 package up, because
  * that is the package that sells it.
  */
 export function canUseAI(plan) {

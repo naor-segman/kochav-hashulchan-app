@@ -98,8 +98,8 @@ export const LEGAL = {
  * whenever any of the three pages changes in substance.
  */
 export const LEGAL_DOCS = {
-  version: "2026-12-14",
-  updated: "14 בדצמבר 2026",
+  version: "2026-12-22",
+  updated: "22 בדצמבר 2026",
 };
 
 /**

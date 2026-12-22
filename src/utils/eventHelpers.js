@@ -7,6 +7,7 @@ import { isStoredPhoto } from "./sitePhotos.js";
 import { normalizeCardDesign } from "../data/cardDesign.js";
 import { vendorFileRefs } from "./vendorFileRefs.js";
 import { normalizeGroupPrefs } from "./groupPrefs.js";
+import { normalizeTaskTopics } from "./taskTopics.js";
 import { normalizePersonalGreeting } from "./personalGreeting.js";
 
 // ── Event schema helpers ──────────────────────────────────────────────────────
@@ -163,7 +164,7 @@ function uniqueTableIds(tables) {
 
 /** { [tableId]: {…} } — a plain object of objects, or {}. See floorPlan in
  *  normalizeEvent. The x/y values themselves are left to the readers, which
- *  already check them (FloorPlanEditor's Number.isFinite). */
+ *  already check them (hallLayout's and HallBuilder's Number.isFinite). */
 function tablePositionsOf(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return {};
   const entries = Object.entries(v);
@@ -231,6 +232,9 @@ export function normalizeEvent(ev) {
     // 160 — which groups may fill each other's empty seats, and a group's
     // near/far wish about a fixture in the hall (utils/groupPrefs.js).
     groupPrefs: normalizeGroupPrefs(ev.groupPrefs),
+    // 195.6 — the tasks board's topics as the host changed them: renamed and
+    // deleted built-ins, and their own (utils/taskTopics.js).
+    taskTopics: normalizeTaskTopics(ev.taskTopics),
     // Collections — default to empty arrays/objects
     tables,
     guests,
@@ -260,6 +264,10 @@ export function normalizeEvent(ev) {
     // synced, in which case the update falls back to the old unconditional
     // write rather than blocking a legacy event from syncing at all.
     syncedVersion: Number.isFinite(ev.syncedVersion) ? ev.syncedVersion : null,
+    // 195.7c — the account that owns the cloud row (events.user_id), from the
+    // last read. Client-side only, like syncedVersion. Another account's id
+    // here means the event is SHARED with this one (a second manager).
+    ownerId: typeof ev.ownerId === "string" && ev.ownerId ? ev.ownerId : null,
     localEdits: Number.isFinite(ev.localEdits) ? ev.localEdits : 0,
     // Fingerprints of the scalar fields as the cloud held them at
     // `syncedVersion` — the common ancestor for the merge (סב55, syncBase.js).
@@ -333,6 +341,11 @@ export function normalizeEvent(ev) {
     // gets the dead link back — and a second device with an older copy pushes
     // it back too. Whichever side rotated more recently wins the whole set.
     tokensRotatedAt: Number.isFinite(ev.tokensRotatedAt) ? ev.tokensRotatedAt : null,
+    // 195.7a — when the cloud copy was last put back to an earlier version
+    // (restore_event_version stamps it, server-side ms). A device whose copy
+    // carries an older stamp takes the restored copy whole instead of merging
+    // it (mergeCloudWithLocal), so its next save cannot undo the restore.
+    restoredAt: Number.isFinite(ev.restoredAt) ? ev.restoredAt : null,
     // …and per LINK since 29.9: one shared timestamp let a later rotation of
     // the door link, on a device holding an older copy, bring back a family-
     // table link revoked elsewhere (review 29.9). See mergeTokens.
@@ -609,6 +622,9 @@ export function duplicateEvent(ev) {
     customGroups:     Array.isArray(ev.customGroups) ? [...ev.customGroups] : [],
     customTableTypes: Array.isArray(ev.customTableTypes) ? [...ev.customTableTypes] : [],
     groupPrefs:       normalizeGroupPrefs(ev.groupPrefs),
+    // The tasks carry over with their topics, so the topics must too — a
+    // fresh copy, never the original's object.
+    taskTopics:       normalizeTaskTopics(ev.taskTopics),
     sideLabels:       ev.sideLabels ? { ...ev.sideLabels } : (ev.sideLabels ?? null),
     cardDesign:       copyCardDesign(ev.cardDesign),
     eventSite:        stripSharedPhotos(ev.eventSite ? JSON.parse(JSON.stringify(ev.eventSite)) : (ev.eventSite ?? null), "eventSite"),
@@ -622,7 +638,11 @@ export function duplicateEvent(ev) {
     // nothing about them.
     tokensRotatedAt: null,
     tokenRotations:  {},
+    // A copy has no history of its own (195.7a).
+    restoredAt:      null,
     cloudId:     null,
+    // A copy is this account's own event, even of one shared with it (195.7c).
+    ownerId:     null,
     // A copy has never been pushed, so it has no server version to compare
     // against. Carrying the original's meant the copy's FIRST push would send
     // `.eq("version", <the original's base>)` — which matches nothing, raises

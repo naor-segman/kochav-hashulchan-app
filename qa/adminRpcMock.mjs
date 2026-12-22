@@ -623,13 +623,14 @@ try {
       await page.getByText('אין שגיאות חדשות — הכל נקרא.').waitFor();
       pass('errors: the 3 production rows are ONE group (Chrome 79 · Windows); marking the group empties "חדשות"', groups === 1 && /3 פעמים/.test(gText) && /Chrome 79 · Windows/.test(gText)
         && log.rpc.some((r) => r.name === 'admin_mark_errors'), gText.slice(0, 120));
+      // 195.7b: the reports screen — three statuses; "סמנו … כטופלו" empties "פתוחות".
       await ready(page, '/admin/feedback');
-      await page.getByRole('button', { name: 'סימון כטופלה' }).click();
-      await page.getByText('אין פניות חדשות — הכל טופל.').waitFor();
-      pass('feedback: mark handled → empty "חדשות"', Object.values(state.feedbackSeen).every(Boolean));
+      await page.getByRole('button', { name: /^סמנו את \d+ המוצגות כטופלו$/ }).click();
+      await page.getByText('אין פניות פתוחות — הכל טופל.').waitFor();
+      pass('reports: mark the open ones done → empty "פתוחות"', Object.values(state.feedbackSeen).every(Boolean) && Object.values(state.feedbackStatus).every((x) => x === 'done'));
       await ready(page, '/admin/audit');
       const rows = await page.getByTestId('audit-row').allInnerTexts();
-      pass('audit: what this session did is in the log, in words', rows.some((r) => r.includes('סימון פניות')) && rows.some((r) => r.includes('ביטול חבילה שניתנה')), rows.slice(0, 3).join(' | '));
+      pass('audit: what this session did is in the log, in words', rows.some((r) => r.includes('מצב פנייה')) && rows.some((r) => r.includes('ביטול חבילה שניתנה')), rows.slice(0, 3).join(' | '));
       await ready(page, '/admin/settings');
       await page.getByRole('textbox').fill('לבדוק את הסליקה');
       await page.getByRole('button', { name: 'שמירה' }).click();

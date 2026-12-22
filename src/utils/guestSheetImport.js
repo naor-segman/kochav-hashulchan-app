@@ -19,7 +19,7 @@
  * `needsAI` is true only when no name column can be found at all. Everything
  * here is pure: no React, no network — tested directly.
  */
-import { parseGuestList, normalizePhone, extraPhonesNote } from "./parseGuestList.js";
+import { parseGuestList, normalizePhone, extraPhonesNote, nameMatchKey } from "./parseGuestList.js";
 
 /** The template's columns — only what a host needs to fill (owner: "רק את מה
  *  שהם צריכים באמת למלא"). Every name here is one the reader recognizes. */
@@ -337,10 +337,14 @@ export function readGuestSheet(aoa, ctx = {}, given = null) {
     const notesCell = cellText(get(row, "notes"));
     const inNotes = notesCell.match(/(?:מגיעים|מגיע|באים|סה ?"?כ)\s*(\d{1,2})|(\d{1,2})\s*(?:אנשים|איש|נפשות|מקומות|מוזמנים)/);
     const fromCell = readCount(get(row, "count")) ?? (inNotes ? readCount(inNotes[1] || inNotes[2]) : null);
-    const companions = [
+    // A name typed in both places — "דניאל ואודליה" in the name cell (the
+    // paste reader splits it, 195.1) and "אודליה" under "שמות המצטרפים" — is
+    // ONE companion, not two seats.
+    const companions = [];
+    for (const c of [
       ...(parsed.companions || []),
       ...cellText(get(row, "companions")).split(/\s*[,،;]\s*|\s+ו(?=[א-ת])/).map(s => s.trim()).filter(Boolean),
-    ];
+    ]) if (!c || !companions.some(x => nameMatchKey(x) === nameMatchKey(c))) companions.push(c);
     const count = Math.max(fromCell || 0, parsed.count || 1, companions.length + 1);
     if (count > 1) { out.count = Math.min(MAX_SEATS, count); out.companions = companions.slice(0, out.count - 1); }
 
@@ -359,6 +363,7 @@ export function readGuestSheet(aoa, ctx = {}, given = null) {
     const notes = [notesCell, extra.length ? extraPhonesNote(extra) : "", parsed.notes || ""]
       .filter(Boolean).join(" · ");
     if (notes) out.notes = notes.slice(0, 300);
+    if (parsed.unsure) out.unsure = true;   // "כהן, דוד" — one person or two? (195.1)
     rows.push(out);
   }
   // `guessed`: read from contents under a header row nobody recognised — the

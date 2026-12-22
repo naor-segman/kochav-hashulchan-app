@@ -71,6 +71,8 @@ export function mapLocalEventToCloudPayload(localEvent, userId) {
       customTableTypes: Array.isArray(localEvent.customTableTypes) ? localEvent.customTableTypes : [],
       // 160 — group pairs and near/far wishes. In BOTH mappers (bug class 3).
       groupPrefs:       localEvent.groupPrefs ?? null,
+      // 195.6 — the tasks board's topics. In BOTH mappers (bug class 3).
+      taskTopics:       localEvent.taskTopics ?? null,
       createdAt:        localEvent.createdAt        ?? Date.now(),
       updatedAt:        localEvent.updatedAt        ?? Date.now(),
       version:          localEvent.version          ?? 1,
@@ -80,6 +82,8 @@ export function mapLocalEventToCloudPayload(localEvent, userId) {
       tokens: localEvent.tokens ?? null,
       tokensRotatedAt: Number.isFinite(localEvent.tokensRotatedAt) ? localEvent.tokensRotatedAt : null,
       tokenRotations: localEvent.tokenRotations ?? {},
+      // 195.7a — stamped by the server's restore; in BOTH mappers (bug class 3).
+      restoredAt: Number.isFinite(localEvent.restoredAt) ? localEvent.restoredAt : null,
       costs:  localEvent.costs  ?? {},
       collabActive:       localEvent.collabActive === false ? false : true,
       hostessWriteActive: localEvent.hostessWriteActive === false ? false : true,
@@ -146,6 +150,7 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     customGroups:     Array.isArray(p.customGroups) ? p.customGroups : [],
     customTableTypes: Array.isArray(p.customTableTypes) ? p.customTableTypes : [],
     groupPrefs:       p.groupPrefs ?? null,
+    taskTopics:       p.taskTopics ?? null,
     tables:           Array.isArray(p.tables)        ? p.tables       : [],
     guests:           Array.isArray(p.guests)        ? p.guests       : [],
     seating:          (p.seating && typeof p.seating === "object") ? p.seating : {},
@@ -158,6 +163,11 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     // optimistic-concurrency predicate in updateCloudEvent.
     syncedVersion:    cloudRow.version ?? p.version ?? 1,
     cloudId:          cloudRow.id,
+    // 195.7c — whose event this is (events.user_id). Client-side bookkeeping,
+    // like syncedVersion: a column, not part of `payload`. Differs from the
+    // signed-in account on an event SHARED with it (a second manager): the
+    // save then names the owner, and "delete" means "leave".
+    ownerId:          cloudRow.user_id ?? null,
     lockedGuests:     Array.isArray(p.lockedGuests) ? p.lockedGuests : [],
     dismissedDuplicates: Array.isArray(p.dismissedDuplicates) ? p.dismissedDuplicates : [],
     lockedTables:     Array.isArray(p.lockedTables) ? p.lockedTables : [],
@@ -174,6 +184,7 @@ export function mapCloudEventToLocalEvent(cloudRow) {
     // otherwise normalizeEvent regenerates it and the distributed link breaks.
     tokensRotatedAt: Number.isFinite(p.tokensRotatedAt) ? p.tokensRotatedAt : null,
     tokenRotations:  p.tokenRotations ?? {},
+    restoredAt:      Number.isFinite(p.restoredAt) ? p.restoredAt : null,
     tokens: (cloudRow.rsvp_token || p.tokens) ? {
       rsvp:    cloudRow.rsvp_token    ?? p.tokens?.rsvp    ?? null,
       invite:  cloudRow.invite_token  ?? p.tokens?.invite  ?? null,
@@ -350,7 +361,11 @@ export async function updateCloudEvent(localEvent, userId) {
   if (!isSupabaseConfigured || !supabase) return null;
   if (!localEvent.cloudId) throw new Error("updateCloudEvent: missing cloudId");
 
-  const row = mapLocalEventToCloudPayload(localEvent, userId);
+  // 195.7c — an event shared with this account is still its owner's: the row
+  // keeps the owner's user_id (the server refuses any other), and the filter
+  // names the owner. RLS decides whether this account may write it at all.
+  const owner = localEvent.ownerId || userId;
+  const row = mapLocalEventToCloudPayload(localEvent, owner);
   // Optimistic concurrency. This used to be a full-row overwrite filtered only
   // on id + user_id, and the cloud is fetched ONCE per login and never re-read
   // — so a tab left open since morning pushed a payload built from a snapshot
@@ -369,7 +384,7 @@ export async function updateCloudEvent(localEvent, userId) {
     .from("events")
     .update(row)
     .eq("id", localEvent.cloudId)
-    .eq("user_id", userId);
+    .eq("user_id", owner);
   if (base !== null) q = q.eq("version", base);
 
   const { data, error, status } = await q.select("version");
@@ -388,9 +403,36 @@ export async function updateCloudEvent(localEvent, userId) {
   return data[0]?.version ?? row.version;
 }
 
+/* Does the server keep deleted events in a bin (195.7a)? Asked by reading the
+ * column the migration adds: a server without it answers 42703 ("column does
+ * not exist"). Once yes, always yes — a migration is not taken back — so only
+ * the yes is remembered; a no is asked again next time (the migration may
+ * land while this tab is open). */
+let serverHasBin = false;
+async function serverKeepsBin(cloudId) {
+  if (serverHasBin) return true;
+  const { error } = await supabase.from("events").select("id, deleted_at").eq("id", cloudId).limit(1);
+  if (!error) { serverHasBin = true; return true; }
+  if (String(error.code ?? "") === "42703" || /deleted_at.*does not exist/.test(String(error.message ?? ""))) return false;
+  throw error;
+}
+/** Tests only: forget what the last server said. */
+export function _resetServerBinProbe() { serverHasBin = false; }
+
 /**
- * Delete a cloud events row by cloudId — its files first (eventFiles.js): the
- * storage policies stop letting the owner remove them once the row is gone.
+ * Delete a cloud events row by cloudId.
+ *
+ * Since 195.7a the server turns this DELETE into a soft delete: the row goes
+ * into "אירועים שנמחקו" for 30 days (migration 20261222100100_event_history),
+ * and the nightly purge removes its files and then the row. So the files are
+ * NOT removed here — an event taken back out of the bin would have come back
+ * without its photos and supplier files.
+ *
+ * A server WITHOUT that migration (this build deployed first — 195 review #2)
+ * still deletes the row for real, and then nobody but the service role can
+ * remove the files: the storage policies check that the folder is a live
+ * event the caller owns. So there the files go first, as they did before
+ * (eventFiles.js), and a failure keeps the delete owed.
  *
  * @param {string} cloudId — UUID of the Supabase row
  * @param {string} userId
@@ -400,7 +442,7 @@ export async function deleteCloudEvent(cloudId, userId) {
   if (!isSupabaseConfigured || !supabase) return;
   if (!cloudId) return;
 
-  await purgeEventFiles(cloudId);
+  if (!(await serverKeepsBin(cloudId))) await purgeEventFiles(cloudId);
 
   const { error } = await supabase
     .from("events")
@@ -455,8 +497,43 @@ export async function fetchCloudEvents(userId, { signal } = {}) {
   const { data, error } = await q;
 
   if (error) throw error;
+  const own = (data ?? []).map(mapCloudEventToLocalEvent);
+  const shared = await fetchSharedCloudEvents(userId, { signal });
+  const out = shared.length ? own.concat(shared.filter(e => !own.some(o => o.cloudId === e.cloudId))) : own;
+  // What CLOUD_EVENTS_LIMIT speaks about: the account's OWN rows. The shared
+  // ones are read whole (at most SHARED_EVENTS_MAX, a server ceiling), so they
+  // never make a complete read look cut off.
+  out.ownCount = own.length;
+  return out;
+}
+
+/** The server's ceiling on events shared with one account (accept_event_manager_invite). */
+export const SHARED_EVENTS_MAX = 20;
+
+/**
+ * 195.7c — the events another account shared with this one (this account is
+ * their second manager). The memberships first — this account's own rows of
+ * event_managers — then those events by id, so the read is by key. A server
+ * without the migration answers with an error for the table: no shared
+ * events, the account's own read stands.
+ */
+async function fetchSharedCloudEvents(userId, { signal } = {}) {
+  let mq = supabase.from("event_managers").select("event_id").eq("user_id", userId).limit(SHARED_EVENTS_MAX + 1);
+  if (signal) mq = mq.abortSignal(signal);
+  const { data: memberships, error: mErr } = await mq;
+  if (mErr) {
+    if (/^(PGRST205|42P01)$/.test(String(mErr.code ?? ""))) return [];
+    throw mErr;
+  }
+  const ids = (memberships ?? []).map(m => m.event_id).filter(Boolean);
+  if (!ids.length) return [];
+  let q = supabase.from("events").select("*").in("id", ids);
+  if (signal) q = q.abortSignal(signal);
+  const { data, error } = await q;
+  if (error) throw error;
   return (data ?? []).map(mapCloudEventToLocalEvent);
 }
+
 
 /**
  * ONE event's row, for conflict recovery (audit G1-09, 11.12): every conflict

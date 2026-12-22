@@ -103,14 +103,26 @@ pass('— and no overload of it survives', +q(`select count(*) from pg_proc wher
 pass('a host cannot insert usage rows', !sh(`insert into public.ai_usage (user_id, kind, event_id) values ('${A}', 'x', '${EA}')`, A).ok);
 pass('nor delete his own', sh(`delete from public.ai_usage where user_id = '${A}' returning 1`, A).out === '');
 
-// 10. an event's rows go with it (20261211) — the privacy page says so
+// 10. an event's rows go with it (20261211) — the privacy page says so.
+// Since 195.7a the host's delete puts the event in the bin for 30 days
+// (20261222100100): the row stays, so the AI rows and the bonus stay WITH it
+// — a delete and a restore must not hand the event a fresh AI allowance —
+// and the event can claim nothing while it is there. They go when the row
+// does: the purge's real delete (event_bin_purge_finalize), as before.
 q(`delete from public.ai_usage; delete from public.ai_event_bonus`);
 claim(A, EA); claim(A, EA); claim(B, EB);
 q(`insert into public.ai_event_bonus (event_id, extra) values ('${EA}', 3)`);
 const del = sh(`delete from public.events where id = '${EA}' returning 1`, A);
-pass('the host deletes the event', del.ok && del.out === '1', del.err ?? del.out);
-pass('— its AI rows and its bonus go with it', +q(`select count(*) from public.ai_usage where event_id = '${EA}'`) === 0
-  && +q(`select count(*) from public.ai_event_bonus where event_id = '${EA}'`) === 0);
+const binned = q(`select (deleted_at is not null)::text from public.events where id = '${EA}'`);
+pass('the host deletes the event — it goes to the bin', del.ok && del.out === '' && binned === 'true', del.err ?? `${del.out}|${binned}`);
+pass('— in the bin it keeps its AI rows and bonus (a restore is no fresh allowance)', +q(`select count(*) from public.ai_usage where event_id = '${EA}'`) === 2
+  && +q(`select count(*) from public.ai_event_bonus where event_id = '${EA}'`) === 1);
+pass('— and claims nothing while it is there', typeof claim(A, EA) === 'string');
+q(`update public.events set deleted_at = now() - interval '31 days' where id = '${EA}'`);
+const fin = sh(`set local role service_role; select public.event_bin_purge_finalize('${EA}')`);
+pass('the purge deletes it for good — its AI rows and its bonus go with it', fin.ok && fin.out === 't'
+  && +q(`select count(*) from public.ai_usage where event_id = '${EA}'`) === 0
+  && +q(`select count(*) from public.ai_event_bonus where event_id = '${EA}'`) === 0, fin.err ?? fin.out);
 pass('— another event\'s rows stay', +q(`select count(*) from public.ai_usage where event_id = '${EB}'`) === 1);
 
 const failed = checks.filter(c => !c).length;

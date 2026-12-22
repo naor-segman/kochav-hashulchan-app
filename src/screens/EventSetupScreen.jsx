@@ -13,6 +13,7 @@ import SectionLabel from "../components/ui/SectionLabel.jsx";
 import base from "../styles/screenBase.module.css";
 import styles from "./EventSetupScreen.module.css";
 import { setUnsavedWork } from "../utils/unsavedWork.js";
+import EventManagersCard from "../components/managers/EventManagersCard.jsx";
 import { changedFields } from "../utils/formChanges.js";
 import { hebrewCalendarDate, hebrewDateTime, startsAfterSunset } from "../utils/hebrewDate.js";
 
@@ -42,7 +43,7 @@ function formFromEvent(ev) {
   };
 }
 
-export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, showToast }) {
+export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, showToast, userId = null, onLeaveEvent }) {
   const [form, setForm] = useState(() => formFromEvent(ev));
   // What the form was seeded from: the base "changed" is measured against.
   const [initial, setInitial] = useState(() => formFromEvent(ev));
@@ -459,6 +460,23 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
           לקישורים לאורחים <Icon name="arrowLeft" size={15} />
         </button>
       </div>
+
+      {/* 195.7a — a guest or a table deleted by mistake: back from an earlier
+          version, without calling anyone. Not on a brand-new event. */}
+      {!isNew && (
+        <div className={base.card} data-tour="setup.history">
+          <SectionLabel>גרסאות קודמות</SectionLabel>
+          <p className={[base.fieldHint, base.fieldHintSep].join(" ")}>
+            מחקתם אורח, שולחן או הושבה בטעות? עותק של האירוע נשמר כל כמה שעות ולפני כל מחיקה גדולה — ואפשר להחזיר אותו.
+          </p>
+          <button className={base.btnSecondary} type="button" onClick={() => go("history")}>
+            לגרסאות הקודמות <Icon name="arrowLeft" size={15} />
+          </button>
+        </div>
+      )}
+
+      {/* 195.7c — a second manager (the partner): invite, remove, or leave. */}
+      {!isNew && <EventManagersCard activeEvent={ev} userId={userId} showToast={showToast} onLeft={onLeaveEvent} />}
 
       {/* No NextStep card here: "שמרו והמשיכו" in the form already goes on, and
           the second button to the same place sat 600px under it (audit 31.10). */}

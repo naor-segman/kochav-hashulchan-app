@@ -43,7 +43,9 @@ export function hallLayout(tables, positions, frameW, minPx, fit = {}) {
   if (fit.maxH > 0 && fit.aspect > 0) roomW = Math.min(roomW, fit.maxH * fit.aspect, frameW > 0 ? frameW : roomW);
   roomW = Math.round(roomW);
   // Never under 30: below it the number cannot reach 11px and still fit on the
-  // tabletop (MapTable.test.jsx).
-  const sizeOf = (t, p) => Math.round(Math.min(220, Math.max(30, (k(t, p) ?? typical) * roomW)));
+  // tabletop (MapTable.test.jsx). `size` is the host's own scale for a table
+  // (195.3 — the sketch's resize, now on the one hall map): 0.6–2, 1 without.
+  const scale = (p) => (finite(p?.size) && p.size > 0 ? p.size : 1);
+  const sizeOf = (t, p) => Math.round(Math.min(300, Math.max(30, (k(t, p) ?? typical) * roomW * scale(p))));
   return { placed, unplaced, roomW, sizeOf };
 }

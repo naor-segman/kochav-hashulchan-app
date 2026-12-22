@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { render, screen, fireEvent, act, within } from "../../test/dom.js";
-import { FIXTURES } from "../../../qa/fixtures/adminRpc.js";
+import { FIXTURES, makeAdminState } from "../../../qa/fixtures/adminRpc.js";
 
 /* אירועים (176, spec §4.4) on the admin_list_events fixture. */
 const calls = [];
@@ -10,7 +10,7 @@ const from = vi.fn();
 vi.mock("../../lib/supabase.js", () => ({
   supabase: {
     from: (...a) => from(...a),
-    rpc: async (name, a) => { calls.push({ name, ...a }); return { data: FIXTURES.admin_list_events(a), error: null, status: 200 }; },
+    rpc: async (name, a) => { calls.push({ name, ...a }); return { data: FIXTURES.admin_list_events(a, makeAdminState()), error: null, status: 200 }; },
   },
 }));
 const { default: AdminEventsScreen } = await import("./AdminEventsScreen.jsx");
@@ -27,6 +27,20 @@ describe("אירועים", () => {
     await screen.findByText("החתונה של דנה ויוסי");
     expect(calls[0]).toMatchObject({ name: "admin_list_events", p_when: "all", p_sort: "updated", p_type: null, p_flag: null, p_owner: null, p_cursor: null });
     expect(from).not.toHaveBeenCalled();
+  });
+
+  // 195 review #4: events customers deleted are out of the list; "בסל
+  // המחזור" shows only them, each tagged.
+  it("'מיוחדים ← בסל המחזור' asks the server for p_flag binned and tags each row", async () => {
+    open();
+    await screen.findByText("החתונה של דנה ויוסי");
+    expect(screen.queryByTestId("event-binned")).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "מיוחדים" }), { target: { value: "binned" } });
+    await flush();
+    expect(calls.at(-1).p_flag).toBe("binned");
+    expect(await screen.findAllByText("החינה של דנה")).toBeTruthy();
+    expect(screen.queryByText("החתונה של דנה ויוסי")).toBeNull();
+    expect(screen.getAllByTestId("event-binned")[0].textContent).toBe("בסל המחזור");
   });
 
   it("the type filter sends the HEBREW value an event stores (bug class 1)", async () => {

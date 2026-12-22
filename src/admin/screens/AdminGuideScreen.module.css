@@ -30,3 +30,5 @@
 .modeRow { display: flex; align-items: baseline; gap: 10px; }
 .modeRow dt { flex-shrink: 0; min-inline-size: 72px; }
 .modeRow dd { margin: 0; }
+/* 195.7b — the support guide's four headings. */
+.subTitle { margin: 6px 0 0; font-size: var(--step-0); font-weight: 700; color: var(--text); }

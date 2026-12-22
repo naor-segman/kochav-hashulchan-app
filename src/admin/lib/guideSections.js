@@ -5,6 +5,7 @@
 export const GUIDE_SECTIONS = [
   { id: "first", title: "הכניסה הראשונה (5 צעדים)" },
   { id: "morning", title: "כל בוקר, דקה" },
+  { id: "support", title: "איך מטפלים בפנייה" },
   { id: "delete", title: "לקוח ביקש למחוק את החשבון" },
   { id: "block", title: "לחסום לקוח" },
   { id: "notice", title: "להציג הודעה לכל הלקוחות / עבודות תחזוקה" },

@@ -60,21 +60,44 @@ export function markDeleteLanded(userId, cloudId, now = Date.now()) {
  * for each such row still present whose delete has not landed. When the list
  * is complete (`authoritative`), an id it does not contain is gone for good
  * and is forgotten.
+ *
+ * `fetchedAt` — when the read was SENT. A row whose delete landed before that
+ * moment, and which the read still holds, came back out of the bin since: the
+ * admin's restore, or the host's from another device (195 review #1). Its
+ * mark goes and the row is kept — without that it stayed hidden on this
+ * device for up to a day, while it was no longer in "אירועים שנמחקו" either.
+ * A read sent before the delete landed proves nothing, and keeps hiding it.
  */
-export function withoutPendingDeletes(userId, cloudEvents, { authoritative, retry }) {
+export function withoutPendingDeletes(userId, cloudEvents, { authoritative, retry, fetchedAt = null }) {
   const marks = read(userId);
   if (!marks.size) return cloudEvents;
   const present = new Set();
+  const restored = new Set();
   const kept = cloudEvents.filter(ce => {
     if (!marks.has(ce.cloudId)) return true;
+    const at = marks.get(ce.cloudId);
+    if (at > 0 && Number.isFinite(fetchedAt) && fetchedAt > at) { restored.add(ce.cloudId); return true; }
     present.add(ce.cloudId);
     return false;
   });
   present.forEach(id => { if (marks.get(id) === 0) retry?.(id); });
+  let changed = false;
+  restored.forEach(id => { marks.delete(id); changed = true; });
   if (authoritative) {
-    let changed = false;
     for (const id of [...marks.keys()]) if (!present.has(id)) { marks.delete(id); changed = true; }
-    if (changed) write(userId, marks);
   }
+  if (changed) write(userId, marks);
   return kept;
+}
+
+/**
+ * The event came back out of the bin (195.7a): stop hiding its row, and stop
+ * sending its delete. Without this a landed mark kept the restored event out
+ * of every load on this device for up to a day.
+ */
+export function forgetDelete(userId, cloudId) {
+  if (!userId || !cloudId) return;
+  const m = read(userId);
+  if (!m.delete(cloudId)) return;
+  write(userId, m);
 }

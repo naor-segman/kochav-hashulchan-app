@@ -100,6 +100,17 @@ describe("tours — the texts keep up with the screens", () => {
     expect(help).toContain(`יש ${NUM[n]} דרכים`);
   });
 
+  // 195.5: the assistant left the bottom of the page for a floating button.
+  it("seating points at the floating assistant, not at a card under the tables", () => {
+    const a = step("seating", "seating.assistant");
+    expect(a).toBeTruthy();
+    for (const word of ["בפינה", "הציון", "שולחן עמוס", "אילוץ", "ממתינים", "בטלו"]) expect(a.text).toContain(word);
+    expect(step("seating", "seating.tables").text).not.toMatch(/העוזר/);
+    const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
+    expect(help).toContain("העוזר החכם הוא הכפתור שבפינת המסך");
+    expect(help).not.toContain("העוזר החכם ורשימת הודעות הווטסאפ נמצאים מתחת לשולחנות");
+  });
+
   it("seating says a reserve table is filled only on the host's yes (188)", () => {
     expect(step("seating", "seating.run").text).toMatch(/רזרבה.*תישאלו/);
   });
@@ -116,12 +127,26 @@ describe("tours — the texts keep up with the screens", () => {
     for (const word of ["מגדילים", "בשתי אצבעות", "בגרירה", "התאמה למסך"]) expect(hall).toContain(word);
   });
 
-  it("tables explains the groups: together, fill-ins only from a group the host marked, near or far (160)", () => {
-    const s = step("tables", "tables.groups").text;
+  // 195.3: one hall tab — the steps, moving on the map, sizes and fixtures
+  // are the tables tour's; the sketch editor's own tour is gone.
+  it("tables walks the three steps, the spread, moving, sizes and fixtures — and there is no sketch tour (195.3)", () => {
+    expect(TOURS.floorplan).toBeUndefined();
+    expect(step("tables", "tables.steps").text).toMatch(/מפת האולם, השולחנות, ואז הסידור/);
+    expect(step("tables", "tables.hall").text).toContain("פרסו את השולחנות על מפה");
+    const fx = step("tables", "tables.fixtures").text;
+    for (const word of ["גוררים שולחן", "בטלפון לוחצים עליו רגע", "גודל השולחנות", "מקמו", "חופה, במה, בר"]) expect(fx).toContain(word);
+    expect(JSON.stringify(TOURS.tables)).not.toMatch(/סקיצת אולם/);
+  });
+
+  // 195.4: the groups are the preferences part of "אילוצים והעדפות" now.
+  it("constraints explains the groups: a table, together, fill-ins only from a group the host marked, near or far (160, 195.4)", () => {
+    expect(TOURS.tables.some(x => x.target === "tables.groups")).toBe(false);
+    const s = step("constraints", "constraints.prefs").text;
+    expect(s).toContain("באיזה שולחן");
     for (const word of ["יושבת יחד", "להשלים", "רק כשחסרים שולחנות", "קרוב", "רחוק", "לבד"]) expect(s).toContain(word);
     expect(step("seating", "seating.run").text).toContain("כל קבוצה יחד");
     const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
-    for (const word of ["הקבוצות שלכם", "רק כשחסרים שולחנות", "קרוב או רחוק", "כל קבוצה יושבת יחד"]) expect(help).toContain(word);
+    for (const word of ["אילוצים והעדפות", "רק כשחסרים שולחנות", "קרוב או רחוק", "כל קבוצה יושבת יחד"]) expect(help).toContain(word);
   });
 
   it("the duplicates card has its step", () => {

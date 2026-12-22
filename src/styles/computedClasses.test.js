@@ -30,6 +30,12 @@ const SITES = [
     prefix: "groupHeader_", values: localValues("src/components/seating/SuggestionsPanel.jsx", /style:\s*"([a-z]+)"/g) },
   { file: "src/components/seating/SuggestionsPanel.jsx", css: "src/components/seating/SuggestionsPanel.module.css",
     prefix: "row_", values: [...new Set(localValues("src/logic/seatingAnalysis.js", /severity:\s*"([a-z]+)"/g))] },
+  // 195.5 — the floating assistant's button and its status chip: one look per
+  // tone assistantStatus() returns.
+  { file: "src/components/seating/SuggestionsPanel.jsx", css: "src/components/seating/SuggestionsPanel.module.css",
+    prefix: "fab_", values: localValues("src/components/seating/assistantStatus.js", /tone:\s*"([a-z]+)"/g) },
+  { file: "src/components/seating/SuggestionsPanel.jsx", css: "src/components/seating/SuggestionsPanel.module.css",
+    prefix: "status_", values: localValues("src/components/seating/assistantStatus.js", /tone:\s*"([a-z]+)"/g) },
   { file: "src/screens/AnnouncementScreen.jsx", css: "src/screens/AnnouncementScreen.module.css",
     prefix: "layout_", values: ANNOUNCEMENT_LAYOUTS.map(l => l.key) },
   { file: "src/screens/NameTagsScreen.jsx", css: "src/screens/NameTagsScreen.module.css",

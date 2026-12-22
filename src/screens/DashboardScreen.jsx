@@ -7,6 +7,9 @@ import Chip from "../components/ui/Chip.jsx";
 import Icon from "../components/ui/Icon.jsx";
 import TableGlyph from "../components/ui/TableGlyph.jsx";
 import StartScreen from "./StartScreen.jsx";
+import DeletedEventsPanel from "../components/history/DeletedEventsPanel.jsx";
+import ManagerInvitesBanner from "../components/managers/ManagerInvitesBanner.jsx";
+import { isSharedWithMe } from "../utils/eventManagers.js";
 import base from "../styles/screenBase.module.css";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 import styles from "./DashboardScreen.module.css";
@@ -21,7 +24,7 @@ import { markDraftCarry } from "../utils/draftCarry.js";
    for. Defaulting to 0 rather than events.length keeps the gate open when the
    prop is missing: a screen that hides the "new event" button because a prop
    did not arrive is worse than one that lets a free user try. */
-export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, loadFailed = false, onRetryLoad, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent }) {
+export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, loadFailed = false, onRetryLoad, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent, onRestoreEvent, showToast, userId = null }) {
   const { confirm, dialog } = useConfirm();
   const location = useLocation();
   const navigate = useNavigate();
@@ -94,8 +97,20 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
       </div>
     );
   }
+  // 195.7a — the bin, for a signed-in host. Renders nothing while it is empty.
+  const bin = (
+    <DeletedEventsPanel signedIn={signedIn} refreshKey={events.length} onRestored={onRestoreEvent} showToast={showToast} />
+  );
+  // 195.7c — an owner invited this account to manage their event.
+  const invites = <ManagerInvitesBanner signedIn={signedIn} onAccepted={onRestoreEvent} showToast={showToast} />;
+
   if (!hasEvents) {
-    return <>{missingNote && <div className={base.pageWide}>{missingNote}</div>}<StartScreen onStart={onStartEvent} signedIn={signedIn} /></>;
+    // The host who deleted their only event lands here — the bin is above the
+    // start form, or the way back would be one screen they never see.
+    return <>
+      {(missingNote || signedIn) && <div className={base.pageWide}>{missingNote}{invites}{bin}</div>}
+      <StartScreen onStart={onStartEvent} signedIn={signedIn} />
+    </>;
   }
 
   return (
@@ -107,6 +122,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           would say the same thing twice. */}
       <h1 className="sr-only">האירועים שלי</h1>
       {missingNote}
+      {invites}
 
       {/* ── Compact header ── */}
       <div className={styles.heroBar}>
@@ -284,6 +300,10 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                       {signedIn && !ev.cloudId && (
                         <span className={styles.notInCloud}><Icon name="cloudOff" size={12} /> עוד לא בענן</span>
                       )}
+                      {/* 195.7c — another account's event, managed together. */}
+                      {isSharedWithMe(ev, userId) && (
+                        <span className={styles.sharedBadge} data-testid="shared-badge"><Icon name="users" size={12} /> משותף איתכם</span>
+                      )}
                     </span>
                     <div className={styles.eventCardTopRight}>
                       {h.needsAttention && (
@@ -291,9 +311,18 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                       )}
                       <button data-tour="dashboard.delete"
                         className={styles.deleteBtn}
-                        title="מחקו אירוע"
-                        aria-label={`מחקו אירוע: ${ev.name || "ללא שם"}`}
+                        title={isSharedWithMe(ev, userId) ? "צאו מניהול האירוע" : "מחקו אירוע"}
+                        aria-label={isSharedWithMe(ev, userId) ? `צאו מניהול האירוע: ${ev.name || "ללא שם"}` : `מחקו אירוע: ${ev.name || "ללא שם"}`}
                         onClick={async () => {
+                          // 195.7c — a shared event is its owner's: this account
+                          // can only leave it. Nothing in it is deleted.
+                          if (isSharedWithMe(ev, userId)) {
+                            if (!await confirm(
+                              "לצאת מניהול \"" + (ev.name || "אירוע ללא שם") + "\"?\n\nהאירוע יישאר אצל מי שיצר אותו, עם כל מה שבו, ולא יופיע יותר בחשבון שלכם. כדי לחזור צריך הזמנה חדשה.",
+                              { danger: true, confirmLabel: "צאו מניהול האירוע" })) return;
+                            onDeleteEvent(ev.id);
+                            return;
+                          }
                           const details = [];
                           if (ev.tables.length > 0) details.push(ev.tables.length + " שולחנות");
                           if (ev.guests.length > 0) details.push(ev.guests.length + " רשומות");
@@ -306,10 +335,17 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                           const paidNote = isPaid(ev)
                             ? "\n\nלאירוע הזה נרכשה חבילה. היא שייכת לאירוע הזה בלבד ותאבד עם המחיקה — היא לא עוברת לאירוע אחר."
                             : "";
-                          if (!await confirm(
-                            "למחוק לצמיתות את \"" + (ev.name || "אירוע ללא שם") + "\"?" +
-                            dataNote + paidNote + "\n\nפעולה זו אינה ניתנת לביטול.",
-                            { danger: true, confirmLabel: "מחקו לצמיתות" }
+                          // 195.7a — an event in the cloud goes to the bin for
+                          // 30 days (with its package); one that never reached
+                          // the cloud is still gone at once.
+                          const toBin = signedIn && !!ev.cloudId;
+                          if (!await confirm(toBin
+                            ? "למחוק את \"" + (ev.name || "אירוע ללא שם") + "\"?" + dataNote +
+                              (isPaid(ev) ? "\n\nלאירוע הזה נרכשה חבילה. היא שייכת לאירוע הזה בלבד — אם תחזירו אותו היא חוזרת איתו, ואחרי 30 יום היא תאבד." : "") +
+                              "\n\nהאירוע יעבור ל\"אירועים שנמחקו\" שבתחתית המסך. אפשר להחזיר אותו משם בתוך 30 יום; אחרי זה הוא יימחק לצמיתות."
+                            : "למחוק לצמיתות את \"" + (ev.name || "אירוע ללא שם") + "\"?" +
+                              dataNote + paidNote + "\n\nפעולה זו אינה ניתנת לביטול.",
+                            { danger: true, confirmLabel: toBin ? "מחקו" : "מחקו לצמיתות" }
                           )) return;
                           onDeleteEvent(ev.id);
                         }}
@@ -437,6 +473,7 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           </div>
       </section>
 
+      {bin}
     </div>
   );
 }

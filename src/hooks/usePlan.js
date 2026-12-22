@@ -54,7 +54,16 @@ async function fetchPurchases(userId) {
       // taking the newest one was exactly how a per-event model got flattened
       // into a per-account one.
       .order("started_at", { ascending: false });
-    return Array.isArray(data) ? data : [];
+    const own = Array.isArray(data) ? data : [];
+    // 195.7c — the package of an event SHARED with this account belongs to
+    // its owner's account; the server hands the plan over (never the owner's
+    // payment details). A server without the function answers an error: none.
+    let shared = [];
+    try {
+      const r = await supabase.rpc("shared_event_plans");
+      shared = Array.isArray(r?.data) ? r.data.map(row => ({ ...row, shared: true })) : [];
+    } catch { /* none */ }
+    return shared.length ? own.concat(shared) : own;
   } catch {
     return [];
   }
@@ -92,7 +101,9 @@ export function usePlan(ev) {
   // An event argument means "this event's package". No argument means the
   // account's best, and that is only ever right where there is no event.
   const plan = ev === undefined
-    ? bestPlanOnAccount(purchases)
+    // The account's own packages: one bought for an event shared with it is
+    // its owner's (195.7c).
+    ? bestPlanOnAccount(purchases.filter(p => !p.shared))
     : planForEvent(purchases, ev);
 
   /* Memoised on `purchases`, not re-created every render. These end up in

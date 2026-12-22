@@ -14,6 +14,7 @@ import Icon from "../ui/Icon.jsx";
 import { makeOpenScreen } from "../../utils/eventNameGate.js";
 import { COMPANY } from "../../data/company.js";
 import { markDraftCarry } from "../../utils/draftCarry.js";
+import ReportProblemLink from "./ReportProblemLink.jsx";
 import SaveNudge from "./SaveNudge.jsx";
 import GuidedTour from "../tour/GuidedTour.jsx";
 import { TOURS } from "../../data/tours.js";
@@ -423,6 +424,7 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
         )}
         <StorageFailBanner signedIn={!!user} />
         {children}
+        {user && <ReportProblemLink event={activeEvent} />}
       </main>
 
       {tour.open && <GuidedTour key={tourKey} steps={TOURS[tourKey]} onClose={tour.close} />}

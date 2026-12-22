@@ -48,14 +48,11 @@ const renderScreen = () =>
     </MemoryRouter>,
   );
 
-describe("AccountScreen — deleting the account is a request (owner 2.10)", () => {
-  it("offers a prefilled request, addressed to support, naming the account", () => {
+describe("AccountScreen — deleting the account is a button now (195.7b; a mailto since 2.10)", () => {
+  it("offers the button, not the old prefilled mail", () => {
     renderScreen();
-    const link = screen.getByRole("link", { name: "בקשה למחיקת החשבון" });
-    const href = decodeURIComponent(link.getAttribute("href"));
-    expect(href).toMatch(/^mailto:plansupport@/);
-    expect(href).toContain("subject=בקשה למחיקת החשבון");
-    expect(href).toMatch(/אני מבקש\/ת למחוק את החשבון \S+@\S+/);
+    expect(screen.getByRole("button", { name: "מחיקת החשבון" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "בקשה למחיקת החשבון" })).toBeNull();
   });
 });
 

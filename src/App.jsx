@@ -1,4 +1,4 @@
-import { useCallback, useEffect, Suspense } from "react";
+import { useCallback, useEffect, useMemo, Suspense } from "react";
 // Every lazy() below is React.lazy plus .ready() (192 r3): main.jsx loads the
 // first screen before the first render, so it commits without a fallback that
 // React would hold up for 300 ms. See utils/lazyReady.js and screenReady at the
@@ -27,6 +27,7 @@ import { useCollabSync }    from "./hooks/useCollabSync.js";
 import { useSyncErrorToast } from "./hooks/useSyncErrorToast.js";
 import { useMigration, MIGRATION_STATUS } from "./hooks/useMigration.js";
 import { SYNC_STATUS } from "./utils/cloudSync.js";
+import { isSharedWithMe } from "./utils/eventManagers.js";
 import { canCreateEvent } from "./utils/featureGates.js";
 import Toast              from "./components/feedback/Toast.jsx";
 import NotFoundScreen     from "./screens/NotFoundScreen.jsx";
@@ -101,6 +102,8 @@ const RSVPResponsesScreen = lazy(() => import("./screens/RSVPResponsesScreen.jsx
 const CollabReviewScreen  = lazy(() => import("./screens/CollabReviewScreen.jsx"));
 const EventSiteEditorScreen = lazy(() => import("./screens/EventSiteEditorScreen.jsx"));
 const ShareLinksScreen      = lazy(() => import("./screens/ShareLinksScreen.jsx"));
+const EventHistoryScreen    = lazy(() => import("./screens/EventHistoryScreen.jsx"));
+const JoinEventScreen       = lazy(() => import("./screens/JoinEventScreen.jsx"));
 // Legal / policy pages — lazy, rarely visited
 const HelpScreen          = lazy(() => import("./screens/HelpScreen.jsx"));
 const FeedbackScreen      = lazy(() => import("./screens/FeedbackScreen.jsx"));
@@ -114,7 +117,7 @@ const AccessibilityScreen = lazy(() => import("./screens/AccessibilityScreen.jsx
 // Reads eventId from the URL, validates it, provides patchEvent/go/showToast
 // to child screens using the same prop API they already use.
 
-function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, refusedIds, ready }) {
+function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, refusedIds, ready, adoptRestored, onLeaveEvent }) {
   const { eventId } = useParams();
   const navigate    = useNavigate();
   const location    = useLocation();
@@ -146,7 +149,7 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, ref
   // both ways, while the event is open. No-op unless collab is enabled + synced.
   // Not while the account's session is lost (resync check): its writes went
   // out without a session. It re-reads the table once the host is back.
-  const { cloudPaused } = useAuth();
+  const { cloudPaused, user } = useAuth();
   useCollabSync(cloudPaused ? null : activeEvent, patchEvent, showToast);
 
   // Unknown event ID → wait for cloud sync before bouncing to dashboard.
@@ -192,13 +195,15 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, ref
           the path so navigating away is itself the recovery. */}
       <ErrorBoundary key={location.pathname}>
       <Routes>
-        <Route path="setup"       element={<Suspense fallback={<Loading />}><EventSetupScreen {...sp} /></Suspense>} />
+        <Route path="setup"       element={<Suspense fallback={<Loading />}><EventSetupScreen {...sp} userId={user?.id ?? null} onLeaveEvent={onLeaveEvent} /></Suspense>} />
         <Route path="tables"      element={<Suspense fallback={<Loading />}><TableBuilderScreen {...sp} /></Suspense>} />
         <Route path="guests"      element={<Suspense fallback={<Loading />}><GuestManagerScreen {...sp} /></Suspense>} />
         <Route path="constraints" element={<Suspense fallback={<Loading />}><ConstraintsScreen {...sp} /></Suspense>} />
         <Route path="seating"     element={<Suspense fallback={<Loading />}><SeatingScreen {...sp} /></Suspense>} />
         <Route path="site"        element={<Suspense fallback={<Loading />}><EventSiteEditorScreen {...sp} /></Suspense>} />
         <Route path="share"       element={<Suspense fallback={<Loading />}><ShareLinksScreen {...sp} /></Suspense>} />
+        {/* 195.7a — earlier versions of the event, and putting one back. */}
+        <Route path="history"     element={<Suspense fallback={<Loading />}><EventHistoryScreen activeEvent={activeEvent} showToast={showToast} onRestored={adoptRestored} /></Suspense>} />
         <Route path="rsvps"       element={<Suspense fallback={<Loading />}><RSVPResponsesScreen {...sp} syncStatus={syncStatus} /></Suspense>} />
         <Route path="collab"      element={<Suspense fallback={<Loading />}><CollabReviewScreen {...sp} /></Suspense>} />
         <Route path="costs"       element={<Suspense fallback={<Loading />}><CostScreen key={activeEvent.id} activeEvent={activeEvent} patchEvent={patchEvent} go={go} showToast={showToast} /></Suspense>} />
@@ -267,7 +272,7 @@ export default function App() {
 function AppRoutes() {
   const { user, loading: authLoading, cloudPaused }                     = useAuth();
   const { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncErrorSaid, refusedIds, syncNotice, eventsReady, cloudCapped,
-          loadFailed, retryLoad,
+          loadFailed, retryLoad, adoptRestored,
           guestDrafts, adoptGuestDrafts, declineGuestDrafts }                = useEvents(user, { paused: cloudPaused });
   // A signed-in device whose session is still being restored, or whose list
   // is still on its way from the cloud with nothing local yet. The signed-out
@@ -325,11 +330,16 @@ function AppRoutes() {
   // form. `seed` fields are whitelisted below rather than spread, so a future
   // field on the start screen cannot silently write an unknown key into an
   // event record that has to survive the cloud round-trip.
+  // 195.7c — this account's own events. One shared with it is its owner's
+  // event: it is not this account's to pay for, so it does not count against
+  // the allowance.
+  const ownEvents = useMemo(() => events.filter(e => !isSharedWithMe(e, user?.id)), [events, user?.id]);
+
   const startEvent = useCallback((seed = {}) => {
     /* The UNPAID count, not events.length. A host who paid ₪690 for their
        wedding used to still be at one-of-one and could not start anything else —
        buying the package cost them room. See canCreateEvent. */
-    const gate = canCreateEvent(unpaidEvents(events));
+    const gate = canCreateEvent(unpaidEvents(ownEvents));
     if (!gate.allowed) {
       // The reason now says what to do, so it is not appended to any more.
       showToast(gate.reason, "err");
@@ -367,15 +377,31 @@ function AppRoutes() {
     if (to !== `/events/${ev.id}`) navigate(to);
     else navigate(to, { state: { created: true } });
     window.scrollTo(0, 0);
-  }, [addEvent, navigate, unpaidEvents, events, showToast]);
+  }, [addEvent, navigate, unpaidEvents, ownEvents, showToast]);
 
   const deleteEvent = useCallback((id) => {
+    const ev = events.find(e => e.id === id);
+    // 195.7c — an event shared with this account: deleting it here is leaving it.
+    if (ev?.cloudId && isSharedWithMe(ev, user?.id)) {
+      removeEvent(id);
+      showToast("יצאתם מניהול האירוע. הוא נשאר אצל מי שיצר אותו.");
+      return;
+    }
+    // 195.7a — an event in the cloud goes to "אירועים שנמחקו" for 30 days.
+    const inCloud = !!user && !!ev?.cloudId;
     removeEvent(id);
-    showToast("האירוע נמחק לצמיתות");
-  }, [removeEvent, showToast]);
+    showToast(inCloud ? "האירוע נמחק. אפשר להחזיר אותו מ\"אירועים שנמחקו\" בתוך 30 יום" : "האירוע נמחק לצמיתות");
+  }, [removeEvent, showToast, user, events]);
+
+  // 195.7c — left from פרטי האירוע (the server already let go): off this device now.
+  const leftSharedEvent = useCallback((id) => {
+    removeEvent(id, { localOnly: true });
+    showToast("יצאתם מניהול האירוע. הוא נשאר אצל מי שיצר אותו.");
+    navigate("/app");
+  }, [removeEvent, showToast, navigate]);
 
   const handleDuplicateEvent = useCallback((id) => {
-    const gate = canCreateEvent(unpaidEvents(events));
+    const gate = canCreateEvent(unpaidEvents(ownEvents));
     if (!gate.allowed) {
       showToast(gate.reason, "err");
       return;
@@ -388,7 +414,7 @@ function AppRoutes() {
     navigate(`/events/${copy.id}`);
     window.scrollTo(0, 0);
     showToast("האירוע שוכפל ✓");
-  }, [events, addEvent, navigate, unpaidEvents, showToast]);
+  }, [events, ownEvents, addEvent, navigate, unpaidEvents, showToast]);
 
   // go() for the dashboard Shell — the area rails are hidden on the dashboard,
   // so only the wordmark click and "new event" reach this.
@@ -449,13 +475,16 @@ function AppRoutes() {
                  more — three events can sit on three different packages — and
                  the only thing this screen gated on it was the event
                  allowance. */
-              unpaidCount={unpaidEvents(events)}
+              unpaidCount={unpaidEvents(ownEvents)}
               isPaid={ev => planFor(ev) !== "free"}
               onStartEvent={startEvent}
               onNewEvent={() => { navigate("/start"); window.scrollTo(0, 0); }}
               onOpenEvent={id => { navigate(`/events/${id}`); window.scrollTo(0, 0); }}
               onDeleteEvent={deleteEvent}
               onDuplicateEvent={handleDuplicateEvent}
+              onRestoreEvent={adoptRestored}
+              showToast={showToast}
+              userId={user?.id ?? null}
             />}
             <Toast msg={toast?.msg} variant={toast?.variant} />
           </Shell>
@@ -594,11 +623,15 @@ function AppRoutes() {
             syncStatus={syncStatus}
             refusedIds={refusedIds}
             ready={!authLoading && eventsReady}
+            adoptRestored={adoptRestored}
+            onLeaveEvent={leftSharedEvent}
           />
         }
       />
       {/* ── Customer auth routes — standalone full-page screens ── */}
       <Route path="/login"         element={<Suspense fallback={<Loading />}><LoginScreen /></Suspense>} />
+      {/* 195.7c — an invitation to manage an event, sent by its owner. */}
+      <Route path="/join/:code"     element={<Suspense fallback={<Loading />}><Shell screen="account" activeEvent={null} go={dashGo}><JoinEventScreen events={events} onAccepted={adoptRestored} /><Toast msg={toast?.msg} variant={toast?.variant} /></Shell></Suspense>} />
       <Route path="/signup"        element={<Suspense fallback={<Loading />}><SignupScreen /></Suspense>} />
       <Route path="/reset-password" element={<Suspense fallback={<Loading />}><ResetPasswordScreen /></Suspense>} />
       {/* `events`, not only a count. Packages are bought per event, so this screen

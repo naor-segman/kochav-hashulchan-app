@@ -4,9 +4,10 @@ import { normalizeEvent, normalizeDeletedRows, normalizeRotations, updateEventTi
 import { isSupabaseConfigured } from "../lib/supabase.js";
 import { mergeArrivals } from "../utils/arrival.js";
 import { syncBaseOf, threeWayScalars, threeWayGuests, threeWaySeating, threeWaySet, canonical, arrivalBase, guestFingerprints } from "../utils/syncBase.js";
-import { addPendingDelete, markDeleteLanded, readPendingDeletes, withoutPendingDeletes } from "../utils/pendingEventDeletes.js";
+import { addPendingDelete, markDeleteLanded, readPendingDeletes, withoutPendingDeletes, forgetDelete } from "../utils/pendingEventDeletes.js";
 import { takeDraftCarry, readDeclinedDrafts, addDeclinedDrafts } from "../utils/draftCarry.js";
 import { nextTableNames } from "../utils/tableNames.js";
+import { isSharedWithMe, leaveEvent } from "../utils/eventManagers.js";
 import {
   SYNC_STATUS,
   fetchCloudEvents,
@@ -530,6 +531,38 @@ function afterMergeFixups(ev, local, cloud) {
   return out;
 }
 
+/* 195.7a — the cloud copy was put back to an earlier version (the host's
+ * "שחזור לגרסה הזו", or the admin's) after `local` was taken. The server
+ * stamps payload.restoredAt; a copy holding an older stamp (or none) is not
+ * merged with the restored one — every merge below keeps "this device's
+ * work", which is exactly the work the restore was asked to undo, and the
+ * tombstones would delete the guests it brought back. */
+export function restoredSince(local, cloud) {
+  const c = Number.isFinite(cloud?.restoredAt) ? cloud.restoredAt : null;
+  if (c === null) return false;
+  return c > (Number.isFinite(local?.restoredAt) ? local.restoredAt : 0);
+}
+
+/* The restored copy, whole — only what never reaches the cloud is kept from
+ * this device: the floor plan's image (positions come with the copy). */
+function takeRestored(normalized, local, cloudBase) {
+  const image = local?.floorPlan?.image;
+  return {
+    ...normalized,
+    syncBase: cloudBase,
+    ...(image ? { floorPlan: { ...(normalized.floorPlan || { tablePositions: {}, elements: [], aspect: null }), image } } : {}),
+  };
+}
+
+/* Said once, on the device whose copy was replaced by a restore. */
+export function restoredNotice(localEvents, cloudEvents) {
+  const hit = (cloudEvents || []).find(ce => {
+    const le = (localEvents || []).find(e => e.id === ce.id || (e.cloudId && e.cloudId === ce.cloudId));
+    return le && restoredSince(le, ce);
+  });
+  return hit ? `האירוע "${hit.name || "ללא שם"}" שוחזר לגרסה קודמת, וזה מה שמוצג עכשיו.` : null;
+}
+
 export function mergeCloudWithLocal(
   localEvents,
   cloudEvents,
@@ -603,6 +636,12 @@ export function mergeCloudWithLocal(
     if (localMatch && Number.isFinite(localMatch.syncedVersion) && Number.isFinite(ce.syncedVersion)
         && ce.syncedVersion < localMatch.syncedVersion) {
       return normalizeEvent(localMatch);
+    }
+    // Put back to an earlier version since this copy was taken (195.7a): the
+    // restored copy wins whole. Without this the next debounced save — or
+    // simply the union below — undid the restore.
+    if (localMatch && restoredSince(localMatch, ce)) {
+      return takeRestored(normalized, localMatch, syncBaseOf(ce));
     }
     // Both sides' tombstones, before either branch decides who wins on scalars.
     // A deletion recorded on either device is a deletion, and the branch that
@@ -729,6 +768,8 @@ export function mergeCloudWithLocal(
         messageTemplates: unionByKey(localMatch.messageTemplates, ce.messageTemplates),
         costs:            keepFilledCosts(localMatch.costs, ce.costs),
         cloudId: ce.cloudId ?? localMatch.cloudId ?? null,
+        // Whose row it is, as the cloud says now (195.7c) — never this copy's.
+        ownerId: ce.ownerId ?? localMatch.ownerId ?? null,
         // The concurrency base always comes from the row we just read, whichever
         // side's CONTENT wins — otherwise the next push compares against a
         // version the server has already moved past and conflicts forever.
@@ -978,6 +1019,13 @@ function fetchEventsWithin(userId, ms) {
     .finally(() => clearTimeout(t));
 }
 
+/* A read from fetchCloudEvents came back whole: nothing was cut off the end.
+ * CLOUD_EVENTS_LIMIT speaks about the account's OWN rows; the events shared
+ * with it (195.7c) ride along in the same answer and are always read whole. */
+function completeRead(rows) {
+  return (Number.isFinite(rows?.ownCount) ? rows.ownCount : rows.length) < CLOUD_EVENTS_LIMIT;
+}
+
 /* Events this device holds that an authoritative read says were deleted on
  * another device (the same rule as the drop loop at the bottom of
  * mergeCloudWithLocal). Said to the host (audit SY-09, 11.12): the open event
@@ -1024,8 +1072,15 @@ export function leftBehindNotice(count) {
 export const OTHER_TAB_NOTE =
   "בלשונית אחרת בדפדפן הזה נכנסו לחשבון אחר. השינויים כאן שמורים במכשיר הזה ועוד לא נשלחו לענן — רעננו את הדף.";
 
-export function droppedNotice(dropped) {
+export function droppedNotice(dropped, userId = null) {
   if (!dropped.length) return null;
+  // An event shared with this account was not "deleted on another device":
+  // its owner removed this account, or deleted it (195.7c).
+  if (userId && dropped.every(e => isSharedWithMe(e, userId))) {
+    return dropped.length === 1
+      ? `האירוע "${dropped[0].name || "ללא שם"}" כבר לא משותף איתכם — מי שיצר אותו הסיר את השיתוף או מחק אותו.`
+      : `${dropped.length} אירועים כבר לא משותפים איתכם.`;
+  }
   const lostEdits = dropped.some(e => e.version !== e.syncedVersion);
   const what = dropped.length === 1 ? `האירוע "${dropped[0].name || "ללא שם"}" נמחק במכשיר אחר` : `${dropped.length} אירועים נמחקו במכשיר אחר`;
   return lostEdits ? `${what}. שינויים שעשיתם בו כאן ולא הספיקו להישמר בענן — לא נשמרו.` : `${what}.`;
@@ -1047,7 +1102,11 @@ export function mergeOtherTab(mine, theirs, loggedIn = true) {
     const i = byId.get(t.id);
     if (i === undefined) { (out ??= [...mine]).push(t); continue; }
     const m = (out ?? mine)[i];
-    if ((t.updatedAt ?? 0) > (m.updatedAt ?? 0)
+    // A restore (195.7a) decides before the clock does, both ways: the tab
+    // that holds the restored copy is not overwritten by an older copy edited
+    // later in the other tab, and takes the restored one from it.
+    if (restoredSince(t, m)) continue;
+    if (restoredSince(m, t) || (t.updatedAt ?? 0) > (m.updatedAt ?? 0)
         || ((t.updatedAt ?? 0) === (m.updatedAt ?? 0) && !m.cloudId && t.cloudId)) {
       // A floor-plan image this tab holds and the other could not save
       // (33b) is not thrown away with the older copy.
@@ -1383,11 +1442,12 @@ export function useEvents(user, { paused = false } = {}) {
         // The fetch resolved, so it did not error, and it came back short of
         // the page limit, so nothing was cut off the end. Both have to hold
         // before an event missing from this list can be read as deleted.
-        const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
+        const authoritative = completeRead(fetched);
         setCloudCapped(!authoritative);
         const cloudEvents = withoutPendingDeletes(userId, fetched,
-          { authoritative, retry: (id) => sendCloudDelete(id, userId) });
-        notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt })));
+          { authoritative, fetchedAt, retry: (id) => sendCloudDelete(id, userId) });
+        notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }), userId)
+          || restoredNotice(eventsRef.current, cloudEvents));
         setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, {
           cloudIsAuthoritative: authoritative,
           fetchedAt,
@@ -1435,10 +1495,10 @@ export function useEvents(user, { paused = false } = {}) {
           let row = null;
           try { row = ev.cloudId ? await fetchCloudEvent(ev.cloudId) : null; } catch { row = null; }
           const fetched = row ? [row] : await fetchCloudEvents(uid);
-          const authoritative = row ? false : fetched.length < CLOUD_EVENTS_LIMIT;
+          const authoritative = row ? false : completeRead(fetched);
           if (ownerRef.current !== uid) return;
           const cloudEvents = withoutPendingDeletes(uid, fetched,
-            { authoritative, retry: (id) => sendCloudDelete(id, uid) });
+            { authoritative, fetchedAt, retry: (id) => sendCloudDelete(id, uid) });
 
           // Merged HERE rather than inside a `setEvents(prev => …)` updater,
           // because the retry below needs the result and React does not run an
@@ -1456,7 +1516,8 @@ export function useEvents(user, { paused = false } = {}) {
             unpushedIds: new Set([ev.id]),
           };
           const next = mergeCloudWithLocal(eventsRef.current, cloudEvents, mergeOpts);
-          notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, mergeOpts))
+          notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, mergeOpts), uid)
+            || restoredNotice(eventsRef.current, cloudEvents)
             || lostRowsNotice(ev, next.find(e => e.id === ev.id)));
           // The STATE is merged against the latest state, not the snapshot
           // above: eventsRef only catches up after a render, so a second
@@ -1472,7 +1533,11 @@ export function useEvents(user, { paused = false } = {}) {
           // conflict by leaving the resolution on one device. The cloud kept
           // the pre-conflict copy indefinitely, because it is read once per
           // login and nothing re-reads it.
-          if (mergedThis?.cloudId) {
+          // Not when the row read back was a restore (195.7a): the merge took
+          // it whole, so there is nothing of this device's left to send.
+          const tookRestore = cloudEvents.some(ce =>
+            (ce.id === ev.id || (ev.cloudId && ce.cloudId === ev.cloudId)) && restoredSince(ev, ce));
+          if (mergedThis?.cloudId && !tookRestore) {
             try {
               const v2 = await updateCloudEvent(mergedThis, uid);
               if (ownerRef.current !== uid) return;
@@ -1580,7 +1645,9 @@ export function useEvents(user, { paused = false } = {}) {
       });
   }, [pushUpdate, adoptRow, otherTabAccount, writeFailed]);
 
-  const removeEvent = useCallback((id) => {
+  // `localOnly` (195.7c): the server already let go — a shared event this
+  // account just left — so nothing is sent, the copy here only goes.
+  const removeEvent = useCallback((id, { localOnly = false } = {}) => {
     // Capture cloudId before removing from state.
     const ev = eventsRef.current.find(e => e.id === id);
 
@@ -1591,7 +1658,15 @@ export function useEvents(user, { paused = false } = {}) {
     setEvents(prev => prev.filter(e => e.id !== id));
 
     const currentUser = userRef.current;
-    if (!currentUser || !isSupabaseConfigured) return;
+    if (!currentUser || !isSupabaseConfigured || localOnly) return;
+    // 195.7c — an event shared with this account is its owner's: "delete" here
+    // is leaving it. Only the owner deletes it (the server refuses anyone
+    // else). If leaving fails — offline — it is still the owner's and still
+    // shared, and the next read brings it back: the recoverable side.
+    if (ev?.cloudId && isSharedWithMe(ev, currentUser.id)) {
+      leaveEvent(ev.cloudId).catch(() => { /* comes back on the next read */ });
+      return;
+    }
     if (ev?.cloudId) {
       sendCloudDelete(ev.cloudId, currentUser.id);
     } else if (ev) {
@@ -1723,11 +1798,12 @@ export function useEvents(user, { paused = false } = {}) {
       // Read with another tab's account: it sees none of these rows, and an
       // empty answer is not a deletion.
       if (otherTabAccount(uid)) return true;
-      const authoritative = fetched.length < CLOUD_EVENTS_LIMIT;
+      const authoritative = completeRead(fetched);
       setCloudCapped(!authoritative);
       const cloudEvents = withoutPendingDeletes(uid, fetched,
-        { authoritative, retry: (id) => sendCloudDelete(id, uid) });
-      notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt })));
+        { authoritative, fetchedAt, retry: (id) => sendCloudDelete(id, uid) });
+      notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }), uid)
+        || restoredNotice(eventsRef.current, cloudEvents));
       setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }));
       if (loadFailedRef.current) { setLoadFailed(false); setSyncStatus(SYNC_STATUS.SYNCED); }
       setLoadedTick(t => t + 1);
@@ -1896,6 +1972,26 @@ export function useEvents(user, { paused = false } = {}) {
 
   const retryLoad = useCallback(() => { refreshFromCloud(true); }, [refreshFromCloud]);
 
-  return { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncErrorSaid, refusedIds, syncNotice, eventsReady, cloudCapped, loadFailed, retryLoad,
+  /**
+   * After a restore on the server (195.7a) — a version put back, or an event
+   * taken out of "אירועים שנמחקו": read that one row and take it in now,
+   * rather than waiting for the next read. A save of this event still waiting
+   * on the debounce then finds nothing owed — the restored copy is taken whole,
+   * in step with the server — and sends nothing (useEvents.restore.test.jsx).
+   * The mark of a delete sent from this device is dropped too, or the row of
+   * an event just taken out of the bin stays hidden here for up to a day.
+   * Resolves true when the row was taken in; throws when it could not be read.
+   */
+  const adoptRestored = useCallback(async (cloudId) => {
+    const uid = userRef.current?.id;
+    if (!uid || !cloudId || !isSupabaseConfigured) return false;
+    forgetDelete(uid, cloudId);
+    const row = await fetchCloudEvent(cloudId);
+    if (!row || ownerRef.current !== uid) return false;
+    setEvents(prev => mergeCloudWithLocal(prev, [row], { fetchedAt: Date.now() }));
+    return true;
+  }, []);
+
+  return { events, addEvent, removeEvent, patchEventById, syncStatus, syncNote, syncErrorSaid, refusedIds, syncNotice, eventsReady, cloudCapped, loadFailed, retryLoad, adoptRestored,
            guestDrafts: hydration.drafts, adoptGuestDrafts, declineGuestDrafts };
 }

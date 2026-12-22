@@ -1,0 +1,125 @@
+/* "מי מנהל את האירוע" (195.7c) — a card like the others on פרטי האירוע. */
+
+.list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 10px;
+  border-block-end: 1px solid var(--border);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.email {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.role {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.remove,
+.leave {
+  min-height: 44px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--red-text);
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.remove:hover:not(:disabled),
+.leave:hover:not(:disabled) {
+  border-color: var(--red-border);
+  background: var(--red-bg);
+}
+
+.remove:focus-visible,
+.leave:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.remove:disabled,
+.leave:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.leave {
+  margin-block-start: 8px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.form > :first-child {
+  align-self: stretch;
+}
+
+.form button {
+  min-height: 44px;
+}
+
+.sent {
+  margin-block-end: 16px;
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.sentTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.link {
+  width: 100%;
+  font-size: var(--step--1);
+}
+
+.sentActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.sentActions > * {
+  min-height: 44px;
+}
+
+@media (max-width: 480px) {
+  .sentActions > * {
+    flex: 1;
+  }
+}

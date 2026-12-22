@@ -39,6 +39,7 @@ import { rowWindow } from "../components/guests/rowWindow.js";
 import { requestSheetMapping } from "../utils/guestSheetAI.js";
 import { loadXlsx, xlsxLoadMessage } from "../utils/loadXlsx.js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
+import RecordsNotice from "../components/billing/RecordsNotice.jsx";
 
 
 /* One row of the guest list (סב58).
@@ -569,6 +570,12 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     }));
   };
 
+  /* 195.7a — a cloud-backed event keeps earlier versions (גרסאות קודמות), so
+     a delete there is no longer final. Signed out, or not yet in the cloud,
+     it still is. */
+  const undoNote = isSupabaseConfigured && !!ev.cloudId
+    ? "\n\nאורח שנמחק — אפשר להחזיר מגרסה קודמת (פרטי האירוע ← גרסאות קודמות)."
+    : "\n\nפעולה זו אינה ניתנת לביטול.";
   const delGuest = async (id, name) => {
     const tableId   = ev.seating[id];
     const tableName = tableId ? (ev.tables.find(t => t.id === tableId)?.name || null) : null;
@@ -580,8 +587,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     // "שולחן 12" already says שולחן (M-14: "שובץ לשולחן שולחן 12").
     const atTable = tableName && (/^שולחן(\s|$)/.test(tableName) ? "ל" + tableName : "לשולחן " + tableName);
     const msg = tableName
-      ? "למחוק את \"" + name + "\"?\n\nהאורח שובץ " + atTable + " — שיבוצו יוסר אוטומטית." + collabNote + "\n\nפעולה זו אינה ניתנת לביטול."
-      : "למחוק את \"" + name + "\" מרשימת האורחים?" + collabNote + "\n\nפעולה זו אינה ניתנת לביטול.";
+      ? "למחוק את \"" + name + "\"?\n\nהאורח שובץ " + atTable + " — שיבוצו יוסר אוטומטית." + collabNote + undoNote
+      : "למחוק את \"" + name + "\" מרשימת האורחים?" + collabNote + undoNote;
     if (!await confirm(msg, { danger: true, confirmLabel: "מחקו" })) return;
     removeGuests([id]);
     showToast(name + " הוסר/ה מהרשימה ✓");
@@ -763,7 +770,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         : ids.length === 1 ? "\n\nהוא משובץ — השיבוץ שלו יוסר."
         : seated === 1 ? "\n\nאחד מהם משובץ — השיבוץ שלו יוסר."
         : `\n\n${seated} מהם משובצים — השיבוץ שלהם יוסר.`) +
-      "\n\nפעולה זו אינה ניתנת לביטול.",
+      undoNote,
       { danger: true, confirmLabel: oneOrMany(ids.length, "מחקו", `מחקו ${ids.length}`) },
     );
     if (!ok) return;
@@ -969,6 +976,9 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           להוספת אורחים נוספים.
         </p>
       )}
+
+      {/* 195.8 — the 90% / 95% records notice. Never blocks. */}
+      <RecordsNotice ev={ev} />
 
       {/* ── The three ways in — FIRST, because they are what the page is for ──
           They used to sit under the manual form: a host typed forty names by

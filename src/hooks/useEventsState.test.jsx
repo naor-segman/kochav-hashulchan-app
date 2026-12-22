@@ -1114,6 +1114,27 @@ describe("useEvents — a delete that did not land is not undone by the next loa
     expect(h.result.current.events.map(e => e.id)).toEqual([]);
     expect(stored(userKey("u1")).map(e => e.id)).toEqual([]);
   });
+
+  // 195 review #1: the delete landed here, then the event came back out of the
+  // bin elsewhere (the admin, or the host on another device). A read sent after
+  // the delete landed and still holding the row brings it back — before, the
+  // landed mark hid it on this device for up to a day.
+  it("a load sent after the delete landed that still holds the row shows it again", async () => {
+    const row = ev("a", { cloudId: "c1", syncedVersion: 1 });
+    seed(userKey("u1"), [row]);
+    const first = renderHook(() => useEvents(USER));
+    await settle();
+    act(() => { first.result.current.removeEvent("a"); });
+    await settle();
+    expect(JSON.parse(localStorage.getItem("kh_pending_event_deletes:u1")).c1).toBeGreaterThan(0);
+    first.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    cloud.fetchCloudEvents.mockReset().mockResolvedValue([row]);   // restored elsewhere
+    const second = renderHook(() => useEvents(USER));
+    await settle(); await settle();
+    expect(second.result.current.events.map(e => e.cloudId)).toEqual(["c1"]);
+    expect(localStorage.getItem("kh_pending_event_deletes:u1")).toBeNull();
+  });
 });
 
 // WORKPLAN 115 (1.10): a full cloud read (CLOUD_EVENTS_LIMIT rows) means older

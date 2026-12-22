@@ -11379,3 +11379,3267 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 revoke all on function public.summary_email_hosts() from public, anon, authenticated;
 grant execute on function public.summary_email_hosts() to service_role;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261222100100_event_history.sql
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 195.7a — an event's version history with restore, and a recycle bin for
+-- deleted events (owner 22.12: "היסטוריית גרסאות לכל אירוע" + "סל מחזור").
+--
+-- WHY. Until now "something got deleted" had no answer: the cloud row held the
+-- latest copy only, and deleting an event deleted it for good. The owner wants
+-- to be able to help on the phone, and the customer to fix it alone.
+--
+-- WHAT
+--
+--   1. events.deleted_at / events.deleted_tokens — a DELETE by a customer
+--      becomes a soft delete (a BEFORE DELETE trigger turns it into an update
+--      and cancels the delete). The row, its RSVP answers, gifts, album rows,
+--      family-table rows, its package and its files all stay; the guest links
+--      stop working at once (the tokens are moved aside into deleted_tokens,
+--      so every *_by_token function finds nothing — none of them had to be
+--      touched). Every other DELETE — the account deletion cascade, the
+--      service role, the purge below — is a real delete, as before.
+--   2. RLS: the owner's select/update/delete policies on events see live rows
+--      only. A soft-deleted event therefore vanishes from fetchCloudEvents,
+--      exactly as a deleted one did, also for an older cached client; and the
+--      caps trigger (which counts under the writer's RLS) no longer counts it.
+--   3. The bin: my_deleted_events() / restore_deleted_event() /
+--      forget_deleted_event() for the owner, admin_deleted_events() /
+--      admin_restore_deleted_event() for the admin. 30 days, then the nightly
+--      purge-event-photos run removes the files and the row
+--      (event_bin_purge_due / event_bin_purge_finalize, service role), with
+--      a SQL backstop at 37 days (event_history_sweep, pg_cron). At most 30
+--      events or the account's byte ceiling in the bin; beyond that the
+--      oldest go for good at the next delete.
+--   4. event_versions — snapshots of the cloud row, written only by the
+--      trigger and the definer functions here. Captured AFTER an update, as
+--      the row was BEFORE it: at most once per 6 hours ('auto'), and whenever
+--      the update removes many guests / tables / seats ('big_change', against
+--      the previous row and against the last snapshot, so a list deleted one
+--      row at a time is caught too), and when it removes ANY guest or table
+--      30 minutes or more after the last copy ('deletion') — never twice
+--      inside 2 minutes. Kept 30 days, at most 40 per event and 40 MB per
+--      event.
+--   5. restore_event_version() (owner) / admin_restore_event_version()
+--      (admin_assert + admin_log): snapshot the current row first
+--      ('before_restore' — so a restore is itself undoable), then write the
+--      version's content back. The CURRENT guest links are kept (a link that
+--      was replaced because it leaked must not come back). payload.restoredAt
+--      is stamped: a device holding an older copy takes the cloud copy WHOLE
+--      instead of merging (useEvents mergeCloudWithLocal), so the next
+--      debounced save cannot undo the restore.
+--
+-- Idempotent — safe to run more than once. Verified by qa/eventHistorySql.mjs.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- ── 1. The bin's columns ─────────────────────────────────────────────────────
+alter table public.events add column if not exists deleted_at timestamptz;
+alter table public.events add column if not exists deleted_tokens jsonb;
+create index if not exists events_deleted_at on public.events (user_id, deleted_at) where deleted_at is not null;
+
+-- A customer never writes either column: the soft delete and the restore do,
+-- as the table's owner. (A row inserted already "deleted" would sit outside
+-- every ceiling.)
+create or replace function public.events_guard_bin_columns()
+returns trigger language plpgsql volatile set search_path = public, pg_temp as $$
+begin
+  if current_user = 'authenticated' then
+    if tg_op = 'INSERT' then
+      new.deleted_at := null;
+      new.deleted_tokens := null;
+    else
+      new.deleted_at := old.deleted_at;
+      new.deleted_tokens := old.deleted_tokens;
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.events_guard_bin_columns() from public, anon, authenticated;
+drop trigger if exists trg_events_guard_bin_columns on public.events;
+create trigger trg_events_guard_bin_columns
+  before insert or update on public.events
+  for each row execute function public.events_guard_bin_columns();
+
+-- ── 2. The owner sees live rows only ─────────────────────────────────────────
+alter policy "events: users read own" on public.events
+  using (user_id = (select auth.uid()) and deleted_at is null);
+alter policy "events: users update own" on public.events
+  using (user_id = (select auth.uid()) and deleted_at is null)
+  with check (user_id = (select auth.uid()));
+alter policy "events: users delete own" on public.events
+  using (user_id = (select auth.uid()) and deleted_at is null);
+
+-- ── 3. Soft delete ───────────────────────────────────────────────────────────
+-- The update itself, as the owner of the table. Granted to authenticated
+-- because the trigger below runs as the deleting customer; it checks the
+-- caller owns the row, so calling it directly is no more than a DELETE.
+create or replace function public.event_soft_delete_apply(p_event uuid)
+returns boolean language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  uid uuid := auth.uid();
+  c   record;
+begin
+  if uid is null or p_event is null then return false; end if;
+  update public.events e
+     set deleted_at = now(),
+         deleted_tokens = jsonb_strip_nulls(jsonb_build_object(
+           'rsvp', e.rsvp_token, 'invite', e.invite_token, 'gift', e.gift_token,
+           'hostess', e.hostess_token, 'collab', e.collab_token, 'album', e.payload -> 'albumToken')),
+         rsvp_token = null, invite_token = null, gift_token = null, hostess_token = null, collab_token = null,
+         payload = e.payload - 'albumToken'
+   where e.id = p_event and e.user_id = uid and e.deleted_at is null;
+  if not found then return false; end if;
+
+  -- The bin's own ceiling: the newest 30, within the account's byte ceiling.
+  -- The oldest beyond it are NOT deleted here: their files would stay in
+  -- storage with nothing pointing at them, and the owner can no longer remove
+  -- them (195 review #3). They are made due for tonight's purge instead —
+  -- files first, then the row — exactly as "למחוק לצמיתות" does. Rows already
+  -- due are left out of the count.
+  select * into c from public.usage_caps();
+  update public.events d set deleted_at = now() - interval '30 days 1 minute'
+   where d.id in (
+     select x.id from (
+       select e.id,
+              row_number() over (order by e.deleted_at desc, e.id) as rn,
+              sum(pg_column_size(e.payload)) over (order by e.deleted_at desc, e.id) as cum
+         from public.events e
+        where e.user_id = uid and e.deleted_at is not null
+          and e.deleted_at > now() - interval '30 days') x
+      where x.rn > 30 or (x.rn > 1 and x.cum > c.max_user_bytes));
+  return true;
+end $$;
+revoke all on function public.event_soft_delete_apply(uuid) from public, anon;
+grant execute on function public.event_soft_delete_apply(uuid) to authenticated;
+
+-- SECURITY INVOKER on purpose (as events_enforce_caps): `current_user` is the
+-- deleter. Only a customer's own DELETE (PostgREST, role authenticated) is
+-- turned into a soft delete. A cascade from the account's deletion, the
+-- service role, a definer function and the purge below all delete for real.
+-- Named so it sorts before trg_*: it cancels the delete before anything else
+-- reacts to it (ai_usage_forget_event is AFTER DELETE and so never fires).
+create or replace function public.events_soft_delete()
+returns trigger language plpgsql volatile set search_path = public, pg_temp as $$
+begin
+  if current_user <> 'authenticated'
+     or coalesce(current_setting('app.event_hard_delete', true), '') = 'on' then
+    return old;
+  end if;
+  perform public.event_soft_delete_apply(old.id);
+  return null;
+end $$;
+revoke all on function public.events_soft_delete() from public, anon, authenticated;
+drop trigger if exists events_soft_delete on public.events;
+create trigger events_soft_delete
+  before delete on public.events
+  for each row execute function public.events_soft_delete();
+
+-- Back from the bin: the links come back with it.
+create or replace function public.event_undelete(p_event uuid)
+returns void language plpgsql volatile security definer set search_path = public, pg_temp as $$
+begin
+  update public.events e
+     set deleted_at = null,
+         rsvp_token    = coalesce(e.deleted_tokens ->> 'rsvp',    e.rsvp_token),
+         invite_token  = coalesce(e.deleted_tokens ->> 'invite',  e.invite_token),
+         gift_token    = coalesce(e.deleted_tokens ->> 'gift',    e.gift_token),
+         hostess_token = coalesce(e.deleted_tokens ->> 'hostess', e.hostess_token),
+         collab_token  = coalesce(e.deleted_tokens ->> 'collab',  e.collab_token),
+         payload = case when e.deleted_tokens ? 'album'
+                        then e.payload || jsonb_build_object('albumToken', e.deleted_tokens -> 'album')
+                        else e.payload end,
+         deleted_tokens = null,
+         updated_at = now()
+   where e.id = p_event and e.deleted_at is not null;
+end $$;
+revoke all on function public.event_undelete(uuid) from public, anon, authenticated;
+
+-- The bin as the owner sees it (RLS hides these rows from a plain select).
+create or replace function public.my_deleted_events()
+returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', e.id, 'local_id', e.payload ->> 'localId', 'name', e.name, 'type', e.type, 'date', e.date,
+           'guest_count', e.guest_count, 'table_count', e.table_count,
+           'deleted_at', e.deleted_at, 'purge_at', e.deleted_at + interval '30 days')
+         order by e.deleted_at desc), '[]'::jsonb)
+    from public.events e
+   where e.user_id = auth.uid() and e.deleted_at is not null
+     and e.deleted_at > now() - interval '30 days';
+$$;
+revoke all on function public.my_deleted_events() from public, anon;
+grant execute on function public.my_deleted_events() to authenticated;
+
+-- Internal: the account's ceilings, before an event comes back.
+create or replace function public.event_undelete_room(p_user uuid, p_event uuid)
+returns void language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  c      record;
+  n      integer;
+  stored bigint;
+  mine   bigint;
+begin
+  select * into c from public.usage_caps();
+  select count(*), coalesce(sum(pg_column_size(e.payload)), 0) into n, stored
+    from public.events e where e.user_id = p_user and e.deleted_at is null;
+  if n >= c.max_events then
+    raise exception 'event_quota:count — at most % events per account', c.max_events
+      using hint = format('הגעתם למספר האירועים המרבי בחשבון (%s).', c.max_events);
+  end if;
+  select coalesce(pg_column_size(e.payload), 0) into mine from public.events e where e.id = p_event;
+  if stored + mine > c.max_user_bytes then
+    raise exception 'event_quota:total — the account holds % bytes, the ceiling is %', stored + mine, c.max_user_bytes
+      using hint = 'נגמר מקום האחסון בענן בחשבון.';
+  end if;
+end $$;
+revoke all on function public.event_undelete_room(uuid, uuid) from public, anon, authenticated;
+
+create or replace function public.restore_deleted_event(p_event uuid)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  uid uuid := auth.uid();
+  e   public.events%rowtype;
+begin
+  if uid is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  select * into e from public.events
+   where id = p_event and user_id = uid and deleted_at is not null
+     and deleted_at > now() - interval '30 days'
+   for update;
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  perform public.event_undelete_room(uid, e.id);
+  perform public.event_undelete(e.id);
+  return jsonb_build_object('event_id', e.id, 'local_id', e.payload ->> 'localId');
+end $$;
+revoke all on function public.restore_deleted_event(uuid) from public, anon;
+grant execute on function public.restore_deleted_event(uuid) to authenticated;
+
+-- "למחוק לצמיתות" from the bin: due for tonight's purge, which removes the
+-- files first and then the row (the owner can no longer reach the files of a
+-- binned event — the storage policies see live events only).
+create or replace function public.forget_deleted_event(p_event uuid)
+returns boolean language plpgsql volatile security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  update public.events e set deleted_at = now() - interval '30 days 1 minute'
+   where e.id = p_event and e.user_id = auth.uid() and e.deleted_at is not null
+     and e.deleted_at > now() - interval '30 days';
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  return true;
+end $$;
+revoke all on function public.forget_deleted_event(uuid) from public, anon;
+grant execute on function public.forget_deleted_event(uuid) to authenticated;
+
+-- ── 4. Versions ──────────────────────────────────────────────────────────────
+create table if not exists public.event_versions (
+  id            bigint generated always as identity primary key,
+  event_id      uuid not null references public.events(id) on delete cascade,
+  user_id       uuid not null,
+  created_at    timestamptz not null default now(),
+  reason        text not null check (reason in ('auto', 'deletion', 'big_change', 'before_restore')),
+  actor         text not null default 'system' check (actor in ('system', 'owner', 'admin')),
+  event_version integer,
+  name          text,
+  type          text,
+  date          text,
+  venue         text,
+  guest_count   integer not null default 0,   -- seats, as events.guest_count
+  guest_rows    integer not null default 0,   -- rows of the list (a family is one)
+  table_count   integer not null default 0,
+  seated_rows   integer not null default 0,
+  seated_pct    numeric,
+  size          integer not null default 0,   -- bytes of the payload as text
+  -- The counts of the row that REPLACED this one: what the next edits are
+  -- measured against, so a list deleted one row at a time is caught, and a
+  -- big change is not counted twice.
+  ref_guest_rows  integer,
+  ref_table_rows  integer,
+  ref_seated_rows integer,
+  payload       jsonb not null
+);
+create index if not exists event_versions_event on public.event_versions (event_id, created_at desc, id desc);
+
+alter table public.event_versions enable row level security;
+revoke all on table public.event_versions from public, anon, authenticated;
+grant select on table public.event_versions to authenticated;
+grant select, delete on table public.event_versions to service_role;
+
+-- Through the EVENT's owner (not the user_id stamped on the version): an
+-- event moved to another account takes its history along, and the previous
+-- account reads nothing. The subquery is under events' own RLS, so a binned
+-- event's versions are hidden until it comes back.
+drop policy if exists event_versions_owner_select on public.event_versions;
+create policy event_versions_owner_select on public.event_versions
+  for select to authenticated
+  using (exists (select 1 from public.events e
+                  where e.id = event_versions.event_id and e.user_id = (select auth.uid())));
+
+create or replace function public.event_payload_counts(p jsonb, out guest_rows integer, out table_rows integer, out seated_rows integer)
+language sql immutable set search_path = public, pg_temp as $$
+  select case when jsonb_typeof(p -> 'guests') = 'array' then jsonb_array_length(p -> 'guests') else 0 end,
+         case when jsonb_typeof(p -> 'tables') = 'array' then jsonb_array_length(p -> 'tables') else 0 end,
+         case when jsonb_typeof(p -> 'seating') = 'object'
+              then (select count(*)::integer from jsonb_object_keys(p -> 'seating')) else 0 end;
+$$;
+revoke all on function public.event_payload_counts(jsonb) from public, anon, authenticated;
+
+-- "A lot fewer": at least `min_abs` gone AND at least `min_frac` of what was there.
+create or replace function public.event_shrank(was integer, now_ integer, min_abs integer, min_frac numeric)
+returns boolean language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(was, 0) - coalesce(now_, 0) >= min_abs
+     and coalesce(was, 0) - coalesce(now_, 0) >= coalesce(was, 0) * min_frac;
+$$;
+revoke all on function public.event_shrank(integer, integer, integer, numeric) from public, anon, authenticated;
+
+-- One snapshot of a row, then the event's retention. Internal.
+create or replace function public.event_version_capture(p_row public.events, p_reason text, p_actor text, p_next jsonb)
+returns bigint language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  k     record;
+  r     record;
+  v_id  bigint;
+  v_max bigint;
+begin
+  select * into k from public.event_payload_counts(p_row.payload);
+  select * into r from public.event_payload_counts(coalesce(p_next, p_row.payload));
+  insert into public.event_versions (event_id, user_id, reason, actor, event_version, name, type, date, venue,
+                                     guest_count, guest_rows, table_count, seated_rows, seated_pct, size,
+                                     ref_guest_rows, ref_table_rows, ref_seated_rows, payload)
+  values (p_row.id, p_row.user_id, p_reason, coalesce(p_actor, 'system'), p_row.version, p_row.name, p_row.type,
+          p_row.date, p_row.venue, coalesce(p_row.guest_count, 0), k.guest_rows, k.table_rows, k.seated_rows,
+          p_row.seated_pct, octet_length(p_row.payload::text), r.guest_rows, r.table_rows, r.seated_rows, p_row.payload)
+  returning id into v_id;
+
+  -- 30 days, the newest 40, 40 MB — the one just written always stays.
+  delete from public.event_versions v
+   where v.event_id = p_row.id and v.id <> v_id
+     and (v.created_at < now() - interval '30 days'
+          or v.id in (select x.id from (
+                        select w.id,
+                               row_number() over (order by w.created_at desc, w.id desc) as rn,
+                               sum(w.size) over (order by w.created_at desc, w.id desc) as cum
+                          from public.event_versions w where w.event_id = p_row.id) x
+                       where x.rn > 40 or x.cum > 40000000));
+
+  -- And the ACCOUNT's ceiling (195 review #5): events_enforce_caps holds an
+  -- account to max_user_payload_bytes over events.payload, and the history
+  -- sat outside it — 40 MB per event, times every event. All the versions of
+  -- every event the owner holds share that same ceiling; beyond it the
+  -- account's oldest versions go first, whichever event they belong to.
+  -- Measured as `size` (the text, larger than the stored size): it errs
+  -- toward keeping less, never more. The one just written always stays.
+  select u.max_user_bytes into v_max from public.usage_caps() u;
+  delete from public.event_versions v
+   where v.id in (select x.id from (
+                    select w.id,
+                           sum(w.size) over (order by (w.id = v_id) desc, w.created_at desc, w.id desc) as cum
+                      from public.event_versions w
+                      join public.events e on e.id = w.event_id
+                     where e.user_id = p_row.user_id) x
+                   where x.cum > v_max and x.id <> v_id);
+  return v_id;
+end $$;
+revoke all on function public.event_version_capture(public.events, text, text, jsonb) from public, anon, authenticated;
+
+create or replace function public.events_capture_version()
+returns trigger language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  last record;
+  o    record;
+  n    record;
+  big  boolean;
+begin
+  -- Into or out of the bin, and the restore (it snapshots itself), are not edits.
+  if new.deleted_at is distinct from old.deleted_at or new.deleted_at is not null then return null; end if;
+  if coalesce(current_setting('app.event_restore', true), '') = 'on' then return null; end if;
+  if new.payload = old.payload and new.name is not distinct from old.name and new.type is not distinct from old.type
+     and new.date is not distinct from old.date and new.venue is not distinct from old.venue then
+    return null;
+  end if;
+
+  select v.created_at,
+         coalesce(v.ref_guest_rows, v.guest_rows) as guest_rows,
+         coalesce(v.ref_table_rows, v.table_count) as table_rows,
+         coalesce(v.ref_seated_rows, v.seated_rows) as seated_rows into last
+    from public.event_versions v where v.event_id = old.id
+   order by v.created_at desc, v.id desc limit 1;
+  if found and last.created_at > now() - interval '2 minutes' then return null; end if;
+
+  select * into o from public.event_payload_counts(old.payload);
+  select * into n from public.event_payload_counts(new.payload);
+  big := public.event_shrank(o.guest_rows, n.guest_rows, 5, 0.1)
+      or public.event_shrank(o.table_rows, n.table_rows, 3, 0.1)
+      or public.event_shrank(o.seated_rows, n.seated_rows, 10, 0.2)
+      or (last.created_at is not null and (
+            public.event_shrank(last.guest_rows, n.guest_rows, 5, 0.1)
+         or public.event_shrank(last.table_rows, n.table_rows, 3, 0.1)
+         or public.event_shrank(last.seated_rows, n.seated_rows, 10, 0.2)));
+
+  if big then
+    perform public.event_version_capture(old, 'big_change', 'system', new.payload);
+  elsif (n.guest_rows < o.guest_rows or n.table_rows < o.table_rows)
+        and (last.created_at is null or last.created_at < now() - interval '30 minutes') then
+    -- Any guest or table removed, half an hour or more after the last copy:
+    -- "אורח שנמחק — אפשר להחזיר מגרסה קודמת" has to be true for one guest too.
+    perform public.event_version_capture(old, 'deletion', 'system', new.payload);
+  elsif (last.created_at is null or last.created_at < now() - interval '6 hours')
+        and (o.guest_rows > 0 or o.table_rows > 0) then
+    -- An empty event is not worth a version.
+    perform public.event_version_capture(old, 'auto', 'system', new.payload);
+  end if;
+  return null;
+end $$;
+revoke all on function public.events_capture_version() from public, anon, authenticated;
+drop trigger if exists trg_events_capture_version on public.events;
+create trigger trg_events_capture_version
+  after update on public.events
+  for each row execute function public.events_capture_version();
+
+-- ── 5. Restore ───────────────────────────────────────────────────────────────
+-- The tombstones a restored copy carries (useEvents' deletedRows): no row the
+-- version holds stays tombstoned, and every row the current copy holds that
+-- the version does not is tombstoned now — so a merge with any copy of the
+-- event drops it instead of bringing it back.
+create or replace function public.event_tombstones_after_restore(p_restored jsonb, p_current jsonb, p_now_ms bigint)
+returns jsonb language plpgsql immutable set search_path = public, pg_temp as $$
+declare
+  k      text;
+  v_ids  text[];
+  c_ids  text[];
+  merged jsonb;
+  bucket jsonb;
+  outp   jsonb := '{}'::jsonb;
+begin
+  foreach k in array array['guests', 'tables', 'constraints', 'tasks', 'vendors'] loop
+    v_ids := array(select r ->> 'id' from jsonb_array_elements(
+                     case when jsonb_typeof(p_restored -> k) = 'array' then p_restored -> k else '[]'::jsonb end) r
+                    where r ->> 'id' is not null);
+    c_ids := array(select r ->> 'id' from jsonb_array_elements(
+                     case when jsonb_typeof(p_current -> k) = 'array' then p_current -> k else '[]'::jsonb end) r
+                    where r ->> 'id' is not null);
+    merged := (case when jsonb_typeof(p_restored -> 'deletedRows' -> k) = 'object' then p_restored -> 'deletedRows' -> k else '{}'::jsonb end)
+           || (case when jsonb_typeof(p_current -> 'deletedRows' -> k) = 'object' then p_current -> 'deletedRows' -> k else '{}'::jsonb end);
+    select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb) into bucket from (
+      select m.key, m.value from jsonb_each(merged) m where not (m.key = any(v_ids))
+      union all
+      select distinct cid, to_jsonb(p_now_ms) from unnest(c_ids) cid
+       where not (cid = any(v_ids)) and not (merged ? cid)
+    ) x;
+    if bucket <> '{}'::jsonb then outp := outp || jsonb_build_object(k, bucket); end if;
+  end loop;
+  return outp;
+end $$;
+revoke all on function public.event_tombstones_after_restore(jsonb, jsonb, bigint) from public, anon, authenticated;
+
+-- Internal: write version `p_version` back over its event.
+create or replace function public.event_apply_version(p_version bigint, p_actor text)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  v      public.event_versions%rowtype;
+  e      public.events%rowtype;
+  now_ms bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
+  new_v  integer;
+begin
+  select * into v from public.event_versions where id = p_version;
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  select * into e from public.events where id = v.event_id for update;
+  if not found or e.deleted_at is not null then raise exception 'not found' using errcode = 'P0002'; end if;
+
+  perform public.event_version_capture(e, 'before_restore', p_actor, v.payload);
+
+  perform set_config('app.event_restore', 'on', true);
+  update public.events
+     set name = coalesce(v.name, e.name), type = coalesce(v.type, e.type), date = v.date, venue = v.venue,
+         guest_count = v.guest_count, table_count = v.table_count, seated_pct = coalesce(v.seated_pct, 0),
+         updated_at = now(),
+         -- The links as they are NOW, never as they were: one replaced because
+         -- it leaked must not come back with an old copy.
+         payload = (v.payload - 'tokens' - 'albumToken' - 'tokensRotatedAt' - 'tokenRotations' - 'localId')
+                   || jsonb_strip_nulls(jsonb_build_object(
+                        'localId',         coalesce(e.payload -> 'localId', v.payload -> 'localId'),
+                        'tokens',          e.payload -> 'tokens',
+                        'albumToken',      e.payload -> 'albumToken',
+                        'tokensRotatedAt', e.payload -> 'tokensRotatedAt',
+                        'tokenRotations',  e.payload -> 'tokenRotations'))
+                   || jsonb_build_object(
+                        'deletedRows', public.event_tombstones_after_restore(v.payload, e.payload, now_ms),
+                        'restoredAt',  now_ms,
+                        'updatedAt',   now_ms,
+                        'version',     e.version + 1)
+   where id = e.id
+   returning version into new_v;
+  perform set_config('app.event_restore', 'off', true);
+
+  return jsonb_build_object('event_id', e.id, 'version', new_v, 'restored_from', v.created_at, 'restored_at', now_ms);
+end $$;
+revoke all on function public.event_apply_version(bigint, text) from public, anon, authenticated;
+
+create or replace function public.restore_event_version(p_version bigint)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  if not exists (select 1 from public.event_versions v join public.events e on e.id = v.event_id
+                  where v.id = p_version and e.user_id = auth.uid() and e.deleted_at is null) then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  return public.event_apply_version(p_version, 'owner');
+end $$;
+revoke all on function public.restore_event_version(bigint) from public, anon;
+grant execute on function public.restore_event_version(bigint) to authenticated;
+
+-- ── 6. The admin panel ───────────────────────────────────────────────────────
+-- Metadata only (no payload, no guest names): reading it is not logged.
+create or replace function public.admin_event_versions(p_event uuid)
+returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  e public.events%rowtype;
+begin
+  perform public.admin_assert('read');
+  select * into e from public.events where id = p_event;
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  return jsonb_build_object(
+    'event_id', e.id, 'deleted_at', e.deleted_at,
+    'purge_at', case when e.deleted_at is not null then e.deleted_at + interval '30 days' end,
+    'versions', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', v.id, 'created_at', v.created_at, 'reason', v.reason, 'actor', v.actor,
+        'guest_count', v.guest_count, 'guest_rows', v.guest_rows, 'table_count', v.table_count,
+        'seated_rows', v.seated_rows, 'size', v.size) order by v.created_at desc, v.id desc)
+      from public.event_versions v where v.event_id = e.id), '[]'::jsonb));
+end $$;
+revoke all on function public.admin_event_versions(uuid) from public, anon;
+grant execute on function public.admin_event_versions(uuid) to authenticated;
+
+create or replace function public.admin_restore_event_version(p_version bigint, p_note text default null)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  v_event uuid;
+  v_at    timestamptz;
+  res     jsonb;
+  v_audit bigint;
+begin
+  perform public.admin_assert('write');
+  select v.event_id, v.created_at into v_event, v_at from public.event_versions v where v.id = p_version;
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  res := public.event_apply_version(p_version, 'admin');
+  v_audit := public.admin_log('event.restore_version', 'event', v_event::text,
+                              jsonb_build_object('version_id', p_version, 'version_at', v_at), res, p_note);
+  return res || jsonb_build_object('audit_id', v_audit);
+end $$;
+revoke all on function public.admin_restore_event_version(bigint, text) from public, anon;
+grant execute on function public.admin_restore_event_version(bigint, text) to authenticated;
+
+create or replace function public.admin_deleted_events(p_user uuid)
+returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  perform public.admin_assert('read');
+  return coalesce((select jsonb_agg(jsonb_build_object(
+           'id', e.id, 'name', e.name, 'type', e.type, 'date', e.date,
+           'guest_count', e.guest_count, 'table_count', e.table_count,
+           'deleted_at', e.deleted_at, 'purge_at', e.deleted_at + interval '30 days',
+           'restorable', e.deleted_at > now() - interval '30 days')
+         order by e.deleted_at desc)
+    from public.events e where e.user_id = p_user and e.deleted_at is not null), '[]'::jsonb);
+end $$;
+revoke all on function public.admin_deleted_events(uuid) from public, anon;
+grant execute on function public.admin_deleted_events(uuid) to authenticated;
+
+-- The admin is not held to the account's ceilings (as in events_enforce_caps).
+create or replace function public.admin_restore_deleted_event(p_event uuid, p_note text default null)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  e       public.events%rowtype;
+  v_audit bigint;
+begin
+  perform public.admin_assert('write');
+  select * into e from public.events where id = p_event and deleted_at is not null
+     and deleted_at > now() - interval '30 days' for update;
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  perform public.event_undelete(e.id);
+  v_audit := public.admin_log('event.undelete', 'event', e.id::text,
+                              jsonb_build_object('deleted_at', e.deleted_at), null, p_note);
+  return jsonb_build_object('event_id', e.id, 'audit_id', v_audit);
+end $$;
+revoke all on function public.admin_restore_deleted_event(uuid, text) from public, anon;
+grant execute on function public.admin_restore_deleted_event(uuid, text) to authenticated;
+
+-- ── 7. The purge ─────────────────────────────────────────────────────────────
+-- purge-event-photos (service role) removes a due event's files, then calls
+-- finalize. Files first, as with the photo retention: the reverse order would
+-- leave files nothing points at.
+--
+-- Every row handed out is stamped here; finalize deletes the row (and the
+-- stamp, by the cascade). A row whose purge keeps failing therefore goes to
+-- the back of the queue instead of filling every night's batch and starving
+-- the rest (195 review #8). `tries` is for the person looking into it.
+create table if not exists public.event_bin_purge_tries (
+  event_id uuid primary key references public.events(id) on delete cascade,
+  tries    integer not null default 1,
+  tried_at timestamptz not null default now()
+);
+alter table public.event_bin_purge_tries enable row level security;
+revoke all on table public.event_bin_purge_tries from public, anon, authenticated;
+
+create or replace function public.event_bin_purge_due(batch_limit integer default 100)
+returns table (event_id uuid, objects jsonb)
+language plpgsql volatile security definer set search_path = public, pg_temp as $$
+#variable_conflict use_column
+declare
+  ids uuid[];
+begin
+  ids := array(select e.id from public.events e
+                 left join public.event_bin_purge_tries t on t.event_id = e.id
+                where e.deleted_at is not null and e.deleted_at <= now() - interval '30 days'
+                order by t.tried_at asc nulls first, e.deleted_at, e.id
+                limit greatest(coalesce(batch_limit, 100), 1));
+  insert into public.event_bin_purge_tries as t (event_id, tries, tried_at)
+    select i, 1, now() from unnest(ids) i
+  on conflict (event_id) do update set tries = t.tries + 1, tried_at = now();
+  if to_regclass('storage.objects') is null then
+    return query select u.i, '[]'::jsonb from unnest(ids) with ordinality u(i, n) order by u.n;
+    return;
+  end if;
+  return query execute $q$
+    select u.i,
+           coalesce((select jsonb_agg(jsonb_build_object('bucket', o.bucket_id, 'name', o.name) order by o.bucket_id, o.name)
+                       from storage.objects o
+                      where o.bucket_id in ('event-site', 'event-album', 'vendor-files')
+                        and (storage.foldername(o.name))[1] = u.i::text), '[]'::jsonb)
+      from unnest($1) with ordinality u(i, n)
+     order by u.n$q$ using ids;
+end $$;
+revoke all on function public.event_bin_purge_due(integer) from public, anon, authenticated;
+grant execute on function public.event_bin_purge_due(integer) to service_role;
+
+create or replace function public.event_bin_purge_finalize(ev_id uuid)
+returns boolean language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  n integer;
+begin
+  perform set_config('app.event_hard_delete', 'on', true);
+  delete from public.events e
+   where e.id = ev_id and e.deleted_at is not null and e.deleted_at <= now() - interval '30 days';
+  get diagnostics n = row_count;
+  perform set_config('app.event_hard_delete', 'off', true);
+  return n > 0;
+end $$;
+revoke all on function public.event_bin_purge_finalize(uuid) from public, anon, authenticated;
+grant execute on function public.event_bin_purge_finalize(uuid) to service_role;
+
+-- Nightly: versions past 30 days (an event nobody edits never reaches the
+-- trigger's own pruning), and — a backstop for a purge run that is not
+-- scheduled or keeps failing — rows a week past their date. That is the ONE
+-- place a binned row goes before its files (the bin's own ceiling makes rows
+-- due instead, 195 review #3): it runs only when the purge did not, for a
+-- week. So it says so — a warning in the database log and a heartbeat row
+-- ('event_history_sweep', ok = false, with the event ids) — and the files
+-- then show up in the admin's "קבצים שלא שייכים לאף אירוע".
+create or replace function public.event_history_sweep()
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  nv  integer;
+  ne  integer;
+  ids jsonb;
+begin
+  delete from public.event_versions where created_at < now() - interval '30 days';
+  get diagnostics nv = row_count;
+  perform set_config('app.event_hard_delete', 'on', true);
+  with gone as (
+    delete from public.events where deleted_at is not null and deleted_at < now() - interval '37 days'
+    returning id)
+  select coalesce(jsonb_agg(id), '[]'::jsonb) into ids from gone;
+  perform set_config('app.event_hard_delete', 'off', true);
+  ne := jsonb_array_length(ids);
+  if ne > 0 then
+    raise warning 'event_history_sweep: % binned event(s) past 37 days deleted by the backstop — the nightly purge did not remove them; their files are orphaned: %', ne, ids;
+  end if;
+  insert into public.system_heartbeat (key, ok, at, detail)
+  values ('event_history_sweep', ne = 0, now(), jsonb_build_object('versions', nv, 'events', ne, 'event_ids', ids))
+  on conflict (key) do update set ok = excluded.ok, at = excluded.at, detail = excluded.detail;
+  return jsonb_build_object('versions', nv, 'events', ne, 'event_ids', ids);
+end $$;
+revoke all on function public.event_history_sweep() from public, anon, authenticated;
+
+do $$
+begin
+  if to_regnamespace('cron') is not null then
+    -- cron.schedule with a job name replaces that job: re-running is harmless.
+    perform cron.schedule('event-history-sweep', '17 3 * * *', 'select public.event_history_sweep()');
+  else
+    raise notice 'pg_cron is not installed: event_history_sweep is not scheduled';
+  end if;
+end $$;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261222100200_support_tools.sql
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- =============================================================================
+-- Migration: 20261222100200_support_tools
+-- WORKPLAN 195.7b — support for a customer: problem reports with three
+-- statuses, the admin's remote tools, and deleting your own account.
+--
+-- Depends on 20260830000100_feedback (feedback, submit_feedback),
+-- 20261222100100_event_history (events.deleted_at — the recycle bin),
+-- 20261213000100_admin_panel (admin_assert, admin_log, admin_audit_log,
+-- admin_clamp, admin_cursor_*, admin_notes, ai_event_bonus) and
+-- 20261214200100_admin_ops_2 (admin_user_action_begin / _finish,
+-- admin_storage_paths_for_user).
+--
+-- WHAT THIS IS
+--   a. feedback gets a STATUS — open / in_progress / done ("לא טופלה · בטיפול
+--      · טופלה", owner 22.12) — plus the event, the device and what happened
+--      to the two emails. `seen` stays, kept equal to (status = 'done') by a
+--      trigger, so everything that already reads it (admin_overview's queue
+--      count, admin_user_detail, admin_mark_feedback and its undo) keeps
+--      working unchanged. Existing rows: seen → done, unseen → open.
+--   b. submit_problem_report — the signed-in customer's report. Per-user
+--      ceilings (no spam relay), the event only when it is the caller's own.
+--      problem_report_mail_result — service role, records the emails' fate.
+--   c. admin_list_reports / admin_set_report_status — the "תקלות" screen.
+--   d. admin_user_action_begin / _finish redefined: + confirm_email,
+--      + change_email (ADMIN ONLY — owner 22.12), + user.self_delete.
+--      account_delete_begin — the customer's own deletion, under their JWT.
+--   e. admin_rotate_event_link — replace a leaked public link.
+--      admin_transfer_event — move an event to another account.
+--      admin_event_sync_status — when the cloud last heard from the event.
+--      admin_event_guests_export — the guest list for a file, logged.
+--
+-- GRANTS. Every function: revoke from public, anon (and authenticated where
+-- the caller is the service role); explicit grants. anon gets nothing here.
+--
+-- Safe to run more than once (IF NOT EXISTS, CREATE OR REPLACE, DROP … IF
+-- EXISTS). Verified on PostgreSQL 16 by qa/supportToolsSql.mjs.
+-- =============================================================================
+
+
+-- ── a. feedback: status, event, device, mail ────────────────────────────────
+
+alter table public.feedback add column if not exists status     text not null default 'open';
+alter table public.feedback add column if not exists status_at  timestamptz;
+alter table public.feedback add column if not exists event_id   uuid references public.events(id) on delete set null;
+alter table public.feedback add column if not exists event_name text;
+alter table public.feedback add column if not exists device     text;
+alter table public.feedback add column if not exists mail       jsonb;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'feedback_status_check'
+                    and conrelid = 'public.feedback'::regclass) then
+    alter table public.feedback add constraint feedback_status_check
+      check (status in ('open', 'in_progress', 'done'));
+  end if;
+end $$;
+
+-- Existing rows, once: "נקרא" was "handled" (admin_mark_feedback: "Mark
+-- feedback handled or reopen it"), so seen → done. A row reopened later is
+-- open + unseen and is not touched by a second run.
+update public.feedback set status = 'done', status_at = coalesce(status_at, created_at)
+ where seen and status = 'open';
+
+create index if not exists feedback_status_idx on public.feedback (status, created_at desc);
+create index if not exists feedback_user_created_idx on public.feedback (user_id, created_at desc);
+
+-- seen ⇔ status = 'done'. Whichever one a writer changed wins; the other
+-- follows. The old seen-only writers (admin_mark_feedback, its undo) stay
+-- correct: seen := true → done, seen := false → open.
+create or replace function public.feedback_status_sync()
+returns trigger
+language plpgsql set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.seen := (new.status = 'done');
+    return new;
+  end if;
+  if new.status is distinct from old.status then
+    new.seen := (new.status = 'done');
+    new.status_at := now();
+  elsif new.seen is distinct from old.seen then
+    new.status := case when new.seen then 'done' else 'open' end;
+    new.status_at := now();
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.feedback_status_sync() from public, anon, authenticated;
+
+drop trigger if exists trg_feedback_status_sync on public.feedback;
+create trigger trg_feedback_status_sync
+  before insert or update on public.feedback
+  for each row execute function public.feedback_status_sync();
+
+
+-- ── b. The customer's problem report ────────────────────────────────────────
+
+-- Per user: at most 5 reports an hour and 20 a day; the global 100 an hour of
+-- submit_feedback holds too. The same text inside 10 minutes is a double tap:
+-- the existing row is returned with fresh = false, and nothing is emailed
+-- twice. `reply_ok`: the automatic "קיבלנו" goes out for at most 3 reports a
+-- day per account — the address is the account's own (the edge function reads
+-- it from Auth), but an auto-reply loop must still be finite.
+create or replace function public.submit_problem_report(
+  p_kind       text,
+  p_message    text,
+  p_contact    text default null,
+  p_route      text default null,
+  p_user_agent text default null,
+  p_device     text default null,
+  p_event      uuid default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_uid     uuid := auth.uid();
+  v_message text := nullif(btrim(coalesce(p_message, '')), '');
+  v_kind    text := lower(btrim(coalesce(p_kind, '')));
+  v_event   uuid;
+  v_ename   text;
+  v_id      uuid;
+  v_hour    integer;
+  v_day     integer;
+  f         public.feedback%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'sign in first' using errcode = '42501';
+  end if;
+  if v_message is null then
+    return jsonb_build_object('ok', false, 'reason', 'empty');
+  end if;
+  v_message := left(v_message, 4000);
+  if v_kind not in ('bug', 'idea', 'other') then v_kind := 'other'; end if;
+
+  select * into f from public.feedback x
+   where x.user_id = v_uid and x.message = v_message
+     and x.created_at > now() - interval '10 minutes'
+   order by x.created_at desc limit 1;
+  if found then
+    return jsonb_build_object('ok', true, 'id', f.id, 'fresh', false, 'reply_ok', false,
+                              'kind', f.kind, 'message', f.message, 'event_name', f.event_name,
+                              'route', f.route, 'device', f.device, 'created_at', f.created_at);
+  end if;
+
+  select count(*) filter (where x.created_at > now() - interval '1 hour'), count(*)
+    into v_hour, v_day
+    from public.feedback x where x.user_id = v_uid and x.created_at > now() - interval '1 day';
+  if v_hour >= 5 or v_day >= 20 then
+    return jsonb_build_object('ok', false, 'reason', 'throttled');
+  end if;
+  if (select count(*) from public.feedback where created_at > now() - interval '1 hour') >= 100 then
+    return jsonb_build_object('ok', false, 'reason', 'throttled');
+  end if;
+
+  -- The event only when it is the caller's own; anything else is dropped,
+  -- not refused — the report matters more than the link.
+  if p_event is not null then
+    select e.id, left(e.name, 200) into v_event, v_ename
+      from public.events e where e.id = p_event and e.user_id = v_uid and e.deleted_at is null;
+  end if;
+
+  insert into public.feedback (user_id, kind, message, contact, route, user_agent, device, event_id, event_name, status)
+  values (v_uid, v_kind, v_message,
+          nullif(left(btrim(coalesce(p_contact, '')), 200), ''),
+          left(coalesce(p_route, ''), 200),
+          left(coalesce(p_user_agent, ''), 300),
+          nullif(left(btrim(coalesce(p_device, '')), 120), ''),
+          v_event, v_ename, 'open')
+  returning * into f;
+
+  return jsonb_build_object('ok', true, 'id', f.id, 'fresh', true, 'reply_ok', v_day < 3,
+                            'kind', f.kind, 'message', f.message, 'event_name', f.event_name,
+                            'route', f.route, 'device', f.device, 'created_at', f.created_at);
+end;
+$$;
+revoke all on function public.submit_problem_report(text, text, text, text, text, text, uuid) from public, anon;
+grant execute on function public.submit_problem_report(text, text, text, text, text, text, uuid) to authenticated;
+
+-- What happened to the two emails — written once, by the edge function, within
+-- an hour of the report. Values: sent | failed | skipped (no key, or no
+-- confirmed address, or the day's auto-replies used up).
+create or replace function public.problem_report_mail_result(p_id uuid, p_support text, p_customer text, p_reason text default null)
+returns boolean
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_ok text[] := array['sent', 'failed', 'skipped'];
+begin
+  if p_support is null or p_customer is null
+     or not (p_support = any (v_ok)) or not (p_customer = any (v_ok)) then
+    raise exception 'bad mail result' using errcode = '22023';
+  end if;
+  update public.feedback
+     set mail = jsonb_build_object('support', p_support, 'customer', p_customer,
+                                   'reason', nullif(left(btrim(coalesce(p_reason, '')), 60), ''), 'at', now())
+   where id = p_id and mail is null and created_at > now() - interval '1 hour';
+  return found;
+end;
+$$;
+revoke all on function public.problem_report_mail_result(uuid, text, text, text) from public, anon, authenticated;
+grant execute on function public.problem_report_mail_result(uuid, text, text, text) to service_role;
+
+
+-- ── c. The "תקלות" screen ───────────────────────────────────────────────────
+
+-- p_status: open | in_progress | done | active (open + in_progress) | all.
+-- `summary` (the three counts) comes with the first page, for the chips —
+-- useAdminList keeps a first-page `summary` (src/admin/lib/useAdminList.js).
+create or replace function public.admin_list_reports(
+  p_status text default 'active', p_cursor jsonb default null, p_limit integer default 50)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_lim   integer := public.admin_clamp(p_limit);
+  v_st    text[];
+  v_k     timestamptz;
+  v_kid   uuid;
+  v_rows  jsonb;
+  v_last  jsonb;
+  v_next  jsonb;
+  v_total integer;
+  v_summary jsonb;
+begin
+  perform public.admin_assert('read');
+  v_st := case coalesce(p_status, 'active')
+            when 'active' then array['open', 'in_progress']
+            when 'all' then array['open', 'in_progress', 'done']
+            when 'open' then array['open']
+            when 'in_progress' then array['in_progress']
+            when 'done' then array['done']
+          end;
+  if v_st is null then
+    raise exception 'מצב לא מוכר' using errcode = '22023';
+  end if;
+  if p_cursor is not null then
+    v_k := public.admin_cursor_ts(p_cursor);
+    begin
+      v_kid := public.admin_cursor_id(p_cursor)::uuid;
+    exception when invalid_text_representation then
+      raise exception 'bad cursor' using errcode = '22023';
+    end;
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', f.id, 'kind', f.kind, 'message', f.message, 'contact', f.contact,
+           'route', f.route, 'user_agent', f.user_agent, 'device', f.device,
+           'created_at', f.created_at, 'status', f.status, 'status_at', f.status_at,
+           'event_id', f.event_id, 'event_name', f.event_name,
+           -- event_id is set null when the row is really deleted; a row in
+           -- the bin still exists, and says so (195 review #11).
+           'event_exists', exists (select 1 from public.events ev where ev.id = f.event_id and ev.deleted_at is null),
+           'event_in_bin', exists (select 1 from public.events ev where ev.id = f.event_id and ev.deleted_at is not null),
+           'mail', f.mail, 'user_id', f.user_id, 'user_email', p.email)
+         order by f.created_at desc, f.id desc), '[]'::jsonb)
+    into v_rows
+    from (select * from public.feedback x
+           where x.status = any (v_st)
+             and (p_cursor is null or (x.created_at, x.id) < (v_k, v_kid))
+           order by x.created_at desc, x.id desc
+           limit v_lim + 1) f
+    left join public.profiles p on p.id = f.user_id;
+
+  if jsonb_array_length(v_rows) > v_lim then
+    v_last := v_rows -> (v_lim - 1);
+    v_rows := v_rows - v_lim;
+    v_next := jsonb_build_object('k', v_last -> 'created_at', 'id', v_last -> 'id');
+  end if;
+  if p_cursor is null then
+    select count(*) into v_total from (select 1 from public.feedback x where x.status = any (v_st) limit 10001) t;
+    select jsonb_build_object(
+             'open', count(*) filter (where x.status = 'open'),
+             'in_progress', count(*) filter (where x.status = 'in_progress'),
+             'done', count(*) filter (where x.status = 'done'))
+      into v_summary from public.feedback x;
+  end if;
+  return jsonb_build_object('rows', v_rows, 'next_cursor', v_next, 'summary', v_summary,
+    'total', least(v_total, 10000), 'total_capped', coalesce(v_total > 10000, false));
+end;
+$$;
+revoke all on function public.admin_list_reports(text, jsonb, integer) from public, anon;
+grant execute on function public.admin_list_reports(text, jsonb, integer) to authenticated;
+
+-- Up to 200 at a time. `before` keeps each row's previous status, so the log
+-- says what every one was; setting the status back is the way to undo.
+create or replace function public.admin_set_report_status(p_ids uuid[], p_status text, p_note text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_before jsonb;
+  v_ids    uuid[];
+  v_audit  bigint;
+begin
+  perform public.admin_assert('write');
+  if p_status is null or p_status not in ('open', 'in_progress', 'done') then
+    raise exception 'מצב לא מוכר' using errcode = '22023';
+  end if;
+  if p_ids is null or cardinality(p_ids) = 0 or cardinality(p_ids) > 200 then
+    raise exception 'אפשר לעדכן בין פנייה אחת ל־200 בבת אחת' using errcode = '22023';
+  end if;
+  select jsonb_object_agg(f.id::text, f.status), array_agg(f.id)
+    into v_before, v_ids
+    from public.feedback f where f.id = any (p_ids) and f.status is distinct from p_status;
+  if v_ids is null then
+    return jsonb_build_object('count', 0, 'audit_id', null);
+  end if;
+  update public.feedback set status = p_status where id = any (v_ids);
+  v_audit := public.admin_log('feedback.status', 'feedback',
+               case when cardinality(v_ids) = 1 then v_ids[1]::text end,
+               jsonb_build_object('status', v_before),
+               jsonb_build_object('status', p_status, 'count', cardinality(v_ids), 'ids', to_jsonb(v_ids)), p_note);
+  return jsonb_build_object('count', cardinality(v_ids), 'audit_id', v_audit);
+end;
+$$;
+revoke all on function public.admin_set_report_status(uuid[], text, text) from public, anon;
+grant execute on function public.admin_set_report_status(uuid[], text, text) to authenticated;
+
+
+-- ── d. Account actions: confirm / change email, self-delete ─────────────────
+
+-- A fifth argument (the new address) — so the four-argument version is
+-- dropped first; two overloads with defaults would make PostgREST's named
+-- call ambiguous. The deployed function's call (four named arguments) still
+-- resolves to this one.
+drop function if exists public.admin_user_action_begin(text, uuid, text, text);
+
+create or replace function public.admin_user_action_begin(
+  p_action text, p_user uuid, p_confirm_email text, p_note text default null, p_new_email text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_email     text;
+  v_banned    timestamptz;
+  v_created   timestamptz;
+  v_confirmed timestamptz;
+  v_role      text;
+  v_events    jsonb;
+  v_ids       uuid[];
+  v_fb        uuid[];
+  v_files     bigint;
+  v_rsvp      bigint;
+  v_before    jsonb;
+  v_audit     bigint;
+  v_objects   bigint;
+  v_bytes     bigint;
+  v_new       text;
+begin
+  perform public.admin_assert('write');
+  if p_action is null or p_action not in ('ban', 'unban', 'delete', 'cleanup_orphans', 'confirm_email', 'change_email') then
+    raise exception 'פעולה לא מוכרת' using errcode = '22023';
+  end if;
+
+  if p_action = 'cleanup_orphans' then
+    if p_user is not null then
+      raise exception 'ניקוי קבצים לא שייך ללקוח מסוים' using errcode = '22023';
+    end if;
+    select count(*), coalesce(sum(o.bytes), 0) into v_objects, v_bytes
+      from public.admin_orphan_storage_paths() o;
+    v_before := jsonb_build_object('objects', v_objects, 'bytes', v_bytes);
+    v_audit := public.admin_log('storage.cleanup_orphans', 'storage', null, v_before, null, p_note);
+    return jsonb_build_object('audit_id', v_audit, 'email', null,
+                              'event_ids', '[]'::jsonb, 'feedback_ids', '[]'::jsonb);
+  end if;
+
+  if p_user is null then
+    raise exception 'חסר הלקוח' using errcode = '22023';
+  end if;
+  select u.email, u.banned_until, u.created_at, u.email_confirmed_at
+    into v_email, v_banned, v_created, v_confirmed
+    from auth.users u where u.id = p_user;
+  if not found then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  if p_user = auth.uid() then
+    raise exception 'לא ניתן לבצע את הפעולה על החשבון שלכם' using errcode = '22023';
+  end if;
+  select p.role into v_role from public.profiles p where p.id = p_user;
+  if v_role = 'admin' and p_action <> 'confirm_email' then
+    raise exception 'לא ניתן לבצע את הפעולה על מנהל — קודם מורידים אותו מניהול' using errcode = '22023';
+  end if;
+  if p_confirm_email is null or v_email is null
+     or lower(btrim(p_confirm_email)) <> lower(btrim(v_email)) then
+    raise exception 'האימייל שהוקלד לא תואם' using errcode = '22023';
+  end if;
+  if p_action = 'ban' and v_banned is not null and v_banned > now() then
+    raise exception 'החשבון כבר חסום' using errcode = '22023';
+  end if;
+  if p_action = 'unban' and (v_banned is null or v_banned <= now()) then
+    raise exception 'החשבון לא חסום' using errcode = '22023';
+  end if;
+  if p_action = 'confirm_email' then
+    if v_confirmed is not null then
+      raise exception 'האימייל כבר מאושר' using errcode = '22023';
+    end if;
+    v_audit := public.admin_log('user.confirm_email', 'user', p_user::text,
+                 jsonb_build_object('email', v_email, 'email_confirmed_at', null), null, p_note);
+    return jsonb_build_object('audit_id', v_audit, 'email', v_email,
+                              'event_ids', '[]'::jsonb, 'feedback_ids', '[]'::jsonb);
+  end if;
+  if p_action = 'change_email' then
+    v_new := lower(btrim(coalesce(p_new_email, '')));
+    if char_length(v_new) > 254 or v_new !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+      raise exception 'כתובת המייל החדשה לא תקינה' using errcode = '22023';
+    end if;
+    if v_new = lower(btrim(v_email)) then
+      raise exception 'זו כבר הכתובת של הלקוח' using errcode = '22023';
+    end if;
+    if exists (select 1 from auth.users u where lower(u.email) = v_new and u.id <> p_user) then
+      raise exception 'כבר יש חשבון עם המייל הזה' using errcode = '22023';
+    end if;
+    v_audit := public.admin_log('user.change_email', 'user', p_user::text,
+                 jsonb_build_object('email', v_email, 'new_email', v_new), null, p_note);
+    return jsonb_build_object('audit_id', v_audit, 'email', v_email, 'new_email', v_new,
+                              'event_ids', '[]'::jsonb, 'feedback_ids', '[]'::jsonb);
+  end if;
+  if p_action = 'delete' and exists (
+       select 1 from public.subscriptions s
+        where s.user_id = p_user and s.is_manually_managed = false
+          and s.status in ('active', 'trialing')
+          and (s.expires_at is null or s.expires_at > now())) then
+    raise exception 'ללקוח יש רכישה פעילה בתשלום — לא מוחקים חשבון עם רכישה פעילה' using errcode = '22023';
+  end if;
+
+  -- The `before` snapshot (spec D4): who, the event names and dates, counts.
+  -- No guest data is copied.
+  select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'name', e.name, 'date', e.date)
+                            order by e.created_at, e.id), '[]'::jsonb),
+         coalesce(array_agg(e.id), '{}')
+    into v_events, v_ids
+    from public.events e where e.user_id = p_user;
+  select coalesce(array_agg(f.id order by f.created_at, f.id), '{}') into v_fb
+    from public.feedback f where f.user_id = p_user;
+  select count(*) into v_rsvp from public.rsvp_responses r where r.event_id = any (v_ids);
+  begin
+    select count(*) into v_files from public.admin_storage_paths_for_user(p_user);
+  exception when others then v_files := null;
+  end;
+
+  v_before := jsonb_build_object(
+    'email', v_email, 'role', coalesce(v_role, 'user'), 'banned_until', v_banned, 'created_at', v_created,
+    'events', v_events,
+    'counts', jsonb_build_object('events', cardinality(v_ids), 'rsvp', v_rsvp, 'files', v_files),
+    'feedback_count', cardinality(v_fb),
+    'feedback_ids', to_jsonb(v_fb));
+  v_audit := public.admin_log('user.' || p_action, 'user', p_user::text, v_before, null, p_note);
+
+  return jsonb_build_object('audit_id', v_audit, 'email', v_email,
+                            'event_ids', to_jsonb(v_ids), 'feedback_ids', to_jsonb(v_fb));
+end;
+$$;
+revoke all on function public.admin_user_action_begin(text, uuid, text, text, text) from public, anon, service_role;
+grant execute on function public.admin_user_action_begin(text, uuid, text, text, text) to authenticated;
+
+-- The customer deletes their own account (owner 22.12: "שיוכל לעשות בעצמו").
+-- Under THEIR JWT, from the account-delete edge function. They type a word
+-- ("מחיקה") — a slip of the thumb cannot get here. The guards are the
+-- admin delete's: never an admin account, never with an active PAID purchase
+-- (that goes through us — refunds and the law's records). The audit row is
+-- written with the customer as the actor, so the owner sees who deleted
+-- what and when, after the account is gone.
+create or replace function public.account_delete_begin(p_confirm text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_email  text;
+  v_created timestamptz;
+  v_role   text;
+  v_events jsonb;
+  v_ids    uuid[];
+  v_fb     uuid[];
+  v_rsvp   bigint;
+  v_files  bigint;
+  v_audit  bigint;
+begin
+  if v_uid is null then
+    raise exception 'sign in first' using errcode = '42501';
+  end if;
+  if p_confirm is null or btrim(p_confirm) <> 'מחיקה' then
+    raise exception 'כדי למחוק, הקלידו את המילה: מחיקה' using errcode = '22023';
+  end if;
+  select u.email, u.created_at into v_email, v_created from auth.users u where u.id = v_uid;
+  if not found then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  select p.role into v_role from public.profiles p where p.id = v_uid;
+  if v_role = 'admin' then
+    raise exception 'חשבון מנהל לא נמחק מכאן' using errcode = '22023';
+  end if;
+  if exists (
+       select 1 from public.subscriptions s
+        where s.user_id = v_uid and s.is_manually_managed = false
+          and s.status in ('active', 'trialing')
+          and (s.expires_at is null or s.expires_at > now())) then
+    raise exception 'יש בחשבון רכישה פעילה — כתבו לנו ונמחק את החשבון יחד איתכם' using errcode = '22023';
+  end if;
+  -- One open request at a time: a second tap while the first is running.
+  if exists (select 1 from public.admin_audit_log a
+              where a.action = 'user.self_delete' and a.target_id = v_uid::text
+                and a.at > now() - interval '2 minutes'
+                and not exists (select 1 from public.admin_audit_log d
+                                 where d.after ->> 'of' = a.id::text)) then
+    raise exception 'המחיקה כבר בתהליך — חכו רגע' using errcode = '22023';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'name', e.name, 'date', e.date)
+                            order by e.created_at, e.id), '[]'::jsonb),
+         coalesce(array_agg(e.id), '{}')
+    into v_events, v_ids
+    from public.events e where e.user_id = v_uid;
+  select coalesce(array_agg(f.id order by f.created_at, f.id), '{}') into v_fb
+    from public.feedback f where f.user_id = v_uid;
+  select count(*) into v_rsvp from public.rsvp_responses r where r.event_id = any (v_ids);
+  begin
+    select count(*) into v_files from public.admin_storage_paths_for_user(v_uid);
+  exception when others then v_files := null;
+  end;
+  v_audit := public.admin_log('user.self_delete', 'user', v_uid::text,
+               jsonb_build_object('email', v_email, 'created_at', v_created, 'events', v_events,
+                 'counts', jsonb_build_object('events', cardinality(v_ids), 'rsvp', v_rsvp, 'files', v_files),
+                 'feedback_count', cardinality(v_fb), 'feedback_ids', to_jsonb(v_fb)),
+               null, 'הלקוח מחק את החשבון בעצמו');
+  return jsonb_build_object('audit_id', v_audit);
+end;
+$$;
+revoke all on function public.account_delete_begin(text) from public, anon, service_role;
+grant execute on function public.account_delete_begin(text) to authenticated;
+
+-- Finish: + the three new actions. user.change_email copies the address into
+-- profiles only once Auth really holds it (no trigger keeps the two in step);
+-- user.self_delete cleans what user.delete cleans.
+create or replace function public.admin_user_action_finish(p_audit_id bigint, p_ok boolean, p_detail jsonb default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  b       public.admin_audit_log%rowtype;
+  v_id    bigint;
+  v_ids   uuid[];
+  v_fb    uuid[];
+  v_files bigint;
+begin
+  if p_audit_id is null or p_ok is null then
+    raise exception 'חסרים פרטים' using errcode = '22023';
+  end if;
+  select * into b from public.admin_audit_log where id = p_audit_id for update;
+  if not found
+     or b.action not in ('user.ban', 'user.unban', 'user.delete', 'storage.cleanup_orphans',
+                         'user.confirm_email', 'user.change_email', 'user.self_delete')
+     or b.at < now() - interval '15 minutes' then
+    raise exception 'אין פעולה פתוחה כזאת' using errcode = '22023';
+  end if;
+  v_files := case when (p_detail ->> 'files_removed') ~ '^\d+$' then (p_detail ->> 'files_removed')::bigint end;
+
+  begin
+    insert into public.admin_audit_log (actor, actor_email, action, target_type, target_id, before, after, note)
+    values (b.actor, b.actor_email, b.action || case when p_ok then '.done' else '.failed' end,
+            b.target_type, b.target_id, null,
+            jsonb_build_object('of', b.id, 'ok', p_ok, 'files_removed', v_files,
+                               'error', left(nullif(p_detail ->> 'error', ''), 300)),
+            null)
+    returning id into v_id;
+  exception when unique_violation then
+    return jsonb_build_object('conflict', true);
+  end;
+
+  if p_ok and b.action in ('user.delete', 'user.self_delete')
+     and not exists (select 1 from auth.users u where u.id::text = b.target_id) then
+    select coalesce(array_agg((x ->> 'id')::uuid), '{}') into v_ids
+      from jsonb_array_elements(coalesce(b.before -> 'events', '[]'::jsonb)) x;
+    select coalesce(array_agg((x #>> '{}')::uuid), '{}') into v_fb
+      from jsonb_array_elements(coalesce(b.before -> 'feedback_ids', '[]'::jsonb)) x;
+    delete from public.ai_event_bonus where event_id = any (v_ids);
+    delete from public.guest_write_throttle where event_id = any (v_ids);
+    delete from public.admin_notes
+     where (target_type = 'user' and target_id::text = b.target_id)
+        or (target_type = 'event' and target_id = any (v_ids));
+    delete from public.feedback where id = any (v_fb);
+  end if;
+
+  if p_ok and b.action = 'user.change_email'
+     and exists (select 1 from auth.users u where u.id::text = b.target_id
+                    and lower(u.email) = lower(b.before ->> 'new_email')) then
+    update public.profiles set email = lower(b.before ->> 'new_email') where id::text = b.target_id;
+  end if;
+
+  return jsonb_build_object('conflict', false, 'audit_id', v_id);
+end;
+$$;
+revoke all on function public.admin_user_action_finish(bigint, boolean, jsonb) from public, anon, authenticated;
+grant execute on function public.admin_user_action_finish(bigint, boolean, jsonb) to service_role;
+
+
+-- ── e. Event tools ──────────────────────────────────────────────────────────
+
+-- Replace one public link (rsvp | invite | gift | hostess | collab | album):
+-- a new token in its column (album: payload.albumToken), and in the payload
+-- the same marks the host's own "החלפת קישור" leaves (rotateEventToken in
+-- src/utils/eventHelpers.js): tokens[k], tokenRotations[k] and
+-- tokensRotatedAt, in milliseconds. The hydration merge (mergeTokens,
+-- src/hooks/useEvents.js) lets the side with the later rotation win that
+-- link, so the host's device takes the new token instead of pushing the old
+-- one back; the version trigger raises the row's version, so a device that
+-- pushes before it has read is refused and re-reads first.
+-- The tokens are never written to the audit log — the new one is a key.
+create or replace function public.admin_rotate_event_link(p_event uuid, p_key text, p_note text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  e        public.events%rowtype;
+  v_tok    text := gen_random_uuid()::text;
+  v_ms     bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
+  v_p      jsonb;
+  v_tokens jsonb;
+  v_rot    jsonb;
+  v_had    boolean;
+  v_audit  bigint;
+begin
+  perform public.admin_assert('write');
+  if p_key is null or p_key not in ('rsvp', 'invite', 'gift', 'hostess', 'collab', 'album') then
+    raise exception 'קישור לא מוכר' using errcode = '22023';
+  end if;
+  select * into e from public.events where id = p_event for update;
+  if not found then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  -- In the bin (195.7a) the links are already off — moved aside into
+  -- deleted_tokens, and restored from there when the event comes back. A new
+  -- token written now would be thrown away by that restore.
+  if e.deleted_at is not null then
+    raise exception 'האירוע בסל המחזור, והקישורים שלו כבויים. מחזירים אותו קודם (דף הלקוח ← אירועים שנמחקו), ואז מחליפים' using errcode = '22023';
+  end if;
+  v_had := case p_key
+             when 'rsvp' then e.rsvp_token is not null
+             when 'invite' then e.invite_token is not null
+             when 'gift' then e.gift_token is not null
+             when 'hostess' then e.hostess_token is not null
+             when 'collab' then e.collab_token is not null
+             else (e.payload ->> 'albumToken') is not null
+           end;
+  if not v_had then
+    raise exception 'לאירוע הזה עוד אין קישור כזה — אין מה להחליף' using errcode = '22023';
+  end if;
+
+  v_p := case when jsonb_typeof(e.payload) = 'object' then e.payload else '{}'::jsonb end;
+  v_tokens := case when jsonb_typeof(v_p -> 'tokens') = 'object' then v_p -> 'tokens' else '{}'::jsonb end;
+  v_rot := case when jsonb_typeof(v_p -> 'tokenRotations') = 'object' then v_p -> 'tokenRotations' else '{}'::jsonb end;
+  v_p := v_p || jsonb_build_object(
+           'tokens', v_tokens || jsonb_build_object(p_key, v_tok),
+           'tokenRotations', v_rot || jsonb_build_object(p_key, v_ms),
+           'tokensRotatedAt', v_ms);
+  if p_key = 'album' then
+    v_p := v_p || jsonb_build_object('albumToken', v_tok);
+  end if;
+
+  update public.events set
+    payload       = v_p,
+    rsvp_token    = case when p_key = 'rsvp'    then v_tok else rsvp_token end,
+    invite_token  = case when p_key = 'invite'  then v_tok else invite_token end,
+    gift_token    = case when p_key = 'gift'    then v_tok else gift_token end,
+    hostess_token = case when p_key = 'hostess' then v_tok else hostess_token end,
+    collab_token  = case when p_key = 'collab'  then v_tok else collab_token end
+   where id = p_event
+  returning * into e;
+
+  v_audit := public.admin_log('event.rotate_link', 'event', p_event::text,
+               jsonb_build_object('key', p_key), jsonb_build_object('key', p_key, 'rotated_at_ms', v_ms), p_note);
+  return jsonb_build_object('key', p_key, 'version', e.version, 'audit_id', v_audit);
+end;
+$$;
+revoke all on function public.admin_rotate_event_link(uuid, text, text) from public, anon;
+grant execute on function public.admin_rotate_event_link(uuid, text, text) to authenticated;
+
+-- Move an event to another account (owner 22.12, "העברת אירוע לחשבון אחר").
+-- The purchases attached to THIS event move with it — the entitlement joins
+-- on the event's owner (event_entitlement_plan), so leaving them behind
+-- would turn a paid event free. Account-wide grants stay where they are.
+-- Refused: an unknown address, the same owner, an admin target, and an event
+-- in the bin (195.7a) — it would land in the new account's bin, not its list.
+create or replace function public.admin_transfer_event(p_event uuid, p_to_email text, p_note text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  e       public.events%rowtype;
+  v_to    uuid;
+  v_to_em text;
+  v_from_em text;
+  v_role  text;
+  v_subs  uuid[];
+  v_audit bigint;
+  c        record;
+  v_n      integer;
+  v_stored bigint;
+begin
+  perform public.admin_assert('write');
+  select * into e from public.events where id = p_event for update;
+  if not found then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  if e.deleted_at is not null then
+    raise exception 'האירוע בסל המחזור של הלקוח — מחזירים אותו קודם, ואז מעבירים' using errcode = '22023';
+  end if;
+  select p.id, p.email, p.role into v_to, v_to_em, v_role
+    from public.profiles p where lower(p.email) = lower(btrim(coalesce(p_to_email, '')))
+   limit 1;
+  if v_to is null then
+    raise exception 'אין חשבון עם המייל הזה — הלקוח צריך להירשם קודם' using errcode = '22023';
+  end if;
+  if v_to = e.user_id then
+    raise exception 'האירוע כבר בחשבון הזה' using errcode = '22023';
+  end if;
+  if v_role = 'admin' then
+    raise exception 'לא מעבירים אירוע לחשבון מנהל' using errcode = '22023';
+  end if;
+  -- The recipient's ceilings (195 review #9). The admin is not held to them
+  -- elsewhere, but here the CUSTOMER would be: an account past
+  -- max_events_per_user reads back a full page from fetchCloudEvents (limit
+  -- max + 1) and the app says "older events were not loaded" — wrongly, and
+  -- forever. Live events only, as events_enforce_caps counts them.
+  select * into c from public.usage_caps();
+  perform pg_advisory_xact_lock(hashtextextended('events:' || v_to::text, 0));
+  select count(*), coalesce(sum(pg_column_size(x.payload)), 0) into v_n, v_stored
+    from public.events x where x.user_id = v_to and x.deleted_at is null;
+  if v_n >= c.max_events then
+    raise exception 'בחשבון של הנמען כבר יש % אירועים — המקסימום לחשבון. מפנים שם מקום קודם (מחיקה או העברה), ואז מעבירים', v_n
+      using errcode = '22023';
+  end if;
+  if v_stored + coalesce(pg_column_size(e.payload), 0) > c.max_user_bytes then
+    raise exception 'אין בחשבון של הנמען מספיק מקום אחסון לאירוע הזה — מפנים שם מקום קודם, ואז מעבירים'
+      using errcode = '22023';
+  end if;
+  select p.email into v_from_em from public.profiles p where p.id = e.user_id;
+
+  select coalesce(array_agg(s.id order by s.created_at, s.id), '{}') into v_subs
+    from public.subscriptions s where s.event_id = p_event;
+  update public.subscriptions set user_id = v_to where id = any (v_subs);
+  update public.events set user_id = v_to where id = p_event;
+
+  v_audit := public.admin_log('event.transfer', 'event', p_event::text,
+               jsonb_build_object('user_id', e.user_id, 'email', v_from_em, 'event_name', e.name,
+                                  'subscriptions', to_jsonb(v_subs)),
+               jsonb_build_object('user_id', v_to, 'email', v_to_em), p_note);
+  return jsonb_build_object('to_user', v_to, 'to_email', v_to_em,
+                            'subscriptions_moved', cardinality(v_subs), 'audit_id', v_audit);
+end;
+$$;
+revoke all on function public.admin_transfer_event(uuid, text, text) from public, anon;
+grant execute on function public.admin_transfer_event(uuid, text, text) to authenticated;
+
+-- Read-only: when the cloud last heard from this event, and what the host's
+-- device said the time was then. No guest data.
+create or replace function public.admin_event_sync_status(p_id uuid)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  e          public.events%rowtype;
+  v_dev_ms   numeric;
+  v_applied  jsonb;
+begin
+  perform public.admin_assert('read');
+  select * into e from public.events where id = p_id;
+  if not found then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  v_dev_ms := case when (e.payload ->> 'updatedAt') ~ '^\d{10,15}$' then (e.payload ->> 'updatedAt')::numeric end;
+  v_applied := case when jsonb_typeof(e.payload -> 'rsvpApplied') = 'array' then e.payload -> 'rsvpApplied' else '[]'::jsonb end;
+  return jsonb_build_object(
+    'cloud_updated_at', e.updated_at,
+    'deleted_at', e.deleted_at,
+    'device_updated_at', case when v_dev_ms is not null then to_timestamp(v_dev_ms / 1000) end,
+    'version', e.version,
+    'created_at', e.created_at,
+    'payload_bytes', octet_length(e.payload::text),
+    'guest_rows', case when jsonb_typeof(e.payload -> 'guests') = 'array' then jsonb_array_length(e.payload -> 'guests') else 0 end,
+    'table_rows', case when jsonb_typeof(e.payload -> 'tables') = 'array' then jsonb_array_length(e.payload -> 'tables') else 0 end,
+    'owner_last_sign_in', (select u.last_sign_in_at from auth.users u where u.id = e.user_id),
+    'rsvp_last_at', (select max(r.created_at) from public.rsvp_responses r where r.event_id = e.id),
+    'rsvp_not_applied', (select count(*) from public.rsvp_responses r where r.event_id = e.id
+                           and not (v_applied ? r.id::text)),
+    'generated_at', now());
+end;
+$$;
+revoke all on function public.admin_event_sync_status(uuid) from public, anon;
+grant execute on function public.admin_event_sync_status(uuid) to authenticated;
+
+-- The guest list for a file the owner sends the customer — admin_event_guests'
+-- rows plus the RSVP answer, and a 'guests.export' row in the log.
+create or replace function public.admin_event_guests_export(p_id uuid, p_reason text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  e        public.events%rowtype;
+  v_guests jsonb;
+  v_audit  bigint;
+begin
+  perform public.admin_assert('write');
+  select * into e from public.events where id = p_id;
+  if not found then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  with t as (
+    select x ->> 'id' as tid, coalesce(nullif(x ->> 'name', ''), x ->> 'id') as tname
+      from jsonb_array_elements(case when jsonb_typeof(e.payload -> 'tables') = 'array'
+                                     then e.payload -> 'tables' else '[]'::jsonb end) x
+     where jsonb_typeof(x) = 'object'
+  ), s as (
+    select key as gid, value as tid
+      from jsonb_each_text(case when jsonb_typeof(e.payload -> 'seating') = 'object'
+                                then e.payload -> 'seating' else '{}'::jsonb end)
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'name', g ->> 'name',
+           'count', case when (g ->> 'count') ~ '^\d{1,3}$' then greatest((g ->> 'count')::int, 1) else 1 end,
+           'side', g ->> 'side', 'group', g ->> 'group', 'phone', g ->> 'phone', 'rsvp', g ->> 'rsvp',
+           'table', (select t.tname from s join t on t.tid = s.tid where s.gid = g ->> 'id' limit 1))
+         order by o), '[]'::jsonb)
+    into v_guests
+    from jsonb_array_elements(case when jsonb_typeof(e.payload -> 'guests') = 'array'
+                                   then e.payload -> 'guests' else '[]'::jsonb end) with ordinality as a(g, o)
+   where jsonb_typeof(g) = 'object';
+
+  v_audit := public.admin_log('guests.export', 'event', p_id::text, null,
+               jsonb_build_object('guests', jsonb_array_length(v_guests)), p_reason);
+  -- A binned event exports too ("נמחק לי האירוע, תשלחו לי את הרשימה").
+  return jsonb_build_object('guests', v_guests, 'audit_id', v_audit, 'event_name', e.name, 'deleted_at', e.deleted_at,
+    'labels', jsonb_build_object(
+      'type', e.type,
+      'sideLabels', case when jsonb_typeof(e.payload -> 'sideLabels') = 'object' then e.payload -> 'sideLabels' end,
+      'coupleType', e.payload ->> 'coupleType', 'parentsType', e.payload ->> 'parentsType',
+      'brideName', e.payload ->> 'brideName', 'groomName', e.payload ->> 'groomName'));
+end;
+$$;
+revoke all on function public.admin_event_guests_export(uuid, text) from public, anon;
+grant execute on function public.admin_event_guests_export(uuid, text) to authenticated;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261222100300_event_comanager.sql
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 195.7c — a second manager for an event (owner 22.12: "שתהיה להם את האופציה
+-- להוסיף משתמש מנהל נוסף לאותו אירוע… הבן זוג… עד 2 מיילים, לא יותר").
+--
+-- WHAT
+--
+--   1. event_managers (event_id, user_id) — the second manager. The OWNER is
+--      still events.user_id; this table holds the other one only, and a
+--      unique index on event_id makes "at most 2 managers" structural: owner
+--      + one row. Written only by the definer functions below.
+--   2. event_manager_invites — the owner's invitation by email. The token is
+--      random (two v4 uuids, 244 bits) and only its sha256 is stored; it is
+--      shown once, to the owner, as a link. Single-use, 7 days, one open
+--      invitation per event (a new one replaces the old). Accepting needs an
+--      account whose CONFIRMED email is the invited one — by the link, or
+--      from the app after signing in ("my_manager_invites"). Inviting never
+--      looks at auth.users, so it cannot tell anyone whether an address has
+--      an account.
+--   3. RLS: the co-manager reads and updates the LIVE event (events policies
+--      "co-managers read" / "co-managers update"), and everything that hangs
+--      off it — RSVP answers, gifts, album, the family table, link views,
+--      versions, and the event's files in storage — through my_event_ids()
+--      (owner's live events + co-managed live events). The co-manager does NOT
+--      delete the event or move it to the bin, and does not invite or remove:
+--      only the owner. The co-manager can leave.
+--      user_id of an event is never changed by a customer (it could not be
+--      before either: the owner's WITH CHECK pinned it to themselves; the
+--      co-manager's policy does not, so a trigger says it outright).
+--   4. Account deletion: the co-manager's account → only their membership goes
+--      (FK cascade). The owner's account → the event goes, as today, and its
+--      membership and invitations with it (cascade from events).
+--   5. Ceilings: a shared event stays the OWNER's — it does not count against
+--      the co-manager's event cap (events_enforce_caps counts user_id = the
+--      writer's own id) nor the co-manager's bin. A co-manager is in at most
+--      20 events (so the app's read of "events shared with me" is never cut).
+--   6. The admin panel: admin_event_managers() (read) and
+--      admin_remove_event_manager() (write, admin_log). No direct-table
+--      admin policy.
+--
+-- Idempotent — safe to run more than once. Verified by qa/eventComanagerSql.mjs.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- ── 1. Tables ────────────────────────────────────────────────────────────────
+create table if not exists public.event_managers (
+  event_id   uuid        not null references public.events(id) on delete cascade,
+  user_id    uuid        not null references public.profiles(id) on delete cascade,
+  added_at   timestamptz not null default now(),
+  invited_by uuid        references public.profiles(id) on delete set null,
+  primary key (event_id, user_id)
+);
+-- Owner + ONE: the second row for an event cannot exist.
+create unique index if not exists event_managers_one_per_event on public.event_managers (event_id);
+create index if not exists event_managers_user on public.event_managers (user_id);
+
+alter table public.event_managers enable row level security;
+revoke all on table public.event_managers from public, anon, authenticated;
+grant select on table public.event_managers to authenticated;
+grant select on table public.event_managers to service_role;
+-- My own memberships only (the app reads them to fetch the shared events).
+-- Who manages an event is read through event_managers_of(), with emails.
+drop policy if exists event_managers_self_select on public.event_managers;
+create policy event_managers_self_select on public.event_managers
+  for select to authenticated
+  using (user_id = (select auth.uid()));
+
+create table if not exists public.event_manager_invites (
+  id          uuid        primary key default gen_random_uuid(),
+  event_id    uuid        not null references public.events(id) on delete cascade,
+  email       text        not null check (char_length(email) between 3 and 254),
+  token_hash  text        not null unique,
+  invited_by  uuid        references public.profiles(id) on delete set null,
+  created_at  timestamptz not null default now(),
+  expires_at  timestamptz not null default now() + interval '7 days',
+  accepted_at timestamptz,
+  accepted_by uuid        references public.profiles(id) on delete set null,
+  revoked_at  timestamptz
+);
+-- One open invitation per event.
+create unique index if not exists event_manager_invites_open on public.event_manager_invites (event_id)
+  where accepted_at is null and revoked_at is null;
+create index if not exists event_manager_invites_email on public.event_manager_invites (email)
+  where accepted_at is null and revoked_at is null;
+
+alter table public.event_manager_invites enable row level security;
+-- Nobody reads it directly: the functions below are the only way in.
+revoke all on table public.event_manager_invites from public, anon, authenticated;
+
+-- ── 2. Helpers ───────────────────────────────────────────────────────────────
+-- The events I manage, live only: mine, and the ones shared with me. Used by
+-- the policies of everything that hangs off an event. A definer, so a policy
+-- can use it without reading event_managers under its own RLS; it only ever
+-- answers for the caller.
+create or replace function public.my_event_ids()
+returns setof uuid language sql stable security definer set search_path = public, pg_temp as $$
+  select e.id from public.events e
+   where e.user_id = auth.uid() and e.deleted_at is null
+  union all
+  select e.id from public.event_managers m join public.events e on e.id = m.event_id
+   where m.user_id = auth.uid() and e.deleted_at is null
+$$;
+revoke all on function public.my_event_ids() from public, anon;
+grant execute on function public.my_event_ids() to authenticated;
+
+create or replace function public.i_manage_event(p_event uuid)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select auth.uid() is not null and exists (
+    select 1 from public.events e
+     where e.id = p_event and e.deleted_at is null
+       and (e.user_id = auth.uid()
+            or exists (select 1 from public.event_managers m where m.event_id = e.id and m.user_id = auth.uid())))
+$$;
+revoke all on function public.i_manage_event(uuid) from public, anon;
+grant execute on function public.i_manage_event(uuid) to authenticated;
+
+-- "d***@gmail.com": enough to recognise one's own address, not to read it.
+create or replace function public.mask_email(p text)
+returns text language sql immutable set search_path = public, pg_temp as $$
+  select case when p is null or position('@' in p) < 2 then null
+              else left(p, 1) || '***' || substr(p, position('@' in p)) end
+$$;
+revoke all on function public.mask_email(text) from public, anon, authenticated;
+
+-- ── 3. Policies ──────────────────────────────────────────────────────────────
+-- The event itself: read and update, live rows only. Never insert (an event is
+-- created by its owner) and never delete (only the owner bins it).
+drop policy if exists "events: co-managers read" on public.events;
+create policy "events: co-managers read" on public.events
+  for select to authenticated
+  using (deleted_at is null
+         and id in (select m.event_id from public.event_managers m where m.user_id = (select auth.uid())));
+drop policy if exists "events: co-managers update" on public.events;
+create policy "events: co-managers update" on public.events
+  for update to authenticated
+  using (deleted_at is null
+         and id in (select m.event_id from public.event_managers m where m.user_id = (select auth.uid())))
+  with check (id in (select m.event_id from public.event_managers m where m.user_id = (select auth.uid())));
+
+-- The owner stays the owner. A customer's write never moves an event to
+-- another account (the admin's transfer, admin_transfer_event, is a definer
+-- function: not `authenticated`). When an event DOES change hands, its second
+-- manager and any open invitation go: the new owner did not choose them (and
+-- a co-manager who receives the event is now its owner, not a second manager
+-- of it). The new owner invites again if they want to.
+create or replace function public.events_guard_owner()
+returns trigger language plpgsql volatile set search_path = public, pg_temp as $$
+begin
+  if new.user_id is distinct from old.user_id then
+    if current_user = 'authenticated' then
+      raise exception 'an event''s owner cannot be changed here' using errcode = '42501';
+    end if;
+    delete from public.event_managers m where m.event_id = new.id;
+    update public.event_manager_invites i set revoked_at = now()
+     where i.event_id = new.id and i.accepted_at is null and i.revoked_at is null;
+  end if;
+  return new;
+end $$;
+revoke all on function public.events_guard_owner() from public, anon, authenticated;
+drop trigger if exists trg_events_guard_owner on public.events;
+create trigger trg_events_guard_owner
+  before update of user_id on public.events
+  for each row execute function public.events_guard_owner();
+
+-- Everything that hangs off the event: "I manage it" instead of "I own it".
+-- Roles narrowed to authenticated where they were public: for anon these were
+-- always false (auth.uid() is null), and anon has no business in my_event_ids.
+alter policy album_photos_owner_select on public.album_photos
+  using (event_id in (select public.my_event_ids()));
+alter policy album_photos_owner_update on public.album_photos
+  using (event_id in (select public.my_event_ids()))
+  with check (event_id in (select public.my_event_ids()));
+alter policy album_photos_owner_delete on public.album_photos
+  using (event_id in (select public.my_event_ids()));
+
+alter policy cg_owner_all on public.collab_guests to authenticated
+  using (event_id in (select public.my_event_ids()))
+  with check (event_id in (select public.my_event_ids()));
+
+alter policy gifts_owner_select on public.gifts to authenticated
+  using (event_id in (select public.my_event_ids()));
+alter policy gifts_owner_update on public.gifts
+  using (event_id in (select public.my_event_ids()))
+  with check (event_id in (select public.my_event_ids()));
+alter policy gifts_owner_delete on public.gifts
+  using (event_id in (select public.my_event_ids()));
+
+alter policy guest_link_views_owner_select on public.guest_link_views
+  using (event_id in (select public.my_event_ids()));
+
+alter policy gs_owner_select on public.guest_submissions to authenticated
+  using (event_id in (select public.my_event_ids()));
+alter policy gs_owner_update on public.guest_submissions to authenticated
+  using (event_id in (select public.my_event_ids()))
+  with check (event_id in (select public.my_event_ids()));
+
+alter policy rsvp_owner_select on public.rsvp_responses to authenticated
+  using (event_id in (select public.my_event_ids()));
+alter policy rsvp_owner_delete on public.rsvp_responses to authenticated
+  using (event_id in (select public.my_event_ids()));
+
+-- Versions: through the event as before (a binned event's stay hidden).
+alter policy event_versions_owner_select on public.event_versions
+  using (event_id in (select public.my_event_ids()));
+
+-- The event's files. The folder is the event's id.
+alter policy event_site_objects_select on storage.objects
+  using (bucket_id = 'event-site' and (storage.foldername(name))[1] in (select id::text from public.my_event_ids() id));
+alter policy event_site_objects_update on storage.objects
+  using (bucket_id = 'event-site' and (storage.foldername(name))[1] in (select id::text from public.my_event_ids() id));
+alter policy event_site_objects_delete on storage.objects
+  using (bucket_id = 'event-site' and (storage.foldername(name))[1] in (select id::text from public.my_event_ids() id));
+alter policy event_site_objects_insert on storage.objects
+  with check (bucket_id = 'event-site'
+              and (storage.foldername(name))[1] in (select id::text from public.my_event_ids() id)
+              and public.site_folder_has_room((storage.foldername(name))[1]));
+alter policy album_objects_select on storage.objects
+  using (bucket_id = 'event-album' and (storage.foldername(name))[1] in (select id::text from public.my_event_ids() id));
+alter policy album_objects_owner_delete on storage.objects
+  using (bucket_id = 'event-album' and (storage.foldername(name))[1] in (select id::text from public.my_event_ids() id));
+alter policy vendor_files_select on storage.objects
+  using (bucket_id = 'vendor-files' and (storage.foldername(name))[1] in (select id::text from public.my_event_ids() id));
+alter policy vendor_files_delete on storage.objects
+  using (bucket_id = 'vendor-files' and (storage.foldername(name))[1] in (select id::text from public.my_event_ids() id));
+alter policy vendor_files_insert on storage.objects
+  with check (bucket_id = 'vendor-files'
+              and array_length(storage.foldername(name), 1) = 2
+              and (storage.foldername(name))[1] in (select id::text from public.my_event_ids() id)
+              and public.vendor_folder_has_room((storage.foldername(name))[1]));
+
+-- ── 4. Host functions that asked "do I own it" ───────────────────────────────
+-- Same bodies as before; the ownership test is now "do I manage it".
+create or replace function public.restore_event_version(p_version bigint)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  if not exists (select 1 from public.event_versions v
+                  where v.id = p_version and public.i_manage_event(v.event_id)) then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  return public.event_apply_version(p_version, 'owner');
+end $$;
+revoke all on function public.restore_event_version(bigint) from public, anon;
+grant execute on function public.restore_event_version(bigint) to authenticated;
+
+create or replace function public.event_features(p_event uuid)
+returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null or not (public.i_manage_event(p_event) or (
+       public.is_admin() and exists (select 1 from public.events e where e.id = p_event))) then
+    return null;
+  end if;
+  return coalesce((
+    select jsonb_object_agg(c.key, coalesce(f.value, c.default_value))
+      from public.flag_catalog c
+      left join public.event_flags f on f.event_id = p_event and f.key = c.key), '{}'::jsonb);
+end $$;
+revoke all on function public.event_features(uuid) from public, anon;
+grant execute on function public.event_features(uuid) to authenticated;
+
+create or replace function public.claim_ai_event_call(call_kind text, for_event uuid, per_hour integer default 10)
+returns integer language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  uid         uuid := auth.uid();
+  cap         int;
+  used_event  int;
+  used_hour   int;
+  used_global int;
+  global_cap  int;
+begin
+  if uid is null then
+    raise exception 'authentication required' using errcode = '28000';
+  end if;
+  if call_kind is null or char_length(call_kind) = 0 or char_length(call_kind) > 64 then
+    raise exception 'call kind required';
+  end if;
+  if for_event is null or not public.i_manage_event(for_event) then
+    raise exception 'event not found' using errcode = 'P0002';
+  end if;
+
+  per_hour := greatest(1, least(coalesce(per_hour, 10), 100));
+
+  -- Always the same order — user, event, global — so two claims cannot deadlock.
+  perform pg_advisory_xact_lock(hashtextextended('ai:' || uid::text || ':' || call_kind, 0));
+  perform pg_advisory_xact_lock(hashtextextended('ai:event:' || for_event::text || ':' || call_kind, 0));
+  perform pg_advisory_xact_lock(hashtextextended('ai:global', 0));
+
+  select ai_daily_global into global_cap from public.usage_caps();
+  select count(*) into used_global from public.ai_usage
+   where created_at > now() - interval '1 day';
+  if used_global >= global_cap then
+    raise exception 'global ai limit reached' using errcode = '53400',
+      hint = 'שירות הזיהוי האוטומטי עמוס היום.';
+  end if;
+
+  select coalesce((select s.ai_per_event_cap from public.app_settings s
+                    where s.id = '00000000-0000-0000-0000-000000000001'), 30)
+       + coalesce((select b.extra from public.ai_event_bonus b where b.event_id = for_event), 0)
+    into cap;
+  -- Per EVENT, whoever of its two managers asks: the event's allowance is one.
+  select count(*) into used_event from public.ai_usage
+   where event_id = for_event and kind = call_kind;
+  if used_event >= cap then
+    raise exception 'event ai limit reached' using errcode = '53400';
+  end if;
+
+  select count(*) into used_hour from public.ai_usage
+   where user_id = uid and kind = call_kind and created_at > now() - interval '1 hour';
+  if used_hour >= per_hour then
+    raise exception 'rate limit reached' using errcode = '53400';
+  end if;
+
+  insert into public.ai_usage (user_id, kind, event_id) values (uid, call_kind, for_event);
+  return cap - used_event - 1;
+end $$;
+revoke all on function public.claim_ai_event_call(text, uuid, integer) from public, anon;
+grant execute on function public.claim_ai_event_call(text, uuid, integer) to authenticated;
+
+create or replace function public.mark_personal_link_viewed(token_type text, token_value text, guest_token text)
+returns void language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  r record;
+begin
+  select * into r from public.personal_link_guest(token_type, token_value, guest_token);
+  if r.event_id is null then return; end if;
+  -- A manager checking the link they are about to send is not the guest.
+  if auth.uid() is not null and (auth.uid() = r.owner_id or public.i_manage_event(r.event_id)) then return; end if;
+
+  begin
+    perform public.guest_throttle('view', r.event_id, 30, 600);
+  exception when raise_exception then
+    return;   -- rate limited: drop the stamp, never fail the page
+  end;
+
+  insert into public.guest_link_views as v (event_id, guest_id)
+  values (r.event_id, left(r.guest_id, 64))
+  on conflict (event_id, guest_id) do update
+     set last_viewed_at = now(),
+         views          = least(v.views + 1, 1000000)
+   where v.last_viewed_at < now() - interval '1 minute';
+end $$;
+revoke all on function public.mark_personal_link_viewed(text, text, text) from public;
+grant execute on function public.mark_personal_link_viewed(text, text, text) to anon, authenticated;
+
+-- The package of an event shared with me — its plan only, never the owner's
+-- payment details (subscriptions' own policy is the owner's rows).
+create or replace function public.shared_event_plans()
+returns table (event_id uuid, plan text, status text, expires_at timestamptz, started_at timestamptz, is_manually_managed boolean)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select s.event_id, s.plan, s.status, s.expires_at, s.started_at, s.is_manually_managed
+    from public.subscriptions s
+    join public.event_managers m on m.event_id = s.event_id and m.user_id = auth.uid()
+    join public.events e on e.id = s.event_id and e.deleted_at is null and e.user_id = s.user_id
+   where s.status in ('active', 'trialing')
+   order by s.started_at desc
+$$;
+revoke all on function public.shared_event_plans() from public, anon;
+grant execute on function public.shared_event_plans() to authenticated;
+
+-- ── 5. Inviting, accepting, leaving ──────────────────────────────────────────
+-- The caller's address, and whether they proved it.
+create or replace function public.my_confirmed_email()
+returns text language sql stable security definer set search_path = public, pg_temp as $$
+  select lower(btrim(u.email)) from auth.users u
+   where u.id = auth.uid() and u.email_confirmed_at is not null and coalesce(btrim(u.email), '') <> ''
+$$;
+revoke all on function public.my_confirmed_email() from public, anon, authenticated;
+
+create or replace function public.invite_event_manager(p_event uuid, p_email text)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  uid   uuid := auth.uid();
+  e     public.events%rowtype;
+  mail  text := lower(btrim(coalesce(p_email, '')));
+  tok   text;
+  inv   public.event_manager_invites%rowtype;
+  n     integer;
+begin
+  if uid is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  select * into e from public.events where id = p_event and user_id = uid and deleted_at is null for update;
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  if char_length(mail) > 254 or mail !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'invite_bad_email' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.event_managers m where m.event_id = e.id) then
+    raise exception 'manager_limit — an event has at most 2 managers' using errcode = '23505',
+      hint = 'לאירוע כבר יש שני מנהלים.';
+  end if;
+  -- The owner's own address: they already manage it. (Their own address only —
+  -- nothing here looks up anyone else's account.)
+  if mail = (select lower(btrim(u.email)) from auth.users u where u.id = uid) then
+    raise exception 'invite_self' using errcode = '22023';
+  end if;
+  -- Ten a day per event: a typo is fixed by inviting again, a flood is not.
+  select count(*) into n from public.event_manager_invites i
+   where i.event_id = e.id and i.created_at > now() - interval '1 day';
+  if n >= 10 then
+    raise exception 'invite_rate — too many invitations today' using errcode = '53400';
+  end if;
+
+  update public.event_manager_invites i set revoked_at = now()
+   where i.event_id = e.id and i.accepted_at is null and i.revoked_at is null;
+  tok := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  insert into public.event_manager_invites (event_id, email, token_hash, invited_by)
+  values (e.id, mail, encode(sha256(convert_to(tok, 'UTF8')), 'hex'), uid)
+  returning * into inv;
+  return jsonb_build_object('invite_id', inv.id, 'email', inv.email, 'expires_at', inv.expires_at, 'token', tok);
+end $$;
+revoke all on function public.invite_event_manager(uuid, text) from public, anon;
+grant execute on function public.invite_event_manager(uuid, text) to authenticated;
+
+-- Who manages the event — for either of its managers.
+create or replace function public.event_managers_of(p_event uuid)
+returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  uid uuid := auth.uid();
+  e   public.events%rowtype;
+begin
+  if uid is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  select * into e from public.events where id = p_event and deleted_at is null;
+  if not found or not public.i_manage_event(e.id) then raise exception 'not found' using errcode = 'P0002'; end if;
+  return jsonb_build_object(
+    'event_id', e.id,
+    'i_am_owner', e.user_id = uid,
+    'managers', (
+      select coalesce(jsonb_agg(x.j order by x.ord), '[]'::jsonb) from (
+        select 0 as ord, jsonb_build_object('role', 'owner', 'email', u.email, 'is_me', e.user_id = uid) as j
+          from auth.users u where u.id = e.user_id
+        union all
+        select 1, jsonb_build_object('role', 'manager', 'email', u.email, 'is_me', m.user_id = uid, 'since', m.added_at)
+          from public.event_managers m join auth.users u on u.id = m.user_id
+         where m.event_id = e.id) x),
+    -- The open invitation is the owner's business.
+    'invite', case when e.user_id = uid then (
+      select jsonb_build_object('id', i.id, 'email', i.email, 'created_at', i.created_at, 'expires_at', i.expires_at,
+                                'expired', i.expires_at <= now())
+        from public.event_manager_invites i
+       where i.event_id = e.id and i.accepted_at is null and i.revoked_at is null) end);
+end $$;
+revoke all on function public.event_managers_of(uuid) from public, anon;
+grant execute on function public.event_managers_of(uuid) to authenticated;
+
+-- What an invitation link is about, for the person holding it, signed in.
+create or replace function public.event_manager_invite_peek(p_token text)
+returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  i  public.event_manager_invites%rowtype;
+  e  public.events%rowtype;
+  me text := public.my_confirmed_email();
+begin
+  if auth.uid() is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  if p_token is null or char_length(p_token) <> 64 then raise exception 'invite_not_found' using errcode = 'P0002'; end if;
+  select * into i from public.event_manager_invites where token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
+  if not found then raise exception 'invite_not_found' using errcode = 'P0002'; end if;
+  select * into e from public.events where id = i.event_id and deleted_at is null;
+  if not found then raise exception 'invite_not_found' using errcode = 'P0002'; end if;
+  return jsonb_build_object(
+    'event_name', e.name, 'event_type', e.type, 'event_date', e.date,
+    'owner_email', (select public.mask_email(u.email) from auth.users u where u.id = e.user_id),
+    'email_hint', public.mask_email(i.email),
+    'state', case when i.accepted_at is not null then 'used'
+                  when i.revoked_at is not null then 'revoked'
+                  when i.expires_at <= now() then 'expired' else 'open' end,
+    'email_matches', me is not null and me = i.email,
+    'email_confirmed', me is not null,
+    'already_manager', public.i_manage_event(e.id));
+end $$;
+revoke all on function public.event_manager_invite_peek(text) from public, anon;
+grant execute on function public.event_manager_invite_peek(text) to authenticated;
+
+-- The open invitations to MY confirmed address — offered in the app after
+-- signing in, so a link is not even needed.
+create or replace function public.my_manager_invites()
+returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', i.id, 'event_name', e.name, 'event_type', e.type, 'event_date', e.date,
+           'owner_email', (select u.email from auth.users u where u.id = e.user_id),
+           'expires_at', i.expires_at) order by i.created_at desc), '[]'::jsonb)
+    from public.event_manager_invites i
+    join public.events e on e.id = i.event_id and e.deleted_at is null
+   where auth.uid() is not null
+     and i.email = public.my_confirmed_email()
+     and i.accepted_at is null and i.revoked_at is null and i.expires_at > now()
+     and e.user_id <> auth.uid()
+     and not exists (select 1 from public.event_managers m where m.event_id = e.id)
+$$;
+revoke all on function public.my_manager_invites() from public, anon;
+grant execute on function public.my_manager_invites() to authenticated;
+
+-- Accept — by the link's token, or by the invitation's id from the app. Either
+-- way the signed-in account's confirmed address must be the invited one.
+create or replace function public.accept_event_manager_invite(p_token text default null, p_invite uuid default null)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  uid uuid := auth.uid();
+  me  text := public.my_confirmed_email();
+  i   public.event_manager_invites%rowtype;
+  e   public.events%rowtype;
+  n   integer;
+begin
+  if uid is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  if p_token is not null then
+    select * into i from public.event_manager_invites
+     where token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex') for update;
+  elsif p_invite is not null then
+    select * into i from public.event_manager_invites where id = p_invite for update;
+  end if;
+  if not found or i.id is null then raise exception 'invite_not_found' using errcode = 'P0002'; end if;
+  -- By id, only the invited address may even learn that it exists.
+  if p_token is null and (me is null or me <> i.email) then raise exception 'invite_not_found' using errcode = 'P0002'; end if;
+
+  select * into e from public.events where id = i.event_id and deleted_at is null for update;
+  if not found then raise exception 'invite_not_found' using errcode = 'P0002'; end if;
+  -- Already in: the link opened twice, or on a second device.
+  if e.user_id = uid or exists (select 1 from public.event_managers m where m.event_id = e.id and m.user_id = uid) then
+    return jsonb_build_object('event_id', e.id, 'local_id', e.payload ->> 'localId', 'name', e.name, 'already', true);
+  end if;
+  if i.accepted_at is not null or i.revoked_at is not null then
+    raise exception 'invite_used' using errcode = 'P0001';
+  end if;
+  if i.expires_at <= now() then raise exception 'invite_expired' using errcode = 'P0001'; end if;
+  if me is null then raise exception 'invite_unconfirmed' using errcode = 'P0001'; end if;
+  if me <> i.email then raise exception 'invite_email_mismatch' using errcode = 'P0001'; end if;
+  if exists (select 1 from public.event_managers m where m.event_id = e.id) then
+    raise exception 'manager_limit — an event has at most 2 managers' using errcode = '23505',
+      hint = 'לאירוע כבר יש שני מנהלים.';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('event_managers:' || uid::text, 0));
+  select count(*) into n from public.event_managers m where m.user_id = uid;
+  if n >= 20 then raise exception 'manager_cap — at most 20 shared events per account' using errcode = '53400'; end if;
+
+  insert into public.event_managers (event_id, user_id, invited_by) values (e.id, uid, i.invited_by);
+  update public.event_manager_invites set accepted_at = now(), accepted_by = uid where id = i.id;
+  return jsonb_build_object('event_id', e.id, 'local_id', e.payload ->> 'localId', 'name', e.name, 'already', false);
+end $$;
+revoke all on function public.accept_event_manager_invite(text, uuid) from public, anon;
+grant execute on function public.accept_event_manager_invite(text, uuid) to authenticated;
+
+-- "לא תודה" — by the invited address only.
+create or replace function public.decline_event_manager_invite(p_invite uuid)
+returns boolean language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  me text := public.my_confirmed_email();
+begin
+  if auth.uid() is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  update public.event_manager_invites i set revoked_at = now()
+   where i.id = p_invite and me is not null and i.email = me
+     and i.accepted_at is null and i.revoked_at is null;
+  if not found then raise exception 'invite_not_found' using errcode = 'P0002'; end if;
+  return true;
+end $$;
+revoke all on function public.decline_event_manager_invite(uuid) from public, anon;
+grant execute on function public.decline_event_manager_invite(uuid) to authenticated;
+
+-- The owner: remove the second manager, and cancel an open invitation.
+create or replace function public.remove_event_manager(p_event uuid)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  nm integer;
+  ni integer;
+begin
+  if auth.uid() is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  if not exists (select 1 from public.events e where e.id = p_event and e.user_id = auth.uid() and e.deleted_at is null) then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  delete from public.event_managers m where m.event_id = p_event;
+  get diagnostics nm = row_count;
+  update public.event_manager_invites i set revoked_at = now()
+   where i.event_id = p_event and i.accepted_at is null and i.revoked_at is null;
+  get diagnostics ni = row_count;
+  return jsonb_build_object('removed', nm, 'invites_cancelled', ni);
+end $$;
+revoke all on function public.remove_event_manager(uuid) from public, anon;
+grant execute on function public.remove_event_manager(uuid) to authenticated;
+
+-- The co-manager: leave. The event stays with its owner, untouched.
+create or replace function public.leave_managed_event(p_event uuid)
+returns boolean language plpgsql volatile security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  delete from public.event_managers m where m.event_id = p_event and m.user_id = auth.uid();
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  return true;
+end $$;
+revoke all on function public.leave_managed_event(uuid) from public, anon;
+grant execute on function public.leave_managed_event(uuid) to authenticated;
+
+-- ── 6. The admin panel ───────────────────────────────────────────────────────
+create or replace function public.admin_event_managers(p_event uuid)
+returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  e public.events%rowtype;
+begin
+  perform public.admin_assert('read');
+  select * into e from public.events where id = p_event;
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  return jsonb_build_object(
+    'event_id', e.id,
+    'owner', (select jsonb_build_object('user_id', u.id, 'email', u.email) from auth.users u where u.id = e.user_id),
+    'managers', coalesce((select jsonb_agg(jsonb_build_object('user_id', m.user_id, 'email', u.email, 'since', m.added_at))
+                            from public.event_managers m left join auth.users u on u.id = m.user_id
+                           where m.event_id = e.id), '[]'::jsonb),
+    'invite', (select jsonb_build_object('email', i.email, 'created_at', i.created_at, 'expires_at', i.expires_at)
+                 from public.event_manager_invites i
+                where i.event_id = e.id and i.accepted_at is null and i.revoked_at is null));
+end $$;
+revoke all on function public.admin_event_managers(uuid) from public, anon;
+grant execute on function public.admin_event_managers(uuid) to authenticated;
+
+create or replace function public.admin_remove_event_manager(p_event uuid, p_note text default null)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  before_ jsonb;
+  nm      integer;
+  ni      integer;
+  v_audit bigint;
+begin
+  perform public.admin_assert('write');
+  if not exists (select 1 from public.events e where e.id = p_event) then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  select jsonb_build_object('managers', coalesce(jsonb_agg(jsonb_build_object('user_id', m.user_id, 'email', u.email)), '[]'::jsonb))
+    into before_
+    from public.event_managers m left join auth.users u on u.id = m.user_id where m.event_id = p_event;
+  delete from public.event_managers m where m.event_id = p_event;
+  get diagnostics nm = row_count;
+  update public.event_manager_invites i set revoked_at = now()
+   where i.event_id = p_event and i.accepted_at is null and i.revoked_at is null;
+  get diagnostics ni = row_count;
+  v_audit := public.admin_log('event.remove_manager', 'event', p_event::text, before_,
+                              jsonb_build_object('removed', nm, 'invites_cancelled', ni), p_note);
+  return jsonb_build_object('removed', nm, 'invites_cancelled', ni, 'audit_id', v_audit);
+end $$;
+revoke all on function public.admin_remove_event_manager(uuid, text) from public, anon;
+grant execute on function public.admin_remove_event_manager(uuid, text) to authenticated;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261222100400_package_records.sql
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- =============================================================================
+-- Migration: 20261222100400_package_records
+-- WORKPLAN 195.8 (owner, 22.12): how many records a package was bought with,
+-- and the admin changing that number for one event.
+-- Depends on 20260524000000 (subscriptions), 20260928000000 (event_id on a
+-- purchase), 20261213000100_admin_panel (admin_assert, admin_log,
+-- event_entitlement_plan, is_admin).
+--
+-- 💬 "דני דין קנה את חבילת ה-300 רשומות… אני צריך להגדיל ל-400… האם אני יכול
+--    להגדיל לו את הרשומות לאירוע שלו ספציפית?"
+--
+-- WHAT THIS IS
+--   a. subscriptions.records — the number of records (rows of the guest list,
+--      one phone each: src/data/pricingCurve.js recordsIn) the purchase was
+--      bought for. NULL on every row written before this (there are none in
+--      production on 22.12) and on an admin grant, which names no number.
+--      THE ONE PLACE A PAYMENT WRITES IT: the payment webhook, in the same
+--      insert that writes plan + event_id. The Stripe webhook is legacy and is
+--      deliberately not changed; the Grow/Morning notifyUrl handler (WORKPLAN
+--      41) sets it from the step the buyer chose, re-derived on the server.
+--   b. event_record_overrides — the admin's number for ONE event, which wins
+--      over the purchase. Admin-only: no policies, no grants; written only by
+--      admin_set_event_records (admin_assert first, admin_log after).
+--   c. event_records(event) — the owner of the event (or an admin) reads
+--      { plan, purchased, override }; the browser turns that into the package's
+--      record count with src/utils/packageRecords.js recordAllowance (the free
+--      package's number lives there, beside the prices, not here).
+--   d. admin_event_records(event) / admin_set_event_records(event, n, note).
+--
+-- WHAT THIS DOES NOT DO
+--   Enforce anything. The gates are frozen (WORKPLAN 42, PLAN_GATES_ENFORCED
+--   false); the number only drives the 90% / 95% notices. The server caps
+--   (132) will read the same three values when they are built.
+--
+-- Safe to run more than once. Replayed twice by qa/packageRecordsSql.mjs.
+-- =============================================================================
+
+-- a. ──────────────────────────────────────────────────────────────────────────
+alter table public.subscriptions
+  add column if not exists records integer;
+alter table public.subscriptions
+  drop constraint if exists subscriptions_records_range;
+alter table public.subscriptions
+  add constraint subscriptions_records_range check (records is null or records between 1 and 100000);
+comment on column public.subscriptions.records is
+  'Records (guest-list rows) this purchase was bought for. Written by the payment webhook with plan + event_id (WORKPLAN 41/195.8); NULL = not recorded. An admin change for one event goes to event_record_overrides, never here.';
+
+-- b. ──────────────────────────────────────────────────────────────────────────
+create table if not exists public.event_record_overrides (
+  event_id  uuid primary key references public.events (id) on delete cascade,
+  records   integer not null check (records between 1 and 100000),
+  note      text check (note is null or char_length(note) <= 500),
+  set_by    uuid,
+  set_at    timestamptz not null default now()
+);
+alter table public.event_record_overrides enable row level security;
+revoke all on table public.event_record_overrides from public, anon, authenticated;
+
+-- The purchase that gives the event its package, and its records. The same
+-- choice as event_entitlement_plan (live row, the event's own or an admin comp
+-- for the whole account, best plan first) — with the event's own row ahead of
+-- an account-wide one, since only the event's row can name its size.
+-- Internal: not granted.
+create or replace function public.event_purchased_records(p_event uuid)
+returns integer
+language sql stable security definer set search_path = public, pg_temp
+as $$
+  select s.records
+    from public.events e
+    join public.subscriptions s on s.user_id = e.user_id
+   where e.id = p_event
+     and s.status in ('active', 'trialing')
+     and (s.expires_at is null or s.expires_at > now())
+     and (s.event_id = e.id or (s.event_id is null and s.is_manually_managed is true))
+     and s.plan in ('pro', 'enterprise')
+   order by case s.plan when 'enterprise' then 2 when 'pro' then 1 else 0 end desc,
+            (s.event_id is not null) desc, s.created_at desc
+   limit 1;
+$$;
+revoke all on function public.event_purchased_records(uuid) from public, anon, authenticated;
+
+-- How many records the event's list holds, the rule of recordsIn(): one per
+-- row, the declined left out. Internal: not granted.
+create or replace function public.event_records_used(p_payload jsonb)
+returns integer
+language sql immutable set search_path = public, pg_temp
+as $$
+  select count(*)::int
+    from jsonb_array_elements(case when jsonb_typeof(p_payload -> 'guests') = 'array'
+                                   then p_payload -> 'guests' else '[]'::jsonb end) g
+   where jsonb_typeof(g) = 'object'
+     and coalesce(g ->> 'rsvp', '') <> 'declined';
+$$;
+revoke all on function public.event_records_used(jsonb) from public, anon, authenticated;
+
+-- c. ──────────────────────────────────────────────────────────────────────────
+-- The event's owner (or an admin) only; NULL for anyone else's event and for
+-- an event that does not exist — the same answer, so it cannot probe ids.
+create or replace function public.event_records(p_event uuid)
+returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+begin
+  if (select auth.uid()) is null or not exists (
+       select 1 from public.events e
+        where e.id = p_event and (e.user_id = (select auth.uid()) or public.is_admin())) then
+    return null;
+  end if;
+  return jsonb_build_object(
+    'plan',      public.event_entitlement_plan(p_event),
+    'purchased', public.event_purchased_records(p_event),
+    'override',  (select o.records from public.event_record_overrides o where o.event_id = p_event));
+end;
+$$;
+revoke all on function public.event_records(uuid) from public, anon;
+grant execute on function public.event_records(uuid) to authenticated;
+
+-- d. ──────────────────────────────────────────────────────────────────────────
+create or replace function public.admin_event_records(p_event uuid)
+returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+declare
+  e public.events%rowtype;
+begin
+  perform public.admin_assert('read');
+  select * into e from public.events where id = p_event;
+  if not found then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  return jsonb_build_object(
+    'plan',      public.event_entitlement_plan(p_event),
+    'purchased', public.event_purchased_records(p_event),
+    'override',  (select o.records from public.event_record_overrides o where o.event_id = p_event),
+    'note',      (select o.note    from public.event_record_overrides o where o.event_id = p_event),
+    'set_at',    (select o.set_at  from public.event_record_overrides o where o.event_id = p_event),
+    'used',      public.event_records_used(e.payload));
+end;
+$$;
+revoke all on function public.admin_event_records(uuid) from public, anon;
+grant execute on function public.admin_event_records(uuid) to authenticated;
+
+-- p_records NULL removes the admin's number (back to what was bought).
+create or replace function public.admin_set_event_records(p_event uuid, p_records integer, p_note text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_before jsonb;
+  v_after  jsonb;
+  v_note   text := nullif(left(btrim(coalesce(p_note, '')), 500), '');
+  v_audit  bigint;
+begin
+  perform public.admin_assert('write');
+  if p_records is not null and (p_records < 1 or p_records > 100000) then
+    raise exception 'מספר הרשומות צריך להיות בין 1 ל־100,000' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.events e where e.id = p_event) then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('admin:records:' || p_event::text, 0));
+
+  select jsonb_build_object('records', o.records, 'note', o.note) into v_before
+    from public.event_record_overrides o where o.event_id = p_event;
+  v_before := coalesce(v_before, jsonb_build_object('records', null, 'note', null));
+
+  if p_records is null then
+    delete from public.event_record_overrides where event_id = p_event;
+    v_after := jsonb_build_object('records', null, 'note', null);
+  else
+    insert into public.event_record_overrides as o (event_id, records, note, set_by, set_at)
+    values (p_event, p_records, v_note, (select auth.uid()), now())
+    on conflict (event_id) do update
+      set records = excluded.records, note = excluded.note, set_by = excluded.set_by, set_at = now();
+    v_after := jsonb_build_object('records', p_records, 'note', v_note);
+  end if;
+
+  if (v_before -> 'records') is distinct from (v_after -> 'records') then
+    v_audit := public.admin_log('records.set', 'event', p_event::text,
+      v_before || jsonb_build_object('purchased', public.event_purchased_records(p_event)),
+      v_after, p_note);
+  end if;
+  return jsonb_build_object(
+    'override',  p_records,
+    'purchased', public.event_purchased_records(p_event),
+    'plan',      public.event_entitlement_plan(p_event),
+    'audit_id',  v_audit);
+end;
+$$;
+revoke all on function public.admin_set_event_records(uuid, integer, text) from public, anon;
+grant execute on function public.admin_set_event_records(uuid, integer, text) to authenticated;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261222100410_event_comanager_records.sql
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 195.7c, after 195.8 — the event's records allowance for its second manager
+-- too. event_records() (20261222100400_package_records) answers the event's
+-- OWNER or an admin; an event shared with a second manager
+-- (20261222100300_event_comanager) is theirs to manage as well, so they see
+-- the same plan / purchased / override. Same body; the owner and the admin
+-- keep exactly their test, and public.i_manage_event (co-manager, live event
+-- only) is added beside it.
+--
+-- A separate file because 20261222100400 creates the function AFTER
+-- 20261222100300 runs. Idempotent. Verified by qa/eventComanagerSql.mjs.
+-- ─────────────────────────────────────────────────────────────────────────────
+create or replace function public.event_records(p_event uuid)
+returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp
+as $$
+begin
+  -- The owner and the admin exactly as before (any row of theirs); the
+  -- second manager while the event is live.
+  if (select auth.uid()) is null or not (
+       exists (select 1 from public.events e
+                where e.id = p_event and (e.user_id = (select auth.uid()) or public.is_admin()))
+       or public.i_manage_event(p_event)) then
+    return null;
+  end if;
+  return jsonb_build_object(
+    'plan',      public.event_entitlement_plan(p_event),
+    'purchased', public.event_purchased_records(p_event),
+    'override',  (select o.records from public.event_record_overrides o where o.event_id = p_event));
+end;
+$$;
+revoke all on function public.event_records(uuid) from public, anon;
+grant execute on function public.event_records(uuid) to authenticated;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261222100500_bin_admin_fixes.sql
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 195 review — fixes to the ADMIN functions that existed before 195 (the
+-- functions 195.7a/b/c created were fixed in their own, not yet applied,
+-- migrations). Each section names its review finding.
+--
+--   #4   the admin's counts and lists leave binned events out (and the
+--        events list can show only them).
+--   #13  events_enforce_caps measures the account ceiling over the event
+--        OWNER's live events, so it holds for a co-manager's saves.
+--   #11  admin_mark_feedback keeps each report's previous status; admin_undo
+--        puts it back (an "in progress" report came back "open").
+--
+-- Every function keeps admin_assert first, admin_log for writes,
+-- search_path = public, pg_temp, and its grants (revoke from public, anon;
+-- grant to authenticated). Idempotent. Verified by qa/supportToolsSql.mjs,
+-- qa/adminRpcSql.mjs and qa/eventHistorySql.mjs.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- ── #11 — the undo of "mark as handled" restores the status it had ──────────
+create or replace function public.admin_mark_feedback(p_ids uuid[], p_seen boolean)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_ids    uuid[];
+  v_audit  bigint;
+  v_before jsonb;
+begin
+  perform public.admin_assert('write');
+  if p_ids is null or cardinality(p_ids) = 0 or cardinality(p_ids) > 200 or p_seen is null then
+    raise exception 'אפשר לסמן בין פנייה אחת ל־200 בבת אחת' using errcode = '22023';
+  end if;
+  -- Each row's status BEFORE, for the undo (195 review #11): seen is two
+  -- states, status three — setting seen back turned "בטיפול" into "פתוח".
+  select jsonb_object_agg(f.id::text, f.status) into v_before
+    from public.feedback f where f.id = any (p_ids) and f.seen is distinct from p_seen;
+  with u as (
+    update public.feedback f set seen = p_seen
+     where f.id = any (p_ids) and f.seen is distinct from p_seen
+    returning f.id)
+  select array_agg(id) into v_ids from u;
+
+  if v_ids is not null then
+    v_audit := public.admin_log('feedback.mark', 'feedback',
+                 case when cardinality(v_ids) = 1 then v_ids[1]::text end,
+                 jsonb_build_object('seen', not p_seen, 'status', coalesce(v_before, '{}'::jsonb)),
+                 jsonb_build_object('seen', p_seen, 'count', cardinality(v_ids), 'ids', to_jsonb(v_ids)), null);
+  end if;
+  return jsonb_build_object('count', coalesce(cardinality(v_ids), 0), 'audit_id', v_audit);
+end;
+$$;
+revoke all on function public.admin_mark_feedback(uuid[], boolean) from public, anon;
+grant execute on function public.admin_mark_feedback(uuid[], boolean) to authenticated;
+
+create or replace function public.admin_undo(p_audit_id bigint)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  a       public.admin_audit_log%rowtype;
+  v_cur   jsonb;
+  v_ids   uuid[];
+  v_n     integer;
+  v_audit bigint;
+  k       text;
+begin
+  perform public.admin_assert('write');
+  select * into a from public.admin_audit_log where id = p_audit_id for update;
+  if not found then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  if a.action not in ('ai_bonus.set', 'note.set', 'event_flag.set', 'caps.update', 'errors.mark', 'feedback.mark') then
+    raise exception 'את הפעולה הזאת אי אפשר לבטל' using errcode = '22023';
+  end if;
+  if a.at < now() - interval '15 minutes' then
+    return jsonb_build_object('conflict', true, 'reason', 'expired');
+  end if;
+  if exists (select 1 from public.admin_audit_log x
+              where x.action = 'undo' and x.after ->> 'of' = a.id::text) then
+    return jsonb_build_object('conflict', true, 'reason', 'already_undone');
+  end if;
+
+  if a.action = 'ai_bonus.set' then
+    select jsonb_build_object('extra', b.extra, 'note', b.note) into v_cur
+      from public.ai_event_bonus b where b.event_id = a.target_id::uuid for update;
+    v_cur := coalesce(v_cur, jsonb_build_object('extra', 0, 'note', null));
+    if (v_cur -> 'extra') is distinct from (a.after -> 'extra') then
+      return jsonb_build_object('conflict', true, 'reason', 'changed');
+    end if;
+    if coalesce((a.before ->> 'extra')::int, 0) = 0 then
+      delete from public.ai_event_bonus where event_id = a.target_id::uuid;
+    else
+      insert into public.ai_event_bonus (event_id, extra, note, created_at)
+      values (a.target_id::uuid, (a.before ->> 'extra')::int, a.before ->> 'note', now())
+      on conflict (event_id) do update set extra = excluded.extra, note = excluded.note, created_at = now();
+    end if;
+
+  elsif a.action = 'note.set' then
+    select to_jsonb(n.body) into v_cur from public.admin_notes n
+     where n.target_type = a.target_type and n.target_id = a.target_id::uuid for update;
+    if coalesce(v_cur, 'null'::jsonb) is distinct from coalesce(a.after -> 'body', 'null'::jsonb) then
+      return jsonb_build_object('conflict', true, 'reason', 'changed');
+    end if;
+    if a.before ->> 'body' is null then
+      delete from public.admin_notes where target_type = a.target_type and target_id = a.target_id::uuid;
+    else
+      insert into public.admin_notes (target_type, target_id, body, updated_by, updated_at)
+      values (a.target_type, a.target_id::uuid, a.before ->> 'body', auth.uid(), now())
+      on conflict (target_type, target_id) do update
+        set body = excluded.body, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
+    end if;
+
+  elsif a.action = 'event_flag.set' then
+    select f.value into v_cur from public.event_flags f
+     where f.event_id = a.target_id::uuid and f.key = a.after ->> 'key' for update;
+    if coalesce(v_cur, 'null'::jsonb) is distinct from coalesce(a.after -> 'value', 'null'::jsonb) then
+      return jsonb_build_object('conflict', true, 'reason', 'changed');
+    end if;
+    if coalesce(a.before -> 'value', 'null'::jsonb) = 'null'::jsonb then
+      delete from public.event_flags where event_id = a.target_id::uuid and key = a.after ->> 'key';
+    else
+      insert into public.event_flags (event_id, key, value, set_by, set_at)
+      values (a.target_id::uuid, a.after ->> 'key', a.before -> 'value', auth.uid(), now())
+      on conflict (event_id, key) do update
+        set value = excluded.value, set_by = excluded.set_by, set_at = excluded.set_at;
+    end if;
+
+  elsif a.action = 'caps.update' then
+    select to_jsonb(s) into v_cur from public.app_settings s
+     where s.id = '00000000-0000-0000-0000-000000000001' for update;
+    for k in select jsonb_object_keys(a.after) loop
+      if coalesce(v_cur -> k, 'null'::jsonb) is distinct from coalesce(a.after -> k, 'null'::jsonb) then
+        return jsonb_build_object('conflict', true, 'reason', 'changed');
+      end if;
+    end loop;
+    update public.app_settings set
+      ai_daily_global_cap     = case when a.before ? 'ai_daily_global_cap' then (a.before ->> 'ai_daily_global_cap')::integer else ai_daily_global_cap end,
+      ai_per_event_cap        = case when a.before ? 'ai_per_event_cap' then (a.before ->> 'ai_per_event_cap')::integer else ai_per_event_cap end,
+      max_events_per_user     = case when a.before ? 'max_events_per_user' then (a.before ->> 'max_events_per_user')::integer else max_events_per_user end,
+      max_event_payload_bytes = case when a.before ? 'max_event_payload_bytes' then (a.before ->> 'max_event_payload_bytes')::bigint else max_event_payload_bytes end,
+      max_user_payload_bytes  = case when a.before ? 'max_user_payload_bytes' then (a.before ->> 'max_user_payload_bytes')::bigint else max_user_payload_bytes end,
+      system_notes            = case when a.before ? 'system_notes' then a.before ->> 'system_notes' else system_notes end,
+      updated_at              = now()
+     where id = '00000000-0000-0000-0000-000000000001';
+
+  elsif a.action in ('errors.mark', 'feedback.mark') then
+    select array_agg(x::uuid) into v_ids from jsonb_array_elements_text(a.after -> 'ids') x;
+    if a.action = 'errors.mark' then
+      select count(*) into v_n from public.error_reports r
+       where r.id = any (v_ids) and r.seen is distinct from (a.after ->> 'seen')::boolean;
+    else
+      select count(*) into v_n from public.feedback f
+       where f.id = any (v_ids) and f.seen is distinct from (a.after ->> 'seen')::boolean;
+    end if;
+    if v_n > 0 then
+      return jsonb_build_object('conflict', true, 'reason', 'changed');
+    end if;
+    if a.action = 'errors.mark' then
+      update public.error_reports set seen = (a.before ->> 'seen')::boolean where id = any (v_ids);
+    elsif jsonb_typeof(a.before -> 'status') = 'object' then
+      -- 195 review #11: each report back to the status it HAD ("בטיפול"
+      -- stayed "בטיפול"); seen follows through feedback_status_sync.
+      update public.feedback f set status = a.before -> 'status' ->> f.id::text
+       where f.id = any (v_ids) and a.before -> 'status' ? f.id::text;
+    else
+      update public.feedback set seen = (a.before ->> 'seen')::boolean where id = any (v_ids);
+    end if;
+  end if;
+
+  v_audit := public.admin_log('undo', a.target_type, a.target_id, a.after,
+               jsonb_build_object('of', a.id, 'action', a.action, 'restored', a.before), null);
+  return jsonb_build_object('conflict', false, 'audit_id', v_audit);
+end;
+$$;
+revoke all on function public.admin_undo(bigint) from public, anon;
+grant execute on function public.admin_undo(bigint) to authenticated;
+
+-- ── #4 — the admin's counts and lists leave the bin out ─────────────────────
+-- A customer's DELETE is a soft delete since 195.7a, so every admin query
+-- over public.events counted binned rows as live: the home screen's totals,
+-- the events list and search, a customer's event count and "with / without
+-- events", the grant-a-package choice, the ceilings screen and "near the
+-- ceiling" (which the customer's own trigger measures over LIVE rows only).
+-- Each now reads `deleted_at is null`. The events list says deleted_at on
+-- every row and takes p_flag 'binned' ("בסל המחזור"); an exact id finds a
+-- binned event too. A customer's binned events are in admin_deleted_events.
+-- Co-managers (195.7c): every count here is of events the account OWNS
+-- (events.user_id) — a shared event counts once, to its owner, as the
+-- ceilings do.
+--
+-- The lists' first-page total ("select 1 … where <filters> limit 10001")
+-- now carries deleted_at is null; with no other filter the planner reads it
+-- as a Seq Scan under the Limit, which stops at 10,001 live rows — bounded
+-- by the limit, not by the table (qa/adminRpcSql.mjs allows exactly that
+-- shape). A partial index was tried and is not chosen reliably.
+
+create or replace function public.admin_near_cap_users()
+returns table (user_id uuid)
+language sql stable security definer set search_path = public, pg_temp
+as $$
+  select e.user_id
+    from public.events e
+   cross join public.usage_caps() c
+   where e.deleted_at is null
+   group by e.user_id, c.max_events, c.max_user_bytes
+  having count(*) >= ceil(c.max_events * 0.8)
+      or sum(pg_column_size(e.payload)) >= c.max_user_bytes * 0.8;
+$$;
+revoke all on function public.admin_near_cap_users() from public, anon, authenticated;
+
+create or replace function public.admin_overview()
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_today  date := (now() at time zone 'Asia/Jerusalem')::date;
+  v_month  timestamptz := date_trunc('month', now() at time zone 'Asia/Jerusalem') at time zone 'Asia/Jerusalem';
+  v_cap    integer;
+  v_storage jsonb;
+  v_purge  jsonb;
+begin
+  perform public.admin_assert('read');
+  select c.ai_daily_global into v_cap from public.usage_caps() c;
+
+  -- Storage and the nightly photo purge are read defensively: a missing grant
+  -- or schema degrades to null, never to an error on the home screen.
+  begin
+    execute $q$select jsonb_build_object('objects', count(*),
+                 'bytes', coalesce(sum(case when (o.metadata ->> 'size') ~ '^\d+$'
+                                            then (o.metadata ->> 'size')::bigint end), 0))
+                 from storage.objects o$q$ into v_storage;
+  exception when others then v_storage := null;
+  end;
+  begin
+    execute $q$select jsonb_build_object('last_run_at', d.start_time, 'last_status', d.status)
+                 from cron.job_run_details d join cron.job j on j.jobid = d.jobid
+                where j.jobname = 'purge-event-photos'
+                order by d.start_time desc limit 1$q$ into v_purge;
+  exception when others then v_purge := null;
+  end;
+
+  return jsonb_build_object(
+    'users', jsonb_build_object(
+      'total', (select count(*) from public.profiles),
+      'week',  (select count(*) from public.profiles where created_at >= now() - interval '7 days'),
+      'month', (select count(*) from public.profiles where created_at >= v_month)),
+    'events', jsonb_build_object(
+      'total',     (select count(*) from public.events where deleted_at is null),
+      'week_new',  (select count(*) from public.events where deleted_at is null and created_at >= now() - interval '7 days'),
+      'next30',    (select count(*) from public.events where deleted_at is null and public.safe_iso_date(date) between v_today and v_today + 30),
+      'this_week', (select count(*) from public.events where deleted_at is null and public.safe_iso_date(date) between v_today and v_today + 7)),
+    -- A live purchase by the entitlement rule (entitlement.js, 20260928000200):
+    -- active or trialing, unexpired, AND attached — to an event, or account-wide
+    -- as an admin comp. A paid row whose event was deleted grants nothing and is
+    -- not counted; the purchases screen's header leaves it out too, and the two
+    -- disagreed when it was counted here (review 13.12).
+    'purchases', jsonb_build_object(
+      'live',     (select count(*) from public.subscriptions s
+                    where s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now())
+                      and (s.event_id is not null or s.is_manually_managed)),
+      'month',    (select count(*) from public.subscriptions s
+                    where s.created_at >= v_month
+                      and s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now())
+                      and (s.event_id is not null or s.is_manually_managed)),
+      'past_due', (select count(*) from public.subscriptions s
+                    where s.payment_past_due
+                      and s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now())
+                      and (s.event_id is not null or s.is_manually_managed))),
+    'queue', jsonb_build_object(
+      'errors_unseen_groups', (select count(distinct public.admin_error_fp(r.kind, r.message, r.route))
+                                 from public.error_reports r where r.seen = false),
+      'feedback_unseen',      (select count(*) from public.feedback f where f.seen = false),
+      -- The same rolling 24 hours claim_ai_event_call compares with the cap.
+      'ai_today',             (select count(*) from public.ai_usage u where u.created_at > now() - interval '1 day'),
+      'ai_cap',               v_cap,
+      'ai_capped_events_7d',  (select count(*) from public.admin_ai_capped_events(7)),
+      'near_cap_accounts',    (select count(*) from public.admin_near_cap_users())),
+    'upcoming', coalesce((
+      select jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'date', x.date, 'days', x.sd - v_today) order by x.sd, x.id)
+        from (select e.id, e.name, e.date, public.safe_iso_date(e.date) as sd
+                from public.events e
+               where public.safe_iso_date(e.date) >= v_today and e.deleted_at is null
+               order by public.safe_iso_date(e.date), e.id
+               limit 5) x), '[]'::jsonb),
+    'recent_users', coalesce((
+      select jsonb_agg(jsonb_build_object('id', x.id, 'email', x.email, 'created_at', x.created_at,
+                         'events', (select count(*) from public.events e where e.user_id = x.id and e.deleted_at is null))
+                       order by x.created_at desc, x.id desc)
+        from (select p.id, p.email, p.created_at from public.profiles p
+               order by p.created_at desc, p.id desc limit 5) x), '[]'::jsonb),
+    'storage', v_storage,
+    'photo_purge', v_purge,
+    'generated_at', now());
+end;
+$$;
+revoke all on function public.admin_overview() from public, anon;
+grant execute on function public.admin_overview() to authenticated;
+
+create or replace function public.admin_list_users(
+  p_q text default null, p_filter text default 'all', p_sort text default 'created',
+  p_cursor jsonb default null, p_limit integer default 50)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_lim   integer := public.admin_clamp(p_limit);
+  v_pat   text := public.admin_like(p_q);
+  v_id    uuid := public.admin_uuid(p_q);
+  w       text[] := array['true'];
+  v_where text;
+  v_cur   text := 'true';
+  v_rows  jsonb;
+  v_last  jsonb;
+  v_next  jsonb;
+  v_total integer;
+begin
+  perform public.admin_assert('read');
+  -- p_sort: 'created' only (the index is profiles(created_at desc, id desc)).
+
+  if v_id is not null then
+    w := w || format('p.id = %L::uuid', v_id);
+  elsif v_pat is not null then
+    w := w || format('(lower(p.email) like %1$L or lower(p.full_name) like %1$L)', v_pat);
+  end if;
+
+  w := w || case coalesce(p_filter, 'all')
+    when 'week'        then $w$p.created_at >= now() - interval '7 days'$w$
+    when 'with_events' then 'exists (select 1 from public.events e where e.user_id = p.id and e.deleted_at is null)'
+    when 'no_events'   then 'not exists (select 1 from public.events e where e.user_id = p.id and e.deleted_at is null)'
+    when 'paid'        then $w$exists (select 1 from public.subscriptions s
+                                where s.user_id = p.id and s.status in ('active', 'trialing')
+                                  and (s.expires_at is null or s.expires_at > now())
+                                  and (s.event_id is not null or s.is_manually_managed is true)
+                                  and s.plan in ('pro', 'enterprise'))$w$
+    when 'admins'      then $w$p.role = 'admin'$w$
+    when 'near_cap'    then 'p.id in (select n.user_id from public.admin_near_cap_users() n)'
+    else 'true' end;
+  v_where := array_to_string(w, ' and ');
+
+  if p_cursor is not null then
+    v_cur := format('(p.created_at, p.id) < (%L::timestamptz, %L::uuid)',
+                    public.admin_cursor_ts(p_cursor), public.admin_cursor_id(p_cursor));
+  end if;
+
+  execute format($q$
+    with page as (
+      select p.id, p.created_at from public.profiles p
+       where %1$s and %2$s
+       order by p.created_at desc, p.id desc
+       limit %3$s)
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'id', p.id, 'email', p.email, 'full_name', p.full_name, 'role', p.role,
+             'created_at', p.created_at,
+             'last_sign_in_at', u.last_sign_in_at,
+             'email_confirmed_at', u.email_confirmed_at,
+             'banned_until', u.banned_until,
+             'event_count', (select count(*) from public.events e where e.user_id = p.id and e.deleted_at is null),
+             'best_plan', public.account_best_plan(p.id))
+           order by pg.created_at desc, pg.id desc), '[]'::jsonb)
+      from page pg
+      join public.profiles p on p.id = pg.id
+      left join auth.users u on u.id = p.id
+  $q$, v_where, v_cur, v_lim + 1) into v_rows;
+
+  if jsonb_array_length(v_rows) > v_lim then
+    v_last := v_rows -> (v_lim - 1);
+    v_rows := v_rows - v_lim;
+    v_next := jsonb_build_object('k', v_last -> 'created_at', 'id', v_last -> 'id');
+  end if;
+
+  if p_cursor is null then
+    execute format('select count(*) from (select 1 from public.profiles p where %s limit 10001) t', v_where)
+       into v_total;
+  end if;
+
+  return jsonb_build_object('rows', v_rows, 'next_cursor', v_next,
+    'total', least(v_total, 10000), 'total_capped', coalesce(v_total > 10000, false));
+end;
+$$;
+revoke all on function public.admin_list_users(text, text, text, jsonb, integer) from public, anon;
+grant execute on function public.admin_list_users(text, text, text, jsonb, integer) to authenticated;
+
+create or replace function public.admin_user_detail(p_id uuid)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_today date := (now() at time zone 'Asia/Jerusalem')::date;
+  v jsonb;
+begin
+  perform public.admin_assert('read');
+  select jsonb_build_object(
+           'id', p.id, 'email', p.email, 'full_name', p.full_name, 'role', p.role,
+           'created_at', p.created_at,
+           'last_sign_in_at', u.last_sign_in_at,
+           'email_confirmed_at', u.email_confirmed_at,
+           'banned_until', u.banned_until,
+           'best_plan', public.account_best_plan(p.id))
+    into v
+    from public.profiles p left join auth.users u on u.id = p.id
+   where p.id = p_id;
+  if v is null then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+
+  return v || jsonb_build_object(
+    'events', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', e.id, 'name', e.name, 'type', e.type, 'date', e.date,
+               'days', public.safe_iso_date(e.date) - v_today,
+               'venue', e.venue, 'guest_count', e.guest_count, 'table_count', e.table_count,
+               'seated_pct', e.seated_pct, 'updated_at', e.updated_at, 'created_at', e.created_at,
+               'plan', public.event_entitlement_plan(e.id),
+               'has_override', exists (select 1 from public.ai_event_bonus b where b.event_id = e.id)
+                            or exists (select 1 from public.event_flags f where f.event_id = e.id))
+             order by e.updated_at desc, e.id desc)
+        from (select * from public.events x where x.user_id = p_id and x.deleted_at is null
+               order by x.updated_at desc, x.id desc limit 200) e), '[]'::jsonb),
+    'purchases', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', s.id, 'event_id', s.event_id,
+               'event_name', (select e.name from public.events e where e.id = s.event_id),
+               'plan', s.plan, 'status', s.status,
+               'is_manually_managed', s.is_manually_managed, 'payment_past_due', s.payment_past_due,
+               'created_at', s.created_at, 'expires_at', s.expires_at,
+               'live', s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now()))
+             order by s.created_at desc, s.id desc)
+        from (select * from public.subscriptions x where x.user_id = p_id
+               order by x.created_at desc, x.id desc limit 100) s), '[]'::jsonb),
+    'feedback', coalesce((
+      select jsonb_agg(jsonb_build_object('id', f.id, 'kind', f.kind, 'message', left(f.message, 500),
+               'route', f.route, 'created_at', f.created_at, 'seen', f.seen) order by f.created_at desc, f.id desc)
+        from (select * from public.feedback x where x.user_id = p_id
+               order by x.created_at desc, x.id desc limit 20) f), '[]'::jsonb),
+    'errors', coalesce((
+      select jsonb_agg(jsonb_build_object('id', r.id, 'kind', r.kind,
+               'message', left(split_part(coalesce(r.message, ''), E'\n', 1), 200),
+               'route', r.route, 'created_at', r.created_at, 'seen', r.seen,
+               'fingerprint', public.admin_error_fp(r.kind, r.message, r.route)) order by r.created_at desc, r.id desc)
+        from (select * from public.error_reports x where x.user_id = p_id
+               order by x.created_at desc, x.id desc limit 20) r), '[]'::jsonb),
+    'audit', coalesce((
+      select jsonb_agg(to_jsonb(a) order by a.id desc)
+        from (select * from public.admin_audit_log x
+               where (x.target_type = 'user' and x.target_id = p_id::text)
+                  or (x.target_type = 'event' and x.target_id in
+                        (select e.id::text from public.events e where e.user_id = p_id))
+               order by x.id desc limit 20) a), '[]'::jsonb),
+    'note', (select n.body from public.admin_notes n where n.target_type = 'user' and n.target_id = p_id));
+end;
+$$;
+revoke all on function public.admin_user_detail(uuid) from public, anon;
+grant execute on function public.admin_user_detail(uuid) to authenticated;
+
+create or replace function public.admin_list_events(
+  p_q text default null, p_when text default 'all', p_type text default null,
+  p_flag text default null, p_owner uuid default null, p_sort text default 'updated',
+  p_cursor jsonb default null, p_limit integer default 50)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_lim   integer := public.admin_clamp(p_limit);
+  v_today date := (now() at time zone 'Asia/Jerusalem')::date;
+  v_pat   text := public.admin_like(p_q);
+  v_id    uuid := public.admin_uuid(p_q);
+  v_sort  text := case when p_sort in ('updated', 'date', 'created') then p_sort else 'updated' end;
+  v_desc  boolean := false;
+  w       text[] := array['true'];
+  v_where text;
+  v_cur   text := 'true';
+  v_ord   text;
+  v_k     date;
+  v_b     integer;
+  v_c0    text;
+  v_c1    text;
+  v_c2    text;
+  v_page  text;
+  v_cid   text;
+  v_rows  jsonb;
+  v_last  jsonb;
+  v_next  jsonb;
+  v_total integer;
+begin
+  perform public.admin_assert('read');
+
+  if v_id is not null then
+    w := w || format('(e.id = %1$L::uuid or e.user_id = %1$L::uuid)', v_id);
+  elsif v_pat is not null then
+    -- A union of three index-backed matches, not one OR across a join.
+    w := w || format($w$e.id in (
+        select x.id from public.events x where lower(x.name) like %1$L
+        union select x.id from public.events x where lower(x.venue) like %1$L
+        union select x.id from public.events x join public.profiles o on o.id = x.user_id
+               where lower(o.email) like %1$L)$w$, v_pat);
+  end if;
+
+  w := w || case coalesce(p_when, 'all')
+    when 'week'   then format('public.safe_iso_date(e.date) between %L::date and %L::date', v_today, v_today + 7)
+    when '30d'    then format('public.safe_iso_date(e.date) between %L::date and %L::date', v_today, v_today + 30)
+    when 'past'   then format('public.safe_iso_date(e.date) < %L::date', v_today)
+    when 'nodate' then 'public.safe_iso_date(e.date) is null'
+    else 'true' end;
+  if p_type is not null and p_type <> '' then
+    w := w || format('e.type = %L', p_type);
+  end if;
+  w := w || case coalesce(p_flag, '')
+    when 'has_override' then '(exists (select 1 from public.ai_event_bonus b where b.event_id = e.id)
+                               or exists (select 1 from public.event_flags f where f.event_id = e.id))'
+    when 'ai_capped'    then 'e.id in (select c.event_id from public.admin_ai_capped_events(7) c)'
+    else 'true' end;
+  -- The bin (195 review #4): an event a customer deleted is not one of the
+  -- system's events any more. Out of every list by default; "בסל המחזור"
+  -- (p_flag 'binned') shows only those; an exact id finds it either way, and
+  -- every row says deleted_at.
+  if coalesce(p_flag, '') = 'binned' then
+    w := w || 'e.deleted_at is not null'::text;
+  elsif v_id is null then
+    w := w || 'e.deleted_at is null'::text;
+  end if;
+  if p_owner is not null then
+    w := w || format('e.user_id = %L::uuid', p_owner);
+  end if;
+  v_where := array_to_string(w, ' and ');
+
+  -- Sort and keyset. `date` is upcoming first (spec §4.4); in the `past` view
+  -- it runs most-recent first. In `all` it is three runs: upcoming ascending
+  -- from today, then the past most-recent first, then undated. It used to be
+  -- one ascending run, so the dashboard's "לכל האירועים" beside "אירועים
+  -- קרובים" opened on events from years ago (review 13.12).
+  -- Each run is its own index-backed slice of events (safe_iso_date(date), id)
+  -- — one ORDER BY over a bucket expression read all 100,000 rows (Seq Scan,
+  -- 1.7 s in qa/adminRpcSql.mjs scale). The cursor carries the run: {b, k, id};
+  -- runs before it are skipped, runs after it start from their beginning.
+  if v_sort = 'date' and coalesce(p_when, 'all') = 'all' then
+    v_ord := format('case when %%1$ssd >= %1$L::date then 0 when %%1$ssd < %1$L::date then 1 else 2 end, '
+                 || 'case when %%1$ssd >= %1$L::date then %%1$ssd end asc, '
+                 || 'case when %%1$ssd < %1$L::date then %%1$ssd end desc, '
+                 || 'case when %%1$ssd < %1$L::date then null else %%1$sid end asc, '
+                 || 'case when %%1$ssd < %1$L::date then %%1$sid end desc', v_today);
+    v_c0 := 'true'; v_c1 := 'true'; v_c2 := 'true';
+    if p_cursor is not null then
+      v_cid := public.admin_cursor_id(p_cursor);
+      begin
+        v_b := (p_cursor ->> 'b')::integer;
+        v_k := (p_cursor ->> 'k')::date;
+      exception when others then
+        raise exception 'bad cursor' using errcode = '22023';
+      end;
+      if v_b is null or v_b not in (0, 1, 2) or (v_b < 2 and v_k is null) then
+        raise exception 'bad cursor' using errcode = '22023';
+      end if;
+      if v_b = 0 then
+        v_c0 := format('(public.safe_iso_date(e.date) > %1$L::date or (public.safe_iso_date(e.date) = %1$L::date and e.id > %2$L::uuid))', v_k, v_cid);
+      elsif v_b = 1 then
+        v_c0 := 'false';
+        v_c1 := format('(public.safe_iso_date(e.date) < %1$L::date or (public.safe_iso_date(e.date) = %1$L::date and e.id < %2$L::uuid))', v_k, v_cid);
+      else
+        v_c0 := 'false'; v_c1 := 'false';
+        v_c2 := format('e.id > %L::uuid', v_cid);
+      end if;
+    end if;
+    v_page := format($p$
+      select x.* from (
+        (select e.id, e.updated_at, e.created_at, public.safe_iso_date(e.date) as sd from public.events e
+          where %1$s and public.safe_iso_date(e.date) >= %2$L::date and %3$s
+          order by public.safe_iso_date(e.date) asc, e.id asc limit %6$s)
+        union all
+        (select e.id, e.updated_at, e.created_at, public.safe_iso_date(e.date) as sd from public.events e
+          where %1$s and public.safe_iso_date(e.date) < %2$L::date and %4$s
+          order by public.safe_iso_date(e.date) desc, e.id desc limit %6$s)
+        union all
+        (select e.id, e.updated_at, e.created_at, public.safe_iso_date(e.date) as sd from public.events e
+          where %1$s and public.safe_iso_date(e.date) is null and %5$s
+          order by e.id asc limit %6$s)) x
+      order by %7$s
+      limit %6$s$p$, v_where, v_today, v_c0, v_c1, v_c2, v_lim + 1, format(v_ord, 'x.'));
+  elsif v_sort = 'date' then
+    v_desc := coalesce(p_when, 'all') = 'past';
+    v_ord := case when v_desc then '%1$ssd desc nulls first, %1$sid desc'
+                  else '%1$ssd asc nulls last, %1$sid asc' end;
+    if p_cursor is not null then
+      v_cid := public.admin_cursor_id(p_cursor);
+      begin
+        v_k := (p_cursor ->> 'k')::date;
+      exception when others then
+        raise exception 'bad cursor' using errcode = '22023';
+      end;
+      if v_desc then
+        v_cur := format('(public.safe_iso_date(e.date) < %1$L::date or (public.safe_iso_date(e.date) = %1$L::date and e.id < %2$L::uuid))', v_k, v_cid);
+      elsif v_k is null then
+        v_cur := format('(public.safe_iso_date(e.date) is null and e.id > %L::uuid)', v_cid);
+      else
+        v_cur := format('(public.safe_iso_date(e.date) > %1$L::date or (public.safe_iso_date(e.date) = %1$L::date and e.id > %2$L::uuid) or public.safe_iso_date(e.date) is null)', v_k, v_cid);
+      end if;
+    end if;
+  else
+    v_ord := format('%%1$s%1$s desc, %%1$sid desc', v_sort || '_at');
+    if p_cursor is not null then
+      v_cur := format('(e.%1$s, e.id) < (%2$L::timestamptz, %3$L::uuid)', v_sort || '_at',
+                      public.admin_cursor_ts(p_cursor), public.admin_cursor_id(p_cursor));
+    end if;
+  end if;
+
+  if v_page is null then
+    v_page := format('select e.id, e.updated_at, e.created_at, public.safe_iso_date(e.date) as sd
+                        from public.events e where %s and %s order by %s limit %s',
+                     v_where, v_cur, format(v_ord, ''), v_lim + 1);
+  end if;
+
+  execute format($q$
+    with page as (%1$s)
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'id', e.id, 'name', e.name, 'type', e.type, 'date', e.date,
+             'days', pg.sd - %6$L::date,
+             'venue', e.venue, 'owner_id', e.user_id, 'owner_email', o.email,
+             'guest_count', e.guest_count, 'table_count', e.table_count, 'seated_pct', e.seated_pct,
+             'rsvp_count', (select count(*) from public.rsvp_responses r where r.event_id = e.id),
+             'plan', public.event_entitlement_plan(e.id),
+             'has_override', exists (select 1 from public.ai_event_bonus b where b.event_id = e.id)
+                          or exists (select 1 from public.event_flags f where f.event_id = e.id),
+             'updated_at', e.updated_at, 'created_at', e.created_at, 'deleted_at', e.deleted_at)
+           order by %5$s), '[]'::jsonb)
+      from page pg
+      join public.events e on e.id = pg.id
+      left join public.profiles o on o.id = e.user_id
+  $q$, v_page, null, null, null, format(v_ord, 'pg.'), v_today) into v_rows;
+
+  if jsonb_array_length(v_rows) > v_lim then
+    v_last := v_rows -> (v_lim - 1);
+    v_rows := v_rows - v_lim;
+    v_next := jsonb_build_object(
+      'k', case v_sort when 'date' then to_jsonb(public.safe_iso_date(v_last ->> 'date'))
+                       when 'created' then v_last -> 'created_at'
+                       else v_last -> 'updated_at' end,
+      'id', v_last -> 'id');
+    if v_sort = 'date' and coalesce(p_when, 'all') = 'all' then
+      v_next := v_next || jsonb_build_object('b',
+        case when public.safe_iso_date(v_last ->> 'date') is null then 2
+             when public.safe_iso_date(v_last ->> 'date') >= v_today then 0 else 1 end);
+    end if;
+  end if;
+
+  if p_cursor is null then
+    execute format('select count(*) from (select 1 from public.events e where %s limit 10001) t', v_where)
+       into v_total;
+  end if;
+
+  return jsonb_build_object('rows', v_rows, 'next_cursor', v_next,
+    'total', least(v_total, 10000), 'total_capped', coalesce(v_total > 10000, false));
+end;
+$$;
+revoke all on function public.admin_list_events(text, text, text, text, uuid, text, jsonb, integer) from public, anon;
+grant execute on function public.admin_list_events(text, text, text, text, uuid, text, jsonb, integer) to authenticated;
+
+create or replace function public.admin_search(p_q text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_pat text := public.admin_like(p_q);
+  v_id  uuid := public.admin_uuid(p_q);
+begin
+  perform public.admin_assert('read');
+  if v_pat is null and v_id is null then
+    return jsonb_build_object('users', '[]'::jsonb, 'events', '[]'::jsonb);
+  end if;
+  return jsonb_build_object(
+    'users', coalesce((
+      select jsonb_agg(jsonb_build_object('id', x.id, 'email', x.email, 'full_name', x.full_name) order by x.created_at desc, x.id desc)
+        from (select p.id, p.email, p.full_name, p.created_at from public.profiles p
+               where (v_id is not null and p.id = v_id)
+                  or (v_id is null and (lower(p.email) like v_pat or lower(p.full_name) like v_pat))
+               order by p.created_at desc, p.id desc limit 5) x), '[]'::jsonb),
+    'events', coalesce((
+      select jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'date', x.date,
+               'owner_email', (select p.email from public.profiles p where p.id = x.user_id),
+               'deleted_at', x.deleted_at)
+             order by x.updated_at desc, x.id desc)
+        from (select e.id, e.name, e.date, e.user_id, e.updated_at, e.deleted_at from public.events e
+               where (v_id is not null and e.id = v_id)
+                  or (v_id is null and e.deleted_at is null and (lower(e.name) like v_pat or lower(e.venue) like v_pat))
+               order by e.updated_at desc, e.id desc limit 5) x), '[]'::jsonb));
+end;
+$$;
+revoke all on function public.admin_search(text) from public, anon;
+grant execute on function public.admin_search(text) to authenticated;
+
+create or replace function public.admin_caps(p_probe jsonb default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  s public.app_settings%rowtype;
+  v_impact jsonb := '{}'::jsonb;
+  v_n bigint;
+begin
+  perform public.admin_assert('read');
+  select * into s from public.app_settings where id = '00000000-0000-0000-0000-000000000001';
+
+  if p_probe is not null and jsonb_typeof(p_probe) = 'object' then
+    if jsonb_typeof(p_probe -> 'ai_per_event_cap') = 'number' then
+      select count(distinct u.event_id) into v_n from (
+        select u.event_id from public.ai_usage u where u.event_id is not null
+         group by u.event_id, u.kind having count(*) >= (p_probe ->> 'ai_per_event_cap')::numeric) u;
+      v_impact := v_impact || jsonb_build_object('ai_per_event_cap', v_n);
+    end if;
+    if jsonb_typeof(p_probe -> 'max_events_per_user') = 'number' then
+      select count(*) into v_n from (
+        select e.user_id from public.events e where e.deleted_at is null group by e.user_id
+        having count(*) >= (p_probe ->> 'max_events_per_user')::numeric) x;
+      v_impact := v_impact || jsonb_build_object('max_events_per_user', v_n);
+    end if;
+    if jsonb_typeof(p_probe -> 'max_event_payload_bytes') = 'number' then
+      select count(*) into v_n from public.events e
+       where e.deleted_at is null and pg_column_size(e.payload) > (p_probe ->> 'max_event_payload_bytes')::numeric / 4
+         and octet_length(e.payload::text) > (p_probe ->> 'max_event_payload_bytes')::numeric;
+      v_impact := v_impact || jsonb_build_object('max_event_payload_bytes', v_n);
+    end if;
+    if jsonb_typeof(p_probe -> 'max_user_payload_bytes') = 'number' then
+      select count(*) into v_n from (
+        select e.user_id from public.events e where e.deleted_at is null group by e.user_id
+        having sum(pg_column_size(e.payload)) > (p_probe ->> 'max_user_payload_bytes')::numeric) x;
+      v_impact := v_impact || jsonb_build_object('max_user_payload_bytes', v_n);
+    end if;
+    if jsonb_typeof(p_probe -> 'ai_daily_global_cap') = 'number' then
+      v_impact := v_impact || jsonb_build_object('ai_daily_global_cap',
+        case when (select count(*) from public.ai_usage u where u.created_at > now() - interval '1 day')
+                  >= (p_probe ->> 'ai_daily_global_cap')::numeric then 1 else 0 end);
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'values', jsonb_build_object(
+      'ai_daily_global_cap', s.ai_daily_global_cap,
+      'ai_per_event_cap', s.ai_per_event_cap,
+      'max_events_per_user', s.max_events_per_user,
+      'max_event_payload_bytes', s.max_event_payload_bytes,
+      'max_user_payload_bytes', s.max_user_payload_bytes,
+      'system_notes', s.system_notes),
+    'usage', jsonb_build_object(
+      'ai_today', (select count(*) from public.ai_usage u where u.created_at > now() - interval '1 day'),
+      'max_event_ai', coalesce((select max(n) from (select count(*) as n from public.ai_usage u
+                                  where u.event_id is not null group by u.event_id, u.kind) k), 0),
+      'max_events_one_user', coalesce((select max(n) from (select count(*) as n from public.events e
+                                         where e.deleted_at is null group by e.user_id) k), 0),
+      -- The cap measures the payload as TEXT. Sizing every row as text would
+      -- unpack every payload, so the 50 largest by stored size are measured.
+      'largest_event_bytes', coalesce((select max(octet_length(x.payload::text)) from (
+                                select e.payload from public.events e where e.deleted_at is null
+                                 order by pg_column_size(e.payload) desc limit 50) x), 0),
+      'largest_user_bytes', coalesce((select max(n) from (select sum(pg_column_size(e.payload)) as n
+                                        from public.events e where e.deleted_at is null group by e.user_id) k), 0)),
+    'impact', case when p_probe is null then null else v_impact end,
+    'updated_at', s.updated_at);
+end;
+$$;
+revoke all on function public.admin_caps(jsonb) from public, anon;
+grant execute on function public.admin_caps(jsonb) to authenticated;
+
+-- ── #13 — the account ceiling holds for a co-manager's saves too ─────────────
+-- events_enforce_caps is SECURITY INVOKER on purpose (current_user must be
+-- the writer), so its sum of the account's stored bytes ran under the
+-- WRITER's RLS. For the owner that is their live events — right. For the
+-- second manager (195.7c) it is the shared event only: the owner's other
+-- events counted as zero, and the owner's ceiling was never reached by
+-- the partner's saves. The sum is now read by a definer helper, over the
+-- OWNER's live events (exactly what the owner's RLS shows), and it answers
+-- only for the caller's own account or the owner of an event the caller
+-- co-manages (0 for anyone else) — it is not a way to read anyone's usage.
+create or replace function public.event_owner_live_bytes(p_owner uuid, p_except uuid)
+returns bigint language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  -- Anyone else gets 0: it tells them nothing, and the write it would have
+  -- measured is refused by RLS anyway — with RLS's own error, as before
+  -- (qa/migrationC.mjs: "insert for another user" byte-identical).
+  if auth.uid() is null or (p_owner is distinct from auth.uid() and not exists (
+       select 1 from public.events e join public.event_managers m on m.event_id = e.id
+        where e.id = p_except and e.user_id = p_owner and m.user_id = auth.uid())) then
+    return 0;
+  end if;
+  return (select coalesce(sum(pg_column_size(e.payload)), 0) from public.events e
+           where e.user_id = p_owner and e.deleted_at is null and e.id is distinct from p_except);
+end $$;
+revoke all on function public.event_owner_live_bytes(uuid, uuid) from public, anon;
+grant execute on function public.event_owner_live_bytes(uuid, uuid) to authenticated;
+
+-- The body of 20261004000000_abuse_caps with (c) through the helper; (a) and
+-- (b) unchanged.
+create or replace function public.events_enforce_caps()
+returns trigger language plpgsql volatile set search_path = public, pg_temp as $$
+declare
+  c        record;
+  n        integer;
+  new_size bigint;
+  old_size bigint;
+  stored   bigint;
+begin
+  if current_user <> 'authenticated' then
+    return new;
+  end if;
+
+  select * into c from public.usage_caps();
+
+  -- (a) How many events. Serialised per account, or two creates at 499 both
+  -- pass. Under READ COMMITTED the count below is a new statement, so after
+  -- the lock it sees the other create's committed row.
+  if tg_op = 'INSERT' or new.user_id is distinct from old.user_id then
+    perform pg_advisory_xact_lock(hashtextextended('events:' || coalesce(new.user_id::text, ''), 0));
+    select count(*) into n from public.events
+     where user_id = new.user_id and id is distinct from new.id;
+    if n >= c.max_events and not public.is_admin() then
+      raise exception 'event_quota:count — at most % events per account', c.max_events
+        using hint = format('הגעתם למספר האירועים המרבי בחשבון (%s).', c.max_events);
+    end if;
+  end if;
+
+  -- (b) One event's size — the text the client sent, as the preflight measures.
+  new_size := coalesce(octet_length(new.payload::text), 0);
+  if new_size > c.max_payload_bytes then
+    if tg_op = 'UPDATE' then old_size := coalesce(octet_length(old.payload::text), 0); end if;
+    if (tg_op = 'INSERT' or new_size > old_size) and not public.is_admin() then
+      raise exception 'event_quota:size — payload is % bytes, the ceiling is %', new_size, c.max_payload_bytes
+        using hint = 'האירוע גדול מכדי להישמר בענן.';
+    end if;
+  end if;
+
+  -- (c) The account's total, as stored on disk (pg_column_size reads the
+  -- stored, compressed size without unpacking any row) — the OWNER's account
+  -- (195 review #13): read under the writer's RLS, a co-manager saw only the
+  -- shared event itself, so the owner's other events summed to nothing and
+  -- the ceiling never held for the second manager's saves.
+  stored := public.event_owner_live_bytes(new.user_id, new.id);
+  if stored + new_size > c.max_user_bytes then
+    if tg_op = 'UPDATE' and old_size is null then old_size := coalesce(octet_length(old.payload::text), 0); end if;
+    if (tg_op = 'INSERT' or new_size > old_size) and not public.is_admin() then
+      raise exception 'event_quota:total — the account holds % bytes, the ceiling is %', stored + new_size, c.max_user_bytes
+        using hint = case when new.user_id = auth.uid() then 'נגמר מקום האחסון בענן בחשבון.'
+                          else 'נגמר מקום האחסון בענן בחשבון של מי שיצר את האירוע.' end;
+    end if;
+  end if;
+
+  return new;
+end; $$;
+revoke all on function public.events_enforce_caps() from public, anon, authenticated;
+
+drop trigger if exists trg_events_enforce_caps on public.events;
+create trigger trg_events_enforce_caps
+  before insert or update on public.events
+  for each row execute function public.events_enforce_caps();

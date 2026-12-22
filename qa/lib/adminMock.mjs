@@ -34,7 +34,9 @@ export const { chromium, devices } = require('playwright');
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const MOCK = 'https://mock.supabase.test';
 export const PROD_HOST = 'dtvumvfeeldhwrsnebsh.supabase.co';
-export const DEFAULT_OUT = '/tmp/unica-admin-mock-dist';
+// QA_ADMIN_OUT: a build of one's own — parallel worktrees building into the
+// one shared folder measured each other's panels (195.7b, 22.12).
+export const DEFAULT_OUT = process.env.QA_ADMIN_OUT || '/tmp/unica-admin-mock-dist';
 
 /** Build the admin site into `out` with the mock server address (never a real credential). */
 export function buildAdmin({ out = DEFAULT_OUT, reuse = false } = {}) {

@@ -73,6 +73,8 @@ const MAXIMAL = {
   groupPrefs: { fill: [["לימודים", "צבא"]], place: { "משפחה": { want: "far", kind: "stage" } } },
   tasks: [{ id: "k1", title: "לסגור אולם", status: "doing", priority: "high",
             due: "2027-05-01", note: "לבקש הנחה" }],
+  // 195.6 — a renamed built-in, a deleted one and a topic of the host's own.
+  taskTopics: { labels: { venue: "האולם שלנו" }, hidden: ["invites"], custom: [{ id: "t-1", label: "ירח דבש" }] },
   vendors: [{ id: "v1", name: "להקת הכוכבים", category: "music", status: "booked",
               payment: "partial", price: 6000, paid: 2000, phone: "0501112233",
               contact: "אבי", note: "כולל הגברה",
@@ -91,6 +93,8 @@ const MAXIMAL = {
   collabActive: false,
   hostessWriteActive: false,
   tokensRotatedAt: 1_700_000_500_000,
+  // 195.7a — the server's restore stamp; the merge reads it on every device.
+  restoredAt: 1_797_955_218_686,
   tokenRotations: { rsvp: 1_700_000_400_000, hostess: 1_700_000_450_000 },
   // RSVP responses already applied to the guest list. Lost on the way up, a
   // second device re-applies every old answer over the host's manual changes.
@@ -168,6 +172,8 @@ const EXPECTED_DIFFS = {
   cloudId: "cloud-uuid-1",
   // This client's knowledge of the row, set by the fromCloud mapper.
   syncedVersion: 4,
+  // Whose row it is (events.user_id), set by the fromCloud mapper (195.7c).
+  ownerId: "user-1",
 };
 
 function pipeline(local) {
@@ -237,6 +243,7 @@ const ALLOWED_AT_DEFAULT = {
   syncedVersion: "set by the fromCloud mapper; see EXPECTED_DIFFS",
   syncBase:      "the merge ancestor, rebuilt locally after each sync (syncBase.js)",
   localEdits:    "counts this device's edits; no cloud row carries it",
+  ownerId:       "the row's user_id, set by the fromCloud mapper (195.7c); see EXPECTED_DIFFS",
 };
 
 // Paths whose default is RANDOM (uid() ids, Date.now()) differ from MAXIMAL
@@ -317,6 +324,7 @@ describe("full cloud round-trip", () => {
     expect(n2.vendors).toEqual(MAXIMAL.vendors);
     expect(n2.vendors[0].files).toEqual(MAXIMAL.vendors[0].files);   // 169
     expect(n2.tasks).toEqual(MAXIMAL.tasks);
+    expect(n2.taskTopics).toEqual(MAXIMAL.taskTopics);   // 195.6
     expect(n2.messagesSent).toEqual(MAXIMAL.messagesSent);
     // Dropped from the UP mapper, the other device never hears about the
     // delete and resurrects the row; dropped from the DOWN mapper, this device
@@ -348,6 +356,7 @@ describe("full cloud round-trip", () => {
     // Losing this makes a revoked public link come back: the merge uses it to
     // decide which side rotated deliberately.
     expect(n2.tokensRotatedAt).toBe(1_700_000_500_000);
+    expect(n2.restoredAt).toBe(1_797_955_218_686);   // 195.7a: a restore wins on every device
     // Per-person arrival. `guests` passes through whole, which is exactly why
     // this needs pinning — nothing else would notice if it stopped.
     expect(n2.guests[0].arrivedSeats).toEqual([0, 2]);

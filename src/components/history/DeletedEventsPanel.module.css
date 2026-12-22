@@ -1,0 +1,149 @@
+/* "אירועים שנמחקו" (195.7a): quiet, under the list — a hairline box that
+   opens; not a card that competes with the events. */
+
+.panel {
+  margin-block-start: 28px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: none;
+  background: transparent;
+  color: var(--text2);
+  font-family: inherit;
+  font-size: var(--step-0);
+  text-align: start;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--bg);
+}
+
+.toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.title {
+  flex: 1;
+  font-weight: var(--font-weight-semibold);
+}
+
+.hint {
+  margin: 0;
+  padding: 0 16px 8px;
+  color: var(--muted);
+  font-size: var(--step--1);
+  line-height: var(--line-height-normal);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--border);
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.meta,
+.left {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.restore,
+.forget {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: var(--font-weight-bold);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.restore {
+  background: var(--cta);
+  border: 1px solid var(--cta);
+  color: var(--on-accent);
+}
+
+.restore:hover:not(:disabled) {
+  background: var(--cta-dark);
+  border-color: var(--cta-dark);
+}
+
+.forget {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--red-text);
+}
+
+.forget:hover:not(:disabled) {
+  border-color: var(--red-border);
+  background: var(--red-bg);
+}
+
+.restore:focus-visible,
+.forget:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.restore:disabled,
+.forget:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.note {
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--text2);
+  font-size: var(--step--1);
+}
+
+@media (max-width: 480px) {
+  .row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .actions > * {
+    flex: 1;
+  }
+}

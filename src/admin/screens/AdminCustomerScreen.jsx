@@ -5,6 +5,8 @@ import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import InlineConfirm from "../components/InlineConfirm.jsx";
 import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
+import { ConfirmEmailRow, ChangeEmailRow } from "../components/CustomerSupportTools.jsx";
+import { DeletedEventsSection } from "../components/EventHistory.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
 import { invokeAdminAction } from "../lib/adminFunctions.js";
@@ -24,7 +26,8 @@ import styles from "./AdminCustomerScreen.module.css";
 
 const HELP = {
   see: ["פרטי החשבון, האירועים, הרכישות, הפניות ופעולות המנהל על הלקוח הזה"],
-  change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור", "הערה פנימית — רק מנהלים רואים אותה",
+  change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "החזרת אירוע שהלקוח מחק (30 יום)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור",
+    "אישור המייל ידנית, ושינוי המייל של הלקוח (רק מכאן)", "הערה פנימית — רק מנהלים רואים אותה",
     "חסימת חשבון וביטול חסימה (אישור אחד)", "מחיקת חשבון — מקלידים את המייל של הלקוח לאישור. לא ניתן לבטל"],
   code: ["לא ניתן לחסום או למחוק מנהל או את החשבון שלכם", "חשבון עם רכישה פעילה בתשלום לא נמחק — השרת מסרב ואומר למה"],
 };
@@ -91,6 +94,8 @@ export default function AdminCustomerScreen() {
                   send={() => supabase.auth.resend({ type: "signup", email: u.email })}
                   sent="מייל האישור נשלח שוב." />
               )}
+              <ConfirmEmailRow user={u} onChanged={q.reload} />
+              <ChangeEmailRow user={u} onChanged={q.reload} />
               <NoteEditor type="user" id={u.id} note={u.note} onChanged={q.reload} srLabel="הערה פנימית על הלקוח" />
               <CopyId id={u.id} />
               {refusal ? (
@@ -111,7 +116,7 @@ export default function AdminCustomerScreen() {
 
         <div className={styles.main}>
           <TimelineSection detail={u} />
-          <EventsSection events={u.events} ownerId={u.id} />
+          <EventsWithBin events={u.events} ownerId={u.id} onChanged={q.reload} />
           <PurchasesSection purchases={u.purchases} />
           <ContactsSection feedback={u.feedback} errors={u.errors} />
           <AuditSection audit={u.audit} />
@@ -129,14 +134,17 @@ function GrantPackage({ user, onChanged }) {
   // "מתן חבילה לאירוע הזה" on the event screen lands here with ?grant=<event>:
   // the form opens with that event chosen (spec §4.5 — the same form).
   const [params] = useSearchParams();
-  const pre = user.events?.some((e) => e.id === params.get("grant")) ? params.get("grant") : null;
+  // Never an event in the bin (195 review #4): the server leaves them out of
+  // user.events; this holds if an older server does not.
+  const events = (user.events ?? []).filter((e) => !e.deleted_at);
+  const pre = events.some((e) => e.id === params.get("grant")) ? params.get("grant") : null;
   const [step, setStep] = useState(pre ? "form" : "closed");   // closed | form | confirm
-  const [target, setTarget] = useState(pre ?? user.events?.[0]?.id ?? "account");
+  const [target, setTarget] = useState(pre ?? events[0]?.id ?? "account");
   const [plan, setPlan] = useState("pro");
   const [until, setUntil] = useState("");
   const [done, setDone] = useState("");
 
-  const ev = user.events?.find((e) => e.id === target) ?? null;
+  const ev = events.find((e) => e.id === target) ?? null;
   const beforePlan = target === "account" ? user.best_plan : ev?.plan;
   const targetName = target === "account" ? "כל החשבון" : (ev?.name || "אירוע בלי שם");
   const expires = until ? new Date(`${until}T23:59:59`).toISOString() : null;
@@ -152,7 +160,7 @@ function GrantPackage({ user, onChanged }) {
           <label className={styles.field}>
             <span>למה</span>
             <select value={target} onChange={(e) => setTarget(e.target.value)} className={styles.select}>
-              {(user.events ?? []).map((e) => <option key={e.id} value={e.id}>{e.name || "אירוע בלי שם"}</option>)}
+              {events.map((e) => <option key={e.id} value={e.id}>{e.name || "אירוע בלי שם"}</option>)}
               <option value="account">כל החשבון</option>
             </select>
           </label>
@@ -379,6 +387,21 @@ function TimelineSection({ detail }) {
         </>
       )}
     </section>
+  );
+}
+
+/* 195.7a — the customer's deleted events. admin_user_detail lists every row
+ * of the account, the binned ones too; they are taken out of "האירועים" and
+ * shown under "אירועים שנמחקו", with "החזרה". */
+function EventsWithBin({ events, ownerId, onChanged }) {
+  const bin = useAdminQuery("admin_deleted_events", { p_user: ownerId }, { pollMs: 0 });
+  const deleted = Array.isArray(bin.data) ? bin.data : [];
+  const binned = new Set(deleted.map((e) => e.id));
+  return (
+    <>
+      <EventsSection events={(events ?? []).filter((e) => !binned.has(e.id))} ownerId={ownerId} />
+      <DeletedEventsSection deleted={deleted} onChanged={() => { bin.reload(); onChanged?.(); }} />
+    </>
   );
 }
 
