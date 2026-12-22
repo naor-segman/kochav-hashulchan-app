@@ -252,31 +252,8 @@ try {
         await walk(p, `${key}(${kind})`, w, w === 390 && kind === 'full');
         ok(await seen(p, key), `${key}(${kind}): remembered`);
       }
-      if (kind === 'full') {
-        // The sketch editor's own tour opens the first time it is shown.
-        await p.goto(server.base + '/events/e1/tables');
-        await p.waitForTimeout(900);
-        await p.getByRole('button', { name: /סקיצת אולם/ }).first().click();
-        await walk(p, 'floorplan(full)', w, w === 390);
-        ok(await seen(p, 'floorplan'), 'floorplan: remembered');
-        // Replayed from the editor's own button, and its steps are not
-        // repeated by the tables tour any more (3.10 verification run).
-        await p.getByRole('button', { name: 'סיור בעורך הסקיצה' }).click();
-        await p.waitForSelector('[role="dialog"][data-side]', { timeout: 3000 }).catch(() => {});
-        const fp = await state(p);
-        ok(!!fp && /^1 מתוך 4$/.test(fp.count), 'floorplan: "סיור" in the editor opens its 4 steps again', fp?.count);
-        if (fp) await p.keyboard.press('Escape');
-        await p.getByRole('button', { name: 'סיור במסך הזה' }).click();
-        await p.waitForSelector('[role="dialog"][data-side]', { timeout: 3000 }).catch(() => {});
-        const tb = await state(p);
-        const titles = [];
-        if (tb) {
-          const n = +/מתוך (\d+)/.exec(tb.count)[1];
-          for (let k = 0; k < n; k++) { titles.push((await state(p)).title); await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(120); }
-          await p.keyboard.press('Escape');
-        }
-        ok(!titles.includes('המפה עצמה'), 'the tables tour on the map tab does not repeat the sketch steps', titles.join(' | '));
-      }
+      // 195.3: the sketch editor and its own tour ("floorplan") are gone —
+      // moving, sizing and the fixtures are steps of the tables tour now.
       ok(errs.length === 0, `${kind}: no page errors`, errs.join(' | '));
       await ctx.close();
     }

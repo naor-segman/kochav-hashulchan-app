@@ -77,7 +77,7 @@ export const PLAN_LIMITS = {
     /* TRUE, and it was false — which made this the one gate that contradicted a
        line we charge for. `pricing.js` sells "מעלים את סקיצת האולם — והמערכת
        מזהה את השולחנות מהתמונה" inside the ₪690 tier, and that is `handleDetect`
-       in FloorPlanEditor.jsx:339, guarded by `canUseAI(plan)` → this flag. With
+       in HallDetect.jsx (195.3; it was FloorPlanEditor), guarded by `canUseAI(plan)` → this flag. With
        it false, only `enterprise` could run detection, and the ₪690 customer who
        clicked the headline feature of that group would have been told it is
        available in a plan that no longer exists.

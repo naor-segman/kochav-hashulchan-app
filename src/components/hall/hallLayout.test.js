@@ -51,3 +51,13 @@ describe("hallLayout (158)", () => {
     expect(sizeOf(T("a"), { len: 0.001 })).toBe(30);
   });
 });
+
+describe("hallLayout — the host's own size for a table (195.3)", () => {
+  it("a table's `size` scales it on the hall map; without one it is the map's size", () => {
+    const pos = { a: { x: 0.2, y: 0.5, len: 0.08 }, b: { x: 0.6, y: 0.5, len: 0.08, size: 1.5 } };
+    const tables = [T("a"), T("b")];
+    const { sizeOf } = hallLayout(tables, pos, 1000, 10);
+    expect(sizeOf(tables[1], pos.b) / sizeOf(tables[0], pos.a)).toBeCloseTo(1.5, 1);
+    expect(sizeOf(tables[0], { ...pos.a, size: "x" })).toBe(sizeOf(tables[0], pos.a));
+  });
+});

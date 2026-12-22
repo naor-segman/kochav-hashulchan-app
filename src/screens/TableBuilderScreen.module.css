@@ -94,14 +94,6 @@
   flex-shrink: 0;
 }
 
-/* ── Floor plan tab hint ── */
-.floorPlanHint {
-  font-size: var(--step--1);
-  color: var(--text2);
-  margin-bottom: 16px;
-  line-height: 1.6;
-}
-
 /* Table name cell — glyph and name side by side.
    The name used to truncate with an ellipsis so it would not push the columns
    beside it. It cannot push them: the row is a grid and this column is the 1fr

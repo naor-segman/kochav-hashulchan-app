@@ -130,7 +130,8 @@ async function outline(browser, base) {
     const sh = await heads();
     ok(sh.some(t => /ממתינים לשיבוץ/.test(t)) && sh.some(t => /השולחנות שלי/.test(t)), `[${label}] /seating: its sections are headings`, sh.join(' | '));
     await p.goto(base + '/events/e2/tables'); await sleep(1200);
-    for (const tab of ['האולם', 'רשימת שולחנות', 'סקיצת אולם']) {
+    // 195.3: two views — the sketch is part of the hall.
+    for (const tab of ['האולם', 'רשימת שולחנות']) {
       await p.locator('[data-tour="tables.tabs"] button', { hasText: tab }).click(); await sleep(600);
       const th = await heads();
       const pressed = await p.evaluate(() => [...document.querySelectorAll('[data-tour="tables.tabs"] button')].map(b => `${b.textContent.trim()}=${b.getAttribute('aria-pressed')}`));
