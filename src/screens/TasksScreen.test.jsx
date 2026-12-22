@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useState } from "react";
-import { render, screen, fireEvent, within } from "../test/dom.js";
+import { render, screen, fireEvent, within, waitFor } from "../test/dom.js";
 import TasksScreen from "./TasksScreen.jsx";
 
 /* 170 (owner, 7.12): tasks by time before the event or by topic, and
@@ -17,7 +17,9 @@ function Harness({ ev0, onState }) {
 const mount = ev0 => {
   let last = ev0;
   render(<Harness ev0={{ id: "e1", type: "חתונה", ...ev0 }} onState={s => { last = s; }} />);
-  return () => last.tasks;
+  const get = () => last.tasks;
+  get.event = () => last;
+  return get;
 };
 const headings = () => screen.queryAllByRole("heading", { level: 3 }).map(h => h.firstChild.textContent.trim());
 
@@ -159,5 +161,95 @@ describe("TasksScreen — every ✎ brings the form into view (192 DP-06)", () =
     } finally {
       Element.prototype.scrollIntoView = orig;
     }
+  });
+});
+
+/* 195.6 (owner, 22.12): the host adds topics of their own, and every topic —
+   the seven built-ins too — has a pencil on the LEFT of its name to rename or
+   delete it. A deleted topic's tasks move to "כללי", which stays. */
+describe("TasksScreen — the host's own topics (195.6)", () => {
+  const picker = () => screen.getByRole("group", { name: "נושא" });
+
+  it("'+ נושא חדש' in the picker adds the topic, picks it, and the task is saved under it", () => {
+    const state = mount({ tasks: [] });
+    fireEvent.click(screen.getByRole("button", { name: /משימה חדשה/ }));
+    fireEvent.change(screen.getByLabelText(/מה צריך לעשות/), { target: { value: "להזמין מלון" } });
+    fireEvent.click(within(picker()).getByRole("button", { name: /נושא חדש/ }));
+    fireEvent.change(screen.getByLabelText("שם הנושא החדש"), { target: { value: "  ירח דבש " } });
+    fireEvent.click(within(picker()).getByRole("button", { name: "הוספה" }));
+    const custom = state.event().taskTopics.custom;
+    expect(custom).toEqual([{ id: expect.stringMatching(/^t-/), label: "ירח דבש" }]);
+    expect(within(picker()).getByRole("button", { name: "ירח דבש" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "הוסיפו" }));
+    expect(state()[0].category).toBe(custom[0].id);
+    fireEvent.click(screen.getByRole("button", { name: "לפי נושא" }));
+    expect(headings()).toEqual(["ירח דבש"]);
+  });
+
+  it("a name already in use is refused, under the field", () => {
+    mount({ tasks: [] });
+    fireEvent.click(screen.getByRole("button", { name: /משימה חדשה/ }));
+    fireEvent.click(within(picker()).getByRole("button", { name: /נושא חדש/ }));
+    fireEvent.change(screen.getByLabelText("שם הנושא החדש"), { target: { value: "ספקים" } });
+    fireEvent.click(within(picker()).getByRole("button", { name: "הוספה" }));
+    expect(screen.getByRole("alert").textContent).toBe("כבר יש נושא בשם הזה");
+  });
+
+  it("every topic in the picker has its pencil, right after its name", () => {
+    mount({ tasks: [] });
+    fireEvent.click(screen.getByRole("button", { name: /משימה חדשה/ }));
+    const names = ["אולם ומקום", "ספקים", "אורחים ואישורים", "הזמנות", "אישי וטקס", "יום האירוע", "כללי"];
+    for (const n of names) {
+      const chip = within(picker()).getByRole("button", { name: n });
+      expect(chip.nextElementSibling.getAttribute("aria-label")).toBe(`עריכת הנושא ${n}`);
+    }
+  });
+
+  it("the pencil renames a built-in — on every task under it", () => {
+    const state = mount({ tasks: [T("לסגור אולם ותאריך")] });
+    fireEvent.click(screen.getByRole("button", { name: "לפי נושא" }));
+    fireEvent.click(screen.getByRole("button", { name: "עריכת הנושא אולם ומקום" }));
+    fireEvent.change(screen.getByLabelText("שם הנושא"), { target: { value: "האולם שלנו" } });
+    fireEvent.click(screen.getByRole("button", { name: "שמירה" }));
+    expect(state.event().taskTopics.labels).toEqual({ venue: "האולם שלנו" });
+    expect(headings()).toEqual(["האולם שלנו"]);
+  });
+
+  it("deleting a topic moves its tasks to כללי; כללי has no delete", async () => {
+    const state = mount({ tasks: [T("a", { category: "vendors" }), T("b", { category: "vendors", status: "done" }), T("c", { category: "guests" })] });
+    fireEvent.click(screen.getByRole("button", { name: "לפי נושא" }));
+    expect(headings()).toEqual(["ספקים", "אורחים ואישורים"]);
+    fireEvent.click(screen.getByRole("button", { name: "עריכת הנושא ספקים" }));
+    fireEvent.click(screen.getByRole("button", { name: /מחיקה/ }));
+    expect(screen.getByRole("alertdialog").textContent).toMatch(/2 המשימות שלו יעברו ל"כללי"/);
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "מחקו" }));
+    await waitFor(() => expect(state.event().taskTopics.hidden).toEqual(["vendors"]));
+    expect(state().map(t => t.category)).toEqual(["general", "general", "guests"]);
+    expect(headings()).toEqual(["אורחים ואישורים", "כללי"]);
+    // Gone from the board's idle list and from the picker.
+    expect(screen.queryByRole("button", { name: "עריכת הנושא ספקים" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "עריכת הנושא כללי" }));
+    const editor = screen.getByRole("group", { name: "עריכת הנושא כללי" });
+    expect(within(editor).queryByRole("button", { name: /מחיקה/ })).toBeNull();
+    expect(within(editor).getByRole("button", { name: "שמירה" })).toBeTruthy();
+  });
+
+  it("the board lists the topics with no open task, each with its pencil, and adds new ones", () => {
+    const state = mount({ tasks: [T("a", { category: "guests" })] });
+    fireEvent.click(screen.getByRole("button", { name: "לפי נושא" }));
+    const bar = screen.getByRole("group", { name: "נושאים" });
+    expect(within(bar).getAllByRole("button", { name: /^עריכת הנושא/ })).toHaveLength(6);
+    fireEvent.click(within(bar).getByRole("button", { name: /נושא חדש/ }));
+    fireEvent.change(within(bar).getByLabelText("שם הנושא החדש"), { target: { value: "מסיבת רווקות" } });
+    fireEvent.keyDown(within(bar).getByLabelText("שם הנושא החדש"), { key: "Enter" });
+    expect(state.event().taskTopics.custom.map(c => c.label)).toEqual(["מסיבת רווקות"]);
+    expect(within(bar).getByRole("button", { name: "עריכת הנושא מסיבת רווקות" })).toBeTruthy();
+  });
+
+  it("a task whose topic is gone shows under כללי", () => {
+    mount({ tasks: [T("a", { category: "t-gone" })], taskTopics: { custom: [] } });
+    fireEvent.click(screen.getByRole("button", { name: "לפי נושא" }));
+    expect(headings()).toEqual(["כללי"]);
   });
 });
