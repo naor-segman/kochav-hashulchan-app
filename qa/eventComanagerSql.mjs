@@ -73,15 +73,25 @@ if (arg('prove-fail')) {
       from: 'revoke all on function public.event_manager_invite_peek(text) from public, anon;', to: 'grant execute on function public.event_manager_invite_peek(text) to anon;' },
     { name: 'no cap on shared events per account',
       from: '  if n >= 20 then raise exception', to: '  if n >= 2000 then raise exception' },
+    { name: 'a transfer keeps the second manager',
+      from: "    delete from public.event_managers m where m.event_id = new.id;\n    update public.event_manager_invites i set revoked_at = now()\n     where i.event_id = new.id and i.accepted_at is null and i.revoked_at is null;\n  end if;",
+      to: "  end if;" },
+    { name: 'event_records stays owner-only (195.8 as it was)',
+      file: '20261222100410_event_comanager_records.sql',
+      from: "       or public.i_manage_event(p_event)) then", to: "       ) then" },
   ];
+  const others = new Map();
   let allRed = true;
   try {
     for (const m of mutants) {
-      const mutated = typeof m.from === 'string' ? text.split(m.from).join(m.to) : text.replace(m.from, m.to);
-      if (mutated === text) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
-      writeFileSync(file, mutated);
+      const target = m.file ? `${MIGDIR}/${m.file}` : file;
+      if (m.file && !others.has(target)) others.set(target, readFileSync(target));
+      const src = m.file ? others.get(target).toString() : text;
+      const mutated = typeof m.from === 'string' ? src.split(m.from).join(m.to) : src.replace(m.from, m.to);
+      if (mutated === src) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
+      writeFileSync(target, mutated);
       const r = spawnSync('node', [SELF], { encoding: 'utf8', maxBuffer: 1 << 26, env: process.env });
-      writeFileSync(file, orig);
+      writeFileSync(target, m.file ? others.get(target) : orig);
       const red = r.status !== 0;
       allRed &&= red;
       const why = (r.stdout.split('\n').filter(l => l.startsWith('✗')).slice(0, 2).join(' | ')) || r.stderr.slice(0, 200);
@@ -89,8 +99,9 @@ if (arg('prove-fail')) {
     }
   } finally {
     writeFileSync(file, orig);
+    for (const [f, bytes] of others) writeFileSync(f, bytes);
   }
-  const back = readFileSync(file).equals(orig);
+  const back = readFileSync(file).equals(orig) && [...others].every(([f, bytes]) => readFileSync(f).equals(bytes));
   console.log(`migration restored byte for byte: ${back}`);
   process.exit(allRed && back ? 0 : 1);
 }
@@ -283,6 +294,12 @@ let tokB;
   pass('the co-manager sees the event\'s package — and not the owner\'s payment ids', plans.length === 1 && plans[0].plan === 'pro' && !('stripe_customer_id' in plans[0]), JSON.stringify(plans));
   pass('a stranger sees no package', J(sh(`select coalesce(jsonb_agg(to_jsonb(p)), '[]') from public.shared_event_plans() p`, S)).length === 0);
   pass('the subscriptions table itself stays the owner\'s', count(`select 1 from public.subscriptions`, B) === 0);
+  const rec = sh(`select public.event_records('${EA}') is not null`, B);
+  pass('the co-manager reads the event\'s records allowance (195.8)', rec.ok && rec.out === 't', rec.ok ? rec.out : rec.err);
+  const recS = sh(`select public.event_records('${EA}') is null`, S);
+  pass('a stranger gets nothing for it', recS.ok && recS.out === 't', recS.ok ? recS.out : recS.err);
+  const recA = sh(`select public.event_records('${EA}') is not null`, A);
+  pass('the owner still does', recA.ok && recA.out === 't');
   const feats = sh(`select public.event_features('${EA}') is not null`, B);
   pass('the co-manager reads the event\'s switches', feats.ok && feats.out === 't', feats.out);
 }
@@ -400,10 +417,20 @@ let tokB;
   const r = J(sh(`select public.admin_remove_event_manager('${EA}', 'בקשת הלקוח')`, ADM));
   pass('the admin removes the co-manager', r.removed === 1 && members() === 0 && canRead(B) === 0);
   pass('…and it is in the audit log', q(`select count(*) from public.admin_audit_log where action = 'event.remove_manager' and target_id = '${EA}' and note = 'בקשת הלקוח'`) === '1');
-  // An event moved to its co-manager: they are its owner now, not a second manager.
+  // The admin moves the event (195.7b, admin_transfer_event) to another
+  // account: the second manager and an open invitation go with the old owner.
   J(accept(B, J(invite(A, 'b@x.test')).token));
-  q(`update public.events set user_id = '${B}' where id = '${EA}'`);
-  pass('an event moved to its co-manager leaves no membership of their own event', members() === 0 && canRead(B) === 1 && canRead(A) === 0);
+  const tr = sh(`select public.admin_transfer_event('${EA}', 't@x.test', 'בקשת הלקוח')`, ADM);
+  pass('moved to another account: the second manager loses it', tr.ok && members() === 0 && canRead(B) === 0 && canRead(T) === 1 && canRead(A) === 0, tr.ok ? '' : tr.err);
+  // Back to A; moved to the co-manager themself.
+  q(`update public.events set user_id = '${A}' where id = '${EA}'`);
+  J(accept(B, J(invite(A, 'b@x.test')).token));
+  const tr2 = sh(`select public.admin_transfer_event('${EA}', 'b@x.test')`, ADM);
+  pass('moved to its co-manager: they own it, and are no second manager of it', tr2.ok && members() === 0 && canRead(B) === 1 && canRead(A) === 0, tr2.ok ? '' : tr2.err);
+  // An open invitation does not survive a move either.
+  J(invite(B, 'u@x.test'));
+  const tr3 = sh(`select public.admin_transfer_event('${EA}', 'a@x.test')`, ADM);
+  pass('an open invitation does not survive a move', tr3.ok && q(`select count(*) from public.event_manager_invites where event_id = '${EA}' and accepted_at is null and revoked_at is null`) === '0', tr3.ok ? '' : tr3.err);
 }
 
 const bad = checks.filter(x => !x).length;

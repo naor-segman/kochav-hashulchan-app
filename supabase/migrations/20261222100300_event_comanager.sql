@@ -136,9 +136,11 @@ create policy "events: co-managers update" on public.events
   with check (id in (select m.event_id from public.event_managers m where m.user_id = (select auth.uid())));
 
 -- The owner stays the owner. A customer's write never moves an event to
--- another account (the admin's transfer is a definer function: not
--- `authenticated`). And if an event does change hands to its co-manager, that
--- person is now the owner — not a second manager of their own event.
+-- another account (the admin's transfer, admin_transfer_event, is a definer
+-- function: not `authenticated`). When an event DOES change hands, its second
+-- manager and any open invitation go: the new owner did not choose them (and
+-- a co-manager who receives the event is now its owner, not a second manager
+-- of it). The new owner invites again if they want to.
 create or replace function public.events_guard_owner()
 returns trigger language plpgsql volatile set search_path = public, pg_temp as $$
 begin
@@ -146,7 +148,9 @@ begin
     if current_user = 'authenticated' then
       raise exception 'an event''s owner cannot be changed here' using errcode = '42501';
     end if;
-    delete from public.event_managers m where m.event_id = new.id and m.user_id = new.user_id;
+    delete from public.event_managers m where m.event_id = new.id;
+    update public.event_manager_invites i set revoked_at = now()
+     where i.event_id = new.id and i.accepted_at is null and i.revoked_at is null;
   end if;
   return new;
 end $$;
