@@ -69,6 +69,18 @@ describe("DeleteAccount (195.7b)", () => {
     await waitFor(() => expect(screen.getByTestId("delete-account-error").textContent).toContain("כתבו לנו"));
     expect(localStorage.getItem(KEY)).not.toBeNull();
   });
+  // 195 review #10: the function before its migration answers 503 not_migrated
+  // — "check the connection and try again" was wrong advice.
+  it("deployed before its migration (503 not_migrated) → 'not available yet', the mail route", async () => {
+    show(async () => ({ data: null, error: httpErr(503, { code: "not_migrated" }) }));
+    const dlg = await confirmWith("מחיקה");
+    fireEvent.click([...dlg.querySelectorAll("button")].find((b) => b.textContent.includes("לצמיתות")));
+    const alert = await screen.findByTestId("delete-account-error");
+    expect(alert.textContent).toContain("עוד לא זמינה");
+    expect(alert.textContent).not.toContain("בדקו את החיבור");
+    expect(alert.querySelector("a").getAttribute("href")).toMatch(/^mailto:/);
+    expect(localStorage.getItem(KEY)).not.toBeNull();
+  });
   it("cancelled → nothing sent", async () => {
     const { client } = show(async () => ({ data: { ok: true }, error: null }));
     const dlg = await confirmWith("מחיקה");
