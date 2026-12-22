@@ -105,7 +105,10 @@ const PUBLIC_FNS = ['admin_whoami', 'admin_overview', 'admin_list_users', 'admin
   'admin_record_action', 'admin_undo',
   // 20261214200100_admin_ops_2 (spec night2 §3.1), applied on top by this harness.
   'admin_site_notice', 'admin_set_site_notice', 'admin_user_action_begin', 'admin_health',
-  'admin_list_templates', 'admin_save_template', 'admin_delete_template'].sort();
+  'admin_list_templates', 'admin_save_template', 'admin_delete_template',
+  // 20261222100200_support_tools (WORKPLAN 195.7b).
+  'admin_list_reports', 'admin_set_report_status', 'admin_rotate_event_link', 'admin_transfer_event',
+  'admin_event_sync_status', 'admin_event_guests_export'].sort();
 
 // ── build the database ───────────────────────────────────────────────────────
 newDb(DB);
