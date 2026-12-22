@@ -63,6 +63,8 @@ if (arg('prove-fail')) {
       from: "  values ('event_history_sweep', ne = 0,", to: "  values ('some_other_job', ne = 0," },
     { name: 'the purge queue does not rotate (failing rows starve the rest)',
       from: "order by t.tried_at asc nulls first, e.deleted_at, e.id", to: "order by e.deleted_at, e.id" },
+    { name: 'version history outside the account ceiling',
+      from: "                   where x.cum > v_max and x.id <> v_id);", to: "                   where false);" },
     { name: 'the admin restore without admin_assert',
       from: /(create or replace function public\.admin_restore_event_version[\s\S]*?)perform public\.admin_assert\('write'\);/, to: '$1' },
   ];
@@ -353,6 +355,30 @@ q(`insert into public.rsvp_responses (event_id, guest_name, attending) values ('
      ('${EB}', '${B}', 'auto', 25000000, '{}', now() - interval '8 hours'), ('${EB}', '${B}', 'auto', 25000000, '{}', now() - interval '7 hours')`);
   hostUpdate(B, EB, `payload = jsonb_build_object('localId', 'loc-b', 'guests', ${lit(guests(8))}::jsonb, 'n', 2)`);
   pass('at most 40 MB of versions per event', q(`select count(*) from public.event_versions where event_id = '${EB}' and size = 25000000`) === '1');
+
+  // 195 review #5: the account's storage ceiling holds for the history too —
+  // across events, the account's oldest versions go first. 1 MB: the new
+  // copy of EB2 + b-new + b2-mid fit (≈800 kB); b-old (another event, the
+  // oldest) is over it and goes — the per-event 40 MB alone would keep it.
+  const EB2 = '22222222-2222-4222-8222-222222222223';
+  q(`insert into public.events (id, user_id, name, payload) values ('${EB2}', '${B}', 'שני', jsonb_build_object('localId', 'loc-b2', 'guests', ${lit(guests(8))}::jsonb))`);
+  q(`delete from public.event_versions where event_id in ('${EB}', '${EB2}')`);
+  q(`insert into public.event_versions (event_id, user_id, reason, size, payload, created_at) values
+     ('${EB}',  '${B}', 'auto', 400000, '{"tag":"b-old"}', now() - interval '9 hours'),
+     ('${EB2}', '${B}', 'auto', 400000, '{"tag":"b2-mid"}', now() - interval '8 hours'),
+     ('${EB}',  '${B}', 'auto', 400000, '{"tag":"b-new"}', now() - interval '7 hours'),
+     ('${EA}',  '${A}', 'auto', 400000, '{"tag":"a-other-account"}', now() - interval '10 hours')`);
+  q(`insert into public.app_settings (id, max_user_payload_bytes) values ('00000000-0000-0000-0000-000000000001', 1000000)
+     on conflict (id) do update set max_user_payload_bytes = 1000000`);
+  hostUpdate(B, EB2, `payload = jsonb_build_object('localId', 'loc-b2', 'guests', ${lit(guests(8))}::jsonb, 'n', 9)`);
+  const tags = J(sh(`select coalesce(jsonb_agg(payload ->> 'tag' order by created_at), '[]') from public.event_versions where user_id = '${B}' and payload ? 'tag'`));
+  const newest = q(`select count(*) from public.event_versions where event_id = '${EB2}' and not (payload ? 'tag')`);
+  pass('the account\'s storage ceiling holds for version history: its oldest versions go first, across events',
+    JSON.stringify(tags) === '["b2-mid","b-new"]' && newest === '1', JSON.stringify({ tags, newest }));
+  pass('…and another account\'s history is untouched', q(`select count(*) from public.event_versions where payload ->> 'tag' = 'a-other-account'`) === '1');
+  q(`update public.app_settings set max_user_payload_bytes = 100000000 where id = '00000000-0000-0000-0000-000000000001'`);
+  q(`delete from public.event_versions where payload ? 'tag'`);
+  q(`delete from public.events where id = '${EB2}'`);
 }
 
 // ── 9. the purge ─────────────────────────────────────────────────────────────

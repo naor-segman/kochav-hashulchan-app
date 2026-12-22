@@ -310,9 +310,10 @@ revoke all on function public.event_shrank(integer, integer, integer, numeric) f
 create or replace function public.event_version_capture(p_row public.events, p_reason text, p_actor text, p_next jsonb)
 returns bigint language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
-  k    record;
-  r    record;
-  v_id bigint;
+  k     record;
+  r     record;
+  v_id  bigint;
+  v_max bigint;
 begin
   select * into k from public.event_payload_counts(p_row.payload);
   select * into r from public.event_payload_counts(coalesce(p_next, p_row.payload));
@@ -334,6 +335,23 @@ begin
                                sum(w.size) over (order by w.created_at desc, w.id desc) as cum
                           from public.event_versions w where w.event_id = p_row.id) x
                        where x.rn > 40 or x.cum > 40000000));
+
+  -- And the ACCOUNT's ceiling (195 review #5): events_enforce_caps holds an
+  -- account to max_user_payload_bytes over events.payload, and the history
+  -- sat outside it — 40 MB per event, times every event. All the versions of
+  -- every event the owner holds share that same ceiling; beyond it the
+  -- account's oldest versions go first, whichever event they belong to.
+  -- Measured as `size` (the text, larger than the stored size): it errs
+  -- toward keeping less, never more. The one just written always stays.
+  select u.max_user_bytes into v_max from public.usage_caps() u;
+  delete from public.event_versions v
+   where v.id in (select x.id from (
+                    select w.id,
+                           sum(w.size) over (order by (w.id = v_id) desc, w.created_at desc, w.id desc) as cum
+                      from public.event_versions w
+                      join public.events e on e.id = w.event_id
+                     where e.user_id = p_row.user_id) x
+                   where x.cum > v_max and x.id <> v_id);
   return v_id;
 end $$;
 revoke all on function public.event_version_capture(public.events, text, text, jsonb) from public, anon, authenticated;
