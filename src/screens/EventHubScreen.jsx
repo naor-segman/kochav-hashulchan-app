@@ -16,6 +16,7 @@ import { seatingTotals } from "../utils/eventHelpers.js";
 import { markDraftCarry } from "../utils/draftCarry.js";
 import Illustration from "../components/brand/Illustration.jsx";
 import UnicaCard from "../components/unica/UnicaCard.jsx";
+import RecordsNotice from "../components/billing/RecordsNotice.jsx";
 
 /* ── The event's own front page ───────────────────────────────────────────────
  *
@@ -197,6 +198,8 @@ export default function EventHubScreen({ activeEvent: ev, patchEvent, go, showTo
           about a deletion is only a warning if it is seen before the deletion,
           and the event site editor is a place they may not open for weeks. */}
       <PhotoRetentionNotice ev={ev} patchEvent={patchEvent} showToast={showToast} />
+      {/* 195.8 — the 90% / 95% records notice, where the package lives. */}
+      <RecordsNotice ev={ev} />
 
       {/* What happened since yesterday, and what is due (166) — the same
           words the evening notification on the host's phone carries. */}
