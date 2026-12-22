@@ -77,7 +77,10 @@ const MARKERS = [
   ['ConsentBanner', 'הסכמה לשימוש בעוגיות'],
   ['initAnalytics / the GA loader', 'googletagmanager.com/gtag/js'],
   ['registerSW / workbox-window', 'serviceWorker'],
-  ['Stripe', /stripe/i],
+  // Not a bare /stripe/i (195.7b): the admin's guest-list export loads xlsx on
+  // demand, and xlsx names Excel's fill patterns "HorzStripe", "DiagStripe"…
+  // Stripe the payment code is a word of its own, or isStripeConfigured.
+  ['Stripe', /isStripeConfigured|(?<![A-Za-z])stripe/i],
 ];
 for (const [what, m] of MARKERS) {
   const has = (t) => (m instanceof RegExp ? m.test(t) : t.includes(m));
