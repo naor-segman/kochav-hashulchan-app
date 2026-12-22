@@ -43,6 +43,8 @@ if (process.argv.includes('--prove-fail')) {
       from: "  if e.deleted_at is not null then\n    raise exception 'האירוע בסל המחזור של הלקוח", to: "  if false then\n    raise exception 'האירוע בסל המחזור של הלקוח" },
     { name: 'a binned event\'s link can be replaced',
       from: "  if e.deleted_at is not null then\n    raise exception 'האירוע בסל המחזור, והקישורים", to: "  if false then\n    raise exception 'האירוע בסל המחזור, והקישורים" },
+    { name: 'the transfer ignores the recipient\'s event ceiling',
+      from: '  if v_n >= c.max_events then\n    raise exception \'בחשבון של הנמען', to: '  if false then\n    raise exception \'בחשבון של הנמען' },
     { name: 'self-delete without the typed word',
       from: "if p_confirm is null or btrim(p_confirm) <> 'מחיקה' then", to: 'if false then' },
   ];
@@ -325,6 +327,19 @@ pass('the same owner is refused', call(A, 'admin_transfer_event', `'${EB}', 'new
 pass('an admin target is refused', call(A, 'admin_transfer_event', `'${EB}', 'admin2@x.test'`).state === '22023');
 const binTr = call(A, 'admin_transfer_event', `'${EBIN}', 'partner@x.test'`);
 pass('a binned event is not transferred — said why', !binTr.ok && binTr.err.includes('בסל המחזור') && q(`select user_id from public.events where id = '${EBIN}'`) === B, binTr.err);
+// 195 review #9: a recipient at the account's event ceiling is refused, in
+// Hebrew — an account past it reads back a "capped" page forever.
+q(`insert into public.app_settings (id, max_events_per_user) values ('00000000-0000-0000-0000-000000000001', 1)
+   on conflict (id) do update set max_events_per_user = 1`);
+q(`insert into public.events (id, user_id, name) values ('99999999-9999-4999-8999-999999999991', '${R}', 'של הנמען')`);
+const full = call(A, 'admin_transfer_event', `'${EB}', 'partner@x.test'`);
+pass('a recipient at the event ceiling is refused — said why, nothing moved', !full.ok && full.state === '22023' && full.err.includes('המקסימום')
+  && q(`select user_id from public.events where id = '${EB}'`) === B, full.err);
+q(`update public.app_settings set max_events_per_user = 500, max_user_payload_bytes = 1 where id = '00000000-0000-0000-0000-000000000001'`);
+const noRoom = call(A, 'admin_transfer_event', `'${EB}', 'partner@x.test'`);
+pass('a recipient without the storage room is refused — said why', !noRoom.ok && noRoom.state === '22023' && noRoom.err.includes('מקום אחסון'), noRoom.err);
+q(`update public.app_settings set max_user_payload_bytes = 100000000 where id = '00000000-0000-0000-0000-000000000001'`);
+q(`delete from public.events where id = '99999999-9999-4999-8999-999999999991'`);
 const tr = callJ(A, 'admin_transfer_event', `'${EB}', ' partner@x.test ', 'בן הזוג'`);
 pass('moved, with its purchase', tr.to_user === R && tr.subscriptions_moved === 1
   && q(`select user_id from public.events where id = '${EB}'`) === R && q(`select user_id from public.subscriptions where id = '${SUB}'`) === R);

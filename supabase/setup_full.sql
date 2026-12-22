@@ -12767,6 +12767,9 @@ declare
   v_role  text;
   v_subs  uuid[];
   v_audit bigint;
+  c        record;
+  v_n      integer;
+  v_stored bigint;
 begin
   perform public.admin_assert('write');
   select * into e from public.events where id = p_event for update;
@@ -12787,6 +12790,23 @@ begin
   end if;
   if v_role = 'admin' then
     raise exception 'לא מעבירים אירוע לחשבון מנהל' using errcode = '22023';
+  end if;
+  -- The recipient's ceilings (195 review #9). The admin is not held to them
+  -- elsewhere, but here the CUSTOMER would be: an account past
+  -- max_events_per_user reads back a full page from fetchCloudEvents (limit
+  -- max + 1) and the app says "older events were not loaded" — wrongly, and
+  -- forever. Live events only, as events_enforce_caps counts them.
+  select * into c from public.usage_caps();
+  perform pg_advisory_xact_lock(hashtextextended('events:' || v_to::text, 0));
+  select count(*), coalesce(sum(pg_column_size(x.payload)), 0) into v_n, v_stored
+    from public.events x where x.user_id = v_to and x.deleted_at is null;
+  if v_n >= c.max_events then
+    raise exception 'בחשבון של הנמען כבר יש % אירועים — המקסימום לחשבון. מפנים שם מקום קודם (מחיקה או העברה), ואז מעבירים', v_n
+      using errcode = '22023';
+  end if;
+  if v_stored + coalesce(pg_column_size(e.payload), 0) > c.max_user_bytes then
+    raise exception 'אין בחשבון של הנמען מספיק מקום אחסון לאירוע הזה — מפנים שם מקום קודם, ואז מעבירים'
+      using errcode = '22023';
   end if;
   select p.email into v_from_em from public.profiles p where p.id = e.user_id;
 
