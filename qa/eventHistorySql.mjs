@@ -386,7 +386,7 @@ q(`insert into public.rsvp_responses (event_id, guest_name, attending) values ('
   pass('the nightly backstop removes a binned row past 37 days', sw.events === 1 && q(`select count(*) from public.events where id = '${EA2}'`) === '0', JSON.stringify(sw));
   // 195 review #3: the backstop is the one path that deletes before the files
   // — it says so, with the ids, where the admin's health check can read it.
-  const hb = JSON.parse(q(`select jsonb_build_object('ok', ok, 'ids', detail -> 'event_ids') from public.system_heartbeat where key = 'event_history_sweep'`));
+  const hb = JSON.parse(q(`select jsonb_build_object('ok', ok, 'ids', detail -> 'event_ids') from public.system_heartbeat where key = 'event_history_sweep'`) || 'null');
   pass('…and leaves a heartbeat saying which event it took before its files', hb && hb.ok === false && hb.ids.includes(EA2), JSON.stringify(hb));
   J(sh(`select public.event_history_sweep()`));
   pass('…a night with nothing for the backstop is ok again', q(`select ok::text from public.system_heartbeat where key = 'event_history_sweep'`) === 'true');
