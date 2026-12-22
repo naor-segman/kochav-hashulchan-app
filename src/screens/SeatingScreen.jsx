@@ -1034,12 +1034,12 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
               {(!narrow || violations.some(contradicted) || violations.some(lockBlocked)) && (
               <p className={styles.violExplain}>
                 {violations.some(contradicted)
-                  ? "חלק מהאילוצים סותרים זה את זה, ואין סידור שמקיים את כולם — \"חשבו מחדש\" לא יפתור אותם. הסירו אחד מהם במסך האילוצים."
+                  ? "חלק מהאילוצים סותרים זה את זה, ואין סידור שמקיים את כולם — \"חשבו מחדש\" לא יפתור אותם. הסירו אחד מהם במסך האילוצים וההעדפות."
                   : violations.some(lockBlocked)
                   ? "חלק מהאילוצים לא ניתנים לתיקון אוטומטי כי השולחן או האורחים נעולים — פתחו את הנעילה, או העבירו אחד מהם ידנית."
                   : "האילוצים הבאים לא מתקיימים — אפשר לתקן בלחיצה על \"תקנו\" ליד ההפרה, ב\"חשבו מחדש\", או להעביר אורחים ידנית."}
                 {violations.some(contradicted) && (
-                  <> <button type="button" className={styles.violLink} onClick={() => go("constraints")}>למסך האילוצים</button></>
+                  <> <button type="button" className={styles.violLink} onClick={() => go("constraints")}>למסך האילוצים וההעדפות</button></>
                 )}
               </p>
               )}

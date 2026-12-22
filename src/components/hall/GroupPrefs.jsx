@@ -4,16 +4,24 @@ import InfoTip from "../ui/InfoTip.jsx";
 import {
   normalizeGroupPrefs, toggleFill, setPlace, canFill, placeOptions, placeText, wishOf, GROUP_PREFS_HELP,
 } from "../../utils/groupPrefs.js";
+import { tablesInOrder } from "../../utils/tableOrder.js";
 import base from "../../styles/screenBase.module.css";
 import sheet from "./TableSheet.module.css";
 import styles from "./GroupPrefs.module.css";
 
 /**
- * 160 — the host's wishes about GROUPS, under the hall (owner, 7.12: "כמו
- * משחק מחשב קליל"; "רק השלמות וחוסרים הכרחיים!"). Every group of the guest
- * list is a chip; a tap opens it: which groups may fill its empty seats, and
- * whether it would rather sit near or far from the stage / dance floor / bar.
- * Chips, not a form — every tap applies at once, like the table sheet.
+ * 160 — the host's wishes about GROUPS (owner, 7.12: "כמו משחק מחשב קליל";
+ * "רק השלמות וחוסרים הכרחיים!"). Every group of the guest list is a chip; a
+ * tap opens it: which table it sits at, which groups may fill its empty
+ * seats, and whether it would rather sit near or far from the stage / dance
+ * floor / bar. Chips, not a form — every tap applies at once.
+ *
+ * 195.4 (owner 22.12) — this is the "העדפות" part of "אילוצים והעדפות" now,
+ * not a strip under the hall: "הם מחליטים עוגנים מרכזיים… המשפחה של אמא…
+ * החברים בבר… וכל מי שהם לא הושיבו המערכת מסדרת לבד". The anchor — a group
+ * at a table — is the table's own preference (`table.prefer`, 159 stage B),
+ * so the seating engine already honours it; it is set from the group here
+ * as well as from the table in the hall.
  */
 export default function GroupPrefs({ ev, patchEvent }) {
   const [open, setOpen] = useState(null);
@@ -33,23 +41,38 @@ export default function GroupPrefs({ ev, patchEvent }) {
   const write = (fn) => patchEvent(e => ({ ...e, groupPrefs: fn(normalizeGroupPrefs(e.groupPrefs)) }));
   const partnersOf = (name) => prefs.fill.filter(p => p.includes(name)).map(p => (p[0] === name ? p[1] : p[0]));
   const current = groups.find(g => g.name === open);
+  const tables = tablesInOrder(ev.tables || []);
+  const tablesOf = (name) => tables.filter(t => t.prefer?.group === name);
+  // A table for this group, or off it again. The table's wish is ONE group:
+  // choosing it here replaces whatever group the table had (its sheet says so).
+  const toggleTable = (name, tid) => patchEvent(e => ({
+    ...e,
+    tables: e.tables.map(t => {
+      if (t.id !== tid) return t;
+      const rest = { ...t };
+      delete rest.prefer;
+      return t.prefer?.group === name ? rest : { ...rest, prefer: { group: name, side: null } };
+    }),
+  }));
 
   return (
-    <section className={styles.card} data-tour="tables.groups" aria-labelledby="group-prefs-title">
+    <section className={styles.card} data-tour="constraints.prefs" aria-labelledby="group-prefs-title">
       <h2 id="group-prefs-title" className={styles.title}>
-        הקבוצות שלכם <span className={styles.optional}>(רשות)</span>
+        העדפות — איפה כל קבוצה יושבת <span className={styles.optional}>(רשות)</span>
         <InfoTip text={GROUP_PREFS_HELP} />
       </h2>
-      <p className={styles.lead}>כל קבוצה יושבת יחד. לחצו על קבוצה כדי לבחור עם מי מותר להשלים לה מקומות, ואם לשבת קרוב או רחוק מהבמה או מהרחבה.</p>
+      <p className={styles.lead}>בוחרים לקבוצה שולחן — המשפחה של אמא כאן, החברים ליד הבר — ועם מי מותר להשלים לה מקומות. מי שלא סימנתם, ההושבה האוטומטית מסדרת לבד, וכל קבוצה יושבת יחד.</p>
       <ul className={styles.chips}>
         {groups.map(({ name, seats }) => {
           const partners = partnersOf(name);
           const wish = placeText(wishOf(prefs, name));
+          const at = tablesOf(name).map(t => t.name);
           return (
             <li key={name}>
-              <button type="button" className={[styles.group, partners.length || wish ? styles.groupSet : ""].filter(Boolean).join(" ")}
+              <button type="button" className={[styles.group, partners.length || wish || at.length ? styles.groupSet : ""].filter(Boolean).join(" ")}
                 aria-haspopup="dialog" onClick={() => setOpen(name)}>
                 <span className={styles.groupName}>{name} <small>{seats}</small></span>
+                {at.length > 0 && <span className={styles.tag}>ב{at.join(", ")}</span>}
                 {partners.length > 0 && <span className={styles.tag}>משלימים עם {partners.join(", ")}</span>}
                 {wish && <span className={styles.tag}>{wish}</span>}
               </button>
@@ -59,6 +82,7 @@ export default function GroupPrefs({ ev, patchEvent }) {
       </ul>
       {current && (
         <GroupSheet key={current.name} group={current} groups={groups} prefs={prefs} options={placeOptions(ev)}
+          tables={tables} onTable={(tid) => toggleTable(current.name, tid)}
           onFill={(other) => write(p => toggleFill(p, current.name, other))}
           onPlace={(wish) => write(p => setPlace(p, current.name, wish))}
           onClose={() => setOpen(null)} />
@@ -68,11 +92,11 @@ export default function GroupPrefs({ ev, patchEvent }) {
 }
 
 const NO_PLACE = {
-  noPositions: "כדי לבחור קרוב או רחוק, האולם צריך לדעת איפה כל שולחן — העלו את מפת האולם למעלה, או מקמו את השולחנות בסקיצת האולם.",
-  noFixtures: "באולם עוד אין במה, רחבה או בר. כשתוסיפו אותם במפה או בסקיצה, תוכלו לבחור כאן קרוב או רחוק.",
+  noPositions: "כדי לבחור קרוב או רחוק, האולם צריך לדעת איפה כל שולחן — במסך השולחנות מעלים את מפת האולם, או פורסים את השולחנות על מפה.",
+  noFixtures: "באולם עוד אין במה, רחבה או בר. כשתוסיפו אותם למפה במסך השולחנות, תוכלו לבחור כאן קרוב או רחוק.",
 };
 
-function GroupSheet({ group, groups, prefs, options, onFill, onPlace, onClose }) {
+function GroupSheet({ group, groups, prefs, options, tables, onTable, onFill, onPlace, onClose }) {
   const ref = useRef(null);
   useRestoreFocus();
   useEffect(() => {
@@ -98,6 +122,25 @@ function GroupSheet({ group, groups, prefs, options, onFill, onPlace, onClose })
       </div>
 
       <div className={sheet.body}>
+        {/* 195.4 — the anchor first: the owner's "המשפחה של אמא בשולחן הזה". */}
+        <p className={sheet.label} id="gp-table">באיזה שולחן? <span className={styles.optional}>(אפשר כמה)</span></p>
+        {tables.length ? (
+          <div className={styles.chips} role="group" aria-labelledby="gp-table">
+            {tables.map(t => {
+              const on = t.prefer?.group === group.name;
+              const other = !on && t.prefer?.group ? t.prefer.group : null;
+              return (
+                <button key={t.id} type="button" aria-pressed={on} className={chip(on)} onClick={() => onTable(t.id)}>
+                  {on && <span aria-hidden="true">✓ </span>}{t.name} <small>{other ? `· עכשיו ${other}` : `${t.capacity} מק׳`}</small>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className={styles.note}>עוד אין שולחנות. בונים את האולם במסך השולחנות, ואז בוחרים כאן לכל קבוצה את השולחן שלה.</p>
+        )}
+        <p className={styles.note}>זו העדפה: ההושבה תושיב אותם שם קודם, ואת שאר המקומות תשלים. מי שלא נכנס — יושב ליד הקבוצה שלו.</p>
+
         <p className={sheet.label} id="gp-fill">נשארו כיסאות פנויים? אפשר להשלים עם…</p>
         {others.length ? (
           <div className={styles.chips} role="group" aria-labelledby="gp-fill">

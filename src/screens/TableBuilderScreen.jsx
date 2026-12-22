@@ -227,7 +227,7 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
         <span className={base.stepBadge}>
           {"שלב " + step.num + " מתוך " + BUILD_STEP_COUNT + " — " + step.label}
         </span>
-        <span className={base.stepText}>הגדירו כמה שולחנות יש באולם ומה הקיבולת שלהם. אחר כך ממשיכים לאילוצים. כל שינוי נשמר אוטומטית.</span>
+        <span className={base.stepText}>הגדירו כמה שולחנות יש באולם ומה הקיבולת שלהם. אחר כך ממשיכים לאילוצים והעדפות. כל שינוי נשמר אוטומטית.</span>
       </div>
 
       {/* The hall carries its own meter; these say the same for the list. */}
@@ -493,7 +493,7 @@ export default function TableBuilderScreen({ activeEvent: ev, patchEvent, go, sh
 
       <NextStep
         label={"המשיכו ל" + next.label}
-        hint={ev.constraints.length === 0 ? "אופציונלי — מי חייב לשבת יחד ומי בשום אופן לא"
+        hint={ev.constraints.length === 0 ? "אופציונלי — איפה כל קבוצה יושבת, ומי חייב לשבת יחד ומי לא"
           : ev.constraints.length === 1 ? "אילוץ אחד מוגדר"
           : ev.constraints.length + " אילוצים מוגדרים"}
         onClick={() => go(next.id)}
