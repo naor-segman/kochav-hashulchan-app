@@ -250,10 +250,16 @@ const postExplain = explainOwner();
 // ── A, B and anon: byte for byte ─────────────────────────────────────────────
 console.log('\n— customers and anon: identical before and after');
 for (const n of ['A', 'B', 'anon']) {
-  const diffs = Object.keys(pre[n]).filter(k => pre[n][k] !== post[n][k]);
+  // 195.7a (20261222100100): a customer's DELETE on events is turned into a soft
+  // delete by a BEFORE trigger, so `delete … returning id` returns nothing by design.
+  // It is checked on its own below, not waved through.
+  const BY_DESIGN = new Set(['events: delete own']);
+  const diffs = Object.keys(pre[n]).filter(k => !BY_DESIGN.has(k) && pre[n][k] !== post[n][k]);
   pass(`${n}: all ${Object.keys(pre[n]).length} shapes byte-identical`, diffs.length === 0,
     diffs.slice(0, 4).map(k => `${k}: ${pre[n][k].slice(0, 80)} → ${post[n][k].slice(0, 80)}`).join(' ‖ '));
 }
+for (const n of ['A', 'B']) pass(`${n}: deleting her own event is now a soft delete (195.7a) — the row stays, hidden by RLS`,
+  pre[n]['events: delete own'] !== '' && post[n]['events: delete own'] === '', `${pre[n]['events: delete own']} → ${post[n]['events: delete own']}`);
 pass('the escalations stay refused after C (role → admin, stripe_customer_id, email)',
   ['profiles: update own role → admin', 'profiles: update own stripe_customer_id', 'profiles: update own email'].every(k => post.A[k].startsWith('ERR 42501')),
   ['profiles: update own role → admin', 'profiles: update own stripe_customer_id', 'profiles: update own email'].map(k => post.A[k]).join(' | '));
@@ -306,7 +312,9 @@ pass('no public-schema policy calls a bare auth.uid() (all wrapped in a select),
 const readOwn = pol.find(p => p.t === 'profiles' && p.p === 'profiles: users read own');
 pass('— the exception: "profiles: users read own" holds no sublink (else profile updates recurse)', readOwn && !/SELECT/i.test(readOwn.qual), readOwn?.qual);
 // +1 since 14.12: push_subscriptions_owner_select (166), an owner policy in C's wrapped form.
-pass('public has 22 policies (35 − 12 admin − 2 merged into 1 − 1 duplicate + 1 push_subscriptions)', pol.filter(p => p.s === 'public').length === 22, String(pol.filter(p => p.s === 'public').length));
+// Later migrations add their own owner policies: summary_prefs (20261214300200) and
+// event_versions (20261222100100, 195.7a) — +2 on top of C's 22.
+pass('public has 24 policies (35 − 12 admin − 2 merged into 1 − 1 duplicate + 1 push_subscriptions + summary_prefs + event_versions)', pol.filter(p => p.s === 'public').length === 24, String(pol.filter(p => p.s === 'public').length));
 pass('storage.objects policies untouched (10)', pol.filter(p => p.s === 'storage').length === 10);
 const isAdm = JSON.parse(q(`select json_build_object('anon', has_function_privilege('anon', 'public.is_admin()', 'execute'),
    'auth', has_function_privilege('authenticated', 'public.is_admin()', 'execute'))`));

@@ -39,6 +39,8 @@ export const AUDIT_LABELS = {
   // 20261222100100_event_history (195.7a).
   "event.restore_version":          "שחזור אירוע לגרסה קודמת",
   "event.undelete":                 "החזרת אירוע שנמחק",
+  // 20261222100400_package_records (195.8)
+  "records.set":                    "שינוי רשומות בחבילה לאירוע",
 };
 
 export function auditLabel(action) {
@@ -130,6 +132,10 @@ export function auditChange(row) {
     }
     case "template.delete":
       return `נמחקה התבנית „${b.name ?? "תבנית"}”`;
+    case "records.set": {
+      const was = (v) => (v === null || v === undefined ? "ברירת המחדל" : `${n(v)} רשומות`);
+      return `רשומות לאירוע: מ־${was(b.records)} ל־${was(a.records)}`;
+    }
     default:
       return "";
   }

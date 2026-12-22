@@ -107,7 +107,9 @@ const PUBLIC_FNS = ['admin_whoami', 'admin_overview', 'admin_list_users', 'admin
   'admin_site_notice', 'admin_set_site_notice', 'admin_user_action_begin', 'admin_health',
   'admin_list_templates', 'admin_save_template', 'admin_delete_template',
   // 20261222100100_event_history (195.7a): the versions and the bin.
-  'admin_event_versions', 'admin_restore_event_version', 'admin_deleted_events', 'admin_restore_deleted_event'].sort();
+  'admin_event_versions', 'admin_restore_event_version', 'admin_deleted_events', 'admin_restore_deleted_event',
+  // 20261222100400_package_records (195.8): the records allowance per event.
+  'admin_event_records', 'admin_set_event_records'].sort();
 
 // ── build the database ───────────────────────────────────────────────────────
 newDb(DB);

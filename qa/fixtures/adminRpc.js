@@ -119,6 +119,8 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
     versions: {},
     bin: { [U(1)]: [{ id: E(90), name: "החינה של דנה", type: "חינה", date: "2027-02-20", guest_count: 64, table_count: 7,
       deleted_at: ago(3), purge_at: ago(-27), restorable: true }] },
+    // 20261222100400_package_records (195.8): the admin's number per event.
+    records: {},
     flags: {},
     notes: {},
     caps: { ai_daily_global_cap: 300, ai_per_event_cap: 30, max_events_per_user: 500, max_event_payload_bytes: 8000000, max_user_payload_bytes: 100000000, system_notes: null },
@@ -154,6 +156,7 @@ const invalid = (message) => { const e = new Error(message); e.rpc = { status: 4
 const forbidden = (message) => { const e = new Error(message); e.rpc = { status: 403, body: { code: "42501", message, details: null, hint: null } }; throw e; };
 const notFound = () => { const e = new Error("not found"); e.rpc = { status: 404, body: { code: "P0002", message: "not found", details: null, hint: null } }; throw e; };
 
+const recordsUsedFor = (eventId) => (eventId === E(1) ? 270 : eventId === E(2) ? 12 : 0);
 const usedFor = (eventId) => (eventId === E(1) ? 38 : eventId === E(2) ? 4 : 0);
 
 export const FIXTURES = {
@@ -366,7 +369,29 @@ export const FIXTURES = {
     };
   },
 
+  // 20261222100400_package_records (195.8). E(1) is a paid event bought for
+  // 300 records with 270 on the list (the 90% line); the rest are as plain.
+  admin_event_records: (a = {}, s) => {
+    const e = EVENTS.find((x) => x.id === a.p_event);
+    if (!e) notFound();
+    const o = s.records[e.id];
+    return { plan: e.plan, purchased: e.id === E(1) ? 300 : null,
+      override: o?.records ?? null, note: o?.note ?? null, set_at: o?.set_at ?? null, used: recordsUsedFor(e.id) };
+  },
+
   // ── writes ─────────────────────────────────────────────────────────────────
+  admin_set_event_records: (a = {}, s) => {
+    const n = a.p_records;
+    if (n !== null && (!Number.isInteger(n) || n < 1 || n > 100000)) invalid("מספר הרשומות צריך להיות בין 1 ל־100,000");
+    const e = EVENTS.find((x) => x.id === a.p_event);
+    if (!e) notFound();
+    const before = { records: s.records[e.id]?.records ?? null, note: s.records[e.id]?.note ?? null };
+    const after = n === null ? { records: null, note: null } : { records: n, note: a.p_note ?? null };
+    if (n === null) delete s.records[e.id]; else s.records[e.id] = { ...after, set_at: new Date().toISOString() };
+    const id = before.records !== after.records ? audit(s, "records.set", "event", e.id, before, after, a.p_note ?? null) : null;
+    return { override: n, purchased: e.id === E(1) ? 300 : null, plan: e.plan, audit_id: id };
+  },
+
   admin_set_ai_bonus: (a = {}, s) => {
     const extra = a.p_extra;
     if (!Number.isInteger(extra) || extra < 0 || extra > 1000) invalid("התוספת צריכה להיות בין 0 ל־1000");

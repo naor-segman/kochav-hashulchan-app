@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, act } from "../../test/dom.js";
+
+/* The 90% / 95% records notice (WORKPLAN 195.8) on the rendered DOM: when it
+ * shows, what it says, that ✕ is remembered across a remount (a reload), and
+ * that the upgrade button leads to the honest "soon" — no checkout. */
+
+let pkg;
+vi.mock("../../hooks/usePackageRecords.js", () => ({ usePackageRecords: () => pkg }));
+
+const RecordsNotice = (await import("./RecordsNotice.jsx")).default;
+
+const rows = (n, extra = []) => [...Array.from({ length: n }, (_, i) => ({ id: `g${i}`, name: `א${i}`, count: 3 })), ...extra];
+const ev = (n, extra) => ({ id: "ev-local-1", cloudId: "c1", name: "החתונה", guests: rows(n, extra) });
+const notice = () => document.querySelector("[data-records-notice]");
+
+beforeEach(() => {
+  localStorage.clear();
+  pkg = { ready: true, plan: "pro", purchased: 300, override: null };
+});
+
+describe("RecordsNotice", () => {
+  it("nothing at 269 of 300 (89.7%)", () => {
+    render(<RecordsNotice ev={ev(269)} />);
+    expect(notice()).toBeNull();
+  });
+  it("at 270 of 300: the 90% notice, calm, with the numbers and the difference's price", () => {
+    render(<RecordsNotice ev={ev(270)} />);
+    expect(notice().getAttribute("data-records-notice")).toBe("90");
+    expect(screen.getByRole("heading").textContent).toBe("השתמשתם ב-90% מהרשומות בחבילה");
+    expect(notice().textContent).toContain("ברשימה 270 רשומות, והחבילה של האירוע כוללת 300.");
+    expect(screen.getByRole("button", { name: /שדרגו — משלמים רק את ההפרש/ }).textContent).toMatch(/₪\d+/);
+  });
+  it("the declined do not count: 270 rows of which 5 declined is under 90%", () => {
+    render(<RecordsNotice ev={ev(265, Array.from({ length: 5 }, (_, i) => ({ id: `d${i}`, rsvp: "declined" })))} />);
+    expect(notice()).toBeNull();
+  });
+  it("at 285: the 95% notice", () => {
+    render(<RecordsNotice ev={ev(285)} />);
+    expect(notice().getAttribute("data-records-notice")).toBe("95");
+    expect(screen.getByRole("heading").textContent).toBe("השתמשתם ב-95% מהרשומות בחבילה");
+  });
+  it("✕ at 90 is remembered after a remount; at 95 the next notice shows", () => {
+    const { unmount } = render(<RecordsNotice ev={ev(270)} />);
+    act(() => screen.getByRole("button", { name: "סגירת ההתראה" }).click());
+    expect(notice()).toBeNull();
+    unmount();
+    const again = render(<RecordsNotice ev={ev(270)} />);
+    expect(notice()).toBeNull();
+    again.unmount();
+    render(<RecordsNotice ev={ev(285)} />);
+    expect(notice().getAttribute("data-records-notice")).toBe("95");
+  });
+  it("the free package, no purchase row: 90 records of 100", () => {
+    pkg = { ready: true, plan: "free", purchased: null, override: null };
+    render(<RecordsNotice ev={ev(90)} />);
+    expect(notice().getAttribute("data-records-notice")).toBe("90");
+    expect(notice().textContent).toContain("כוללת 100");
+  });
+  it("the admin's number is the one measured (400): 300 rows is quiet", () => {
+    pkg = { ready: true, plan: "pro", purchased: 300, override: 400 };
+    render(<RecordsNotice ev={ev(300)} />);
+    expect(notice()).toBeNull();
+  });
+  it("numbers not known (loading, error, not in the cloud yet) → nothing, never measured as free", () => {
+    pkg = { ready: false, plan: null, purchased: null, override: null };
+    render(<RecordsNotice ev={ev(99)} />);
+    expect(notice()).toBeNull();
+  });
+  it("a paid package with no number → nothing", () => {
+    pkg = { ready: true, plan: "pro", purchased: null, override: null };
+    render(<RecordsNotice ev={ev(999)} />);
+    expect(notice()).toBeNull();
+  });
+  it("the button opens the honest 'soon' and a WhatsApp way — no checkout", () => {
+    render(<RecordsNotice ev={ev(270)} />);
+    const btn = screen.getByRole("button", { name: /שדרגו/ });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    act(() => btn.click());
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("status").textContent).toContain("ההגדלה באתר תיפתח כאן בקרוב");
+    const wa = screen.getByRole("link", { name: "כתבו לנו בוואטסאפ" });
+    expect(wa.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/972\d+\?text=/);
+    expect(decodeURIComponent(wa.getAttribute("href"))).toContain("270 רשומות");
+  });
+  it("above the stepper's top the button asks for a quote", () => {
+    pkg = { ready: true, plan: "pro", purchased: 1000, override: null };
+    render(<RecordsNotice ev={ev(950)} />);
+    expect(screen.getByRole("button", { name: "שדרגו — הצעת מחיר" })).toBeTruthy();
+  });
+});

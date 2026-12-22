@@ -5,6 +5,7 @@ import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import InlineConfirm from "../components/InlineConfirm.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
 import { EventVersionsSection } from "../components/EventHistory.jsx";
+import EventRecordsControl from "../components/EventRecordsControl.jsx";
 import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
@@ -21,7 +22,7 @@ import styles from "./AdminEventDetailScreen.module.css";
 
 const HELP = {
   see: ["מצב האירוע במילים: אורחים, אישורי הגעה, הושבה וזיהויי AI", "השולחנות ודפי האורחים — בלי שמות", "את רשימת האורחים רואים רק בלחיצה, והצפייה נרשמת ביומן"],
-  change: ["זיהויי AI נוספים לאירוע הזה (אפשר לבטל מיד)", "חבילה לאירוע הזה — דרך דף הלקוח", "הערה פנימית — רק מנהלים רואים אותה",
+  change: ["זיהויי AI נוספים לאירוע הזה (אפשר לבטל מיד)", "חבילה לאירוע הזה — דרך דף הלקוח", "רשומות בחבילה לאירוע הזה (נרשם ביומן)", "הערה פנימית — רק מנהלים רואים אותה",
     "שחזור האירוע לגרסה קודמת, 30 יום אחורה (המצב של עכשיו נשמר קודם)"],
   code: ["עריכת תוכן האירוע — אף פעם מכאן: האירוע שייך ללקוח", "מתנות באשראי וסגירת דפי האורחים — עוד לא נבנו"],
 };
@@ -90,6 +91,7 @@ export default function AdminEventDetailScreen() {
             <h2 id="switches-h" className={s.sectionTitle}>מתגים לאירוע</h2>
             <div className={c.actions}>
               <AiBonus ev={ev} ai={ai} onChanged={q.reload} />
+              <EventRecordsControl eventId={ev.id} onChanged={q.reload} />
               <ControlRow title="חבילה">
                 <p className={c.why}>
                   {getPlanLabel(plan)}{ev.plan?.source ? ` — ${SOURCE[ev.plan.source] ?? ""}` : plan === "free" ? " — לא נקנתה חבילה" : ""}

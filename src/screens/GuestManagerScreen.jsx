@@ -39,6 +39,7 @@ import { rowWindow } from "../components/guests/rowWindow.js";
 import { requestSheetMapping } from "../utils/guestSheetAI.js";
 import { loadXlsx, xlsxLoadMessage } from "../utils/loadXlsx.js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
+import RecordsNotice from "../components/billing/RecordsNotice.jsx";
 
 
 /* One row of the guest list (סב58).
@@ -975,6 +976,9 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           להוספת אורחים נוספים.
         </p>
       )}
+
+      {/* 195.8 — the 90% / 95% records notice. Never blocks. */}
+      <RecordsNotice ev={ev} />
 
       {/* ── The three ways in — FIRST, because they are what the page is for ──
           They used to sit under the manual form: a host typed forty names by
