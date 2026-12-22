@@ -4,6 +4,7 @@ import TableGlyph from "../../components/ui/TableGlyph.jsx";
 import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import InlineConfirm from "../components/InlineConfirm.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
+import { EventVersionsSection } from "../components/EventHistory.jsx";
 import { ControlRow, DisabledRow, NoteEditor } from "../components/ControlRows.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
@@ -20,7 +21,8 @@ import styles from "./AdminEventDetailScreen.module.css";
 
 const HELP = {
   see: ["מצב האירוע במילים: אורחים, אישורי הגעה, הושבה וזיהויי AI", "השולחנות ודפי האורחים — בלי שמות", "את רשימת האורחים רואים רק בלחיצה, והצפייה נרשמת ביומן"],
-  change: ["זיהויי AI נוספים לאירוע הזה (אפשר לבטל מיד)", "חבילה לאירוע הזה — דרך דף הלקוח", "הערה פנימית — רק מנהלים רואים אותה"],
+  change: ["זיהויי AI נוספים לאירוע הזה (אפשר לבטל מיד)", "חבילה לאירוע הזה — דרך דף הלקוח", "הערה פנימית — רק מנהלים רואים אותה",
+    "שחזור האירוע לגרסה קודמת, 30 יום אחורה (המצב של עכשיו נשמר קודם)"],
   code: ["עריכת תוכן האירוע — אף פעם מכאן: האירוע שייך ללקוח", "מתנות באשראי וסגירת דפי האורחים — עוד לא נבנו"],
 };
 const SOURCE = { manual: "ניתן ידנית", manual_account: "ניתן ידנית לכל החשבון", paid: "תשלום" };
@@ -109,6 +111,7 @@ export default function AdminEventDetailScreen() {
           <TablesSection tables={ev.tables} count={ev.table_count} />
           <GuestPagesSection ev={ev} />
           <GuestsSection eventId={ev.id} />
+          <EventVersionsSection eventId={ev.id} onChanged={q.reload} />
           <details className={`${s.section} ${styles.tech}`}>
             <summary className={styles.techSummary}>פרטים טכניים</summary>
             <dl className={styles.kv}>

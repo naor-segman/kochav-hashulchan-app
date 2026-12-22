@@ -84,7 +84,11 @@ try {
   ok(job === '0 17,18 * * * | select public.daily_summary_tick()', 'scheduled at 17:00 and 18:00 UTC, calling the tick', job);
   psql(readFileSync(MIG, 'utf8'));
   psql(readFileSync(MIG, 'utf8'));
-  ok(psql(`select count(*) from cron.job`) === '1', 'the migration run three times: still one job');
+  // Its own job: since 195.7a another migration schedules one more
+  // ('event-history-sweep'), so "every job" is no longer this one.
+  ok(psql(`select count(*) from cron.job where jobname = 'daily-summary'`) === '1', 'the migration run three times: still one job');
+  ok(psql(`select count(*) || ' | ' || min(schedule) || ' | ' || min(command) from cron.job where jobname = 'event-history-sweep'`) === '1 | 17 3 * * * | select public.event_history_sweep()',
+    '(195.7a) the event history sweep is scheduled once, nightly', psql(`select jobname from cron.job`));
 
   console.log('── 2. 20:00 in Israel, every day');
   const tick = (ts) => psql(`select public.daily_summary_tick('${ts}'::timestamptz)`);

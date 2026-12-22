@@ -141,26 +141,25 @@ describe("updateCloudEvent — the guard that stops a stale tab overwriting a ne
 });
 
 describe("deleteCloudEvent", () => {
-  // 1.10, checklist 103: the files went nowhere — and once the row is gone the
-  // storage policies no longer let the owner remove them.
-  it("removes the event's files BEFORE the row", async () => {
+  // 195.7a: the server turns the delete into "אירועים שנמחקו" for 30 days, so
+  // the files must stay with the row — an event taken back out of the bin came
+  // back without its photos and supplier files. (Until then they went first,
+  // 1.10 / checklist 103; the nightly purge now removes them, then the row.)
+  it("leaves the event's files alone — they go with the row, to the bin", async () => {
     response = { data: null, error: null };
-    storageList = async (b, prefix) => ({
-      data: prefix === "cloud-9" && b === "event-site" ? [{ name: "cover.jpg", id: "x" }] : [],
-      error: null,
-    });
+    let listed = 0;
+    storageList = async () => { listed++; return { data: [{ name: "cover.jpg", id: "x" }], error: null }; };
     await deleteCloudEvent("cloud-9", "user-1");
-    const rm  = chain.findIndex(c => c[0] === "remove" && c[1] === "event-site");
-    const del = chain.findIndex(c => c[0] === "delete");
-    expect(chain[rm][2]).toEqual(["cloud-9/cover.jpg"]);
-    expect(rm).toBeGreaterThanOrEqual(0);
-    expect(rm).toBeLessThan(del);
+    expect(listed).toBe(0);
+    expect(chain.some(c => c[0] === "remove")).toBe(false);
+    expect(chain.some(c => c[0] === "delete")).toBe(true);
   });
 
-  it("keeps the row when the files cannot be listed — the delete stays owed", async () => {
+  it("a storage outage does not hold the delete back any more", async () => {
+    response = { data: null, error: null };
     storageList = async () => ({ data: null, error: new Error("offline") });
-    await expect(deleteCloudEvent("cloud-9", "user-1")).rejects.toThrow("offline");
-    expect(chain.some(c => c[0] === "delete")).toBe(false);
+    await expect(deleteCloudEvent("cloud-9", "user-1")).resolves.toBeUndefined();
+    expect(chain.some(c => c[0] === "delete")).toBe(true);
   });
 
   it("filters on both the row id and the owner", async () => {

@@ -337,6 +337,11 @@ export function normalizeEvent(ev) {
     // gets the dead link back — and a second device with an older copy pushes
     // it back too. Whichever side rotated more recently wins the whole set.
     tokensRotatedAt: Number.isFinite(ev.tokensRotatedAt) ? ev.tokensRotatedAt : null,
+    // 195.7a — when the cloud copy was last put back to an earlier version
+    // (restore_event_version stamps it, server-side ms). A device whose copy
+    // carries an older stamp takes the restored copy whole instead of merging
+    // it (mergeCloudWithLocal), so its next save cannot undo the restore.
+    restoredAt: Number.isFinite(ev.restoredAt) ? ev.restoredAt : null,
     // …and per LINK since 29.9: one shared timestamp let a later rotation of
     // the door link, on a device holding an older copy, bring back a family-
     // table link revoked elsewhere (review 29.9). See mergeTokens.
@@ -629,6 +634,8 @@ export function duplicateEvent(ev) {
     // nothing about them.
     tokensRotatedAt: null,
     tokenRotations:  {},
+    // A copy has no history of its own (195.7a).
+    restoredAt:      null,
     cloudId:     null,
     // A copy has never been pushed, so it has no server version to compare
     // against. Carrying the original's meant the copy's FIRST push would send

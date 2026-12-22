@@ -460,6 +460,20 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
         </button>
       </div>
 
+      {/* 195.7a — a guest or a table deleted by mistake: back from an earlier
+          version, without calling anyone. Not on a brand-new event. */}
+      {!isNew && (
+        <div className={base.card} data-tour="setup.history">
+          <SectionLabel>גרסאות קודמות</SectionLabel>
+          <p className={[base.fieldHint, base.fieldHintSep].join(" ")}>
+            מחקתם אורח, שולחן או הושבה בטעות? עותק של האירוע נשמר כל כמה שעות ולפני כל מחיקה גדולה — ואפשר להחזיר אותו.
+          </p>
+          <button className={base.btnSecondary} type="button" onClick={() => go("history")}>
+            לגרסאות הקודמות <Icon name="arrowLeft" size={15} />
+          </button>
+        </div>
+      )}
+
       {/* No NextStep card here: "שמרו והמשיכו" in the form already goes on, and
           the second button to the same place sat 600px under it (audit 31.10). */}
     </div>
