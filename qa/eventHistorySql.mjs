@@ -25,6 +25,8 @@ if (arg('prove-fail')) {
   const file = `${MIGDIR}/${NEW}`;
   const orig = readFileSync(file);
   const text = orig.toString();
+  // A mutant may name another migration (`file`), one that re-states this one.
+  const others = new Map();
   const mutants = [
     { name: 'the soft delete never cancels the delete',
       from: "  perform public.event_soft_delete_apply(old.id);\n  return null;", to: "  return old;" },
@@ -41,9 +43,13 @@ if (arg('prove-fail')) {
       from: "perform public.event_version_capture(old, 'deletion', 'system', new.payload);", to: "null;" },
     { name: 'no snapshot before a restore',
       from: "  perform public.event_version_capture(e, 'before_restore', p_actor, v.payload);\n", to: "" },
+    // 195.7c (20261222100300_event_comanager) re-states this policy as "the
+    // events I manage", so the policy in force is that one's: a mutant of the
+    // original here can no longer change anything, and is aimed there.
     { name: 'versions readable by the stamped user_id (a moved event leaks)',
-      from: "  using (exists (select 1 from public.events e\n                  where e.id = event_versions.event_id and e.user_id = (select auth.uid())));",
-      to: "  using (user_id = (select auth.uid()));" },
+      file: '20261222100300_event_comanager.sql',
+      from: "alter policy event_versions_owner_select on public.event_versions\n  using (event_id in (select public.my_event_ids()));",
+      to: "alter policy event_versions_owner_select on public.event_versions\n  using (user_id = (select auth.uid()));" },
     { name: 'restore_deleted_event ignores the account ceilings',
       from: "  perform public.event_undelete_room(uid, e.id);\n", to: "" },
     { name: 'the version cap removed',
@@ -56,11 +62,14 @@ if (arg('prove-fail')) {
   let allRed = true;
   try {
     for (const m of mutants) {
-      const mutated = typeof m.from === 'string' ? text.split(m.from).join(m.to) : text.replace(m.from, m.to);
-      if (mutated === text) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
-      writeFileSync(file, mutated);
+      const target = m.file ? `${MIGDIR}/${m.file}` : file;
+      if (m.file && !others.has(target)) others.set(target, readFileSync(target));
+      const src = m.file ? others.get(target).toString() : text;
+      const mutated = typeof m.from === 'string' ? src.split(m.from).join(m.to) : src.replace(m.from, m.to);
+      if (mutated === src) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
+      writeFileSync(target, mutated);
       const r = spawnSync('node', [SELF], { encoding: 'utf8', maxBuffer: 1 << 26, env: process.env });
-      writeFileSync(file, orig);
+      writeFileSync(target, m.file ? others.get(target) : orig);
       const red = r.status !== 0;
       allRed &&= red;
       const why = (r.stdout.split('\n').filter(l => l.startsWith('✗')).slice(0, 2).join(' | ')) || r.stderr.slice(0, 200);
@@ -68,8 +77,9 @@ if (arg('prove-fail')) {
     }
   } finally {
     writeFileSync(file, orig);
+    for (const [f, bytes] of others) writeFileSync(f, bytes);
   }
-  const back = readFileSync(file).equals(orig);
+  const back = readFileSync(file).equals(orig) && [...others].every(([f, bytes]) => readFileSync(f).equals(bytes));
   console.log(`migration restored byte for byte: ${back}`);
   process.exit(allRed && back ? 0 : 1);
 }
