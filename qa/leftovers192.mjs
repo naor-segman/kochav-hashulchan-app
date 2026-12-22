@@ -11,7 +11,8 @@
  *   VITE_SUPABASE_URL=https://stub.supabase.co VITE_SUPABASE_ANON_KEY=stub-anon-key \
  *     npx vite build --outDir <dir>
  *
- * Sections: boot · landing · saving · undo · contacts · cities · othertab.
+ * Sections: boot · landing · saving · contacts · cities · othertab. (undo: removed
+ * with the sketch editor in 195.3 — see the note where it stood.)
  * Exit code = number of failures. Phone = iPhone 13, desktop = 1440×900.
  * Chromium from the /opt/pw-browsers/chromium symlink, --no-proxy-server.
  */
@@ -198,123 +199,12 @@ if (want("saving")) for (const view of ["phone", "desk"]) await section(`[${view
   await ctx.close();
 });
 
-/* ── undo: "החזירו" after a landmark is removed from the sketch ──────────── */
-const SKETCH = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#eee"/><rect x="40" y="40" width="720" height="420" fill="none" stroke="#333" stroke-width="6"/></svg>').toString("base64");
-function sketchEvent() {
-  const tables = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, name: `שולחן ${i + 1}`, capacity: 10, shape: "round", type: "regular" }));
-  return baseEvent({ tables, floorPlan: { image: SKETCH, aspect: 1.6,
-    tablePositions: Object.fromEntries(tables.map((t, i) => [t.id, { x: 0.12 + (i % 6) * 0.15, y: 0.15 + Math.floor(i / 6) * 0.25, len: 0.06 }])),
-    elements: [{ id: "el1", kind: "dancefloor", label: "רחבת ריקודים", x: 0.5, y: 0.85, len: 0.3, wid: 0.12 },
-               { id: "el2", kind: "bar", label: "בר", x: 0.93, y: 0.5, len: 0.05, wid: 0.15 }] } });
-}
-if (want("undo")) for (const view of ["phone", "desk"]) await section(`[${view}] undo`, async () => {
-  const seed = { kochav_hashulchan_v1: { events: [sketchEvent()], activeEventId: "e1" } };
-  const { ctx, p } = await open(view, { seed, path: "/events/e1/tables" });
-  await p.waitForTimeout(1200);
-  await p.getByRole("button", { name: "סקיצת אולם" }).first().click();
-  await p.waitForTimeout(600);
-  const stored = () => p.evaluate(() => JSON.parse(localStorage.getItem("kochav_hashulchan_v1")).events[0].floorPlan.elements.map(e => e.label));
-  const tap = async (loc) => { if (view === "desk") await loc.click(); else await loc.tap(); };
-  const removeDance = async () => {
-    const marker = p.getByRole("group", { name: /^רחבת ריקודים/ });
-    await marker.scrollIntoViewIfNeeded();
-    await tap(marker.locator('[class*="venueLabel"]').first());
-    await p.waitForTimeout(250);
-    const x = p.getByRole("button", { name: "הסירו רחבת ריקודים" });
-    await tap(x);
-    await p.waitForTimeout(300);
-  };
-  const UNDO = p.getByRole("button", { name: /^החזירו/ });
-
-  // Copy.
-  await removeDance();
-  const said = await p.evaluate(() => [...document.querySelectorAll("[role=status]")].map(e => e.textContent.trim()).filter(t => t.includes("רחבת")));
-  check(`[${view}] undo: the strip says "הסרתם את “רחבת ריקודים” מהסקיצה" (not "הוסר/ה")`, said.includes("הסרתם את “רחבת ריקודים” מהסקיצה") && !/הוסר/.test(await p.evaluate(() => document.body.innerText)), said);
-  check(`[${view}] undo: "החזירו" is named for what it brings back`, (await p.getByRole("button", { name: "החזירו את “רחבת ריקודים” לסקיצה", exact: true }).count()) === 1, {});
-
-  // Covering: every point of the strip that is not its button lets a tap through.
-  const cover = await p.evaluate(() => {
-    const btn = [...document.querySelectorAll("button")].find(b => b.textContent === "החזירו");
-    const bar = btn.parentElement, r = bar.getBoundingClientRect(), br = btn.getBoundingClientRect();
-    let pts = 0, caught = 0; const under = new Set();
-    for (let x = r.left + 2; x < r.right - 1; x += 6) for (let y = r.top + 2; y < r.bottom - 1; y += 6) {
-      if (x >= br.left - 1 && x <= br.right + 1 && y >= br.top - 1 && y <= br.bottom + 1) continue;
-      pts++;
-      const h = document.elementFromPoint(x, y);
-      if (h && bar.contains(h)) caught++;
-      else if (h) { const c = h.closest("button, a, input, select, [role=button], [tabindex]"); if (c) under.add((c.getAttribute("aria-label") || c.textContent || "").trim().slice(0, 30)); }
-    }
-    return { pts, caught, under: [...under], bar: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], vw: innerWidth };
-  });
-  check(`[${view}] undo: no point of the strip outside "החזירו" catches a tap`, cover.pts > 0 && cover.caught === 0, cover);
-  const box = await tapBox(UNDO);
-  check(`[${view}] undo: "החזירו" itself is a ≥44 tall tap at its centre`, box.centre && box.h >= 44, box);
-
-  // Timeout, untouched: gone a little after 8 s.
-  await sleep(7000);
-  check(`[${view}] undo: still offered at 7 s`, (await UNDO.count()) === 1, {});
-  await sleep(1600);
-  check(`[${view}] undo: gone by 8.6 s when nobody touched it`, (await UNDO.count()) === 0, {});
-  check(`[${view}] undo: and the landmark stays removed`, !(await stored()).includes("רחבת ריקודים"), await stored());
-
-  await ctx.close();
-
-  // Each way of holding the strip on a fresh page: under the mouse, under
-  // keyboard focus (desktop), and a finger on "החזירו" (phone).
-
-  for (const how of view === "desk" ? ["mouse", "keyboard"] : ["finger"]) {
-    const { ctx: c2, p: p2 } = await open(view, { seed, path: "/events/e1/tables" });
-    await p2.waitForTimeout(1200);
-    await p2.getByRole("button", { name: "סקיצת אולם" }).first().click();
-    await p2.waitForTimeout(600);
-    const marker = p2.getByRole("group", { name: /^רחבת ריקודים/ });
-    await marker.scrollIntoViewIfNeeded();
-    const t2 = async (loc) => { if (view === "desk") await loc.click(); else await loc.tap(); };
-    await t2(marker.locator('[class*="venueLabel"]').first());
-    await p2.waitForTimeout(250);
-    if (how === "keyboard") {
-      // Enter on the focused ✕: focus goes to "החזירו" (192 r3).
-      await p2.getByRole("button", { name: "הסירו רחבת ריקודים" }).focus();
-      await p2.keyboard.press("Enter");
-    } else {
-      await t2(p2.getByRole("button", { name: "הסירו רחבת ריקודים" }));
-    }
-    await p2.waitForTimeout(300);
-    const U = p2.getByRole("button", { name: /^החזירו/ });
-    if (how === "mouse") {
-      const b = await U.boundingBox();
-      await p2.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-      await sleep(10000);
-      check(`[desk] undo: under the mouse it outlasts its 8 s (10 s)`, (await U.count()) === 1, {});
-      await p2.mouse.move(700, 450);
-      await sleep(6000);
-      check(`[desk] undo: the mouse gone, the clock starts again in full (still there 6 s later)`, (await U.count()) === 1, {});
-      await sleep(2800);
-      check(`[desk] undo: …and it goes 8 s after the mouse left`, (await U.count()) === 0, {});
-    } else if (how === "keyboard") {
-      const f = await focused(p2);
-      check(`[desk] undo: Enter on the ✕ puts focus on "החזירו"`, /^החזירו/.test(f.text || ""), f);
-      await sleep(10000);
-      check(`[desk] undo: with focus on it, it outlasts its 8 s (10 s)`, (await U.count()) === 1, {});
-      await p2.keyboard.press("Tab");
-      const f2 = await focused(p2);
-      check(`[desk] undo: Tab from it goes into the sketch, not to the top of the page`, !f2.body && f2.onScreen, f2);
-      await sleep(6000);
-      check(`[desk] undo: focus gone, the clock starts again in full (still there 6 s later)`, (await U.count()) === 1, {});
-      await sleep(2800);
-      check(`[desk] undo: …and it goes 8 s after focus left`, (await U.count()) === 0, {});
-    } else {
-      // A finger: "החזירו" brings it back, in its place.
-      await U.tap();
-      await p2.waitForTimeout(400);
-      const back = await p2.evaluate(() => JSON.parse(localStorage.getItem("kochav_hashulchan_v1")).events[0].floorPlan.elements.map(e => e.id));
-      check(`[phone] undo: a tap on "החזירו" puts the landmark back, in its place in the list`, JSON.stringify(back) === JSON.stringify(["el1", "el2"]), back);
-      check(`[phone] undo: and the strip goes`, (await U.count()) === 0, {});
-    }
-    check(`[${view}] undo (${how}): no page errors`, p2.errs.length === 0, p2.errs);
-    await c2.close();
-  }
-});
+/* ── undo: removed (195 review #7). It drove "החזירו" after a landmark was
+ *  removed from "סקיצת אולם" — the strip's words, its 8 s, hold under the
+ *  mouse / focus / a finger. 195.3 merged the sketch into "האולם" and that
+ *  editor went with it: a fixture is now removed from its sheet ("מחקו
+ *  מהמפה", qa/tables192.mjs §marker) and there is no undo strip to measure.
+ *  Restore the section from git history if an undo comes back. ─────────── */
 
 /* ── contacts: the shared table's side/group question, "שינוי", "ביטול" ──── */
 const COLLAB_EV = { id: "22222222-2222-4222-8222-222222222222", name: "החתונה של דנה ויוסי", type: "חתונה", bride_name: "דנה", groom_name: "יוסי" };

@@ -285,7 +285,19 @@ const mOnly = [
 pass('after C, M\'s direct reads return only his own rows', mOnly.every(([, ok]) => ok), mOnly.filter(([, ok]) => !ok).map(([t]) => `${t}: ${post.M[`${t.split(' ')[0]}: visible`]?.slice(0, 100)}`).join(' ‖ '));
 pass('before C they returned everyone\'s (the change is real)', ids(pre.M['profiles: visible']).length === 3 && ids(pre.M['feedback: visible']).length === 1 && pre.M['app_settings: visible'] !== '0',
   [pre.M['profiles: visible'].slice(0, 60), pre.M['feedback: visible'], pre.M['app_settings: visible']].join(' | '));
-const admDiff = Object.keys(preAdmin).filter(k => preAdmin[k] !== postAdmin[k]);
+// 195 review #4 (20261222100500): admin_list_events rows and admin_search
+// events carry deleted_at — a key added by design, null for every live event.
+// Taken out of the "after" answer only for those two, so anything else that
+// changed still shows.
+const NEW_KEYS = { admin_list_events: ['deleted_at'], admin_search: ['deleted_at'] };
+const withoutNewKeys = (k, v) => {
+  const keys = NEW_KEYS[k];
+  if (!keys || v.startsWith('ERR')) return v;
+  const walk = (x) => Array.isArray(x) ? x.map(walk) : x && typeof x === 'object'
+    ? Object.fromEntries(Object.entries(x).filter(([kk, vv]) => !(keys.includes(kk) && vv === null)).map(([kk, vv]) => [kk, walk(vv)])) : x;
+  return JSON.stringify(walk(JSON.parse(v)));
+};
+const admDiff = Object.keys(preAdmin).filter(k => preAdmin[k] !== withoutNewKeys(k, postAdmin[k]));
 pass(`every admin_* read RPC (${ADMIN_READS.length}) answers M identically`, admDiff.length === 0,
   admDiff.map(k => `${k}: ${preAdmin[k].slice(0, 100)} → ${postAdmin[k].slice(0, 100)}`).join(' ‖ '));
 pass('— and none of them errored', Object.values(postAdmin).every(v => !v.startsWith('ERR')), Object.entries(postAdmin).filter(([, v]) => v.startsWith('ERR')).map(([k, v]) => `${k}: ${v}`).join(' | '));
@@ -313,8 +325,10 @@ const readOwn = pol.find(p => p.t === 'profiles' && p.p === 'profiles: users rea
 pass('— the exception: "profiles: users read own" holds no sublink (else profile updates recurse)', readOwn && !/SELECT/i.test(readOwn.qual), readOwn?.qual);
 // +1 since 14.12: push_subscriptions_owner_select (166), an owner policy in C's wrapped form.
 // Later migrations add their own owner policies: summary_prefs (20261214300200) and
-// event_versions (20261222100100, 195.7a) — +2 on top of C's 22.
-pass('public has 24 policies (35 − 12 admin − 2 merged into 1 − 1 duplicate + 1 push_subscriptions + summary_prefs + event_versions)', pol.filter(p => p.s === 'public').length === 24, String(pol.filter(p => p.s === 'public').length));
+// event_versions (20261222100100, 195.7a) — +2 on top of C's 22. And 195.7c
+// (20261222100300): event_managers_self_select, "events: co-managers read",
+// "events: co-managers update" — +3 (none grants by admin role, checked above).
+pass('public has 27 policies (35 − 12 admin − 2 merged into 1 − 1 duplicate + 1 push_subscriptions + summary_prefs + event_versions + 3 co-manager)', pol.filter(p => p.s === 'public').length === 27, String(pol.filter(p => p.s === 'public').length));
 pass('storage.objects policies untouched (10)', pol.filter(p => p.s === 'storage').length === 10);
 const isAdm = JSON.parse(q(`select json_build_object('anon', has_function_privilege('anon', 'public.is_admin()', 'execute'),
    'auth', has_function_privilege('authenticated', 'public.is_admin()', 'execute'))`));

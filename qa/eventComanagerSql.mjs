@@ -327,6 +327,26 @@ let tokB;
   const own = sh(`insert into public.events (user_id, name, type, payload) values ('${B}', 'שלי', 'חינה', '{}'::jsonb) returning id`, B);
   pass('the shared event does not count against the co-manager\'s event cap', own.ok, own.err);
   q(`update public.app_settings set max_events_per_user = 500 where id = '00000000-0000-0000-0000-000000000001'`);
+  // 195 review #13: the OWNER's storage ceiling holds for the co-manager's
+  // saves. A's other event is big; the ceiling sits just above what A holds.
+  q(`update public.events set payload = jsonb_build_object('localId', 'loc-a2', 'blob', (select string_agg(md5(g::text), '') from generate_series(1, 4000) g)) where id = '${EA2}'`);
+  const held = Number(q(`select sum(pg_column_size(payload)) from public.events where user_id = '${A}' and deleted_at is null`));
+  q(`update public.app_settings set max_user_payload_bytes = ${held + 2000} where id = '00000000-0000-0000-0000-000000000001'`);
+  const grow = `payload = payload || jsonb_build_object('note', (select string_agg(md5((g * 7)::text), '') from generate_series(1, 400) g))`;
+  const byB = sh(`update public.events set ${grow} where id = '${EA}'`, B);
+  // The hint, read back the only way psql hands it over here: re-raised as the message.
+  const hint = sh(`do $$ declare h text; begin update public.events set ${grow.replace(/\$/g, '$')} where id = '${EA}';
+    exception when others then get stacked diagnostics h = pg_exception_hint; raise exception 'HINT=%', h; end $$`, B);
+  pass('the owner\'s storage ceiling holds for the co-manager\'s save, said as the owner\'s', !byB.ok && /event_quota:total/.test(byB.err)
+    && /HINT=.*של מי שיצר את האירוע/.test(hint.err || ''), `${byB.err} | ${hint.err}`);
+  const byA = sh(`update public.events set ${grow} where id = '${EA}'`, A);
+  pass('…exactly as for the owner\'s own save', !byA.ok && /event_quota:total/.test(byA.err), byA.err);
+  const small = sh(`update public.events set payload = payload || '{"n":1}'::jsonb where id = '${EA}'`, B);
+  pass('…and a save within it goes through', small.ok, small.err);
+  const peek = sh(`select public.event_owner_live_bytes('${A}', '${EA2}')`, S);
+  pass('the helper tells nobody about an account they have no event of (0)', peek.ok && peek.out === '0', peek.out ?? peek.state);
+  q(`update public.app_settings set max_user_payload_bytes = 100000000 where id = '00000000-0000-0000-0000-000000000001'`);
+  q(`update public.events set payload = jsonb_build_object('localId', 'loc-a2') where id = '${EA2}'`);
   // At most 20 shared events per account.
   const many = Array.from({ length: 20 }, (_, i) => `'${(i + 100).toString(16).padStart(8, '0')}-3333-4333-8333-333333333333'`);
   q(`insert into public.events (id, user_id, name, type, payload) select x::uuid, '${S}', 'e', 'חינה', '{}'::jsonb from unnest(array[${many.join(',')}]) x`);

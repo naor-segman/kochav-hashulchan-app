@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
+import { purgeEventFiles } from "./eventFiles.js";
 
 // ── Sync status constants ─────────────────────────────────────────────────────
 //
@@ -402,15 +403,36 @@ export async function updateCloudEvent(localEvent, userId) {
   return data[0]?.version ?? row.version;
 }
 
+/* Does the server keep deleted events in a bin (195.7a)? Asked by reading the
+ * column the migration adds: a server without it answers 42703 ("column does
+ * not exist"). Once yes, always yes — a migration is not taken back — so only
+ * the yes is remembered; a no is asked again next time (the migration may
+ * land while this tab is open). */
+let serverHasBin = false;
+async function serverKeepsBin(cloudId) {
+  if (serverHasBin) return true;
+  const { error } = await supabase.from("events").select("id, deleted_at").eq("id", cloudId).limit(1);
+  if (!error) { serverHasBin = true; return true; }
+  if (String(error.code ?? "") === "42703" || /deleted_at.*does not exist/.test(String(error.message ?? ""))) return false;
+  throw error;
+}
+/** Tests only: forget what the last server said. */
+export function _resetServerBinProbe() { serverHasBin = false; }
+
 /**
  * Delete a cloud events row by cloudId.
  *
  * Since 195.7a the server turns this DELETE into a soft delete: the row goes
  * into "אירועים שנמחקו" for 30 days (migration 20261222100100_event_history),
  * and the nightly purge removes its files and then the row. So the files are
- * NOT removed here any more — they used to be, first (eventFiles.js), and an
- * event taken back out of the bin would have come back without its photos
- * and supplier files.
+ * NOT removed here — an event taken back out of the bin would have come back
+ * without its photos and supplier files.
+ *
+ * A server WITHOUT that migration (this build deployed first — 195 review #2)
+ * still deletes the row for real, and then nobody but the service role can
+ * remove the files: the storage policies check that the folder is a live
+ * event the caller owns. So there the files go first, as they did before
+ * (eventFiles.js), and a failure keeps the delete owed.
  *
  * @param {string} cloudId — UUID of the Supabase row
  * @param {string} userId
@@ -419,6 +441,8 @@ export async function updateCloudEvent(localEvent, userId) {
 export async function deleteCloudEvent(cloudId, userId) {
   if (!isSupabaseConfigured || !supabase) return;
   if (!cloudId) return;
+
+  if (!(await serverKeepsBin(cloudId))) await purgeEventFiles(cloudId);
 
   const { error } = await supabase
     .from("events")

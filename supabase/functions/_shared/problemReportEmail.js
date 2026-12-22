@@ -47,12 +47,19 @@ ${bodyHtml}
 
 const para = (t, color = C.text) => `<p style="margin:10px 0 0;font-size:15px;line-height:1.55;color:${color};">${t}</p>`;
 
+/* What the support mail says about replying (195 review #6). */
+export const REPLY_REACHES = "תשובה למייל הזה תגיע ישירות ללקוח.";
+export const REPLY_UNCONFIRMED = "האימייל של הלקוח לא מאושר — תשובה למייל הזה לא תגיע אליו. עונים מהפאנל או בטלפון.";
+
 /**
- * @param {{ report: object, userEmail: string, adminUrl?: string }} a
+ * @param {{ report: object, userEmail: string, replyReachesCustomer?: boolean, adminUrl?: string }} a
  *   report: submit_problem_report's answer (id, kind, message, event_name, route, device, created_at)
+ *   replyReachesCustomer: the mail is sent with Reply-To = the customer — only
+ *   when the account's address is CONFIRMED (problemReport.js). Otherwise a
+ *   reply would go nowhere useful, and the mail says so (195 review #6).
  * @returns {{ to: string, subject: string, html: string, text: string }}
  */
-export function supportReportEmail({ report, userEmail, adminUrl = ADMIN_REPORTS_URL }) {
+export function supportReportEmail({ report, userEmail, replyReachesCustomer = false, adminUrl = ADMIN_REPORTS_URL }) {
   const r = report ?? {};
   const kind = KIND_WORDS[r.kind] ?? KIND_WORDS.other;
   const who = oneLine(userEmail, 254) || "לקוח";
@@ -68,16 +75,17 @@ export function supportReportEmail({ report, userEmail, adminUrl = ADMIN_REPORTS
     `<tr><td style="padding:4px 0 4px 12px;font-size:13px;color:${C.muted};white-space:nowrap;vertical-align:top;">${esc(k)}</td>`
     + `<td style="padding:4px 0;font-size:14px;color:${C.text};" dir="auto">${esc(v)}</td></tr>`).join("");
   const message = String(r.message ?? "");
+  const replyLine = replyReachesCustomer ? REPLY_REACHES : REPLY_UNCONFIRMED;
   const html = frame(subject,
     `<h1 style="margin:6px 0 0;font-size:20px;line-height:1.35;color:${C.text};" dir="auto">${esc(subject)}</h1>`
     + `<div style="margin:14px 0 0;padding:12px 14px;background:${C.bg};border:1px solid ${C.border};font-size:15px;line-height:1.6;color:${C.text};white-space:pre-wrap;" dir="auto">${esc(message)}</div>`
     + `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">${table}</table>`
-    + para(`תשובה למייל הזה תגיע ישירות ללקוח. אחרי הטיפול מסמנים בפאנל — <a href="${esc(adminUrl)}" style="color:${C.accentText};">תקלות ופניות</a>.`, C.text2));
+    + para(`${esc(replyLine)} אחרי הטיפול מסמנים בפאנל — <a href="${esc(adminUrl)}" style="color:${C.accentText};">תקלות ופניות</a>.`, C.text2));
   const text = [
     subject, "",
     message, "",
     ...rows.map(([k, v]) => `${k}: ${v}`), "",
-    "תשובה למייל הזה תגיע ישירות ללקוח.",
+    replyLine,
     `אחרי הטיפול מסמנים בפאנל: ${adminUrl}`,
   ].join("\n");
   return { to: SUPPORT_ADDRESS, subject, html, text };

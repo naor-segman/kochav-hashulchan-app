@@ -17,7 +17,11 @@ import { purgeHealth } from "./health.js";
 const PROD = JSON.parse(readFileSync(`${process.cwd()}/qa/fixtures/adminRpcProdKeys.json`, "utf8")).rpcs;
 
 /** Keys tonight's migrations add that production does not have yet. */
-const NOT_YET_APPLIED = { admin_list_admins: ["$[].mfa_enrolled"] };   // 20261214200100_admin_ops_2
+const NOT_YET_APPLIED = {
+  admin_list_admins: ["$[].mfa_enrolled"],                  // 20261214200100_admin_ops_2
+  admin_list_events: ["$.rows[].deleted_at"],              // 20261222100500_bin_admin_fixes (195 review #4)
+  admin_search: ["$.events[].deleted_at"],                 // 20261222100500_bin_admin_fixes (195 review #4)
+};
 
 const ARGS = {
   admin_user_detail: [{ p_id: IDS.U(1) }, { p_id: IDS.ADMIN_ID }],

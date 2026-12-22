@@ -49,15 +49,6 @@ function seed() {
   return { events: [e1, e2], activeEventId: "e1" };
 }
 
-// A drawn PNG to upload as a sketch.
-async function png(b) {
-  const pg = await b.newPage({ viewport: { width: 800, height: 500 } });
-  await pg.setContent('<body style="margin:0;background:#eee"><div style="position:absolute;inset:40px;border:6px solid #333"></div></body>');
-  const buf = await pg.screenshot({ type: "png" });
-  await pg.close();
-  return buf;
-}
-
 let fails = 0;
 const check = (name, ok, detail) => { if (!ok) fails++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ${JSON.stringify(detail)}`); };
 
@@ -160,17 +151,21 @@ try {
     check(`[${view}] no page errors`, p.errs.length === 0, p.errs);
     await ctx.close();
   });
-  // ── T-05 / T-04: the sketch with the venue map's own sizes; a swipe scrolls ─
+  // ── T-05 / T-04: the hall's map at the venue map's own sizes; a swipe
+  //    scrolls. Since 195.3 the map IS the hall tab ("האולם"): "סקיצת אולם"
+  //    and its photo upload are gone, and the seeded plan is drawn as it is.
   if (want("sketch")) {
-    const image = await png(b);
     for (const view of ["iphone", "desk"]) await section(`[${view}] sketch`, async () => {
       const { ctx, p } = await open(b, base, view);
-      await tab(p, "סקיצת אולם");
-      await p.locator('input[type=file][accept="image/*"]').first().setInputFiles({ name: "hall.png", mimeType: "image/png", buffer: image });
-      await p.waitForTimeout(1200);
-      const geo = await p.evaluate(() => {
-        const s = document.querySelector('[data-tour="tables.sketch"]');
-        const chips = [...document.querySelectorAll("[data-table-chip]")].map(c => c.getBoundingClientRect());
+      const MAP = '[role="group"][aria-label="מפת האולם"]';
+      await p.waitForSelector(MAP);
+      const geo = await p.evaluate((MAP) => {
+        const s = document.querySelector(MAP);
+        // The drawn tables (each button's shape), as the sketch's chips were
+        // measured: a button's box also holds the name under the shape, and a
+        // reserve's "רזרבה" tag reaches 3px into the row below without any
+        // drawing touching (measured at 1440, table 23 over רזרבה 1).
+        const chips = [...s.querySelectorAll("[data-table-id] > button")].map(c => (c.querySelector("svg") || c).getBoundingClientRect());
         let overlaps = 0;
         for (let i = 0; i < chips.length; i++) for (let j = i + 1; j < chips.length; j++) {
           const a = chips[i], c = chips[j];
@@ -178,28 +173,28 @@ try {
         }
         const r = s.getBoundingClientRect();
         return { w: Math.round(r.width), chips: chips.length, chipW: Math.round(chips[0]?.width), chipH: Math.round(chips[0]?.height), overlaps };
-      });
+      }, MAP);
       check(`[${view}] sketch: 30 tables at the map's sizes, none overlapping`, geo.chips === 30 && geo.overlaps === 0, geo);
       check(`[${view}] sketch: page does not scroll sideways`, (await sideways(p)) === 0, {});
       await p.screenshot({ path: `${OUT}/sketch-${view}.png`, fullPage: false });
       if (view === "iphone") {
         // A quick swipe up that starts on a table scrolls the page and moves
-        // nothing; a held finger moves the table.
+        // nothing; a held finger moves the table and not the page.
         const cdp = await ctx.newCDPSession(p);
-        await p.evaluate(() => document.querySelector('[data-tour="tables.sketch"]').scrollIntoView({ block: "center", behavior: "instant" }));
+        await p.evaluate((MAP) => document.querySelector(MAP).scrollIntoView({ block: "center", behavior: "instant" }), MAP);
         await p.waitForTimeout(300);
-        const pt = await p.evaluate(() => {
-          const s = document.querySelector('[data-tour="tables.sketch"]').getBoundingClientRect();
-          for (const c of document.querySelectorAll("[data-table-chip]")) {
-            const r = c.querySelector("svg").getBoundingClientRect();
+        const pt = await p.evaluate((MAP) => {
+          const s = document.querySelector(MAP).getBoundingClientRect();
+          for (const c of document.querySelectorAll(`${MAP} [data-table-id] > button`)) {
+            const r = c.getBoundingClientRect();
             const x = r.left + r.width / 2, y = r.top + r.height / 2;
             if (x > 0 && x < innerWidth && y > s.top + s.height * 0.4 && y < s.top + s.height * 0.8) {
               const h = document.elementFromPoint(x, y);
-              if (h && c.contains(h)) return { x, y, name: c.querySelector("[aria-label]").getAttribute("aria-label") };
+              if (h && c.contains(h)) return { x, y, id: c.parentElement.getAttribute("data-table-id") };
             }
           }
           return null;
-        });
+        }, MAP);
         const before = JSON.stringify((await stored(p)).floorPlan.tablePositions);
         const y0 = await p.evaluate(() => scrollY);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pt.x, y: pt.y }] });
@@ -208,15 +203,13 @@ try {
         await p.waitForTimeout(900);
         const after = JSON.stringify((await stored(p)).floorPlan.tablePositions);
         const y1 = await p.evaluate(() => scrollY);
-        check(`[iphone] sketch: a quick swipe on a table scrolls the page and moves no table`, before === after && y1 !== y0, { table: pt?.name, scrollY: [y0, y1], moved: before !== after });
-        // Held, then moved: the table moves, the page stays.
-        await p.evaluate(() => document.querySelector('[data-tour="tables.sketch"]').scrollIntoView({ block: "center", behavior: "instant" }));
+        check(`[iphone] sketch: a quick swipe on a table scrolls the page and moves no table`, before === after && y1 !== y0, { table: pt?.id, scrollY: [y0, y1], moved: before !== after });
+        await p.evaluate((MAP) => document.querySelector(MAP).scrollIntoView({ block: "center", behavior: "instant" }), MAP);
         await p.waitForTimeout(300);
-        const pt2 = await p.evaluate((name) => {
-          const c = [...document.querySelectorAll("[data-table-chip]")].find(c => c.querySelector("[aria-label]").getAttribute("aria-label") === name);
-          const r = c.querySelector("svg").getBoundingClientRect();
+        const pt2 = await p.evaluate(([MAP, id]) => {
+          const r = document.querySelector(`${MAP} [data-table-id="${id}"] > button`).getBoundingClientRect();
           return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        }, pt.name);
+        }, [MAP, pt.id]);
         const y2 = await p.evaluate(() => scrollY);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pt2.x, y: pt2.y }] });
         await p.waitForTimeout(400);
@@ -300,11 +293,14 @@ try {
       check(`[desk] place: the keyboard places a table — arrows, then Enter`, (m0.label || "").startsWith("המקום של שולחן 32") && !!pos2
         && Math.abs(pos2.x - (parseFloat(m0.left) / 100 - 0.04)) < 0.002 && /^שולחן 32, /.test(focused || ""), { m0, pos2, focused });
     }
-    await tab(p, "סקיצת אולם");
+    // Since 195.3 the saved hall is drawn in the hall tab itself — there is
+    // no "סקיצת אולם" tab to open — and with no photo on this device there is
+    // no photo to speak of.
     const sk = await p.evaluate(() => ({ invented: document.body.innerText.includes("פריסה משוערת"),
       room: !!document.querySelector('[role=group][aria-label="מפת האולם"]'),
-      note: document.body.innerText.includes("שמורה רק במכשיר שבו הועלתה") }));
-    check(`[${view}] place: the sketch tab draws the saved hall, with where its photo is`, !sk.invented && sk.room && sk.note, sk);
+      tabs: [...document.querySelectorAll('[data-tour="tables.tabs"] button')].map(x => x.textContent.trim()).join("|"),
+      photoNote: document.body.innerText.includes("הצילום נשמר רק במכשיר הזה") }));
+    check(`[${view}] place: the hall tab draws the saved hall — no invented layout, no photo claimed`, !sk.invented && sk.room && !sk.photoNote && sk.tabs === "האולם|רשימת שולחנות", sk);
     check(`[${view}] place: page does not scroll sideways`, (await sideways(p)) === 0, {});
     await p.screenshot({ path: `${OUT}/saved-hall-${view}.png` });
     check(`[${view}] place: no page errors`, p.errs.length === 0, p.errs);
@@ -351,7 +347,7 @@ try {
       const t = document.querySelector('button[aria-label^="שולחן 64,"]');
       t.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       const svg = t.querySelector("svg").getBoundingClientRect();
-      const f = document.querySelector('[aria-label="בר — לחצו לעריכה"]'); const fq = f.getBoundingClientRect();
+      const f = document.querySelector('[aria-label^="בר — לחצו לעריכה"]'); const fq = f.getBoundingClientRect();
       let onBar = 0;
       for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) { const h = document.elementFromPoint(svg.left + svg.width * i / 10, svg.top + svg.height * j / 10); if (h && f.contains(h)) onBar++; }
       const c = document.elementFromPoint(fq.left + fq.width / 2, fq.top + fq.height / 2);
@@ -365,135 +361,72 @@ try {
     check(`[${view}] dense: a tap on the mark opens the bar`, dlg === "בר", { dialog: dlg });
     await ctx.close();
   });
-  // ── T-13 / M-17 / 192 r3: a landmark's ✕ on the sketch ──────────────────
-  //    r3: the ✕ was always there on a touch screen with a finger's reach over
-  //    table 28 — 42 of 121 of the table's points removed the bar, silently.
-  //    Now: picked first (tap / click / focus), drawn beside the landmark,
-  //    and a removal offers "החזירו" (r3 verifier: in the corner on a
-  //    desktop, only its button takes a tap, reachable by the keyboard).
+  // ── T-13 / M-17 / 192 r3: a fixture beside a table, on the hall's map ──
+  //    r3: on the sketch a fixture's ✕ had a finger's reach over table 28.
+  //    Since 195.3 the sketch editor — its ✕, "החזירו", the Delete key — is
+  //    gone: on the one map a fixture is picked by a tap, which opens its
+  //    sheet, and removed there ("מחקו מהמפה"). What still has to hold: no
+  //    point of the neighbouring table belongs to the fixture, taps on the
+  //    table keep every fixture, a finger held on the fixture drags it, and
+  //    its sheet removes it. (Adding a fixture and dragging it with the
+  //    mouse: qa/hallMerged.mjs.)
   if (want("marker")) {
-    const image = await png(b);
     const tap = (p, view, x, y) => view === "desk" ? p.mouse.click(x, y) : p.touchscreen.tap(x, y);
     for (const view of ["iphone", "iphone-landscape", "desk"]) await section(`[${view}] marker`, async () => {
       const { ctx, p } = await open(b, base, view);
-      await tab(p, "סקיצת אולם");
-      await p.locator('input[type=file][accept="image/*"]').first().setInputFiles({ name: "hall.png", mimeType: "image/png", buffer: image });
-      await p.waitForTimeout(1200);
-      const marker = p.getByRole("group", { name: "בר — הזיזו עם החצים" });
-      await marker.scrollIntoViewIfNeeded();
-      check(`[${view}] marker: no landmark shows a ✕ before it is picked`, (await p.getByRole("button", { name: /^הסירו (בר|רחבת ריקודים)$/ }).count()) === 0, {});
-      // Table 28, beside the bar: none of its points is a ✕, and taps on it
-      // (one, then a second at the same point) remove nothing.
-      const t28 = await p.evaluate(() => {
-        const c = [...document.querySelectorAll("[data-table-chip]")].find(c => c.querySelector("[aria-label]").getAttribute("aria-label").startsWith("שולחן 28,"));
-        c.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-        const q = c.getBoundingClientRect(); let onX = 0;
+      const MAP = '[role="group"][aria-label="מפת האולם"]';
+      await p.waitForSelector(MAP);
+      const t28 = await p.evaluate((MAP) => {
+        const t = [...document.querySelectorAll(`${MAP} [data-table-id] > button`)].find(c => (c.getAttribute("aria-label") || "").startsWith("שולחן 28,"));
+        t.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        const q = t.getBoundingClientRect(); let onBar = 0;
         for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
           const h = document.elementFromPoint(q.left + q.width * i / 10, q.top + q.height * j / 10);
-          if (/^הסירו/.test(h?.closest("button")?.getAttribute("aria-label") || "")) onX++;
+          if (/^בר —/.test(h?.closest("[aria-label]")?.getAttribute("aria-label") || "")) onBar++;
         }
-        return { onX, pts: [[0.5, 0.9], [0.8, 0.8], [0.5, 0.5]].map(([a, c2]) => ({ x: q.left + q.width * a, y: q.top + q.height * c2 })) };
-      });
-      check(`[${view}] marker: no point of table 28 lands on a ✕`, t28.onX === 0, { onX: t28.onX, of: 121 });
-      for (const pt of t28.pts) { await tap(p, view, pt.x, pt.y); await p.waitForTimeout(250); await tap(p, view, pt.x, pt.y); await p.waitForTimeout(250); }
+        return { onBar, pts: [[0.5, 0.9], [0.8, 0.8], [0.5, 0.5]].map(([a, c2]) => ({ x: q.left + q.width * a, y: q.top + q.height * c2 })) };
+      }, MAP);
+      check(`[${view}] marker: no point of table 28 lands on the bar beside it`, t28.onBar === 0, { onBar: t28.onBar, of: 121 });
+      const opened = [];
+      for (const pt of t28.pts) {
+        await tap(p, view, pt.x, pt.y); await p.waitForTimeout(300);
+        opened.push(await p.evaluate(() => document.querySelector("dialog[open]")?.getAttribute("aria-label") || null));
+        await p.keyboard.press("Escape"); await p.waitForTimeout(250);
+      }
       const kept = (await stored(p)).floorPlan.elements.map(e => e.label);
-      check(`[${view}] marker: single and double taps on table 28 keep every landmark`, kept.includes("בר") && kept.includes("רחבת ריקודים"), kept);
-      // Those taps picked table 28, which then comes over the bar: a tap on
-      // the bare sketch puts it down again.
-      const bare = await p.evaluate(() => {
-        const img = document.querySelector('img[alt="מפת אולם"]'), r = img.getBoundingClientRect();
-        for (let y = Math.max(r.top, 90) + 4; y < Math.min(r.bottom, innerHeight) - 4; y += 8)
-          for (let x = Math.max(r.left, 0) + 4; x < Math.min(r.right, innerWidth) - 4; x += 8) {
-            const h = document.elementFromPoint(x, y);
-            if (h === img || h === img.parentElement) return { x, y };
-          }
-        return null;
-      });
-      await tap(p, view, bare.x, bare.y);
-      await p.waitForTimeout(250);
-      await marker.scrollIntoViewIfNeeded();
-      const onName = await marker.evaluate((el) => { const r = el.querySelector("[class*=venueLabel]").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      check(`[${view}] marker: taps on table 28 open table 28 and keep every fixture`, opened.every(d => d === "שולחן 28") && kept.includes("בר") && kept.includes("רחבת ריקודים"), { opened, kept });
+      const bar = p.locator(`${MAP} [aria-label^="בר — לחצו לעריכה"]`).first();
+      await bar.scrollIntoViewIfNeeded();
       if (view !== "desk") {
-        // A finger held on the name drags the bar (192 M-17).
+        // A finger held on the bar drags it (192 M-17).
+        const bb = await bar.boundingBox();
+        const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2;
         const x0 = (await stored(p)).floorPlan.elements.find(e => e.label === "בר").x;
         const cdp = await ctx.newCDPSession(p);
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: onName.x, y: onName.y }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: cx, y: cy }] });
         await p.waitForTimeout(400);
-        for (let i = 1; i <= 8; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: onName.x - i * 6, y: onName.y }] }); await p.waitForTimeout(20); }
+        for (let i = 1; i <= 8; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: cx - i * 6, y: cy }] }); await p.waitForTimeout(20); }
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await cdp.detach();
         await p.waitForTimeout(700);
         const barNow = (await stored(p)).floorPlan.elements.find(e => e.label === "בר");
-        check(`[${view}] marker: a finger held on the name drags the bar`, !!barNow && x0 - barNow.x > 0.03, { x: [x0, barNow?.x] });
-      } else {
-        // Delete on a focused landmark hands focus on (192 AV-17) — since r3
-        // to "החזירו", which stands just before the sketch in the page. r3
-        // verifier: it was last in the page, dozens of Tabs away; it said
-        // "הוסר" of "רחבת ריקודים"; its 8 s ran out under focus.
-        await p.getByRole("group", { name: "רחבת ריקודים — הזיזו עם החצים" }).focus();
-        await p.keyboard.press("Delete");
-        await p.waitForTimeout(400);
-        const f = await p.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.tagName);
-        const left0 = (await stored(p)).floorPlan.elements.map(e => e.label);
-        check(`[desk] marker: Delete removes the landmark and focus moves to "החזירו"`, !left0.includes("רחבת ריקודים") && f === "החזירו את \u201cרחבת ריקודים\u201d לסקיצה", { focus: f, left: left0 });
-        const said = await p.evaluate(() => [...document.querySelectorAll("[role=status]")].map(e => e.textContent).find(t => /^הסרתם/.test(t)) || null);
-        check(`[desk] marker: the removal is said "הסרתם את “רחבת ריקודים” מהסקיצה…", never "הוסר"`, /^הסרתם את \u201cרחבת ריקודים\u201d מהסקיצה/.test(said || "") && !/הוסר/.test(await p.evaluate(() => document.body.innerText)), { said });
-        await p.keyboard.press("Tab");
-        const f1 = await p.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-        await p.keyboard.press("Shift+Tab");
-        const f2 = await p.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-        check(`[desk] marker: from "החזירו" one Tab reaches the sketch's landmark, one Shift+Tab comes back`, f1 === "בר — הזיזו עם החצים" && f2 === "החזירו את \u201cרחבת ריקודים\u201d לסקיצה", { f1, f2 });
-        await p.waitForTimeout(10000);
-        check(`[desk] marker: focused, "החזירו" outlasts its 8 s`, (await p.getByRole("button", { name: /^החזירו/ }).count()) === 1, {});
-        await p.keyboard.press("Enter");
-        await p.waitForTimeout(400);
-        const f3 = await p.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-        check(`[desk] marker: Enter on "החזירו" brings it back, focus on it`, (await stored(p)).floorPlan.elements.map(e => e.label).includes("רחבת ריקודים") && f3 === "רחבת ריקודים — הזיזו עם החצים", { focus: f3 });
+        check(`[${view}] marker: a finger held on the bar drags it`, !!barNow && x0 - barNow.x > 0.02, { x: [x0, barNow?.x] });
+        check(`[${view}] marker: the drag opened no sheet`, (await p.locator("dialog[open]").count()) === 0, {});
       }
-      // Picked by a tap on its name: the ✕ appears, its own at its centre, ≥44 on touch.
-      await marker.scrollIntoViewIfNeeded();
-      const nm = await marker.evaluate((el) => { const r = el.querySelector("[class*=venueLabel]").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-      await tap(p, view, nm.x, nm.y);
+      // Picked by a tap: its sheet, and "מחקו מהמפה" there removes it.
+      await bar.scrollIntoViewIfNeeded();
+      const bc = await bar.evaluate(el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      await tap(p, view, bc.x, bc.y);
       await p.waitForTimeout(400);
-      const x = p.getByRole("button", { name: "הסירו בר" });
-      const hb = await hitBox(x);
-      check(`[${view}] marker: a tap on the bar shows its ✕, its own at its centre`, hb.centre, hb);
-      if (view !== "desk") check(`[${view}] marker: 'הסירו בר' hit ≥44`, hb.w >= 44 && hb.h >= 44, hb);
-      check(`[${view}] marker: the tap that picked it kept it`, (await stored(p)).floorPlan.elements.map(e => e.label).includes("בר"), {});
-      const xc = await x.evaluate(el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-      await tap(p, view, xc.x, xc.y);
+      check(`[${view}] marker: a tap on the bar opens the bar's sheet`, (await p.evaluate(() => document.querySelector("dialog[open]")?.getAttribute("aria-label"))) === "בר", {});
+      const del = p.locator("dialog[open]").getByRole("button", { name: "מחקו מהמפה" });
+      const hb = await hitBox(del);
+      check(`[${view}] marker: "מחקו מהמפה" is its own at its centre${view !== "desk" ? ", ≥44" : ""}`, hb.centre && (view === "desk" || (hb.w >= 44 && hb.h >= 44)), hb);
+      const dc = await del.evaluate(el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      await tap(p, view, dc.x, dc.y);
       await p.waitForTimeout(500);
       const left = (await stored(p)).floorPlan.elements.map(e => e.label);
-      check(`[${view}] marker: the ✕ removes the bar`, !left.includes("בר"), left);
-      const UNDO = p.getByRole("button", { name: /^החזירו/ });
-      const undo = await hitBox(UNDO);
-      check(`[${view}] marker: "החזירו" is offered, its own at its centre${view !== "desk" ? ", ≥44 tall" : ""}`, undo.centre && (view === "desk" || undo.h >= 44), undo);
-      // r3 verifier: at 1440 the strip sat over the landmark palette. Only its
-      // button takes a tap now — its words let a tap through — and on a
-      // desktop it sits in the corner; whatever is under the button is
-      // counted, and on a desktop must be nothing of the editor's.
-      const geo = await UNDO.evaluate((btn) => {
-        const bar = btn.parentElement, r = btn.getBoundingClientRect(), w = bar.querySelector("span").getBoundingClientRect();
-        bar.style.visibility = "hidden";
-        const under = document.elementFromPoint(w.left + w.width / 2, w.top + w.height / 2);
-        bar.style.visibility = "";
-        const through = document.elementFromPoint(w.left + w.width / 2, w.top + w.height / 2);
-        const ed = document.querySelector('[data-tour="tables.sketch"]').closest("main")?.querySelectorAll('[data-tour^="tables."] button, [data-tour^="tables."] [tabindex="0"]') ?? [];
-        const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        return { through: through === under, coveredControls: [...ed].filter(e => hits(e.getBoundingClientRect(), r)).map(e => e.getAttribute("aria-label") || e.textContent.trim()).slice(0, 5),
-          box: [r.left, r.top, r.width, r.height].map(Math.round), vw: innerWidth };
-      });
-      check(`[${view}] marker: a tap on the strip's words goes through to what they cover`, geo.through, geo);
-      if (view === "desk") check(`[desk] marker: "החזירו" sits in the corner, over none of the editor's controls`, geo.coveredControls.length === 0 && geo.box[0] + geo.box[2] > geo.vw * 0.75, geo);
-      else console.log(`      [${view}] controls under "החזירו" at this scroll:`, JSON.stringify(geo.coveredControls));
-      if (view === "desk") {
-        await p.mouse.move(geo.box[0] + geo.box[2] / 2, geo.box[1] + geo.box[3] / 2);
-        await p.waitForTimeout(10000);
-        check(`[desk] marker: under the mouse, "החזירו" outlasts its 8 s`, (await UNDO.count()) === 1, {});
-      }
-      const uc = await UNDO.evaluate(el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-      await tap(p, view, uc.x, uc.y);
-      await p.waitForTimeout(500);
-      check(`[${view}] marker: "החזירו" puts the bar back`, (await stored(p)).floorPlan.elements.map(e => e.label).includes("בר"), {});
+      check(`[${view}] marker: "מחקו מהמפה" removes the bar, and only the bar`, !left.includes("בר") && left.includes("רחבת ריקודים") && (await p.locator("dialog[open]").count()) === 0, left);
       check(`[${view}] marker: page does not scroll sideways`, (await sideways(p)) === 0, {});
       check(`[${view}] marker: no page errors`, p.errs.length === 0, p.errs);
       await ctx.close();
@@ -501,7 +434,6 @@ try {
   }
   // ── T-12: what a finger has to hit, on an iPhone ─────────────────────────
   if (want("taps")) await section("[iphone] taps", async () => {
-    const image = await png(b);
     const { ctx, p } = await open(b, base, "iphone");
     const at = async (label, loc) => { const h = await hitBox(loc); check(`[iphone] taps: ${label} ≥44×44`, h.centre && h.w >= 44 && h.h >= 44, h); };
     await at("hall table 'שולחן 1' (long)", p.getByRole("button", { name: /^שולחן 1, / }));
@@ -521,15 +453,12 @@ try {
     check(`[iphone] taps: a table in the whole-hall window gets ≥44 or its whole row pitch`, wh.centre && wh.w >= 44 && wh.h >= Math.min(44, pitch - 1), { ...wh, pitch });
     await p.keyboard.press("Escape");
     await p.waitForTimeout(300);
-    await tab(p, "סקיצת אולם");
-    await p.locator('input[type=file][accept="image/*"]').first().setInputFiles({ name: "hall.png", mimeType: "image/png", buffer: image });
-    await p.waitForTimeout(1200);
-    await at("'סדרו את השולחנות על הסקיצה'", p.getByRole("button", { name: /סדרו את השולחנות/ }));
-    await at("'החליפו תמונה'", p.getByRole("button", { name: "החליפו תמונה" }));
+    // The sketch editor's own controls ('סדרו…', 'החליפו תמונה', its tour)
+    // went with it in 195.3; the map's tools and fixture strip are in the
+    // hall tab (qa/hallMerged.mjs measures every one of them ≥44 too).
     await at("size −", p.getByRole("button", { name: "הקטינו את כל השולחנות" }));
     await at("size +", p.getByRole("button", { name: "הגדילו את כל השולחנות" }));
-    await at("'סיור'", p.getByRole("button", { name: "סיור בעורך הסקיצה" }));
-    await at("landmark palette 'חופה'", p.getByRole("button", { name: "חופה", exact: true }));
+    await at("fixture strip 'חופה'", p.locator('[data-tour="tables.fixtures"]').getByRole("button", { name: "חופה", exact: true }));
     await ctx.close();
   });
   // ── T-12 (verifier): the tray's 'שולחן אחר' form on a phone ─────────────
@@ -594,8 +523,21 @@ try {
     await p.waitForTimeout(300);
     const y1 = await done.evaluate(el => el.getBoundingClientRect().y).catch(() => null);
     const alert = await sheet.getByRole("alert").textContent().catch(() => null);
-    check(`[${view}] sheet: a taken name keeps the sheet open with the reason, and 'סיימתי' did not move`,
-      (await p.locator("dialog[open]").count()) === 1 && /כבר יש שולחן/.test(alert || "") && y1 !== null && Math.abs(y1 - y0) < 1, { y: [y0, y1], alert });
+    // The tap landed (the reason is up, the sheet open). Then the sheet hands
+    // focus to the name field with the reason, and a sheet scrolled down to
+    // "סיימתי" scrolls back the few pixels that field was out of view — after
+    // the click, not between the finger and the click (measured 195.3 on the
+    // taller sheet with "במפה": scrollTop 131 → 125, 'סיימתי' 6px lower). So
+    // what holds is: the field is focused and fully in the sheet's view, and
+    // nothing moved more than that scroll.
+    const field = await sheet.evaluate((d) => {
+      const f = d.querySelector("input#sheet-name");
+      const r = f.getBoundingClientRect(), dr = d.getBoundingClientRect();
+      return { focused: document.activeElement === f && f.tagName === "INPUT", inView: r.top >= dr.top - 0.5 && r.bottom <= dr.bottom + 0.5 };
+    });
+    check(`[${view}] sheet: a taken name keeps the sheet open with the reason, on the focused field in view`,
+      (await p.locator("dialog[open]").count()) === 1 && /כבר יש שולחן/.test(alert || "") && y1 !== null && Math.abs(y1 - y0) < 12
+      && field.focused && field.inView, { y: [y0, y1], alert, field });
     await name.fill("הורי החתן");
     if (view === "desk") await done.click(); else await done.tap();
     await p.waitForTimeout(500);

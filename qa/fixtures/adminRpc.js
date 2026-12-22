@@ -240,8 +240,19 @@ export const FIXTURES = {
     };
   },
 
-  admin_list_events: (a = {}) => {
-    let rows = EVENTS.filter(like(a.p_q, "name", "venue", "owner_email"));
+  admin_list_events: (a = {}, s) => {
+    // 195 review #4: binned events are out of the list unless "בסל המחזור"
+    // (p_flag binned) asks for them; every row says deleted_at.
+    if (a.p_flag === "binned") {
+      const binned = Object.entries(s?.bin ?? {}).flatMap(([owner, list]) => list.map((b) => {
+        const c = CUSTOMERS.find((x) => x.id === owner);
+        return { id: b.id, name: b.name, type: b.type, date: b.date, days: null, venue: null, owner_id: owner, owner_email: c?.email ?? null,
+          guest_count: b.guest_count, table_count: b.table_count, seated_pct: 0, rsvp_count: 0, plan: "free", has_override: false,
+          updated_at: b.deleted_at, created_at: b.deleted_at, deleted_at: b.deleted_at };
+      }));
+      return page(binned, { limit: a.p_limit ?? 50, cursor: a.p_cursor });
+    }
+    let rows = EVENTS.filter(like(a.p_q, "name", "venue", "owner_email")).map((e) => ({ ...e, deleted_at: null }));
     const w = a.p_when || "all";
     if (w === "week") rows = rows.filter((r) => r.days !== null && r.days >= 0 && r.days <= 7);
     if (w === "30d") rows = rows.filter((r) => r.days !== null && r.days >= 0 && r.days <= 30);
@@ -365,8 +376,11 @@ export const FIXTURES = {
   admin_list_reports: (a = {}, s) => {
     const want = { active: ["open", "in_progress"], all: ["open", "in_progress", "done"], open: ["open"], in_progress: ["in_progress"], done: ["done"] }[a.p_status ?? "active"];
     if (!want) invalid("מצב לא מוכר");
+    // 195 review #11: a report about an event in the bin says so.
+    const inBin = (id) => !!id && Object.values(s.bin).some((list) => list.some((b) => b.id === id));
     // eslint-disable-next-line no-unused-vars -- `seen` is not in this function's answer
-    const rows = ALL_REPORTS.map(({ seen, ...f }) => ({ ...f, status: s.feedbackStatus[f.id], status_at: null, event_exists: !!f.event_id }))
+    const rows = ALL_REPORTS.map(({ seen, ...f }) => ({ ...f, status: s.feedbackStatus[f.id], status_at: null,
+      event_exists: !!f.event_id && !inBin(f.event_id), event_in_bin: inBin(f.event_id) }))
       .filter((f) => want.includes(f.status)).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
     const all = Object.values(s.feedbackStatus);
     return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }),
@@ -411,7 +425,7 @@ export const FIXTURES = {
     if (q.trim().length < 2) return { users: [], events: [] };
     return {
       users: CUSTOMERS.filter(like(q, "email", "full_name")).slice(0, 5).map(({ id, email, full_name }) => ({ id, email, full_name })),
-      events: EVENTS.filter(like(q, "name", "venue")).slice(0, 5).map(({ id, name, date, owner_email }) => ({ id, name, date, owner_email })),
+      events: EVENTS.filter(like(q, "name", "venue")).slice(0, 5).map(({ id, name, date, owner_email }) => ({ id, name, date, owner_email, deleted_at: null })),
     };
   },
 

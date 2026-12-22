@@ -547,6 +547,57 @@ if (ONLY.includes('behave')) {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
+// 195 review #4 — a customer's DELETE is a soft delete since 195.7a: binned
+// events are not counted or listed as live anywhere in the panel.
+if (ONLY.includes('behave')) {
+  console.log('\n— 8c. the bin is not counted');
+  const D = 'dddddddd-0000-4000-8000-0000000000d4';          // only a binned event
+  const EBIN = '99999999-9999-4999-8999-999999999999';        // B's event, in the bin
+  const EDB = '99999999-9999-4999-8999-99999999999d';         // D's, in the bin
+  q(`insert into auth.users (id, email) values ('${D}', 'binonly@x.test')`);
+  const before = callJ(A, 'admin_overview');
+  const usersBefore = callJ(A, 'admin_list_users', `'host@x.test'`).rows[0];
+  q(`insert into public.events (id, user_id, name, type, date, payload, deleted_at) values
+     ('${EBIN}', '${B}', 'סלסלה במחזור', 'חתונה', to_char((now() at time zone 'Asia/Jerusalem')::date + 3, 'YYYY-MM-DD'), '{}', now() - interval '1 day'),
+     ('${EDB}', '${D}', 'סלסלה של D', 'חתונה', null, '{}', now() - interval '1 day')`);
+  const ov = callJ(A, 'admin_overview');
+  pass('the home screen: total / new this week / next 30 / this week leave binned events out',
+    ov.events.total === before.events.total && ov.events.week_new === before.events.week_new
+    && ov.events.next30 === before.events.next30 && ov.events.this_week === before.events.this_week
+    && !ov.upcoming.some(u => u.id === EBIN), JSON.stringify({ before: before.events, after: ov.events }));
+  const list = callJ(A, 'admin_list_events', '');
+  pass('the events list leaves them out, and every row says deleted_at', !list.rows.some(r => r.id === EBIN || r.id === EDB)
+    && list.rows.every(r => 'deleted_at' in r && r.deleted_at === null), list.total);
+  const binned = callJ(A, 'admin_list_events', `null, 'all', null, 'binned'`);
+  pass('"בסל המחזור" (p_flag binned) lists only them, with the date they went', binned.rows.length === 2
+    && binned.rows.every(r => [EBIN, EDB].includes(r.id) && r.deleted_at) && binned.total === 2, JSON.stringify(binned.rows.map(r => r.id)));
+  const byId = callJ(A, 'admin_list_events', `'${EBIN}'`);
+  pass('…an exact id still finds a binned event, marked', byId.rows.length === 1 && !!byId.rows[0].deleted_at);
+  const srch = callJ(A, 'admin_search', `'סלסלה'`);
+  const srchId = callJ(A, 'admin_search', `'${EBIN}'`);
+  pass('the top-bar search: not by name; by id, marked', srch.events.length === 0 && srchId.events.length === 1 && !!srchId.events[0].deleted_at,
+    JSON.stringify({ n: srch.events.length, id: srchId.events }));
+  const usersAfter = callJ(A, 'admin_list_users', `'host@x.test'`).rows[0];
+  pass('a customer\'s event count is of live events', usersAfter.event_count === usersBefore.event_count, `${usersBefore.event_count} → ${usersAfter.event_count}`);
+  const withEv = callJ(A, 'admin_list_users', `null, 'with_events'`).rows.map(r => r.id);
+  const noEv = callJ(A, 'admin_list_users', `null, 'no_events'`).rows.map(r => r.id);
+  pass('an account whose only event is in the bin is "without events"', !withEv.includes(D) && noEv.includes(D));
+  const det = callJ(A, 'admin_user_detail', `'${B}'`);
+  pass('the customer screen\'s events (and so the grant-a-package choice) leave the binned one out', !det.events.some(e => e.id === EBIN)
+    && callJ(A, 'admin_deleted_events', `'${B}'`).some(e => e.id === EBIN));
+  q(`update public.app_settings set max_events_per_user = 1 ${SET}`);
+  const near = q(`select count(*) from public.admin_near_cap_users() where user_id = '${D}'`);
+  const caps = callJ(A, 'admin_caps', `'{"max_events_per_user": 1}'::jsonb`);
+  const liveMax = +q(`select coalesce(max(n), 0) from (select count(*) n from public.events where deleted_at is null group by user_id) k`);
+  const liveOver = +q(`select count(*) from (select user_id from public.events where deleted_at is null group by user_id having count(*) >= 1) k`);
+  pass('"near the ceiling" and the ceilings screen count live events, as the customer\'s own trigger does',
+    near === '0' && caps.usage.max_events_one_user === liveMax && caps.impact.max_events_per_user === liveOver,
+    JSON.stringify({ near, max: caps.usage.max_events_one_user, liveMax, impact: caps.impact, liveOver }));
+  q(`update public.app_settings set max_events_per_user = 500 ${SET}`);
+  q(`delete from public.events where id in ('${EBIN}', '${EDB}'); delete from auth.users where id = '${D}'`);
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
 if (ONLY.includes('lists')) {
   console.log('\n— 9. lists: keyset paging with ties, injection, escaping');
   // 1,000 events with the SAME updated_at and created_at, a mix of dates.
@@ -745,7 +796,10 @@ if (ONLY.includes('scale')) {
   ];
   // The one deliberate full pass: per-account totals (near-cap, the largest
   // account). Measured, not hidden — see admin_near_cap_users.
-  const ALLOWED_SEQ = /group by e\.user_id|admin_near_cap_users|from public\.events e\s+(cross join public\.usage_caps|order by pg_column_size|group by)|select count\(\*\) from public\.(profiles|events)\)?$/i;
+  // 195 review #4: the unfiltered list's first-page total over LIVE rows —
+  // a Seq Scan under `limit 10001`, which stops at 10,001 rows, whatever the
+  // table holds. Only that exact shape (no filter but the bin's).
+  const ALLOWED_SEQ = /group by e\.user_id|admin_near_cap_users|from public\.events e\s+(cross join public\.usage_caps|order by pg_column_size|group by|where e\.deleted_at is null (and|group by|order by))|select count\(\*\) from public\.(profiles|events)( where deleted_at is null)?\)?$|^select count\(\*\) from \(select 1 from public\.events e where (true and )*e\.deleted_at is null limit 10001\) t$/i;
   for (const [label, fn, args] of cases) {
     const r = sh(`with x as materialized (select public.${fn}(${args}) as v) select extract(epoch from clock_timestamp() - statement_timestamp()) * 1000, (select (v ->> 'total') from x) from x`, A, { pre: AE });
     if (!r.ok) { pass(`${label}: runs`, false, r.err); continue; }

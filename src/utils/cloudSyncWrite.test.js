@@ -38,8 +38,10 @@ const builder = {
   order(c, o)  { chain.push(["order", c, o]);  return this; },
   limit(n)     { chain.push(["limit", n]);     return this; },
   single()     { chain.push(["single"]);       return this; },
-  then(res, rej) { return Promise.resolve(response).then(res, rej); },
+  // `responses` (a queue) answers the next awaits in order, then `response`.
+  then(res, rej) { return Promise.resolve(responses.length ? responses.shift() : response).then(res, rej); },
 };
+let responses = [];
 
 // Storage, for deleteCloudEvent's file purge (eventFiles.js): every folder is
 // empty unless a test says otherwise, and the calls are recorded in `chain`
@@ -56,7 +58,7 @@ vi.mock("../lib/supabase.js", () => ({
   isSupabaseConfigured: true,
 }));
 
-const { updateCloudEvent, deleteCloudEvent, fetchCloudEvents, CLOUD_EVENTS_LIMIT, CloudConflictError, CloudRowMissingError } =
+const { updateCloudEvent, deleteCloudEvent, fetchCloudEvents, CLOUD_EVENTS_LIMIT, CloudConflictError, CloudRowMissingError, _resetServerBinProbe } =
   await import("./cloudSync.js");
 
 const eq = col => chain.find(c => c[0] === "eq" && c[1] === col);
@@ -68,8 +70,9 @@ const event = (over = {}) => ({
 });
 
 beforeEach(() => {
-  chain = []; response = { data: [{ version: 5 }], error: null };
+  chain = []; response = { data: [{ version: 5 }], error: null }; responses = [];
   storageList = async () => ({ data: [], error: null });
+  _resetServerBinProbe();
 });
 
 describe("updateCloudEvent — the guard that stops a stale tab overwriting a newer one", () => {
@@ -159,6 +162,45 @@ describe("deleteCloudEvent", () => {
     response = { data: null, error: null };
     storageList = async () => ({ data: null, error: new Error("offline") });
     await expect(deleteCloudEvent("cloud-9", "user-1")).resolves.toBeUndefined();
+    expect(chain.some(c => c[0] === "delete")).toBe(true);
+  });
+
+  // 195 review #2 — this build reaching a server BEFORE the bin's migration:
+  // the DELETE there is real, and once the row is gone the storage policies
+  // let nobody but the service role remove its files. So they go first, as
+  // before 195.7a, and a storage failure keeps the delete owed.
+  const noBin = { data: null, error: { code: "42703", message: "column events.deleted_at does not exist" } };
+  it("a server without the bin: the files go first, then the row", async () => {
+    responses = [noBin];
+    response = { data: null, error: null };
+    storageList = async (b, prefix) => ({ data: prefix === "cloud-9" && b === "event-site" ? [{ name: "cover.jpg", id: "x" }] : [], error: null });
+    await deleteCloudEvent("cloud-9", "user-1");
+    const rm = chain.findIndex(c => c[0] === "remove");
+    const del = chain.findIndex(c => c[0] === "delete");
+    expect(chain[rm]).toEqual(["remove", "event-site", ["cloud-9/cover.jpg"]]);
+    expect(del).toBeGreaterThan(rm);
+  });
+
+  it("a server without the bin and storage down: the row is NOT deleted (the delete stays owed)", async () => {
+    responses = [noBin];
+    storageList = async () => ({ data: null, error: new Error("offline") });
+    await expect(deleteCloudEvent("cloud-9", "user-1")).rejects.toThrow("offline");
+    expect(chain.some(c => c[0] === "delete")).toBe(false);
+  });
+
+  it("the question itself failing keeps the delete owed — nothing is guessed", async () => {
+    responses = [{ data: null, error: { code: "PGRST301", message: "JWT expired" } }];
+    await expect(deleteCloudEvent("cloud-9", "user-1")).rejects.toBeTruthy();
+    expect(chain.some(c => c[0] === "delete")).toBe(false);
+  });
+
+  it("a server with the bin is asked once; the next delete goes straight out", async () => {
+    response = { data: null, error: null };
+    await deleteCloudEvent("cloud-9", "user-1");
+    expect(chain.filter(c => c[0] === "select" && c[1] === "id, deleted_at")).toHaveLength(1);
+    chain = [];
+    await deleteCloudEvent("cloud-8", "user-1");
+    expect(chain.some(c => c[0] === "select")).toBe(false);
     expect(chain.some(c => c[0] === "delete")).toBe(true);
   });
 

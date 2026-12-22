@@ -56,6 +56,15 @@ if (arg('prove-fail')) {
       from: "where x.rn > 40 or x.cum > 40000000", to: "where false" },
     { name: 'restored rows stay tombstoned',
       from: "select m.key, m.value from jsonb_each(merged) m where not (m.key = any(v_ids))", to: "select m.key, m.value from jsonb_each(merged) m" },
+    { name: 'the bin overflow deletes the rows (and strands their files) again',
+      from: "  update public.events d set deleted_at = now() - interval '30 days 1 minute'\n   where d.id in (",
+      to: "  perform set_config('app.event_hard_delete', 'on', true);\n  delete from public.events d\n   where d.id in (" },
+    { name: 'the backstop leaves no heartbeat',
+      from: "  values ('event_history_sweep', ne = 0,", to: "  values ('some_other_job', ne = 0," },
+    { name: 'the purge queue does not rotate (failing rows starve the rest)',
+      from: "order by t.tried_at asc nulls first, e.deleted_at, e.id", to: "order by e.deleted_at, e.id" },
+    { name: 'version history outside the account ceiling',
+      from: "                   where x.cum > v_max and x.id <> v_id);", to: "                   where false);" },
     { name: 'the admin restore without admin_assert',
       from: /(create or replace function public\.admin_restore_event_version[\s\S]*?)perform public\.admin_assert\('write'\);/, to: '$1' },
   ];
@@ -346,6 +355,30 @@ q(`insert into public.rsvp_responses (event_id, guest_name, attending) values ('
      ('${EB}', '${B}', 'auto', 25000000, '{}', now() - interval '8 hours'), ('${EB}', '${B}', 'auto', 25000000, '{}', now() - interval '7 hours')`);
   hostUpdate(B, EB, `payload = jsonb_build_object('localId', 'loc-b', 'guests', ${lit(guests(8))}::jsonb, 'n', 2)`);
   pass('at most 40 MB of versions per event', q(`select count(*) from public.event_versions where event_id = '${EB}' and size = 25000000`) === '1');
+
+  // 195 review #5: the account's storage ceiling holds for the history too —
+  // across events, the account's oldest versions go first. 1 MB: the new
+  // copy of EB2 + b-new + b2-mid fit (≈800 kB); b-old (another event, the
+  // oldest) is over it and goes — the per-event 40 MB alone would keep it.
+  const EB2 = '22222222-2222-4222-8222-222222222223';
+  q(`insert into public.events (id, user_id, name, payload) values ('${EB2}', '${B}', 'שני', jsonb_build_object('localId', 'loc-b2', 'guests', ${lit(guests(8))}::jsonb))`);
+  q(`delete from public.event_versions where event_id in ('${EB}', '${EB2}')`);
+  q(`insert into public.event_versions (event_id, user_id, reason, size, payload, created_at) values
+     ('${EB}',  '${B}', 'auto', 400000, '{"tag":"b-old"}', now() - interval '9 hours'),
+     ('${EB2}', '${B}', 'auto', 400000, '{"tag":"b2-mid"}', now() - interval '8 hours'),
+     ('${EB}',  '${B}', 'auto', 400000, '{"tag":"b-new"}', now() - interval '7 hours'),
+     ('${EA}',  '${A}', 'auto', 400000, '{"tag":"a-other-account"}', now() - interval '10 hours')`);
+  q(`insert into public.app_settings (id, max_user_payload_bytes) values ('00000000-0000-0000-0000-000000000001', 1000000)
+     on conflict (id) do update set max_user_payload_bytes = 1000000`);
+  hostUpdate(B, EB2, `payload = jsonb_build_object('localId', 'loc-b2', 'guests', ${lit(guests(8))}::jsonb, 'n', 9)`);
+  const tags = J(sh(`select coalesce(jsonb_agg(payload ->> 'tag' order by created_at), '[]') from public.event_versions where user_id = '${B}' and payload ? 'tag'`));
+  const newest = q(`select count(*) from public.event_versions where event_id = '${EB2}' and not (payload ? 'tag')`);
+  pass('the account\'s storage ceiling holds for version history: its oldest versions go first, across events',
+    JSON.stringify(tags) === '["b2-mid","b-new"]' && newest === '1', JSON.stringify({ tags, newest }));
+  pass('…and another account\'s history is untouched', q(`select count(*) from public.event_versions where payload ->> 'tag' = 'a-other-account'`) === '1');
+  q(`update public.app_settings set max_user_payload_bytes = 100000000 where id = '00000000-0000-0000-0000-000000000001'`);
+  q(`delete from public.event_versions where payload ? 'tag'`);
+  q(`delete from public.events where id = '${EB2}'`);
 }
 
 // ── 9. the purge ─────────────────────────────────────────────────────────────
@@ -377,6 +410,31 @@ q(`insert into public.rsvp_responses (event_id, guest_name, attending) values ('
   q(`update public.events set deleted_at = now() - interval '38 days' where id = '${EA2}'`);
   const sw = J(sh(`select public.event_history_sweep()`));
   pass('the nightly backstop removes a binned row past 37 days', sw.events === 1 && q(`select count(*) from public.events where id = '${EA2}'`) === '0', JSON.stringify(sw));
+  // 195 review #3: the backstop is the one path that deletes before the files
+  // — it says so, with the ids, where the admin's health check can read it.
+  const hb = JSON.parse(q(`select jsonb_build_object('ok', ok, 'ids', detail -> 'event_ids') from public.system_heartbeat where key = 'event_history_sweep'`) || 'null');
+  pass('…and leaves a heartbeat saying which event it took before its files', hb && hb.ok === false && hb.ids.includes(EA2), JSON.stringify(hb));
+  J(sh(`select public.event_history_sweep()`));
+  pass('…a night with nothing for the backstop is ok again', q(`select ok::text from public.system_heartbeat where key = 'event_history_sweep'`) === 'true');
+}
+
+// ── 9b. a purge that keeps failing does not starve the rest (195 review #8) ──
+{
+  q(`insert into public.events (id, user_id, name, deleted_at) values
+     ('44444444-4444-4444-8444-444444444441', '${B}', 'q1', now() - interval '35 days'),
+     ('44444444-4444-4444-8444-444444444442', '${B}', 'q2', now() - interval '34 days'),
+     ('44444444-4444-4444-8444-444444444443', '${B}', 'q3', now() - interval '33 days')`);
+  const batch = () => J(sh(`select coalesce(jsonb_agg(event_id), '[]') from public.event_bin_purge_due(2)`, 'service'));
+  const first = batch();
+  // Neither is finalized — their removal "failed". The next night:
+  const second = batch();
+  pass('a row handed out and not purged goes to the back of the queue', first.length === 2 && second[0] === '44444444-4444-4444-8444-444444444443'
+    && !first.includes(second[0]), JSON.stringify({ first, second }));
+  pass('…with its tries counted', q(`select tries from public.event_bin_purge_tries where event_id = '44444444-4444-4444-8444-444444444441'`) === '2');
+  for (const id of ['1', '2', '3']) sh(`select public.event_bin_purge_finalize('44444444-4444-4444-8444-44444444444${id}')`, 'service');
+  pass('finalize takes the stamp with the row', q(`select count(*) from public.event_bin_purge_tries`) === '0');
+  const tbl = sh(`select count(*) from public.event_bin_purge_tries`, B);
+  pass('a host cannot read the purge queue', !tbl.ok && tbl.state === '42501', tbl.state);
 }
 
 // ── 10. the bin's ceiling, and real deletes ─────────────────────────────────
@@ -385,8 +443,13 @@ q(`insert into public.rsvp_responses (event_id, guest_name, attending) values ('
   for (let i = 0; i < 4; i++) {
     sh(`delete from public.events where id in (select id from public.events where user_id = '${B}' and deleted_at is null and name like 'e%' order by name limit 8)`, B);
   }
-  const inBin = q(`select count(*) from public.events where user_id = '${B}' and deleted_at is not null`);
-  pass('at most 30 events in the bin; the oldest beyond it go for good', inBin === '30', inBin);
+  const inBin = q(`select count(*) from public.events where user_id = '${B}' and deleted_at > now() - interval '30 days'`);
+  pass('at most 30 events in the bin', inBin === '30' && J(sh(`select public.my_deleted_events()`, B)).length === 30, inBin);
+  // 195 review #3: the two beyond it are not deleted on the spot (their files
+  // would be stranded) — they are due tonight, files first, then the row.
+  const over = JSON.parse(q(`select coalesce(jsonb_agg(id), '[]') from public.events where user_id = '${B}' and deleted_at <= now() - interval '30 days'`));
+  const dueNow = J(sh(`select coalesce(jsonb_agg(event_id), '[]') from public.event_bin_purge_due(50)`, 'service'));
+  pass('…the oldest beyond it are made due for the purge, not deleted with their files', over.length === 2 && over.every(id => dueNow.includes(id)), JSON.stringify({ over: over.length, due: dueNow.length }));
   const viaService = sh(`delete from public.events where id = '${EA}'`, 'service');
   pass('a service-role delete is a real delete', viaService.ok && q(`select count(*) from public.events where id = '${EA}'`) === '0');
   const cascade = sh(`delete from auth.users where id = '${C}'`);

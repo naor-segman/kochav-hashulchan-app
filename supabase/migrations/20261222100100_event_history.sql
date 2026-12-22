@@ -108,18 +108,22 @@ begin
   if not found then return false; end if;
 
   -- The bin's own ceiling: the newest 30, within the account's byte ceiling.
+  -- The oldest beyond it are NOT deleted here: their files would stay in
+  -- storage with nothing pointing at them, and the owner can no longer remove
+  -- them (195 review #3). They are made due for tonight's purge instead —
+  -- files first, then the row — exactly as "למחוק לצמיתות" does. Rows already
+  -- due are left out of the count.
   select * into c from public.usage_caps();
-  perform set_config('app.event_hard_delete', 'on', true);
-  delete from public.events d
+  update public.events d set deleted_at = now() - interval '30 days 1 minute'
    where d.id in (
      select x.id from (
        select e.id,
               row_number() over (order by e.deleted_at desc, e.id) as rn,
               sum(pg_column_size(e.payload)) over (order by e.deleted_at desc, e.id) as cum
          from public.events e
-        where e.user_id = uid and e.deleted_at is not null) x
+        where e.user_id = uid and e.deleted_at is not null
+          and e.deleted_at > now() - interval '30 days') x
       where x.rn > 30 or (x.rn > 1 and x.cum > c.max_user_bytes));
-  perform set_config('app.event_hard_delete', 'off', true);
   return true;
 end $$;
 revoke all on function public.event_soft_delete_apply(uuid) from public, anon;
@@ -306,9 +310,10 @@ revoke all on function public.event_shrank(integer, integer, integer, numeric) f
 create or replace function public.event_version_capture(p_row public.events, p_reason text, p_actor text, p_next jsonb)
 returns bigint language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
-  k    record;
-  r    record;
-  v_id bigint;
+  k     record;
+  r     record;
+  v_id  bigint;
+  v_max bigint;
 begin
   select * into k from public.event_payload_counts(p_row.payload);
   select * into r from public.event_payload_counts(coalesce(p_next, p_row.payload));
@@ -330,6 +335,23 @@ begin
                                sum(w.size) over (order by w.created_at desc, w.id desc) as cum
                           from public.event_versions w where w.event_id = p_row.id) x
                        where x.rn > 40 or x.cum > 40000000));
+
+  -- And the ACCOUNT's ceiling (195 review #5): events_enforce_caps holds an
+  -- account to max_user_payload_bytes over events.payload, and the history
+  -- sat outside it — 40 MB per event, times every event. All the versions of
+  -- every event the owner holds share that same ceiling; beyond it the
+  -- account's oldest versions go first, whichever event they belong to.
+  -- Measured as `size` (the text, larger than the stored size): it errs
+  -- toward keeping less, never more. The one just written always stays.
+  select u.max_user_bytes into v_max from public.usage_caps() u;
+  delete from public.event_versions v
+   where v.id in (select x.id from (
+                    select w.id,
+                           sum(w.size) over (order by (w.id = v_id) desc, w.created_at desc, w.id desc) as cum
+                      from public.event_versions w
+                      join public.events e on e.id = w.event_id
+                     where e.user_id = p_row.user_id) x
+                   where x.cum > v_max and x.id <> v_id);
   return v_id;
 end $$;
 revoke all on function public.event_version_capture(public.events, text, text, jsonb) from public, anon, authenticated;
@@ -559,26 +581,46 @@ grant execute on function public.admin_restore_deleted_event(uuid, text) to auth
 -- purge-event-photos (service role) removes a due event's files, then calls
 -- finalize. Files first, as with the photo retention: the reverse order would
 -- leave files nothing points at.
+--
+-- Every row handed out is stamped here; finalize deletes the row (and the
+-- stamp, by the cascade). A row whose purge keeps failing therefore goes to
+-- the back of the queue instead of filling every night's batch and starving
+-- the rest (195 review #8). `tries` is for the person looking into it.
+create table if not exists public.event_bin_purge_tries (
+  event_id uuid primary key references public.events(id) on delete cascade,
+  tries    integer not null default 1,
+  tried_at timestamptz not null default now()
+);
+alter table public.event_bin_purge_tries enable row level security;
+revoke all on table public.event_bin_purge_tries from public, anon, authenticated;
+
 create or replace function public.event_bin_purge_due(batch_limit integer default 100)
 returns table (event_id uuid, objects jsonb)
-language plpgsql stable security definer set search_path = public, pg_temp as $$
+language plpgsql volatile security definer set search_path = public, pg_temp as $$
+#variable_conflict use_column
+declare
+  ids uuid[];
 begin
+  ids := array(select e.id from public.events e
+                 left join public.event_bin_purge_tries t on t.event_id = e.id
+                where e.deleted_at is not null and e.deleted_at <= now() - interval '30 days'
+                order by t.tried_at asc nulls first, e.deleted_at, e.id
+                limit greatest(coalesce(batch_limit, 100), 1));
+  insert into public.event_bin_purge_tries as t (event_id, tries, tried_at)
+    select i, 1, now() from unnest(ids) i
+  on conflict (event_id) do update set tries = t.tries + 1, tried_at = now();
   if to_regclass('storage.objects') is null then
-    return query select e.id, '[]'::jsonb from public.events e
-                  where e.deleted_at is not null and e.deleted_at <= now() - interval '30 days'
-                  order by e.deleted_at limit greatest(coalesce(batch_limit, 100), 1);
+    return query select u.i, '[]'::jsonb from unnest(ids) with ordinality u(i, n) order by u.n;
     return;
   end if;
   return query execute $q$
-    select e.id,
+    select u.i,
            coalesce((select jsonb_agg(jsonb_build_object('bucket', o.bucket_id, 'name', o.name) order by o.bucket_id, o.name)
                        from storage.objects o
                       where o.bucket_id in ('event-site', 'event-album', 'vendor-files')
-                        and (storage.foldername(o.name))[1] = e.id::text), '[]'::jsonb)
-      from public.events e
-     where e.deleted_at is not null and e.deleted_at <= now() - interval '30 days'
-     order by e.deleted_at
-     limit $1$q$ using greatest(coalesce(batch_limit, 100), 1);
+                        and (storage.foldername(o.name))[1] = u.i::text), '[]'::jsonb)
+      from unnest($1) with ordinality u(i, n)
+     order by u.n$q$ using ids;
 end $$;
 revoke all on function public.event_bin_purge_due(integer) from public, anon, authenticated;
 grant execute on function public.event_bin_purge_due(integer) to service_role;
@@ -600,21 +642,35 @@ grant execute on function public.event_bin_purge_finalize(uuid) to service_role;
 
 -- Nightly: versions past 30 days (an event nobody edits never reaches the
 -- trigger's own pruning), and — a backstop for a purge run that is not
--- scheduled or keeps failing — rows a week past their date. Their files, if
--- any, then show up in the admin's "קבצים שלא שייכים לאף אירוע".
+-- scheduled or keeps failing — rows a week past their date. That is the ONE
+-- place a binned row goes before its files (the bin's own ceiling makes rows
+-- due instead, 195 review #3): it runs only when the purge did not, for a
+-- week. So it says so — a warning in the database log and a heartbeat row
+-- ('event_history_sweep', ok = false, with the event ids) — and the files
+-- then show up in the admin's "קבצים שלא שייכים לאף אירוע".
 create or replace function public.event_history_sweep()
 returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
-  nv integer;
-  ne integer;
+  nv  integer;
+  ne  integer;
+  ids jsonb;
 begin
   delete from public.event_versions where created_at < now() - interval '30 days';
   get diagnostics nv = row_count;
   perform set_config('app.event_hard_delete', 'on', true);
-  delete from public.events where deleted_at is not null and deleted_at < now() - interval '37 days';
-  get diagnostics ne = row_count;
+  with gone as (
+    delete from public.events where deleted_at is not null and deleted_at < now() - interval '37 days'
+    returning id)
+  select coalesce(jsonb_agg(id), '[]'::jsonb) into ids from gone;
   perform set_config('app.event_hard_delete', 'off', true);
-  return jsonb_build_object('versions', nv, 'events', ne);
+  ne := jsonb_array_length(ids);
+  if ne > 0 then
+    raise warning 'event_history_sweep: % binned event(s) past 37 days deleted by the backstop — the nightly purge did not remove them; their files are orphaned: %', ne, ids;
+  end if;
+  insert into public.system_heartbeat (key, ok, at, detail)
+  values ('event_history_sweep', ne = 0, now(), jsonb_build_object('versions', nv, 'events', ne, 'event_ids', ids))
+  on conflict (key) do update set ok = excluded.ok, at = excluded.at, detail = excluded.detail;
+  return jsonb_build_object('versions', nv, 'events', ne, 'event_ids', ids);
 end $$;
 revoke all on function public.event_history_sweep() from public, anon, authenticated;
 

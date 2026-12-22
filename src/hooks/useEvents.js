@@ -1445,7 +1445,7 @@ export function useEvents(user, { paused = false } = {}) {
         const authoritative = completeRead(fetched);
         setCloudCapped(!authoritative);
         const cloudEvents = withoutPendingDeletes(userId, fetched,
-          { authoritative, retry: (id) => sendCloudDelete(id, userId) });
+          { authoritative, fetchedAt, retry: (id) => sendCloudDelete(id, userId) });
         notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }), userId)
           || restoredNotice(eventsRef.current, cloudEvents));
         setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, {
@@ -1498,7 +1498,7 @@ export function useEvents(user, { paused = false } = {}) {
           const authoritative = row ? false : completeRead(fetched);
           if (ownerRef.current !== uid) return;
           const cloudEvents = withoutPendingDeletes(uid, fetched,
-            { authoritative, retry: (id) => sendCloudDelete(id, uid) });
+            { authoritative, fetchedAt, retry: (id) => sendCloudDelete(id, uid) });
 
           // Merged HERE rather than inside a `setEvents(prev => …)` updater,
           // because the retry below needs the result and React does not run an
@@ -1801,7 +1801,7 @@ export function useEvents(user, { paused = false } = {}) {
       const authoritative = completeRead(fetched);
       setCloudCapped(!authoritative);
       const cloudEvents = withoutPendingDeletes(uid, fetched,
-        { authoritative, retry: (id) => sendCloudDelete(id, uid) });
+        { authoritative, fetchedAt, retry: (id) => sendCloudDelete(id, uid) });
       notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }), uid)
         || restoredNotice(eventsRef.current, cloudEvents));
       setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }));

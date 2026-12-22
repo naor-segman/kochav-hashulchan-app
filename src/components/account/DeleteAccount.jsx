@@ -19,8 +19,9 @@ import { DELETE_WORD, deleteAccountMessage } from "./deleteAccountCopy.js";
  *
  * After it: this device forgets the account too (the local copy of every
  * event, the side keys), the session ends, and the person lands on the home
- * page. If the function is not deployed yet (404), the old way is offered —
- * an email to support with the address filled in.
+ * page. If the function is not deployed yet (404), or is deployed before its
+ * migration (503 not_migrated), the old way is offered — an email to support
+ * with the address filled in.
  */
 async function errorOf(error) {
   const res = error?.context;
@@ -55,6 +56,9 @@ export default function DeleteAccount({ className, showToast, client = supabase 
       const { status, body } = await errorOf(res?.error);
       setBusy(false);
       if (status === 404) setErr({ text: "אי אפשר למחוק מכאן כרגע. כתבו לנו ונמחק את החשבון בשבילכם — ", mail: true });
+      // Deployed before its migration (195 review #10): not a connection
+      // problem, and trying again will not help — the mail route.
+      else if (status === 503 && body?.code === "not_migrated") setErr({ text: "המחיקה מכאן עוד לא זמינה, והחשבון לא נמחק. כתבו לנו ונמחק אותו בשבילכם — ", mail: true });
       else if (status === 422 && typeof body?.message === "string" && body.message) setErr({ text: body.message, mail: /כתבו לנו/.test(body.message) });
       else if (status === 401) setErr({ text: "צריך להתחבר מחדש לפני המחיקה. צאו מהחשבון, היכנסו שוב ונסו שוב." });
       else setErr({ text: "המחיקה לא הושלמה, והחשבון לא נמחק. בדקו את החיבור ונסו שוב, ואם זה חוזר כתבו לנו — ", mail: true });
