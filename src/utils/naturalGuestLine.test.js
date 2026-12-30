@@ -98,3 +98,30 @@ describe("review 8.12 — names that looked like numbers or like 'and'", () => {
     expect(row("רונית לוי ויוסי")).toMatchObject({ name: "רונית לוי", count: 2, companions: ["יוסי"] });
   });
 });
+
+describe("owner's decisions 29.12 (195 q1–q3)", () => {
+  const row = (l) => { const r = parseGuestList(l)[0]; return { name: r.name, count: r.count || 1, companions: r.companions ?? [] }; };
+  it("'דניאל ואודליה +1' is three seats: him, her and one more", () => {
+    expect(row("דניאל ואודליה +1")).toEqual({ name: "דניאל", count: 3, companions: ["אודליה"] });
+  });
+  it("a ו before a first name joins a second person", () => {
+    expect(row("דניאל ואודליה")).toEqual({ name: "דניאל", count: 2, companions: ["אודליה"] });
+  });
+  it("'דניאל ונוס' (Venus, a surname) is ONE guest, not flagged", () => {
+    expect(row("דניאל ונוס")).toEqual({ name: "דניאל ונוס", count: 1, companions: [] });
+    expect(looksUnsure("דניאל ונוס")).toBe(false);
+    for (const l of ["שרה ועקנין", "יוסי ואנונו", "רחל ורסנו", "גיל ויזנר", "מאיה וינטר"]) {
+      expect(row(l), l).toEqual({ name: l, count: 1, companions: [] });
+    }
+  });
+  it("'ונוס' is matched as a whole word only — 'ונוספים' is not a surname", () => {
+    // (what "ונוספים" itself should become is a separate question; here it
+    // only must not be swallowed into the name as if it were "ונוס").
+    expect(row("דוד ונוספים").name).not.toBe("דוד ונוספים");
+  });
+  it("'כהן, דוד' and 'רונית ורד' stay one guest and flagged", () => {
+    expect(row("כהן, דוד")).toEqual({ name: "כהן דוד", count: 1, companions: [] });
+    expect(row("רונית ורד")).toEqual({ name: "רונית ורד", count: 1, companions: [] });
+    expect(looksUnsure("רונית ורד")).toBe(true);
+  });
+});
