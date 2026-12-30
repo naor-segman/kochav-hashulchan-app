@@ -48,6 +48,10 @@ describe("FeedbackScreen as the problem report (195.7b)", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("קיבלנו"));
     expect(screen.getByRole("status").textContent).not.toContain("שלחנו אישור");
   });
+  it("the page is \"פנייה לתמיכה\" (195, 16 — it was \"ספרו לנו\")", () => {
+    show(null);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("פנייה לתמיכה");
+  });
   it("signed out: the anonymous path and no context box", async () => {
     auth = { user: null, loading: false };
     show(null);

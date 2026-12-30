@@ -83,7 +83,7 @@ export default function FeedbackScreen() {
       <main className={styles.main}>
         <div className={styles.titleRow}>
           <SectionMark name="help" size={26} tile />
-          <h1 className={styles.title}>ספרו לנו</h1>
+          <h1 className={styles.title}>פנייה לתמיכה</h1>
         </div>
 
         <p className={fb.hint}>

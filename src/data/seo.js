@@ -167,7 +167,7 @@ export const ROUTE_TITLES = {
   "/signup":         "הרשמה",
   "/reset-password": "בחירת סיסמה חדשה",
   "/auth/callback":  "אישור כתובת האימייל",
-  "/feedback":       "ספרו לנו",
+  "/feedback":       "פנייה לתמיכה",
 };
 
 /** The 404's tab. Set by NotFoundScreen, which is the only one that knows. */

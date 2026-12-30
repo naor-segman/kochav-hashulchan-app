@@ -40,6 +40,8 @@ export function deadlineFor(input, init) {
   // 181: a visitor waiting for a short chat answer — after 30 s the page
   // offers WhatsApp instead of a spinner.
   if (u.includes("/functions/v1/package-advisor")) return 30_000;
+  // 195 (16c): the support assistant — the function gives the model 30 s.
+  if (u.includes("/functions/v1/support-bot")) return 40_000;
   if (u.includes("/functions/v1/")) return 90_000;
   const size = typeof init?.body === "string" ? init.body.length : 0;
   const base = u.includes("/rest/v1/events") ? 60_000 : 15_000;
