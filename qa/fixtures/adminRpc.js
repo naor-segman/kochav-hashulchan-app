@@ -572,6 +572,18 @@ export const FIXTURES = {
       audit_id: audit(s, "event.transfer", "event", e.id, { user_id: from.id, email: from.email, event_name: e.name, subscriptions: subs.map((p) => p.id) }, { user_id: to.id, email: to.email }, a.p_note ?? null) };
   },
 
+  // 20261230100100 (13b–13c): into the owner's bin; a second delete finds nothing.
+  admin_delete_event: (a = {}, s) => {
+    const e = EVENTS.find((x) => x.id === a.p_event);
+    if (!e) notFound();
+    s.adminDeleted = s.adminDeleted ?? [];
+    if (s.adminDeleted.includes(e.id)) notFound();
+    s.adminDeleted.push(e.id);
+    const paid = e.plan !== "free";
+    return { event_id: e.id, paid,
+      audit_id: audit(s, "event.delete", "event", e.id, { name: e.name, date: e.date, user_id: e.owner_id, paid }, { deleted_at: new Date().toISOString() }, a.p_note ?? null) };
+  },
+
   admin_mark_feedback: (a = {}, s) => {
     const ids = (a.p_ids ?? []).filter((id) => id in s.feedbackSeen && s.feedbackSeen[id] !== a.p_seen);
     if (!a.p_ids?.length || a.p_ids.length > 200) invalid("אפשר לסמן בין פנייה אחת ל־200 בבת אחת");

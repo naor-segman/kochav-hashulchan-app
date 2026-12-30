@@ -91,6 +91,41 @@ export function TransferEventRow({ ev, onChanged }) {
   );
 }
 
+/**
+ * Delete the event (admin_delete_event) — decisions 13b–13c: a customer cannot
+ * delete an event with a live package; a cancellation goes through us — we
+ * refund, then delete. Into the owner's "אירועים שנמחקו" for 30 days, so it
+ * can come back (admin_restore_deleted_event, on the customer's screen). The
+ * refund itself is its own step: this does not touch the purchase.
+ */
+export function DeleteEventRow({ ev, paid, onChanged }) {
+  const [step, setStep] = useState("closed");
+  const [done, setDone] = useState("");
+  return (
+    <ControlRow title="מחיקת האירוע" open={step !== "closed"} testId="delete-event">
+      <p className={c.why}>
+        האירוע עובר ל„אירועים שנמחקו” של הלקוח ל־30 יום, והקישורים שלו נכבים מיד. משם אפשר להחזיר אותו.
+        {paid ? " לאירוע יש חבילה פעילה — הלקוח לא יכול למחוק אותו בעצמו. ההחזר הכספי הוא צעד נפרד, והמחיקה לא נוגעת בחבילה." : ""}
+      </p>
+      {done && step === "closed" && <p className={c.ok} role="status">{done}</p>}
+      {step === "closed" && !done && (
+        <button type="button" className={s.btn} onClick={() => setStep("confirm")}>מחיקה</button>
+      )}
+      {step === "confirm" && (
+        <InlineConfirm title={`למחוק את „${ev.name || "האירוע"}”? הוא יעבור לאירועים שנמחקו של הלקוח, והקישורים שלו ייכבו.`}
+          confirmLabel="מחיקה" note noteLabel="למה (לא חובה, נשמר ביומן)"
+          onCancel={() => setStep("closed")}
+          onConfirm={(note) => rpc("admin_delete_event", { p_event: ev.id, p_note: note })}
+          onDone={() => {
+            setStep("closed");
+            setDone("האירוע נמחק ועבר לאירועים שנמחקו של הלקוח. אפשר להחזיר אותו בתוך 30 יום ממסך הלקוח.");
+            onChanged();
+          }} />
+      )}
+    </ControlRow>
+  );
+}
+
 /** The guest list as a file for the customer (admin_event_guests_export → .xlsx). */
 export function ExportGuestsRow({ ev }) {
   const [step, setStep] = useState("closed");
