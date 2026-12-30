@@ -74,3 +74,11 @@ verify_jwt = true
 # always the caller's own, and account_delete_begin decides in SQL.
 [functions.account-delete]
 verify_jwt = true
+
+# 195 (16c/16d) — the support assistant in the app's "?" menu. Signed-in only:
+# the JWT is verified here AND checked against Auth in the handler, and
+# claim_support_turn (under that JWT) holds the per-account and daily ceilings
+# before the model is called.
+[functions.support-bot]
+verify_jwt = true
+
