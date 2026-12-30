@@ -237,10 +237,15 @@ const CLOUD_QUOTA_NOTES = {
   count: "הגעתם למספר האירועים המרבי בחשבון. האירוע נשמר במכשיר הזה בלבד — מחקו אירוע שכבר לא צריך, או פנו אלינו.",
   size:  "האירוע גדול מכדי להישמר בענן. הוא נשמר במכשיר הזה בלבד — פנו אלינו ונעזור.",
   total: "נגמר מקום האחסון בענן בחשבון. האירוע נשמר במכשיר הזה בלבד — פנו אלינו ונעזור.",
+  // 30.12 (WORKPLAN 195 decision 27, 20261230100400_records_block): a save
+  // that ADDS records past the package. The screens block that first; this is
+  // what is left — two devices adding at once near the cap, a list grown
+  // offline. Deleting rows, or a bigger package, lets it through.
+  records: "הגעתם למספר הרשומות בחבילה, והשינויים האחרונים נשמרו במכשיר הזה בלבד. כדי להוסיף עוד — מגדילים את החבילה, או מוחקים רשומות שלא צריך.",
 };
 /** The Hebrew sentence for a refused cloud write, or null when it was not a ceiling. */
 export function cloudQuotaNote(err) {
-  const m = /event_quota:(count|size|total)\b/.exec(String(err?.message ?? ""));
+  const m = /event_quota:(count|size|total|records)\b/.exec(String(err?.message ?? ""));
   return m ? CLOUD_QUOTA_NOTES[m[1]] : null;
 }
 

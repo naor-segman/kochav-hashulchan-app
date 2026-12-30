@@ -9,6 +9,8 @@ import {
   deleteCollabGuestsOwner, subscribeCollabGuests,
 } from "../utils/publicTokens.js";
 import { remapGuestId } from "../utils/guestRemap.js";
+import { readCached as readPackageRecords } from "./usePackageRecords.js";
+import { recordAllowance, recordsCount, RECORDS_FULL_TEXT } from "../utils/packageRecords.js";
 
 // ── Two-way sync: shared collab table ⇄ the event's guest list ────────────────
 //
@@ -328,9 +330,24 @@ export function useCollabSync(activeEvent, patchEvent, showToast) {
   // change of event or account resets everything.
   const toastRef = useRef(showToast);
   useEffect(() => { toastRef.current = showToast; });
+  // The records cap (owner, 30.12 — WORKPLAN 195 decision 27): a row of the
+  // family table that is NOT already a guest is a new record, and is taken
+  // into the list only while the package has room. It is never discarded —
+  // it stays in the table, and comes in on a later visit once there is room.
+  // The server refuses a new table row past the cap too
+  // (collab_guests_records_cap); this covers rows added while there was room.
+  // Read once per pull (cached with the guest screen's read); until it answers,
+  // or if it fails, nothing is held back here — the server still refuses a
+  // save past the cap.
+  const recRef = useRef(null);   // { allowance, usedIds } or null (not known)
+  const fullSaid = useRef(false);
   // The event as last rendered — the pull reads its tombstones.
   const eventRef = useRef(activeEvent);
-  useEffect(() => { eventRef.current = activeEvent; });
+  // New guests this hook has added that the rendered event may not show yet —
+  // one pull applies many rows before the screen catches up, and the records
+  // cap below counts them. Zero again once the event is rendered with them.
+  const addedSinceRender = useRef(0);
+  useEffect(() => { eventRef.current = activeEvent; addedSinceRender.current = 0; });
   const unsent = useRef(new Map());   // guest id -> when it was first owed
   const agreed = useRef(new Map());   // guest id -> last row both sides agreed on (89)
 
@@ -343,6 +360,12 @@ export function useCollabSync(activeEvent, patchEvent, showToast) {
     ready.current = false;
     applied.current = new Map();
     mirror.current = new Map();
+    recRef.current = null;
+    fullSaid.current = false;
+    // Asked before the first read is applied (below), so the pull is measured.
+    const recordsRead = Promise.resolve(readPackageRecords(cloudId)).then((v) => {
+      if (!cancelled && v?.ready) recRef.current = { allowance: recordAllowance(v), usedIds: v.usedIds || [] };
+    }).catch(() => { /* not known: the server holds the line */ });
     // Switching event or account: anything still queued belongs to the old one.
     queue.current?.stop();
     queue.current = createRetryQueue({
@@ -364,6 +387,16 @@ export function useCollabSync(activeEvent, patchEvent, showToast) {
       writeAgreed(cloudId, agreed.current);
     };
     const forget = (id) => { if (agreed.current.delete(id)) writeAgreed(cloudId, agreed.current); };
+    const noRoom = (guests, pending = 0) => {
+      const r = recRef.current;
+      return !!r?.allowance && recordsCount(guests, r.usedIds) + pending >= r.allowance;
+    };
+    // Once per visit, and out of the patch (a state updater must stay pure).
+    const sayFull = () => {
+      if (fullSaid.current) return;
+      fullSaid.current = true;
+      setTimeout(() => toastRef.current?.(`יש בטבלה המשפחתית שורות שלא נכנסו לרשימה — ${RECORDS_FULL_TEXT}.`, "err"), 0);
+    };
 
     const applyRow = (row) => {
       mirror.current.set(row.id, row);
@@ -384,9 +417,12 @@ export function useCollabSync(activeEvent, patchEvent, showToast) {
       // the family changed are still theirs (89: a relative's note was lost to
       // the host's unsent phone fix). Without one, the old whole-row rule.
       if (unsent.current.has(row.id) && host && !base) return;
+      const isNew = !host && !matchExistingGuest(ev?.guests || [], row);
+      if (isNew && noRoom(ev?.guests, addedSinceRender.current)) { sayFull(); return; }
       const sig = sigCollab(row);
       if (applied.current.get(row.id) === sig) return; // already reflected
       applied.current.set(row.id, sig);
+      if (isNew) addedSinceRender.current++;
       const take = host && base ? mergeCollabRow(guestToCollab(host), row, base, unsent.current.has(row.id)) : row;
       if (host) agree(row.id, row, take); else agree(row.id, row, row);
       patchEvent((e) => {
@@ -423,11 +459,12 @@ export function useCollabSync(activeEvent, patchEvent, showToast) {
           };
         }
 
-        // Deliberately not subject to the plan's guest cap. This row is a
-        // relative filling in the shared table; dropping it would delete data
-        // the host never saw, to enforce a limit the host is the one paying.
-        // If PLAN_GATES_ENFORCED is ever turned on, the answer here is to warn
-        // the host that the list has outgrown the plan — never to discard.
+        // A new record (30.12, decision 27). Checked again on the list as it
+        // is now — several rows of one pull arrive before the screen catches
+        // up. Not taken is not discarded: the row stays in the table.
+        // Not applied, so the push below never reads it as a guest the host
+        // deleted (which would delete the relative's row from the table).
+        if (noRoom(guests)) { applied.current.delete(row.id); sayFull(); return e; }
         return { ...e, guests: [...guests, guestFromCollab(row, null)] };
       });
     };
@@ -476,6 +513,7 @@ export function useCollabSync(activeEvent, patchEvent, showToast) {
     (async () => {
       try {
         const rows = await fetchCollabGuestsOwner(cloudId);
+        await recordsRead;
         if (cancelled) return;
         rows.forEach(applyRow);
         // A row this device had agreed on that is no longer in the table was

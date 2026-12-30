@@ -4,7 +4,7 @@ import { ControlRow, DisabledRow } from "./ControlRows.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
 import { formatCount, formatDateTime } from "../lib/adminFormat.js";
-import { recordAllowance, recordsPercent } from "../../utils/packageRecords.js";
+import { recordAllowance, recordsPercent, RECORDS_RULE_TEXT } from "../../utils/packageRecords.js";
 import { RECORDS_MAX, recordsSource } from "../lib/eventRecords.js";
 import s from "../screens/adminScreen.module.css";
 import c from "./ControlRows.module.css";
@@ -15,7 +15,8 @@ import c from "./ControlRows.module.css";
  * לאירוע שלו ספציפית?"). admin_event_records reads { plan, purchased,
  * override, used }; admin_set_event_records writes the override (admin_assert,
  * admin_log 'records.set'). The customer's 90% / 95% notices measure against
- * the same number (src/utils/packageRecords.js recordAllowance).
+ * the same number (src/utils/packageRecords.js recordAllowance), and since
+ * 30.12 so does the block at 100% (the server: 20261230100400_records_block).
  *
  * No undo toast: admin_undo does not know 'records.set' (that function is
  * shared with other work); "חזרה למה שנקנה" is the way back, and every change
@@ -60,6 +61,9 @@ export default function EventRecordsControl({ eventId, onChanged }) {
           : <>ברשימה {formatCount(d.used ?? 0)} רשומות</>}
       </p>
       <p className={c.why}>{recordsSource(d)}{d.set_at ? ` · ${formatDateTime(d.set_at)}` : ""}</p>
+      {/* 30.12 (195 decisions 27 / 27b): how the number is counted, and what
+          100% does for the customer. */}
+      <p className={c.why} data-testid="records-rule">{RECORDS_RULE_TEXT} (וגם מי שנשלחה לו הודעה ונמחק). ב-100% הלקוח לא יכול להוסיף רשומות חדשות — רק לערוך.</p>
       {d.note && <p className={c.why}>הערה: {d.note}</p>}
       {done && next === undefined && <p className={c.ok} role="status">{done}</p>}
       {next === undefined ? (

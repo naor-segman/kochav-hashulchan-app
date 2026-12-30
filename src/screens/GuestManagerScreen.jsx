@@ -40,6 +40,8 @@ import { requestSheetMapping } from "../utils/guestSheetAI.js";
 import { loadXlsx, xlsxLoadMessage } from "../utils/loadXlsx.js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 import RecordsNotice from "../components/billing/RecordsNotice.jsx";
+import { useRecordsRoom } from "../hooks/useRecordsRoom.js";
+import { RECORDS_FULL_TEXT } from "../utils/packageRecords.js";
 
 
 /* One row of the guest list (סב58).
@@ -289,20 +291,28 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   // Scoped to this event — see usePlan's header. (Every guest cap is Infinity
   // today, so nothing here changes behaviour; it changes which question is
   // being asked, so it stays right when a cap returns.)
-  const { plan, limits } = usePlan(ev);
-  const { maxGuests } = limits;
-  // Every cap question on this screen goes through here, so the screen cannot
-  // disagree with itself about whether a limit applies.
-  const slotsLeft = guestSlotsLeft(plan, ev.guests.length);
+  const { plan } = usePlan(ev);
+  // The records cap (owner, 30.12 — WORKPLAN 195 decision 27): at 100% of the
+  // package a NEW record is blocked, on every package, by every way in on
+  // this screen — typing, paste, Excel, contacts. Editing is never blocked.
+  // The plan's row cap (guestSlotsLeft) is Infinity while PLAN_GATES_ENFORCED
+  // is off; the smaller of the two is the room, so every cap question on this
+  // screen still goes through one number.
+  const records   = useRecordsRoom(ev);
+  const slotsLeft = Math.min(guestSlotsLeft(plan, ev.guests.length), records.room);
   const atCap     = slotsLeft === 0;
-  /* The number the cap messages below print. `maxGuests` is Infinity on every
-     plan today, and the five places that interpolated it raw would have rendered
-     "הגעתם למגבלת Infinity הרשומות" — an English word in a Hebrew toast, on the
-     screen where a host pastes their list. Double-unreachable right now (every
-     message sits behind `atCap`, and slotsLeft is Infinity both when the gates
-     are off and when maxGuests is), so this guards the day a row cap returns
-     rather than fixing something a host can see. */
-  const capLabel  = maxGuests === Infinity ? "הרשומות" : `${maxGuests} הרשומות`;
+  // Said where the host tried to add, and the notice (with the upgrade
+  // chooser) brought into view.
+  const blockedAdd = () => {
+    showToast(RECORDS_FULL_TEXT, "err");
+    requestAnimationFrame(() => document.querySelector("[data-records-notice]")?.scrollIntoView?.({ block: "center", behavior: "instant" }));
+  };
+  // An import bigger than the room: said on the review screen, before the
+  // host confirms — and again in the toast after (addFromList).
+  const roomNote = (n) => (n > slotsLeft
+    ? `יש מקום לעוד ${slotsLeft} רשומות בחבילה, ולכן ייכנסו רק ${slotsLeft} הראשונות. כדי להוסיף את כולן — מגדילים את החבילה.`
+    : null);
+  const withRoomNote = (note, n) => [note, roomNote(n)].filter(Boolean).join(" ") || null;
 
   /* No focus on mount (audit 3.10, V6). The name field sits under the "how to
      add guests" choice, the summary and the side picker, and focusing it on
@@ -321,6 +331,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     : e.customGroups || []);
 
   const addGuest = ({ form, group, newCustom }) => {
+    if (atCap) { blockedAdd(); return false; }
     const guestGate = canAddGuest(plan, ev.guests.length);
     if (!guestGate.allowed) {
       showToast(guestGate.reason + " — שדרגו להוספת אורחים נוספים", "err");
@@ -419,11 +430,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const reviewFromList = () => {
     const parsed = parseGuestList(listText);
     if (parsed.length === 0) return;
-    if (atCap) {
-      showToast(`הגעתם למגבלת ${capLabel} בתוכנית הנוכחית — שדרגו להוספת אורחים נוספים`, "err");
-      return;
-    }
-    setReviewNote(null);
+    if (atCap) { blockedAdd(); return; }
+    setReviewNote(withRoomNote(null, parsed.length));
     setReviewRows(buildImportRows(parsed, ev.guests));
   };
 
@@ -439,10 +447,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
   const onSheetFile = async (file) => {
     if (!file) return;
     if (file.size > 5_000_000) { showToast("הקובץ גדול מדי (עד 5MB). שמרו רק את גיליון האורחים ונסו שוב.", "err"); return; }
-    if (atCap) {
-      showToast(`הגעתם למגבלת ${capLabel} בתוכנית הנוכחית — שדרגו להוספת אורחים נוספים`, "err");
-      return;
-    }
+    if (atCap) { blockedAdd(); return; }
     setReadingSheet(true);
     let XLSX;
     try { XLSX = await loadXlsx(); } catch {
@@ -479,7 +484,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           : "לא מצאנו אורחים בקובץ.", "warn");
         return;
       }
-      setReviewNote(viaAI ? "✦ AI זיהה את העמודות בקובץ — עברו על השורות לפני ההוספה." : guessNote);
+      setReviewNote(withRoomNote(viaAI ? "✦ AI זיהה את העמודות בקובץ — עברו על השורות לפני ההוספה." : guessNote, res.rows.length));
       // A group written a little differently from one the event has is that
       // group; any other becomes a new group in the list (owner 11.12).
       const rows = res.rows.map(r => (r.group ? { ...r, group: matchGroup(r.group, allGroupOptions) } : r));
@@ -512,10 +517,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
     // unless the host unticked that (192, G-04).
     const allRows = readyImportRows(reviewRows || [], { skipDuplicates });
     if (allRows.length === 0) return;
-    if (atCap) {
-      showToast(`הגעתם למגבלת ${capLabel} בתוכנית הנוכחית — שדרגו להוספת אורחים נוספים`, "err");
-      return;
-    }
+    if (atCap) { blockedAdd(); return; }
     // Take what fits rather than rejecting the whole paste. Refusing 400 names
     // because 80 fit left the host with nothing and no way to see which ones
     // would have gone in.
@@ -542,7 +544,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
       (seats > newGuests.length ? ` · ${seats} מקומות` : "") +
       (withPhone ? ` · ${withPhone} עם טלפון` : "") +
       (alreadyListed ? ` · ${alreadyListed} שכבר ברשימה לא נוספו שוב` : "") +
-      (skipped ? ` · ${skipped} לא נוספו — מגבלת ${capLabel} בתוכנית` : "") + " ✓",
+      (skipped ? ` · ${skipped} לא נוספו — הגעתם למספר הרשומות בחבילה` : "") + " ✓",
       skipped ? "warn" : undefined
     );
     setListText("");
@@ -968,17 +970,10 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
         <span className={base.stepText}>בחרו איך להכניס את המוזמנים, ואחר כך ממשיכים לשולחנות. הכל נשמר לבד.</span>
       </div>
 
-      {/* ── Guest limit upgrade tip ── */}
-      {atCap && (
-        <p className={styles.upgradeTip}>
-          <Icon name="lock" /> הגעתם למגבלת {capLabel} בתוכנית הנוכחית —{" "}
-          <a href="/account" className={styles.upgradeTipLink}>שדרגו את התוכנית</a>{" "}
-          להוספת אורחים נוספים.
-        </p>
-      )}
-
-      {/* 195.8 — the 90% / 95% records notice. Never blocks. */}
-      <RecordsNotice ev={ev} />
+      {/* 195.8 + 30.12 — the records notice: 90% / 95%, and at 100% the block
+          with the upgrade chooser. While the list is full it stays here, without
+          ✕ — it is why the add button is shut. */}
+      <RecordsNotice ev={ev} blocking={records.full} />
 
       {/* ── The three ways in — FIRST, because they are what the page is for ──
           They used to sit under the manual form: a host typed forty names by
@@ -1117,8 +1112,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
                   existingGuests={ev.guests}
                   onCancel={() => setAddWay("manual")}
                   onPicked={rows => {
-                    if (atCap) { showToast(`הגעתם למגבלת ${capLabel} בתוכנית הנוכחית — שדרגו להוספת אורחים נוספים`, "err"); return; }
-                    setReviewNote(null);
+                    if (atCap) { blockedAdd(); return; }
+                    setReviewNote(withRoomNote(null, rows.length));
                     setReviewRows(buildImportRows(rows, ev.guests));
                   }}
                 />
@@ -1184,7 +1179,7 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
             sideLabel={sideLabel}
             onSubmit={addGuest}
             disabled={atCap}
-            disabledTitle={`הגעתם למגבלת ${capLabel} — שדרגו את התוכנית`}
+            disabledTitle={RECORDS_FULL_TEXT}
             nameRef={nameRef}
             notice={justAddedLine}
           />
