@@ -195,14 +195,17 @@ describe("TasksScreen — the host's own topics (195.6)", () => {
     expect(screen.getByRole("alert").textContent).toBe("כבר יש נושא בשם הזה");
   });
 
-  it("every topic in the picker has its pencil, right after its name", () => {
+  it("every topic in the picker has its pencil, right after its name — but כללי, which is locked", () => {
     mount({ tasks: [] });
     fireEvent.click(screen.getByRole("button", { name: /משימה חדשה/ }));
-    const names = ["אולם ומקום", "ספקים", "אורחים ואישורים", "הזמנות", "אישי וטקס", "יום האירוע", "כללי"];
+    const names = ["אולם ומקום", "ספקים", "אורחים ואישורים", "הזמנות", "אישי וטקס", "יום האירוע"];
     for (const n of names) {
       const chip = within(picker()).getByRole("button", { name: n });
       expect(chip.nextElementSibling.getAttribute("aria-label")).toBe(`עריכת הנושא ${n}`);
     }
+    // 195 q12 (owner, 29.12): no rename, no delete, no pencil at all.
+    expect(within(picker()).getByRole("button", { name: "כללי" }).nextElementSibling).toBeNull();
+    expect(screen.queryByRole("button", { name: "עריכת הנושא כללי" })).toBeNull();
   });
 
   it("the pencil renames a built-in — on every task under it", () => {
@@ -215,7 +218,7 @@ describe("TasksScreen — the host's own topics (195.6)", () => {
     expect(headings()).toEqual(["האולם שלנו"]);
   });
 
-  it("deleting a topic moves its tasks to כללי; כללי has no delete", async () => {
+  it("deleting a topic moves its tasks to כללי; כללי has no pencil", async () => {
     const state = mount({ tasks: [T("a", { category: "vendors" }), T("b", { category: "vendors", status: "done" }), T("c", { category: "guests" })] });
     fireEvent.click(screen.getByRole("button", { name: "לפי נושא" }));
     expect(headings()).toEqual(["ספקים", "אורחים ואישורים"]);
@@ -229,17 +232,16 @@ describe("TasksScreen — the host's own topics (195.6)", () => {
     // Gone from the board's idle list and from the picker.
     expect(screen.queryByRole("button", { name: "עריכת הנושא ספקים" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "עריכת הנושא כללי" }));
-    const editor = screen.getByRole("group", { name: "עריכת הנושא כללי" });
-    expect(within(editor).queryByRole("button", { name: /מחיקה/ })).toBeNull();
-    expect(within(editor).getByRole("button", { name: "שמירה" })).toBeTruthy();
+    // כללי, now holding them, cannot be renamed or deleted — on the board too.
+    expect(screen.queryByRole("button", { name: "עריכת הנושא כללי" })).toBeNull();
   });
 
-  it("the board lists the topics with no open task, each with its pencil, and adds new ones", () => {
+  it("the board lists the topics with no open task, each with its pencil (כללי without), and adds new ones", () => {
     const state = mount({ tasks: [T("a", { category: "guests" })] });
     fireEvent.click(screen.getByRole("button", { name: "לפי נושא" }));
     const bar = screen.getByRole("group", { name: "נושאים" });
-    expect(within(bar).getAllByRole("button", { name: /^עריכת הנושא/ })).toHaveLength(6);
+    expect(within(bar).getAllByRole("button", { name: /^עריכת הנושא/ })).toHaveLength(5);
+    expect(within(bar).getByText("כללי")).toBeTruthy();
     fireEvent.click(within(bar).getByRole("button", { name: /נושא חדש/ }));
     fireEvent.change(within(bar).getByLabelText("שם הנושא החדש"), { target: { value: "מסיבת רווקות" } });
     fireEvent.keyDown(within(bar).getByLabelText("שם הנושא החדש"), { key: "Enter" });

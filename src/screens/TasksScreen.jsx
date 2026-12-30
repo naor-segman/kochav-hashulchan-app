@@ -47,8 +47,10 @@ const todayISO = () => localISODate();
 
 /* 195.6 — the pencil beside a topic's name. It follows the name in the DOM,
    so in an RTL line it paints on the name's LEFT, where the owner asked for
-   it ("מצד שמאל לשם של הנושא", 22.12). */
+   it ("מצד שמאל לשם של הנושא", 22.12). "כללי" has none: it is locked — no
+   rename, no delete (owner, 29.12, 195 q12). */
 function TopicPen({ topic, onClick }) {
+  if (!topic || topic.value === GENERAL_TOPIC) return null;
   return (
     <button type="button" className={styles.topicPen} onClick={onClick}
       aria-label={`עריכת הנושא ${topic.label}`} title="שינוי שם או מחיקה">
@@ -57,11 +59,10 @@ function TopicPen({ topic, onClick }) {
   );
 }
 
-/** Rename or delete one topic, in place. "כללי" is renamed but never deleted. */
+/** Rename or delete one topic, in place. Never opened for "כללי" (no pencil). */
 function TopicEditor({ topic, topics, onSave, onDelete, onCancel }) {
   const [name, setName] = useState(topic.label);
   const [err, setErr] = useState(null);
-  const general = topic.value === GENERAL_TOPIC;
   const save = () => {
     const r = validateTopicName(name, topics, topic.value);
     if (r.error) { setErr(r.error); return; }
@@ -77,15 +78,12 @@ function TopicEditor({ topic, topics, onSave, onDelete, onCancel }) {
           onChange={e => { setName(e.target.value); setErr(null); }}
           onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") onCancel(); }} />
         <button type="button" className={base.btnSm} onClick={save}>שמירה</button>
-        {!general && (
-          <button type="button" className={[base.btnSm, base.btnDanger].join(" ")} onClick={onDelete}>
-            <Icon name="trash" size={13} /> מחיקה
-          </button>
-        )}
+        <button type="button" className={[base.btnSm, base.btnDanger].join(" ")} onClick={onDelete}>
+          <Icon name="trash" size={13} /> מחיקה
+        </button>
         <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={onCancel}>ביטול</button>
       </div>
       {err && <p id={errId} role="alert" className={base.fieldError}>{err}</p>}
-      {general && <p className={base.fieldHint}>הנושא הזה נשאר תמיד — אליו עוברות המשימות של נושא שנמחק.</p>}
     </div>
   );
 }

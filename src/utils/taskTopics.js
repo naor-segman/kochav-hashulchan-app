@@ -11,9 +11,11 @@
 // Storing the changes rather than the whole list means a built-in the host
 // never touched keeps following the app's wording.
 //
-// "כללי" can be renamed but never deleted: a deleted topic's tasks move there,
-// and a task whose topic is gone (deleted on another device, say) falls back
-// to it in taskCategory(). It is always listed last.
+// "כללי" is locked — never renamed, never deleted (owner, 29.12, 195 q12): a
+// deleted topic's tasks move there, and a task whose topic is gone (deleted on
+// another device, say) falls back to it in taskCategory(). It is always listed
+// last. An event saved while it could still be renamed (labels.general) is
+// brought back to "כללי" by normalizeTaskTopics, i.e. by normalizeEvent.
 
 import { TASK_CATEGORIES, taskCategory } from "../data/taskTemplates.js";
 import { uid } from "./uid.js";
@@ -33,7 +35,7 @@ export function normalizeTaskTopics(raw) {
   if (plain(r.labels)) {
     for (const [k, v] of Object.entries(r.labels)) {
       const name = cleanName(v).slice(0, TOPIC_NAME_MAX);
-      if (BUILTIN.has(k) && name) labels[k] = name;
+      if (BUILTIN.has(k) && k !== GENERAL_TOPIC && name) labels[k] = name;
     }
   }
   const hidden = [];
@@ -44,7 +46,11 @@ export function normalizeTaskTopics(raw) {
   for (const c of Array.isArray(r.custom) ? r.custom : []) {
     if (!plain(c) || typeof c.id !== "string" || !c.id || BUILTIN.has(c.id)) continue;
     const label = cleanName(c.label).slice(0, TOPIC_NAME_MAX);
-    if (label && !custom.some(x => x.id === c.id)) custom.push({ id: c.id, label });
+    if (!label || custom.some(x => x.id === c.id)) continue;
+    // A topic of the host's own named "כללי" — possible only while "כללי"
+    // could be renamed — would now sit beside the real one under the same
+    // name. It keeps its tasks and gets a name of its own.
+    custom.push({ id: c.id, label: sameName(label, BUILTIN.get(GENERAL_TOPIC)) ? `${label} 2` : label });
   }
   return { labels, hidden, custom };
 }
@@ -60,7 +66,7 @@ export function eventTopics(ev) {
     .filter(c => c.value !== GENERAL_TOPIC && !tt.hidden.includes(c.value))
     .map(c => ({ value: c.value, label: tt.labels[c.value] || c.label, builtin: true }));
   const custom = tt.custom.map(c => ({ value: c.id, label: c.label, builtin: false }));
-  const general = { value: GENERAL_TOPIC, label: tt.labels[GENERAL_TOPIC] || BUILTIN.get(GENERAL_TOPIC), builtin: true };
+  const general = { value: GENERAL_TOPIC, label: BUILTIN.get(GENERAL_TOPIC), builtin: true };
   return [...builtin, ...custom, general];
 }
 
@@ -96,9 +102,13 @@ export function addTopic(taskTopics, name, id = "t-" + uid()) {
   return { value: id, taskTopics: { ...tt, custom: [...tt.custom, { id, label: cleanName(name) }] } };
 }
 
-/** Rename any topic. A built-in renamed back to its own name drops the override. */
+/**
+ * Rename a topic — any but "כללי", which is locked. A built-in renamed back
+ * to its own name drops the override.
+ */
 export function renameTopic(taskTopics, value, name) {
   const tt = normalizeTaskTopics(taskTopics);
+  if (value === GENERAL_TOPIC) return tt;
   const label = cleanName(name);
   if (BUILTIN.has(value)) {
     const labels = { ...tt.labels };
