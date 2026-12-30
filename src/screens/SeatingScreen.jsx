@@ -892,7 +892,7 @@ export default function SeatingScreen({ activeEvent: ev, patchEvent, go, showToa
                 true of both. On a narrow screen the line is not repeated at
                 all — the page header right above says the same — and the
                 board starts ~55px sooner (SEAT-01). */}
-            {!narrow && <span className={base.stepText}>הריצו את הסידור האוטומטי, ואז העבירו אורחים בין שולחנות לפי הצורך. כל שינוי נשמר מיידית.</span>}
+            {!narrow && <span className={base.stepText}>הריצו את הסידור האוטומטי, ואז העבירו אורחים בין שולחנות לפי הצורך. כל שינוי נשמר אוטומטית.</span>}
           </div>
 
           {noTables && (

@@ -28,6 +28,7 @@ import { useCollabSync }    from "./hooks/useCollabSync.js";
 import { useSyncErrorToast } from "./hooks/useSyncErrorToast.js";
 import { useMigration, MIGRATION_STATUS } from "./hooks/useMigration.js";
 import { SYNC_STATUS } from "./utils/cloudSync.js";
+import { eventSaveState } from "./utils/saveState.js";
 import { isSharedWithMe } from "./utils/eventManagers.js";
 import { canCreateEvent } from "./utils/featureGates.js";
 import Toast              from "./components/feedback/Toast.jsx";
@@ -183,10 +184,13 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, ref
   const screen = rest === "" ? "hub" : rest.split("/")[0];
 
   const sp = { activeEvent, patchEvent, go, showToast };
+  const saveRefused = !!refusedIds?.includes(activeEvent.id);
+  // For the two screens that say "saved" themselves — the header chip's state (107).
+  const saveState = eventSaveState({ signedIn: !!user, cloudPaused, syncStatus, refused: saveRefused, event: activeEvent });
 
   return (
     <Suspense fallback={<Loading label="טוענים את האירוע…" />}>
-    <Shell screen={screen} activeEvent={activeEvent} go={go} syncStatus={syncStatus} saveRefused={!!activeEvent && !!refusedIds?.includes(activeEvent.id)} showToast={showToast}>
+    <Shell screen={screen} activeEvent={activeEvent} go={go} syncStatus={syncStatus} saveRefused={saveRefused} showToast={showToast}>
       {/* Photos still inside the event as base64 go to Storage once it has a
           cloud row (192 SI-07) — after signing up, or after a failed upload. */}
       <EmbeddedPhotoSweep ev={activeEvent} patchEvent={patchEvent} />
@@ -196,7 +200,7 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, ref
           the path so navigating away is itself the recovery. */}
       <ErrorBoundary key={location.pathname}>
       <Routes>
-        <Route path="setup"       element={<Suspense fallback={<Loading />}><EventSetupScreen {...sp} userId={user?.id ?? null} onLeaveEvent={onLeaveEvent} /></Suspense>} />
+        <Route path="setup"       element={<Suspense fallback={<Loading />}><EventSetupScreen {...sp} saveState={saveState} userId={user?.id ?? null} onLeaveEvent={onLeaveEvent} /></Suspense>} />
         <Route path="tables"      element={<Suspense fallback={<Loading />}><TableBuilderScreen {...sp} /></Suspense>} />
         <Route path="guests"      element={<Suspense fallback={<Loading />}><GuestManagerScreen {...sp} /></Suspense>} />
         <Route path="constraints" element={<Suspense fallback={<Loading />}><ConstraintsScreen {...sp} /></Suspense>} />
@@ -207,7 +211,7 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, ref
         <Route path="history"     element={<Suspense fallback={<Loading />}><EventHistoryScreen activeEvent={activeEvent} showToast={showToast} onRestored={adoptRestored} /></Suspense>} />
         <Route path="rsvps"       element={<Suspense fallback={<Loading />}><RSVPResponsesScreen {...sp} syncStatus={syncStatus} /></Suspense>} />
         <Route path="collab"      element={<Suspense fallback={<Loading />}><CollabReviewScreen {...sp} /></Suspense>} />
-        <Route path="costs"       element={<Suspense fallback={<Loading />}><CostScreen key={activeEvent.id} activeEvent={activeEvent} patchEvent={patchEvent} go={go} showToast={showToast} /></Suspense>} />
+        <Route path="costs"       element={<Suspense fallback={<Loading />}><CostScreen key={activeEvent.id} saveState={saveState} activeEvent={activeEvent} patchEvent={patchEvent} go={go} showToast={showToast} /></Suspense>} />
         <Route path="tasks"       element={<Suspense fallback={<Loading />}><TasksScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
         <Route path="announce"    element={<Suspense fallback={<Loading />}><AnnouncementsEditorScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
         <Route path="vendors"     element={<Suspense fallback={<Loading />}><VendorsScreen view="booked" activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} go={go} /></Suspense>} />

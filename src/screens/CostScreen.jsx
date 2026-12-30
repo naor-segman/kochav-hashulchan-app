@@ -6,6 +6,7 @@ import PageHeader from "../components/ui/PageHeader.jsx";
 import SectionLabel from "../components/ui/SectionLabel.jsx";
 import { fetchEventGifts, setGiftHidden } from "../utils/publicTokens.js";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
+import { notInCloudYet } from "../utils/saveState.js";
 
 const DEFAULT_CATEGORIES = [
   { id: "venue",        name: "אולם",           budget: 0, actual: 0 },
@@ -61,7 +62,7 @@ function sameContent(a, b) {
   return JSON.stringify(sortedKeys(a)) === JSON.stringify(sortedKeys(b));
 }
 
-export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
+export default function CostScreen({ activeEvent: ev, patchEvent, showToast, saveState = null }) {
   const { confirm, dialog } = useConfirm();
   const [cats, setCats]    = useState(() => initCategories(ev));
   const [bulkGift, setBulkGift] = useState("");
@@ -510,7 +511,8 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast }) {
         </div>
 
         <div className={base.formActions}>
-          <span className={styles.savedHint}><Icon name="check" size={12} /> נשמר אוטומטית</span>
+          {/* The tick only when it is so (107): under it the header could say "שגיאה בשמירה". */}
+          <span className={styles.savedHint}>{notInCloudYet(saveState) || <><Icon name="check" size={12} /> נשמר אוטומטית</>}</span>
         </div>
       </div>
 

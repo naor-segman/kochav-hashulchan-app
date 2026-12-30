@@ -59,3 +59,15 @@ export function eventSaveState({ signedIn, cloudPaused = false, syncStatus, refu
   }
   return { key: "pending", text: "ממתין לשמירה", label: "ממתין לשמירה — יש שינויים שעוד לא נשמרו בענן, והם יישמרו בעוד רגע." };
 }
+
+/** A screen's own "saved" line, under the same state as the chip (107): null
+ *  when "נשמר" is the whole truth — the cloud holds it, or there is no account
+ *  and this browser is where it lives — else the words that are true meanwhile.
+ *  Without this the setup form said "הפרטים נשמרו ✓" under a header that said
+ *  "שגיאה בשמירה". */
+export function notInCloudYet(save) {
+  if (!save || save.key === "synced" || save.key === "device") return null;
+  return save.key === "error"
+    ? "נשמר במכשיר הזה בלבד, עוד לא בענן"
+    : "נשמר במכשיר, ונשלח עכשיו לענן";
+}
