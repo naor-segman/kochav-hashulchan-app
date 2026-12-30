@@ -10,7 +10,7 @@ import {
 } from "../utils/publicTokens.js";
 import { remapGuestId } from "../utils/guestRemap.js";
 import { readCached as readPackageRecords } from "./usePackageRecords.js";
-import { recordAllowance, recordsCount, RECORDS_FULL_TEXT } from "../utils/packageRecords.js";
+import { recordAllowance, recordsCount, eventDayOpen, RECORDS_FULL_TEXT } from "../utils/packageRecords.js";
 
 // ── Two-way sync: shared collab table ⇄ the event's guest list ────────────────
 //
@@ -389,6 +389,9 @@ export function useCollabSync(activeEvent, patchEvent, showToast) {
     const forget = (id) => { if (agreed.current.delete(id)) writeAgreed(cloudId, agreed.current); };
     const noRoom = (guests, pending = 0) => {
       const r = recRef.current;
+      // The event day (round 3): the family table's rows come in past the
+      // package, as the server lets them (20261230100600_round3).
+      if (eventDayOpen(eventRef.current?.date)) return false;
       return !!r?.allowance && recordsCount(guests, r.usedIds) + pending >= r.allowance;
     };
     // Once per visit, and out of the patch (a state updater must stay pure).

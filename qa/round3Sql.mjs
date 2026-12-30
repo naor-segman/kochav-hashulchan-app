@@ -1,0 +1,200 @@
+/* WORKPLAN 195 round 3 — 20261230100600_round3 (the owner's answers of 30.12,
+ * evening) — on a real PostgreSQL 16: every earlier migration replayed in
+ * order, then this one and everything after it applied TWICE.
+ *
+ *   QA_PG_DIR=/tmp/r3pg QA_PG_PORT=55491 bash qa/migrationFlight/pgstart.sh
+ *   QA_PG_DIR=/tmp/r3pg QA_PG_PORT=55491 node qa/round3Sql.mjs
+ *   QA_PG_DIR=/tmp/r3pg QA_PG_PORT=55491 node qa/round3Sql.mjs --prove-fail [--only=1]
+ *
+ * 1. the event day opens the records cap (walk-ins at the door)
+ *
+ * Acts the way PostgREST does: `set local role authenticated|anon|service_role`
+ * with `request.jwt.claims`. --prove-fail edits the migration ON DISK from
+ * bytes held in memory and writes them back in a finally.
+ */
+import { spawnSync } from 'child_process';
+import { readFileSync, writeFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { newDb, applyAll, allMigs, runScript, mig, psql, MIGDIR, HOST, PORT } from './migrationFlight/lib.mjs';
+
+const NEW = '20261230100600_round3.sql';
+const DB = 'round3';
+const SELF = fileURLToPath(import.meta.url);
+
+// ── prove-fail ───────────────────────────────────────────────────────────────
+const MUTANTS = [
+  // 1 — the event day
+  { name: '1: the event day ends at midnight',
+    from: "           ((p_at at time zone 'Asia/Jerusalem') - interval '6 hours')::date), false);",
+    to: "           (p_at at time zone 'Asia/Jerusalem')::date), false);" },
+  { name: '1: the event day is the UTC date',
+    from: "           (p_at at time zone 'Asia/Jerusalem')::date,\n", to: "           (p_at at time zone 'UTC')::date,\n" },
+  { name: '1: the list\'s save is not opened on the event day',
+    from: "  if tg_op = 'UPDATE' and public.event_day_open(new.date) then\n    return new;\n  end if;\n", to: '' },
+  { name: '1: an insert on its own day passes the cap too',
+    from: "  if tg_op = 'UPDATE' and public.event_day_open(new.date) then", to: "  if public.event_day_open(new.date) then" },
+  { name: '1: the family table is not opened on the event day',
+    from: "  if public.event_day_open(v_date) then return new; end if;   -- round 3: the event day\n", to: '' },
+  { name: '1: authenticated cannot run event_day_open (the invoker trigger breaks)',
+    from: "grant execute on function public.event_day_open(text, timestamptz) to authenticated, service_role;",
+    to: "revoke all on function public.event_day_open(text, timestamptz) from authenticated;" },
+];
+
+if (process.argv.includes('--prove-fail')) {
+  const only = process.argv.find(a => a.startsWith('--only='))?.slice(7);
+  const list = only ? MUTANTS.filter(m => m.name.startsWith(only + ':')) : MUTANTS;
+  const file = `${MIGDIR}/${NEW}`;
+  const orig = readFileSync(file);
+  const text = orig.toString();
+  let allRed = true;
+  try {
+    for (const m of list) {
+      const mutated = typeof m.from === 'string' ? text.split(m.from).join(m.to) : text.replace(m.from, m.to);
+      if (mutated === text) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
+      writeFileSync(file, mutated);
+      const r = spawnSync('node', [SELF], { encoding: 'utf8', maxBuffer: 1 << 26, env: process.env });
+      writeFileSync(file, orig);
+      const red = r.status !== 0;
+      allRed &&= red;
+      const why = (r.stdout.split('\n').filter(l => l.startsWith('✗')).slice(0, 2).join(' | ')) || r.stderr.slice(0, 200);
+      console.log(`${red ? '✓' : '✗'} mutant "${m.name}" → ${red ? 'RED' : 'still green'}  — ${why.slice(0, 300)}`);
+    }
+  } finally {
+    writeFileSync(file, orig);
+  }
+  const back = readFileSync(file).equals(orig);
+  console.log(`migration restored byte for byte: ${back}`);
+  process.exit(allRed && back ? 0 : 1);
+}
+
+// ── plumbing ─────────────────────────────────────────────────────────────────
+const checks = [];
+const pass = (name, good, detail = '') => { checks.push(!!good); console.log(`${good ? '✓' : '✗'} ${name}${detail !== '' ? '  — ' + String(detail).slice(0, 300) : ''}`); };
+const q = (sql) => psql(DB, sql);
+const roleOf = (who) => who === 'anon' ? `set local role anon; set local request.jwt.claims = '{"role":"anon"}';`
+  : who === 'service' ? `set local role service_role; set local request.jwt.claims = '{"role":"service_role"}';`
+  : `set local role authenticated; set local request.jwt.claims = '${JSON.stringify({ sub: who, role: 'authenticated' })}';`;
+function sh(sql, who) {
+  const r = spawnSync('psql', ['-X', '-h', HOST, '-p', PORT, '-U', 'postgres', '-d', DB, '-tAq', '-v', 'ON_ERROR_STOP=1'],
+    { input: `\\set VERBOSITY verbose\nbegin; ${who ? roleOf(who) : ''} ${sql}; commit;`, encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (r.status === 0) return { ok: true, out: r.stdout.trim() };
+  return { ok: false, state: (r.stderr.match(/ERROR:\s+([0-9A-Z]{5}):/) || [])[1],
+    err: (r.stderr.match(/ERROR:\s+[0-9A-Z]{5}:\s*([^\n]*)/) || [])[1] || r.stderr,
+    hint: (r.stderr.match(/HINT:\s*([^\n]*)/) || [])[1] || '' };
+}
+const E = (r) => (r.ok ? '' : `${r.state} ${r.err}`);
+const J = (r) => { if (!r.ok) throw new Error(E(r)); return JSON.parse(r.out || 'null'); };
+const lit = (o) => `'${JSON.stringify(o).replace(/'/g, "''")}'::jsonb`;
+const list = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `g${from + i}`, name: `אורח ${from + i}` }));
+const save = (who, ev, guests) => sh(`update public.events set payload = ${lit({ guests })} where id = '${ev}'`, who);
+const count = (ev) => Number(q(`select jsonb_array_length(payload -> 'guests') from public.events where id = '${ev}'`));
+const grantOf = (f, role) => q(`select has_function_privilege('${role}', 'public.${f}', 'execute')`) === 't';
+const toPublic = (f) => q(`select exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where p.oid = 'public.${f}'::regprocedure and x.grantee = 0)`) === 't';
+// Israel's date, `d` days from today — the dates the triggers are measured on.
+const ilDate = (d) => q(`select to_char((now() at time zone 'Asia/Jerusalem')::date + ${d}, 'YYYY-MM-DD')`);
+
+const A = 'aaaaaaaa-0000-4000-8000-00000000000a';   // admin
+const B = 'bbbbbbbb-0000-4000-8000-00000000000b';   // customer
+const M = 'dddddddd-0000-4000-8000-00000000000d';   // B's second manager on ED
+const C = 'cccccccc-0000-4000-8000-00000000000c';   // a stranger
+
+// ── build ────────────────────────────────────────────────────────────────────
+newDb(DB);
+const base = applyAll(DB, allMigs().filter(f => f < NEW), { log: false });
+if (base.some(r => !r.ok)) { console.log(base.filter(r => !r.ok).map(r => r.f + ' ' + r.err.slice(0, 300))); process.exit(1); }
+const LATER = allMigs().filter(f => f >= NEW);
+for (let i = 0; i < 2; i++) {
+  for (const f of LATER) {
+    const r = runScript(DB, mig(f));
+    pass(`${f} applies (run ${i + 1})`, r.ok, r.ok ? '' : r.err.split('\n').filter(l => /ERROR/.test(l)).join(' '));
+  }
+}
+console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·  production: PostgreSQL 17.6');
+q(`insert into auth.users (id, email, email_confirmed_at) values ('${A}', 'admin@x.test', now()), ('${B}', 'b@x.test', now()),
+   ('${M}', 'm@x.test', now()), ('${C}', 'c@x.test', now())`);
+q(`update public.profiles set role = 'admin' where id = '${A}'`);
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 1. The event day opens the records cap
+// ═════════════════════════════════════════════════════════════════════════════
+{
+  const ED = '11111111-1111-4111-8111-111111111111';  // B, free, its date is today — the event day
+  const ET = '22222222-2222-4222-8222-222222222222';  // B, free, tomorrow
+  const EO = '33333333-3333-4333-8333-333333333333';  // B, free, two days ago — over
+  const EN = '44444444-4444-4444-8444-444444444444';  // B, inserted on its own day
+  const T0 = ilDate(0), T1 = ilDate(1), Tm2 = ilDate(-2);
+  q(`insert into public.events (id, user_id, name, type, date, payload, collab_token) values
+     ('${ED}', '${B}', 'היום', 'חתונה', '${T0}', ${lit({ guests: list(100) })}, 'collab-token-today-1'),
+     ('${ET}', '${B}', 'מחר', 'חתונה', '${T1}', ${lit({ guests: list(100) })}, 'collab-token-tomorrow'),
+     ('${EO}', '${B}', 'שלשום', 'חתונה', '${Tm2}', ${lit({ guests: list(100) })}, null)`);
+  q(`insert into public.event_managers (event_id, user_id) values ('${ED}', '${M}')`);
+
+  // a. the window, on fixed instants (the client's own, src/utils/packageRecords.test.js)
+  const open = (d, at) => q(`select public.event_day_open('${d}', '${at}'::timestamptz)`) === 't';
+  pass('summer: 23:59:59 the evening before → closed; 00:00 → open',
+    !open('2026-06-10', '2026-06-09T20:59:59Z') && open('2026-06-10', '2026-06-09T21:00:00Z'));
+  pass('summer: 05:59:59 the next morning → open; 06:00 → closed',
+    open('2026-06-10', '2026-06-11T02:59:59Z') && !open('2026-06-10', '2026-06-11T03:00:00Z'));
+  pass('winter, across the year: 00:00 → open, 06:00 on 1.1 → closed',
+    !open('2026-12-31', '2026-12-30T21:59:59Z') && open('2026-12-31', '2026-12-30T22:00:00Z')
+    && open('2026-12-31', '2027-01-01T03:59:59Z') && !open('2026-12-31', '2027-01-01T04:00:00Z'));
+  pass('the nights the clocks move: still 06:00 on the wall clock (26.3.2027, 25.10.2026)',
+    open('2027-03-25', '2027-03-26T02:59:59Z') && !open('2027-03-25', '2027-03-26T03:00:00Z')
+    && open('2026-10-24', '2026-10-25T03:59:59Z') && !open('2026-10-24', '2026-10-25T04:00:00Z'));
+  const bad = ['', 'x', '10/06/2026', '2026-02-30'].map(d => q(`select public.event_day_open('${d}', now())`)).join(',')
+    + ',' + q(`select public.event_day_open(null, now())`);
+  pass('no date, a malformed one, one that is not a day → false (never null)', bad === 'f,f,f,f,f', bad);
+  pass('today in Israel is open, tomorrow and two days ago are not',
+    q(`select public.event_day_open('${T0}')`) === 't' && q(`select public.event_day_open('${T1}')`) === 'f' && q(`select public.event_day_open('${Tm2}')`) === 'f');
+  pass('event_day_open: authenticated + service_role, not anon, not PUBLIC',
+    grantOf('event_day_open(text, timestamptz)', 'authenticated') && grantOf('event_day_open(text, timestamptz)', 'service_role')
+    && !grantOf('event_day_open(text, timestamptz)', 'anon') && !toPublic('event_day_open(text, timestamptz)'));
+  pass('events_records_cap stays SECURITY INVOKER; collab_guests_records_cap stays a definer; both internal',
+    q(`select prosecdef::text from pg_proc where oid = 'public.events_records_cap'::regproc`) === 'false'
+    && q(`select prosecdef::text || '|' || array_to_string(proconfig, ',') from pg_proc where oid = 'public.collab_guests_records_cap'::regproc`) === 'true|search_path=public, pg_temp'
+    && !grantOf('events_records_cap()', 'authenticated') && !grantOf('collab_guests_records_cap()', 'authenticated'));
+
+  // b. the list's save
+  const d1 = save(B, ED, list(101));
+  pass('the event day: 100 → 101 → passes (the walk-in at the door)', d1.ok && count(ED) === 101, E(d1));
+  const d2 = save(B, ED, list(130));
+  pass('… and on to 130', d2.ok && count(ED) === 130, E(d2));
+  const used = J(sh(`select public.admin_event_records('${ED}')`, A)).used;
+  pass('the rows added that day are records: used = 130', used === 130, used);
+  const m1 = save(M, ED, list(131));
+  pass('the second manager at the door too: 131 → passes', m1.ok, E(m1));
+  const t1 = save(B, ET, list(101));
+  pass('the day before (tomorrow\'s event): 100 → 101 → refused, event_quota:records', !t1.ok && /event_quota:records/.test(t1.err), E(t1));
+  const o1 = save(B, EO, list(101));
+  pass('two days after: 100 → 101 → refused', !o1.ok && /event_quota:records/.test(o1.err), E(o1));
+  // The day after: the event is over its number; edits pass, adding does not.
+  q(`update public.events set date = '${Tm2}' where id = '${ED}'`);
+  const after = JSON.parse(q(`select payload -> 'guests' from public.events where id = '${ED}'`));
+  const a1 = save(B, ED, after.map((g, i) => (i === 0 ? { ...g, name: 'שם מתוקן', rsvp: 'confirmed' } : g)));
+  pass('the day after, 131 of 100: an edit passes', a1.ok, E(a1));
+  const a2 = save(B, ED, [...after, { id: 'late', name: 'מאוחר' }]);
+  pass('… adding one is refused again', !a2.ok && /event_quota:records/.test(a2.err), E(a2));
+  q(`update public.events set date = '${T0}' where id = '${ED}'`);
+  // An event first saved on its own day is held to its package.
+  const ins = sh(`insert into public.events (id, user_id, name, type, date, payload) values ('${EN}', '${B}', 'חדש היום', 'חתונה', '${T0}', ${lit({ guests: list(101) })})`, B);
+  pass('a NEW event inserted on its own day with 101 rows → refused (as the app holds it)', !ins.ok && /event_quota:records/.test(ins.err), E(ins));
+  const ins2 = sh(`insert into public.events (id, user_id, name, type, date, payload) values ('${EN}', '${B}', 'חדש היום', 'חתונה', '${T0}', ${lit({ guests: list(100) })})`, B);
+  const ins3 = save(B, EN, list(101));
+  pass('… inserted with 100, its next save on the day takes 101', ins2.ok && ins3.ok, `${ins2.err ?? ''} ${ins3.err ?? ''}`);
+  const s1 = save(C, ED, list(500));
+  pass('a stranger still writes nothing on the event day (RLS)', s1.ok && count(ED) === 131, `${s1.state} ${s1.err} ${count(ED)}`);
+
+  // c. the family table
+  const row = (id, name) => `'${JSON.stringify({ id, name, phone: '0521234567', side: 'bride', guest_group: 'חברים', guests_count: 1 })}'::jsonb`;
+  const R1 = 'eeeeeeee-0000-4000-8000-000000000001';
+  const R2 = 'eeeeeeee-0000-4000-8000-000000000002';
+  const c1 = sh(`select public.collab_upsert_by_token('collab-token-today-1', ${row(R1, 'בן דוד')})`, 'anon');
+  pass('the family table on the event day, 131 of 100: a NEW row → passes', c1.ok, E(c1));
+  const c2 = sh(`select public.collab_upsert_by_token('collab-token-tomorrow', ${row(R2, 'בת דודה')})`, 'anon');
+  pass('… the day before, at 100 of 100: refused, "records full"', !c2.ok && /records full/.test(c2.err), E(c2));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+const failed = checks.filter(c => !c).length;
+console.log(`\n${failed ? `${failed} FAILED` : 'ALL PASSED'} of ${checks.length}`);
+process.exit(failed ? 1 : 0);

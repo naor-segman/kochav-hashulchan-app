@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from "vitest";
 import {
-  NOTICE_LEVELS, FREE_RECORDS, UPGRADE_CHECKOUT_LIVE,
+  NOTICE_LEVELS, FREE_RECORDS, UPGRADE_CHECKOUT_LIVE, eventDayOpen,
   recordAllowance, recordsLevel, recordsPercent, upgradeQuote,
   readClosedNotice, closeNotice, noticeToShow,
   recordsCount, recordsRoom, takeWithinRoom, upgradeOptions, FULL_LEVEL,
@@ -232,5 +232,44 @@ describe("closing the 100% notice — on this device too (26)", () => {
     expect(readClosedNotice("ev1")).toEqual({ allowance: 100, at: 100 });
     expect(noticeToShow(FULL_LEVEL, 100, readClosedNotice("ev1"))).toBe(0);
     expect(noticeToShow(FULL_LEVEL, 150, readClosedNotice("ev1"))).toBe(FULL_LEVEL);
+  });
+});
+
+/* Round 3 (owner 30.12) — the event day: 00:00 of the date in Israel until
+ * 06:00 the next morning. Instants are UTC, so the device's zone plays no part;
+ * the server's event_day_open() is measured on the same instants by
+ * qa/round3Sql.mjs. */
+describe("eventDayOpen — the event day, in Israel, until 06:00 (round 3)", () => {
+  const open = (iso, at) => eventDayOpen(iso, new Date(at));
+  it("summer (UTC+3): from 00:00 of the date to 05:59 the next morning", () => {
+    expect(open("2026-06-10", "2026-06-09T20:59:59Z")).toBe(false);   // 23:59:59 on 9.6
+    expect(open("2026-06-10", "2026-06-09T21:00:00Z")).toBe(true);    // 00:00 on 10.6
+    expect(open("2026-06-10", "2026-06-10T15:00:00Z")).toBe(true);
+    expect(open("2026-06-10", "2026-06-11T02:59:59Z")).toBe(true);    // 05:59:59 on 11.6
+    expect(open("2026-06-10", "2026-06-11T03:00:00Z")).toBe(false);   // 06:00 on 11.6
+  });
+  it("winter (UTC+2), across the year's end", () => {
+    expect(open("2026-12-31", "2026-12-30T21:59:59Z")).toBe(false);
+    expect(open("2026-12-31", "2026-12-30T22:00:00Z")).toBe(true);
+    expect(open("2026-12-31", "2027-01-01T03:59:59Z")).toBe(true);
+    expect(open("2026-12-31", "2027-01-01T04:00:00Z")).toBe(false);
+  });
+  it("the nights the clocks move: still 06:00 on the wall clock", () => {
+    // 26.3.2027 02:00 → 03:00 (UTC+2 → UTC+3): an event on 25.3.
+    expect(open("2027-03-25", "2027-03-26T02:59:59Z")).toBe(true);    // 05:59:59 IDT
+    expect(open("2027-03-25", "2027-03-26T03:00:00Z")).toBe(false);   // 06:00 IDT
+    // 25.10.2026 02:00 → 01:00 (UTC+3 → UTC+2): an event on 24.10.
+    expect(open("2026-10-24", "2026-10-25T03:59:59Z")).toBe(true);    // 05:59:59 IST
+    expect(open("2026-10-24", "2026-10-25T04:00:00Z")).toBe(false);   // 06:00 IST
+  });
+  it("the day before and two days after are not the day", () => {
+    expect(open("2026-06-10", "2026-06-09T12:00:00Z")).toBe(false);
+    expect(open("2026-06-10", "2026-06-11T21:30:00Z")).toBe(false);   // 00:30 on 12.6
+  });
+  it("no date, a malformed one, or one that is not a day: never open", () => {
+    for (const d of ["", null, undefined, "10/06/2026", "2026-6-10", "2026-02-30", "2026-06-10T00:00"]) {
+      expect(open(d, "2026-06-10T09:00:00Z")).toBe(false);
+    }
+    expect(eventDayOpen("2026-06-10", new Date(NaN))).toBe(false);
   });
 });
