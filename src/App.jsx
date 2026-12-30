@@ -22,6 +22,7 @@ import { track, EVENTS } from "./lib/analytics.js";
 import { usePageAnalytics } from "./hooks/usePageAnalytics.js";
 import { useToast }         from "./hooks/useToast.js";
 import { usePlan }          from "./hooks/usePlan.js";
+import { isEventDeleteLocked } from "./utils/entitlement.js";
 import { useActiveEvent }   from "./hooks/useActiveEvent.js";
 import { useCollabSync }    from "./hooks/useCollabSync.js";
 import { useSyncErrorToast } from "./hooks/useSyncErrorToast.js";
@@ -284,7 +285,7 @@ function AppRoutes() {
   // No event in scope here — AppRoutes sits above /events/:eventId — so this is
   // the account-level form, used for nothing but the event allowance below.
   // Every real gate asks usePlan(ev).
-  const { unpaidEvents, planFor }                                       = usePlan();
+  const { unpaidEvents, purchases }                                     = usePlan();
   const navigate                                                        = useNavigate();
   // Logged-out drafts on this browser are offered, not taken (33d).
   const migration = useMigration(events, patchEventById, user,
@@ -476,7 +477,9 @@ function AppRoutes() {
                  the only thing this screen gated on it was the event
                  allowance. */
               unpaidCount={unpaidEvents(ownEvents)}
-              isPaid={ev => planFor(ev) !== "free"}
+              /* 13b — a paid event is not deleted by the customer (the
+                 server refuses it too, 20261230100100). */
+              deleteLocked={ev => isEventDeleteLocked(purchases, ev)}
               onStartEvent={startEvent}
               onNewEvent={() => { navigate("/start"); window.scrollTo(0, 0); }}
               onOpenEvent={id => { navigate(`/events/${id}`); window.scrollTo(0, 0); }}

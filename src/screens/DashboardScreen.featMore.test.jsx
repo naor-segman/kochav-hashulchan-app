@@ -9,7 +9,7 @@ const { default: DashboardScreen } = await import("./DashboardScreen.jsx");
 const tables = (n) => Array.from({ length: n }, (_, i) => ({ id: "t" + i, name: `שולחן ${i + 1}`, capacity: 10, shape: "round" }));
 const open = (n, cloudCapped = false) => render(<MemoryRouter><DashboardScreen cloudCapped={cloudCapped}
   events={[{ id: "e1", name: "החתונה", type: "חתונה", guests: [], tables: tables(n), seating: {}, constraints: [] }]}
-  isPaid={() => false} onStartEvent={() => {}} onNewEvent={() => {}} onOpenEvent={() => {}} onDeleteEvent={() => {}} onDuplicateEvent={() => {}} /></MemoryRouter>);
+  deleteLocked={() => false} onStartEvent={() => {}} onNewEvent={() => {}} onOpenEvent={() => {}} onDeleteEvent={() => {}} onDuplicateEvent={() => {}} /></MemoryRouter>);
 
 describe("dashboard — featured card", () => {
   it("counts the tables it did not draw", () => {
