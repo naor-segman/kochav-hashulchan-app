@@ -46,16 +46,23 @@ if (process.argv.includes('--prove-fail')) {
     { name: 'the transfer ignores the recipient\'s event ceiling',
       from: '  if v_n >= c.max_events then\n    raise exception \'בחשבון של הנמען', to: '  if false then\n    raise exception \'בחשבון של הנמען' },
     { name: 'self-delete without the typed word',
+      file: '20261230100500_followup_fixes.sql',   // account_delete_begin / event_purchased_records live there since the review of 30.12
       from: "if p_confirm is null or btrim(p_confirm) <> 'מחיקה' then", to: 'if false then' },
   ];
   let allRed = true;
+  const others = new Map();
   try {
     for (const m of mutants) {
-      const mutated = typeof m.from === 'string' ? text.split(m.from).join(m.to) : text.replace(m.from, m.to);
-      if (mutated === text) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
-      writeFileSync(file, mutated);
+      // `file`: a mutant of a function whose live definition is in a later
+      // migration is aimed there (review of 30.12 redefined some).
+      const target = m.file ? `${MIGDIR}/${m.file}` : file;
+      if (m.file && !others.has(target)) others.set(target, readFileSync(target));
+      const src = m.file ? others.get(target).toString() : text;
+      const mutated = typeof m.from === 'string' ? src.split(m.from).join(m.to) : src.replace(m.from, m.to);
+      if (mutated === src) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
+      writeFileSync(target, mutated);
       const r = spawnSync('node', [SELF], { encoding: 'utf8', maxBuffer: 1 << 26, env: process.env });
-      writeFileSync(file, orig);
+      writeFileSync(target, m.file ? others.get(target) : orig);
       const red = r.status !== 0;
       allRed &&= red;
       const why = (r.stdout.split('\n').filter(l => l.startsWith('✗')).slice(0, 2).join(' | ')) || r.stderr.slice(0, 200);
@@ -63,8 +70,9 @@ if (process.argv.includes('--prove-fail')) {
     }
   } finally {
     writeFileSync(file, orig);
+    for (const [f, bytes] of others) writeFileSync(f, bytes);
   }
-  const back = readFileSync(file).equals(orig);
+  const back = readFileSync(file).equals(orig) && [...others].every(([f, bytes]) => readFileSync(f).equals(bytes));
   console.log(`migration restored byte for byte: ${back}`);
   process.exit(allRed && back ? 0 : 1);
 }

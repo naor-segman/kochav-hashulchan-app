@@ -8,13 +8,13 @@ import Icon from "../components/ui/Icon.jsx";
 import TableGlyph from "../components/ui/TableGlyph.jsx";
 import StartScreen from "./StartScreen.jsx";
 import DeletedEventsPanel from "../components/history/DeletedEventsPanel.jsx";
-import ManagerInvitesBanner from "../components/managers/ManagerInvitesBanner.jsx";
 import { isSharedWithMe } from "../utils/eventManagers.js";
 import base from "../styles/screenBase.module.css";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
 import styles from "./DashboardScreen.module.css";
 import Logo from "../components/brand/Logo.jsx";
-import { COMPANY } from "../data/company.js";
+import { COMPANY, supportEmail, supportMailto } from "../data/company.js";
+import { PAID_LOCK_TITLE, PAID_LOCK_BODY } from "../utils/paidEventLock.js";
 import { markDraftCarry } from "../utils/draftCarry.js";
 
 /* `unpaidCount`, not `plan`. This screen used to be the only place a plan was
@@ -24,7 +24,7 @@ import { markDraftCarry } from "../utils/draftCarry.js";
    for. Defaulting to 0 rather than events.length keeps the gate open when the
    prop is missing: a screen that hides the "new event" button because a prop
    did not arrive is worse than one that lets a free user try. */
-export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, loadFailed = false, onRetryLoad, unpaidCount = 0, isPaid = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent, onRestoreEvent, showToast, userId = null }) {
+export default function DashboardScreen({ events, signedIn = false, cloudCapped = false, loadFailed = false, onRetryLoad, unpaidCount = 0, deleteLocked = () => false, onStartEvent, onNewEvent, onOpenEvent, onDeleteEvent, onDuplicateEvent, onRestoreEvent, showToast, userId = null }) {
   const { confirm, dialog } = useConfirm();
   const location = useLocation();
   const navigate = useNavigate();
@@ -101,14 +101,12 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
   const bin = (
     <DeletedEventsPanel signedIn={signedIn} refreshKey={events.length} onRestored={onRestoreEvent} showToast={showToast} />
   );
-  // 195.7c — an owner invited this account to manage their event.
-  const invites = <ManagerInvitesBanner signedIn={signedIn} onAccepted={onRestoreEvent} showToast={showToast} />;
 
   if (!hasEvents) {
     // The host who deleted their only event lands here — the bin is above the
     // start form, or the way back would be one screen they never see.
     return <>
-      {(missingNote || signedIn) && <div className={base.pageWide}>{missingNote}{invites}{bin}</div>}
+      {(missingNote || signedIn) && <div className={base.pageWide}>{missingNote}{bin}</div>}
       <StartScreen onStart={onStartEvent} signedIn={signedIn} />
     </>;
   }
@@ -122,7 +120,6 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           would say the same thing twice. */}
       <h1 className="sr-only">האירועים שלי</h1>
       {missingNote}
-      {invites}
 
       {/* ── Compact header ── */}
       <div className={styles.heroBar}>
@@ -309,6 +306,27 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                       {h.needsAttention && (
                         <span className={styles.attentionDot} title="דורש טיפול" />
                       )}
+                      {/* Decisions 13b–13c (owner 29–30.12): a paid event is
+                          not deleted by the customer, only edited — the
+                          delete is replaced by the reason, and the way to
+                          cancel the purchase. The server refuses it too. */}
+                      {deleteLocked(ev) && !isSharedWithMe(ev, userId) ? (
+                        <button data-tour="dashboard.delete" data-testid="paid-lock"
+                          className={`${styles.deleteBtn} ${styles.lockBtn}`}
+                          title="למה אי אפשר למחוק?"
+                          aria-label={`אי אפשר למחוק את ${ev.name || "האירוע"} — נרכשה לו חבילה. למה?`}
+                          onClick={() => confirm(PAID_LOCK_TITLE + "\n" + PAID_LOCK_BODY, {
+                            confirmLabel: "הבנתי",
+                            cancelLabel: null,
+                            children: (
+                              <p data-testid="paid-lock-cancel">
+                                רוצים לבטל את העסקה? כתבו לנו ל־<a href={supportMailto("ביטול עסקה", `שלום,\nאני רוצה לבטל את העסקה של האירוע "${ev.name || "ללא שם"}".\n`)}><bdi dir="ltr">{supportEmail()}</bdi></a>,
+                                {" "}ונטפל בזה לפי <Link to="/refunds">מדיניות הביטול</Link>.
+                              </p>
+                            ),
+                          })}
+                        ><Icon name="lock" size={14} /></button>
+                      ) : (
                       <button data-tour="dashboard.delete"
                         className={styles.deleteBtn}
                         title={isSharedWithMe(ev, userId) ? "צאו מניהול האירוע" : "מחקו אירוע"}
@@ -329,27 +347,23 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
                           const dataNote = details.length > 0
                             ? "\n\nיימחקו: " + details.join(" ו-") + " וכל ההושבה."
                             : "";
-                          // A purchase belongs to ONE event, and deleting the
-                          // event forfeits it — the dialog said nothing of the
-                          // ₪690 going with it (second review, סב28).
-                          const paidNote = isPaid(ev)
-                            ? "\n\nלאירוע הזה נרכשה חבילה. היא שייכת לאירוע הזה בלבד ותאבד עם המחיקה — היא לא עוברת לאירוע אחר."
-                            : "";
                           // 195.7a — an event in the cloud goes to the bin for
-                          // 30 days (with its package); one that never reached
-                          // the cloud is still gone at once.
+                          // 30 days; one that never reached the cloud is still
+                          // gone at once. Only a FREE event gets here — a paid
+                          // one shows the lock above (13b), so the package
+                          // lines this dialog carried are gone (13).
                           const toBin = signedIn && !!ev.cloudId;
                           if (!await confirm(toBin
                             ? "למחוק את \"" + (ev.name || "אירוע ללא שם") + "\"?" + dataNote +
-                              (isPaid(ev) ? "\n\nלאירוע הזה נרכשה חבילה. היא שייכת לאירוע הזה בלבד — אם תחזירו אותו היא חוזרת איתו, ואחרי 30 יום היא תאבד." : "") +
                               "\n\nהאירוע יעבור ל\"אירועים שנמחקו\" שבתחתית המסך. אפשר להחזיר אותו משם בתוך 30 יום; אחרי זה הוא יימחק לצמיתות."
                             : "למחוק לצמיתות את \"" + (ev.name || "אירוע ללא שם") + "\"?" +
-                              dataNote + paidNote + "\n\nפעולה זו אינה ניתנת לביטול.",
+                              dataNote + "\n\nפעולה זו אינה ניתנת לביטול.",
                             { danger: true, confirmLabel: toBin ? "מחקו" : "מחקו לצמיתות" }
                           )) return;
                           onDeleteEvent(ev.id);
                         }}
                       ><Icon name="close" size={14} /></button>
+                      )}
                     </div>
                   </div>
 

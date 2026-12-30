@@ -14,7 +14,7 @@ import Icon from "../ui/Icon.jsx";
 import { makeOpenScreen } from "../../utils/eventNameGate.js";
 import { COMPANY } from "../../data/company.js";
 import { markDraftCarry } from "../../utils/draftCarry.js";
-import ReportProblemLink from "./ReportProblemLink.jsx";
+import HelpMenu from "./HelpMenu.jsx";
 import SaveNudge from "./SaveNudge.jsx";
 import GuidedTour from "../tour/GuidedTour.jsx";
 import { TOURS } from "../../data/tours.js";
@@ -272,7 +272,9 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
         )}
 
         <div className={styles.topRight}>
-          {tour.available && (
+          {/* Signed in, the tour is the first line of the "?" menu below
+              (195, 16) — two "?" side by side read as one control twice. */}
+          {tour.available && !user && (
             <button
               className={styles.tourBtn}
               onClick={tour.start}
@@ -291,10 +293,14 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
           {/* A house, not an arrow: on a phone the arrow alone read as "back",
               and tapping it left the app for the marketing page (audit 192
               SS-08, M-19). The words stay wherever they fit. */}
-          <Link to="/home" className={[styles.homeBtn, inEvent && tour.available ? styles.homeBtnInEvent : "", !user ? styles.homeBtnGuest : ""].filter(Boolean).join(" ")} title="לעמוד הבית של האתר" aria-label="עמוד הבית של האתר">
+          <Link to="/home" className={[styles.homeBtn, inEvent && (tour.available || user) ? styles.homeBtnInEvent : "", !user ? styles.homeBtnGuest : ""].filter(Boolean).join(" ")} title="לעמוד הבית של האתר" aria-label="עמוד הבית של האתר">
             <Icon name="home" size={15} />
             <span className={styles.homeLabel}>עמוד הבית</span>
           </Link>
+
+          {/* "?" — the guide, the assistant and "פנייה לתמיכה" (195, 16/16c);
+              it replaced the line at the foot of every screen. */}
+          {!authLoading && user && <HelpMenu event={activeEvent} screenLabel={screenLabel || ""} tour={tour} />}
 
           {!authLoading && (
             user
@@ -424,7 +430,6 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
         )}
         <StorageFailBanner signedIn={!!user} />
         {children}
-        {user && <ReportProblemLink event={activeEvent} />}
       </main>
 
       {tour.open && <GuidedTour key={tourKey} steps={TOURS[tourKey]} onClose={tour.close} />}

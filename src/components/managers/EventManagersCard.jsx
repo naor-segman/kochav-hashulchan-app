@@ -1,27 +1,29 @@
 import { useCallback, useEffect, useState } from "react";
-import Icon from "../ui/Icon.jsx";
 import SectionLabel from "../ui/SectionLabel.jsx";
 import Field from "../ui/Field.jsx";
 import { useConfirm } from "../ui/useConfirm.jsx";
 import {
-  listManagers, inviteManager, removeManager, leaveEvent, inviteLink, cleanEmail, managersErrorNote, isSharedWithMe,
+  listManagers, inviteManager, removeManager, leaveEvent, cleanEmail, maskEmail, managersErrorNote, isSharedWithMe,
+  INVITE_DAYS, inviteLeft,
 } from "../../utils/eventManagers.js";
-import { versionWhen } from "../../utils/eventHistory.js";
-import { COMPANY } from "../../data/company.js";
 import base from "../../styles/screenBase.module.css";
 import styles from "./EventManagersCard.module.css";
 
 /* "מי מנהל את האירוע" (195.7c) — on פרטי האירוע.
  *
- * The owner adds ONE more manager by email (the partner, usually): the server
- * makes an invitation and hands back its link once — the owner sends it
- * (copy, WhatsApp). Whoever signs in with that confirmed address also finds
- * it waiting in the app. The owner can cancel it, or remove the manager
- * later; the second manager sees the same card and can leave.
+ * The owner adds ONE more manager by email (the partner, usually) — and that
+ * is all (owner's decision 20, 30.12): no link to send, no invitation to
+ * accept. Whoever signs in with that CONFIRMED address finds the event in
+ * their list by itself. Until then the card says "ממתין שיתחבר: d***@…", with
+ * a way to cancel; the owner can remove the manager later, and the second
+ * manager sees the same card and can leave.
+ *
+ * The addition is good for 14 days (round 3, owner 30.12). Past them the
+ * card says "פג תוקף" and offers "חדשו" — the same call as adding, which
+ * starts the 14 days again. The server stops the claim by itself
+ * (20261230100600_round3).
  *
  * Shown to a signed-in host only, on an event already in the cloud. */
-
-const dateOnly = (iso) => versionWhen(iso).split(" · ")[0];
 
 export default function EventManagersCard({ activeEvent: ev, userId = null, showToast, onLeft }) {
   const { confirm, dialog } = useConfirm();
@@ -32,9 +34,6 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
   const [email, setEmail] = useState("");
   const [emailErr, setEmailErr] = useState(null);
   const [busy, setBusy] = useState(false);
-  // { email, link } — the invitation just made: its link is shown this once.
-  const [sent, setSent] = useState(null);
-  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     if (!userId || !cloudId) return;
@@ -76,10 +75,9 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
     setEmailErr(null);
     setBusy(true);
     try {
-      const r = await inviteManager(cloudId, clean);
-      setSent({ email: r.email || clean, link: inviteLink(r.token) });
-      setCopied(false);
+      await inviteManager(cloudId, clean);
       setEmail("");
+      say("נוסף. ברגע שייכנסו עם המייל הזה, האירוע יופיע אצלם לבד.");
       await load();
     } catch (err) {
       const note = String(err?.code) === "P0002" ? "האירוע עוד לא נשמר בענן. נסו שוב בעוד רגע." : managersErrorNote(err);
@@ -89,13 +87,20 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
     }
   }
 
-  async function copy() {
+  // Round 3: an expired addition is renewed — invite_event_manager cancels it
+  // and writes a new one, so the 14 days start again. Nothing is emailed
+  // (decision 20): the address itself is the invitation.
+  async function renew() {
+    if (!invite?.email) return;
+    setBusy(true);
     try {
-      await navigator.clipboard.writeText(sent.link);
-      setCopied(true);
-      say("הקישור הועתק");
-    } catch {
-      say("לא הצלחנו להעתיק — סמנו את הקישור והעתיקו ידנית", "err");
+      await inviteManager(cloudId, invite.email);
+      say(`חודש ל-${INVITE_DAYS} יום. ברגע שייכנסו עם המייל הזה, האירוע יופיע אצלם לבד.`);
+      await load();
+    } catch (err) {
+      say(managersErrorNote(err), "err");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -103,14 +108,13 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
     const who = second?.email || invite?.email || "";
     const ok = await confirm(second
       ? `להסיר את ${who} מניהול האירוע?\n\nהאירוע ייעלם מהחשבון שלו/ה מיד. כל מה שנעשה באירוע נשאר.`
-      : `לבטל את ההזמנה ל-${who}?\n\nהקישור שנשלח יפסיק לעבוד.`,
-    { danger: true, confirmLabel: second ? "הסירו" : "בטלו את ההזמנה" });
+      : `לבטל את ההוספה של ${who}?\n\nגם אם ייכנסו עם המייל הזה, האירוע לא יופיע אצלם.`,
+    { danger: true, confirmLabel: second ? "הסירו" : "בטלו" });
     if (!ok) return;
     setBusy(true);
     try {
       await removeManager(cloudId);
-      setSent(null);
-      say(second ? "הוסר/ה מניהול האירוע" : "ההזמנה בוטלה");
+      say(second ? "הוסר/ה מניהול האירוע" : "בוטל");
       await load();
     } catch (err) {
       say(managersErrorNote(err), "err");
@@ -121,7 +125,7 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
 
   async function leave() {
     const ok = await confirm(
-      `לצאת מניהול "${ev.name || "האירוע"}"?\n\nהאירוע יישאר אצל מי שיצר אותו, ולא יופיע יותר בחשבון שלכם. כדי לחזור צריך הזמנה חדשה.`,
+      `לצאת מניהול "${ev.name || "האירוע"}"?\n\nהאירוע יישאר אצל מי שיצר אותו, ולא יופיע יותר בחשבון שלכם. כדי לחזור, מי שיצר אותו יוסיף אתכם שוב.`,
       { danger: true, confirmLabel: "צאו מניהול האירוע" });
     if (!ok) return;
     setBusy(true);
@@ -133,8 +137,6 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
       setBusy(false);
     }
   }
-
-  const waText = sent ? encodeURIComponent(`הוזמנת לנהל איתי את האירוע "${ev.name || ""}" ב-${COMPANY.name}. להצטרפות: ${sent.link}`) : "";
 
   return (
     <div className={base.card} data-testid="managers-card">
@@ -160,36 +162,31 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
             </li>
           ))}
           {owner && invite && !second && (
-            <li className={styles.row} data-testid="managers-invite">
+            <li className={styles.row} data-testid="managers-invite" data-expired={invite.expired ? "true" : undefined}>
               <span className={styles.who}>
-                <bdi className={styles.email} dir="ltr">{invite.email}</bdi>
-                <span className={styles.role}>
-                  {invite.expired ? "תוקף ההזמנה פג — שלחו הזמנה חדשה" : `הוזמן/ה · מחכה לאישור עד ${dateOnly(invite.expires_at)}`}
-                </span>
+                <span className={styles.email}>{invite.expired ? "פג תוקף: " : "ממתין שיתחבר: "}<bdi dir="ltr">{maskEmail(invite.email)}</bdi></span>
+                {invite.expired ? (
+                  <span className={styles.expired}>עברו {INVITE_DAYS} יום, ולא נכנסו עם המייל הזה. חדשו, והאירוע יופיע אצלם כשייכנסו — {INVITE_DAYS} יום מהיום.</span>
+                ) : (
+                  <span className={styles.role}>האירוע יופיע אצלו/ה ברגע שייכנס/תיכנס עם המייל הזה{inviteLeft(invite.expires_at) ? ` · ${inviteLeft(invite.expires_at)}` : ""}</span>
+                )}
               </span>
-              <button type="button" className={styles.remove} disabled={busy} onClick={remove}
-                aria-label={`בטלו את ההזמנה ל-${invite.email}`}>בטלו</button>
+              <span className={styles.actions}>
+                {invite.expired && (
+                  <button type="button" className={styles.renew} disabled={busy} onClick={renew} data-testid="managers-renew"
+                    aria-label={`חדשו את ההוספה של ${maskEmail(invite.email)} ל-${INVITE_DAYS} יום`}>חדשו</button>
+                )}
+                <button type="button" className={styles.remove} disabled={busy} onClick={remove}
+                  aria-label={`בטלו את ההוספה של ${maskEmail(invite.email)}`}>בטלו</button>
+              </span>
             </li>
           )}
         </ul>
       )}
 
-      {owner && sent && (
-        <div className={styles.sent} data-testid="managers-sent" role="status">
-          <p className={styles.sentTitle}><Icon name="check" size={16} /> ההזמנה מוכנה — שלחו את הקישור ל-<bdi dir="ltr">{sent.email}</bdi></p>
-          <input className={[base.input, styles.link].join(" ")} readOnly dir="ltr" value={sent.link}
-            aria-label="קישור ההזמנה" onFocus={e => e.target.select()} data-testid="managers-link" />
-          <div className={styles.sentActions}>
-            <button type="button" className={base.btnPrimary} onClick={copy}>{copied ? "הועתק ✓" : "העתיקו את הקישור"}</button>
-            <a className={base.btnSecondary} href={`https://wa.me/?text=${waText}`} target="_blank" rel="noopener noreferrer">שלחו בוואטסאפ</a>
-          </div>
-          <p className={base.fieldHint}>הקישור בתוקף 7 ימים ופועל פעם אחת. מי שייכנס עם הכתובת הזו יראה את ההזמנה גם במסך האירועים.</p>
-        </div>
-      )}
-
       {owner && !second && (
         <form className={styles.form} onSubmit={submit} noValidate>
-          <Field label={invite ? "להזמין מישהו אחר במקום" : "הוסיפו מנהל/ת נוסף/ת לאירוע"}>
+          <Field label={invite ? "להוסיף מישהו אחר במקום" : "הוסיפו מנהל/ת נוסף/ת לאירוע"}>
             <input className={[base.input, emailErr ? base.inputError : ""].filter(Boolean).join(" ")}
               type="email" inputMode="email" autoComplete="off" dir="ltr" placeholder="name@gmail.com"
               value={email} onChange={e => { setEmail(e.target.value); setEmailErr(null); }}
@@ -197,10 +194,10 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
           </Field>
           {emailErr && <p className={base.fieldError} role="alert">{emailErr}</p>}
           <p id="managers-hint" className={base.fieldHint}>
-            למשל בן/בת הזוג. הם נכנסים עם חשבון משלהם ומנהלים את האירוע יחד איתכם — אורחים, הושבה, אישורי הגעה. עד 2 מנהלים לאירוע.
+            למשל בן/בת הזוג. כשייכנסו עם המייל הזה (חשבון קיים או חדש) בתוך {INVITE_DAYS} יום, האירוע יופיע אצלם לבד — בלי קישור ובלי אישור — ותנהלו אותו יחד: אורחים, הושבה, אישורי הגעה. עד 2 מנהלים לאירוע.
           </p>
           <button type="submit" className={base.btnSecondary} disabled={busy} data-testid="managers-invite-btn">
-            {busy ? "מכינים הזמנה…" : invite ? "שלחו הזמנה חדשה" : "הזמינו"}
+            {busy ? "מוסיפים…" : invite ? "הוסיפו במקום" : "הוסיפו"}
           </button>
         </form>
       )}
@@ -211,7 +208,7 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
 
       {info && !owner && shared && (
         <>
-          <p className={base.fieldHint}>האירוע שייך למי שיצר אותו. אתם מנהלים אותו יחד: כל שינוי שלכם נשמר גם אצלו/ה.</p>
+          <p className={base.fieldHint}>האירוע שייך למי שיצר אותו. אתם מנהלים אותו יחד: כל שינוי שלכם מופיע גם אצלו/ה תוך כמה שניות.</p>
           <button type="button" className={styles.leave} disabled={busy} onClick={leave} data-testid="managers-leave">
             צאו מניהול האירוע
           </button>

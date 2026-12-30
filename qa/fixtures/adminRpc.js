@@ -42,14 +42,14 @@ const EVENTS = [
 ];
 
 const PURCHASES = [
-  { id: "50000000-0000-4000-8000-000000000001", user_id: U(1), email: "dana.cohen@example.com", event_id: E(1), event_name: "החתונה של דנה ויוסי", plan: "pro", status: "active", display_status: "active", is_manually_managed: true, payment_past_due: false, created_at: ago(1), expires_at: null },
-  { id: "50000000-0000-4000-8000-000000000002", user_id: U(4), email: "office@example.com", event_id: E(4), event_name: "כנס לקוחות 2027", plan: "enterprise", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, created_at: ago(60), expires_at: null },
-  { id: "50000000-0000-4000-8000-000000000003", user_id: U(2), email: "yossi.levi@example.com", event_id: null, event_name: null, plan: "pro", status: "cancelled", display_status: "cancelled", is_manually_managed: true, payment_past_due: false, created_at: ago(8), expires_at: ago(7) },
+  { id: "50000000-0000-4000-8000-000000000001", user_id: U(1), email: "dana.cohen@example.com", event_id: E(1), event_name: "החתונה של דנה ויוסי", plan: "pro", status: "active", display_status: "active", is_manually_managed: true, payment_past_due: false, scope: "event", event_deleted_at: null, created_at: ago(1), expires_at: null },
+  { id: "50000000-0000-4000-8000-000000000002", user_id: U(4), email: "office@example.com", event_id: E(4), event_name: "כנס לקוחות 2027", plan: "enterprise", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, scope: "event", event_deleted_at: null, created_at: ago(60), expires_at: null },
+  { id: "50000000-0000-4000-8000-000000000003", user_id: U(2), email: "yossi.levi@example.com", event_id: null, event_name: null, plan: "pro", status: "cancelled", display_status: "cancelled", is_manually_managed: true, payment_past_due: false, scope: "account", event_deleted_at: null, created_at: ago(8), expires_at: ago(7) },
   // Paid, and its event was deleted: still "active" in the table, grants nothing (20260928000200).
-  { id: "50000000-0000-4000-8000-000000000004", user_id: U(4), email: "office@example.com", event_id: null, event_name: null, plan: "pro", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, created_at: ago(90), expires_at: null },
+  { id: "50000000-0000-4000-8000-000000000004", user_id: U(4), email: "office@example.com", event_id: null, event_name: null, plan: "pro", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, scope: "event", event_deleted_at: ago(30), created_at: ago(90), expires_at: null },
 ];
 /** What admin_list_purchases' summary and admin_overview count as live: the entitlement rule. */
-const grants = (p) => p.display_status === "active" && (p.event_id || p.is_manually_managed);
+const grants = (p) => p.display_status === "active" && (p.event_id || p.scope === "account");
 
 const ERROR_GROUPS = [
   { id: "9b1d0a3f6c2e4b8a9d7f1e2c3b4a5d6e", fingerprint: "9b1d0a3f6c2e4b8a9d7f1e2c3b4a5d6e", message: "Object.hasOwn is not a function", kind: "render", route_norm: "/", count: 3, users: 0, first_at: "2026-08-31T12:35:16Z", last_at: "2026-09-03T21:46:57Z", unseen: 3,
@@ -67,6 +67,18 @@ const REPORTS = [
     user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile/15E148 Safari/604.1", device: "iPhone · Safari · 390×844",
     event_id: E(1), event_name: "החתונה של דנה ויוסי", mail: { support: "skipped", customer: "skipped", reason: "no_key", at: ago(0, 1) } },
 ];
+/* 195 (17) — 20261230100200_leads: one of each source. */
+const LEADS = [
+  { id: "1ead0000-0000-4000-8000-000000000001", created_at: ago(0, 2), source: "form", contact: "michal.l@example.com", message: "מתכננים חתונה ל־400 איש בקיץ, אפשר לדבר?",
+    context: { kind: "other", route: "/feedback" }, consent: false, status: "new", status_at: null, mail: { plan: "skipped", reason: "no_key", at: ago(0, 2) },
+    user_id: null, user_email: null, signed_up_at: null, stage: null },
+  { id: "1ead0000-0000-4000-8000-000000000002", created_at: ago(0, 6), source: "bot", contact: "052-7654321", message: "יש הנחה לבר מצווה?",
+    context: { type: "בר מצווה", records: "220", transcript: "אתם: יש הנחה לבר מצווה?\nאנחנו: על הנחות נשמח לענות בוואטסאפ." }, consent: true, status: "new", status_at: null,
+    mail: { plan: "sent", reason: null, at: ago(0, 6) }, user_id: null, user_email: null, signed_up_at: null, stage: null },
+  { id: "1ead0000-0000-4000-8000-000000000003", created_at: ago(1), source: "signup", contact: null, message: null, context: { days: 1 }, consent: false,
+    status: "in_progress", status_at: ago(0, 20), mail: null, user_id: U(2), user_email: "yossi.levi@example.com", signed_up_at: ago(9), stage: "no_purchase" },
+];
+
 const ALL_REPORTS = [...REPORTS, ...FEEDBACK.map((f) => ({ ...f, user_agent: null, device: null, event_id: null, event_name: null, mail: null }))];
 
 /** Generated customers for paging flows ("הצגת עוד 50"): bulk-0 … bulk-(n-1), newest first after the named ones. */
@@ -126,7 +138,9 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
     // customer, the events in the bin.
     versions: {},
     // 20261222100300_event_comanager (195.7c): the second manager per event.
-    managers: { [E(1)]: [{ user_id: "c0000000-0000-4000-8000-0000000000b2", email: "yossi.levi@example.com", since: ago(5) }] },
+    managers: { [E(1)]: [{ user_id: U(2), email: "yossi.levi@example.com", since: ago(5) }] },
+    // 20261230100600_round3: accounts the admin opened the support assistant for.
+    supportBot: {},
     bin: { [U(1)]: [{ id: E(90), name: "החינה של דנה", type: "חינה", date: "2027-02-20", guest_count: 64, table_count: 7,
       deleted_at: ago(3), purge_at: ago(-27), restorable: true }] },
     // 20261222100400_package_records (195.8): the admin's number per event.
@@ -139,6 +153,8 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
     feedbackSeen: Object.fromEntries(ALL_REPORTS.map((f) => [f.id, quiet ? true : f.seen])),
     // 195.7b: the three statuses; `seen` above follows them (done ⇔ seen).
     feedbackStatus: Object.fromEntries(ALL_REPORTS.map((f) => [f.id, quiet || f.seen ? "done" : "open"])),
+    // 195 (17): lead id → status.
+    leadStatus: Object.fromEntries(LEADS.map((l) => [l.id, l.status])),
     owners: {},       // event id → { id, email } after a transfer
     rotations: [],    // [event id, key] — admin_rotate_event_link
     errorsSeen: quiet ? Object.fromEntries(ERROR_GROUPS.map((g) => [g.fingerprint, true])) : {},
@@ -228,6 +244,7 @@ export const FIXTURES = {
       purchases: s.purchases.filter((p) => p.user_id === c.id).map((p) => ({
         id: p.id, event_id: p.event_id, event_name: p.event_name, plan: p.plan, status: p.status,
         is_manually_managed: p.is_manually_managed, payment_past_due: p.payment_past_due,
+        scope: p.scope, event_deleted_at: p.event_deleted_at,
         created_at: p.created_at, expires_at: p.expires_at, live: p.display_status === "active" })),
       feedback: FEEDBACK.filter((f) => f.user_id === c.id).map(({ id, kind, message, route, created_at }) => ({ id, kind, message, route, created_at, seen: s.feedbackSeen[id] })),
       // The keys admin_user_detail's errors arm sends (checked against
@@ -237,6 +254,13 @@ export const FIXTURES = {
         route: "/events/x/tables", created_at: ago(1, 3), seen: false, fingerprint: ERROR_GROUPS[0].fingerprint }] : [],
       audit: s.audit.filter((r) => (r.target_type === "user" && r.target_id === c.id) || EVENTS.some((e) => e.owner_id === c.id && r.target_id === e.id)).slice(0, 20),
       note: s.notes[`user:${c.id}`] ?? null,
+      // 20261230100600_round3 — the support assistant: who may use it
+      // (support_bot_access: admin / paid / granted / null) and the admin's switch.
+      support_bot: {
+        access: s.admins.includes(c.id) ? "admin" : c.best_plan !== "free" ? "paid" : s.supportBot[c.id] ? "granted" : null,
+        granted: !!s.supportBot[c.id],
+        granted_at: s.supportBot[c.id]?.granted_at ?? null,
+      },
     };
   },
 
@@ -387,6 +411,29 @@ export const FIXTURES = {
       summary: a.p_cursor ? null : { open: all.filter((x) => x === "open").length, in_progress: all.filter((x) => x === "in_progress").length, done: all.filter((x) => x === "done").length } };
   },
 
+  // 195 (17) — the "לידים" screen.
+  admin_list_leads: (a = {}, s) => {
+    const want = { active: ["new", "in_progress"], all: ["new", "in_progress", "closed", "irrelevant", "do_not_contact"], new: ["new"], in_progress: ["in_progress"],
+      closed: ["closed"], irrelevant: ["irrelevant"], do_not_contact: ["do_not_contact"] }[a.p_status ?? "active"];
+    const src = { all: ["form", "bot", "signup"], form: ["form"], bot: ["bot"], signup: ["signup"] }[a.p_source ?? "all"];
+    if (!want || !src) invalid("מצב לא מוכר");
+    const rows = LEADS.map((l) => ({ ...l, status: s.leadStatus[l.id] })).filter((l) => want.includes(l.status) && src.includes(l.source));
+    const all = LEADS.filter((l) => src.includes(l.source)).map((l) => s.leadStatus[l.id]);
+    const n = (st) => all.filter((x) => x === st).length;
+    return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }),
+      summary: a.p_cursor ? null : { new: n("new"), in_progress: n("in_progress"), closed: n("closed"), irrelevant: n("irrelevant"), do_not_contact: n("do_not_contact") } };
+  },
+
+  admin_set_lead_status: (a = {}, s) => {
+    if (!["new", "in_progress", "closed", "irrelevant", "do_not_contact"].includes(a.p_status)) invalid("מצב לא מוכר");
+    if (!Array.isArray(a.p_ids) || a.p_ids.length === 0 || a.p_ids.length > 200) invalid("אפשר לעדכן בין ליד אחד ל־200 בבת אחת");
+    const ids = a.p_ids.filter((id) => id in s.leadStatus && s.leadStatus[id] !== a.p_status);
+    if (!ids.length) return { count: 0, audit_id: null };
+    const before = Object.fromEntries(ids.map((id) => [id, s.leadStatus[id]]));
+    ids.forEach((id) => { s.leadStatus[id] = a.p_status; });
+    return { count: ids.length, audit_id: audit(s, "lead.status", "lead", ids.length === 1 ? ids[0] : null, { status: before }, { status: a.p_status, count: ids.length, ids }, a.p_note ?? null) };
+  },
+
   admin_event_sync_status: (a = {}) => {
     const e = EVENTS.find((x) => x.id === a.p_id);
     if (!e) notFound();
@@ -440,6 +487,19 @@ export const FIXTURES = {
   },
 
   // ── writes ─────────────────────────────────────────────────────────────────
+  // 20261230100600_round3 — the panel's switch for the support assistant.
+  admin_set_support_bot: (a = {}, s) => {
+    if (!a.p_user || typeof a.p_enabled !== "boolean") invalid("p_user and p_enabled are required");
+    const c = [...CUSTOMERS, ...(s.extraCustomers ?? [])].find((x) => x.id === a.p_user && !s.deleted.includes(x.id));
+    if (!c) notFound();
+    const before = !!s.supportBot[c.id];
+    const access = () => (s.admins.includes(c.id) ? "admin" : c.best_plan !== "free" ? "paid" : s.supportBot[c.id] ? "granted" : null);
+    if (before === a.p_enabled) return { enabled: a.p_enabled, changed: false, audit_id: null, access: access() };
+    if (a.p_enabled) s.supportBot[c.id] = { granted_at: new Date().toISOString() }; else delete s.supportBot[c.id];
+    const id = audit(s, "user.support_bot", "user", c.id, { enabled: before }, { enabled: a.p_enabled }, a.p_note ?? null);
+    return { enabled: a.p_enabled, changed: true, audit_id: id, access: access() };
+  },
+
   admin_set_event_records: (a = {}, s) => {
     const n = a.p_records;
     if (n !== null && (!Number.isInteger(n) || n < 1 || n > 100000)) invalid("מספר הרשומות צריך להיות בין 1 ל־100,000");
@@ -518,7 +578,7 @@ export const FIXTURES = {
     if (a.p_event && ev?.owner_id !== c.id) invalid("האירוע לא שייך ללקוח הזה");
     const id = `50000000-0000-4000-8000-${String(s.purchases.length + 1).padStart(12, "0")}`;
     s.purchases.unshift({ id, user_id: c.id, email: c.email, event_id: ev?.id ?? null, event_name: ev?.name ?? null, plan: a.p_plan, status: "active", display_status: "active",
-      is_manually_managed: true, payment_past_due: false, created_at: new Date().toISOString(), expires_at: a.p_expires_at ?? null });
+      is_manually_managed: true, payment_past_due: false, scope: ev ? "event" : "account", event_deleted_at: null, created_at: new Date().toISOString(), expires_at: a.p_expires_at ?? null });
     return { id, audit_id: audit(s, "package.grant", ev ? "event" : "user", ev?.id ?? c.id, null, { subscription_id: id, plan: a.p_plan, event_id: ev?.id ?? null }, a.p_note ?? null) };
   },
 
@@ -566,10 +626,31 @@ export const FIXTURES = {
     if (to.id === from.id) invalid("האירוע כבר בחשבון הזה");
     if (s.admins.includes(to.id)) invalid("לא מעבירים אירוע לחשבון מנהל");
     s.owners[e.id] = { id: to.id, email: to.email };
+    // To the event's second manager the roles swap (20261230100300, decision 19);
+    // to anyone else the second manager goes.
+    const swap = (s.managers[e.id] ?? []).some((m) => m.user_id === to.id);
+    s.managers[e.id] = swap ? [{ user_id: from.id, email: from.email, since: new Date().toISOString() }] : [];
     const subs = s.purchases.filter((p) => p.event_id === e.id);
     subs.forEach((p) => { p.user_id = to.id; p.email = to.email; });
-    return { to_user: to.id, to_email: to.email, subscriptions_moved: subs.length,
-      audit_id: audit(s, "event.transfer", "event", e.id, { user_id: from.id, email: from.email, event_name: e.name, subscriptions: subs.map((p) => p.id) }, { user_id: to.id, email: to.email }, a.p_note ?? null) };
+    return { to_user: to.id, to_email: to.email, subscriptions_moved: subs.length, roles_swapped: swap, old_owner_kept: swap,
+      audit_id: audit(s, "event.transfer", "event", e.id, { user_id: from.id, email: from.email, event_name: e.name, subscriptions: subs.map((p) => p.id) },
+        { user_id: to.id, email: to.email, roles_swapped: swap, old_owner_kept: swap, old_owner_not_kept: null }, a.p_note ?? null) };
+  },
+
+  // 20261230100100 (13b–13c): into the owner's bin; a second delete finds nothing.
+  admin_delete_event: (a = {}, s) => {
+    const e = EVENTS.find((x) => x.id === a.p_event);
+    if (!e) notFound();
+    s.adminDeleted = s.adminDeleted ?? [];
+    if (s.adminDeleted.includes(e.id)) notFound();
+    s.adminDeleted.push(e.id);
+    const paid = e.plan !== "free";
+    // The event's own live packages end with it (20261230100100, review of 30.12).
+    const ended = s.purchases.filter((p) => p.event_id === e.id && p.display_status === "active");
+    for (const p of ended) { p.status = "cancelled"; p.display_status = "cancelled"; p.expires_at = new Date().toISOString(); }
+    return { event_id: e.id, paid, packages_cancelled: ended.length,
+      audit_id: audit(s, "event.delete", "event", e.id, { name: e.name, date: e.date, user_id: e.owner_id, paid },
+        { deleted_at: new Date().toISOString(), packages_cancelled: ended.map((p) => p.id) }, a.p_note ?? null) };
   },
 
   admin_mark_feedback: (a = {}, s) => {

@@ -99,8 +99,9 @@ describe("pricingCurve: the cards agree with the rest of the product", () => {
    "הכל עלינו" 3–4.5% since the owner raised it on 10.12. */
 describe("pricingCurve: per record (8.12)", async () => {
   const { recordsIn } = await import("./pricingCurve.js");
-  it("a record is a row, whatever its count; declined rows and empty slots are not priced", () => {
-    expect(recordsIn([{ count: 4 }, { count: 1 }, {}, null, { count: 3, rsvp: "declined" }])).toBe(3);
+  // 30.12 (195 decision 27b): the declined ARE priced — "לא מגיע נספר תמיד".
+  it("a record is a row, whatever its count; declined rows count, empty slots do not", () => {
+    expect(recordsIn([{ count: 4 }, { count: 1 }, {}, null, { count: 3, rsvp: "declined" }])).toBe(4);
     expect(recordsIn(undefined)).toBe(0);
   });
   it("the approved points, and under DIGINET at each one they sell", () => {

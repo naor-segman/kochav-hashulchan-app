@@ -20,6 +20,10 @@ const PASTE = [
   'ורד כהן',
   'רונית ורד',
   'כהן, דוד',
+  // owner, 29.12 (195 q1): a couple "+1" is three seats; Venus is a surname,
+  // one guest. (Not "דניאל" again: the review merges a repeated name.)
+  'יואב ואודליה +1',
+  'דניאל ונוס',
 ].join('\n');
 // name, seats, companions, phone, flagged "בדקו"
 const WANT = [
@@ -32,6 +36,8 @@ const WANT = [
   ['ורד כהן', 1, [], '', false],
   ['רונית ורד', 1, [], '', true],
   ['כהן דוד', 1, [], '', true],
+  ['יואב', 3, ['אודליה'], '', false],
+  ['דניאל ונוס', 1, [], '', false],
 ];
 
 const results = [];

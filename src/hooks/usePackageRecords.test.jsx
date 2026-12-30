@@ -15,11 +15,11 @@ describe("fetchEventRecords", () => {
     const c = client({ data: { plan: "pro", purchased: 300, override: 400 }, error: null });
     const r = await fetchEventRecords("cloud-1", c);
     expect(c.rpc).toHaveBeenCalledWith("event_records", { p_event: "cloud-1" });
-    expect(r).toEqual({ ready: true, plan: "pro", purchased: 300, override: 400 });
+    expect(r).toEqual({ ready: true, plan: "pro", purchased: 300, override: 400, paid: null, usedIds: [] });
   });
   it("a free event with no purchase row", async () => {
     const r = await fetchEventRecords("c", client({ data: { plan: "free", purchased: null, override: null }, error: null }));
-    expect(r).toEqual({ ready: true, plan: "free", purchased: null, override: null });
+    expect(r).toEqual({ ready: true, plan: "free", purchased: null, override: null, paid: null, usedIds: [] });
   });
   it("an error (the migration not applied yet) → not known", async () => {
     const r = await fetchEventRecords("c", client({ data: null, error: { code: "PGRST202" } }));
@@ -37,8 +37,16 @@ describe("fetchEventRecords", () => {
     expect((await fetchEventRecords(null, c)).ready).toBe(false);
     expect(c.rpc).not.toHaveBeenCalled();
   });
+  it("reads what was paid (agorot) and the rows already sent a message (27b / 28)", async () => {
+    const r = await fetchEventRecords("c", client({ data: { plan: "pro", purchased: 300, override: null, paid: 29900, used_ids: ["g1", "", 7, "g2"] }, error: null }));
+    expect(r.paid).toBe(29900);
+    expect(r.usedIds).toEqual(["g1", "g2"]);
+    const junk = await fetchEventRecords("c", client({ data: { plan: "pro", paid: -5, used_ids: "g1" }, error: null }));
+    expect(junk.paid).toBe(null);
+    expect(junk.usedIds).toEqual([]);
+  });
   it("junk numbers are dropped", async () => {
     const r = await fetchEventRecords("c", client({ data: { plan: "pro", purchased: "300", override: 1.5 }, error: null }));
-    expect(r).toEqual({ ready: true, plan: "pro", purchased: null, override: null });
+    expect(r).toEqual({ ready: true, plan: "pro", purchased: null, override: null, paid: null, usedIds: [] });
   });
 });

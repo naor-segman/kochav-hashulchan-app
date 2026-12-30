@@ -76,6 +76,8 @@ export function guestWriteError(err, fallback) {
   if (/rate limited/.test(m))                 return "יותר מדי שליחות בדקה האחרונה — נסו שוב בעוד דקה.";
   if (/invalid (album )?token/.test(m))       return "הקישור כבר לא פעיל — בקשו מבעלי האירוע קישור מעודכן.";
   if (/limit reached/.test(m))                return "האירוע כבר קיבל את המספר המרבי — אפשר לפנות לבעלי האירוע.";
+  // 30.12 (195 decision 27): the family table at the event's package size.
+  if (/records full/.test(m))                 return "הרשימה הגיעה למספר הרשומות בחבילה של האירוע — כדי להוסיף עוד, בעלי האירוע צריכים להגדיל את החבילה. שורות שכבר בטבלה אפשר לערוך.";
   if (/amount out of range/.test(m))          return "הסכום מחוץ לטווח — בין ₪50 ל־₪100,000.";
   if (/name required/.test(m))                return "צריך למלא שם.";
   // Storage's refusals, for the album upload.

@@ -4,15 +4,13 @@
 // row honours the version predicate, and every read and write answers by who
 // is asking, as RLS does (owner, or a member of event_managers).
 //
-//   invite    the owner, on פרטי האירוע: a bad address is refused in words; a
-//             good one makes an invitation whose /join/<token> link is shown,
-//             copied to the clipboard (read back), and the row "מחכה לאישור"
+//   (30.12, owner's decision 20: "invite" — the link — and "app" — the
+//   banner — are gone; adding, arriving and live sync are in
+//   qa/comanagerSimple195.mjs. /join/<token> stays for links already sent.)
 //   join      the partner opens the link, signed in: the event, the masked
 //             owner, "הצטרפו לניהול" → the event is in the partner's list
 //             (localStorage, with its owner) and opens; the partner's save
 //             names the OWNER (filter and body) and lands
-//   app       the partner, no link: the invitation waits on the dashboard;
-//             accepting puts the event on the list with "משותף איתכם"
 //   remove    the owner removes the partner → the card shows the owner only
 //   dropped   the partner, after removal: the event leaves the device and the
 //             notice says it is no longer shared (not "deleted")
@@ -211,7 +209,11 @@ async function open(vp, who, path, st, { seed = null, signedIn = true } = {}) {
       localStorage.setItem(key, JSON.stringify({ events: seed ? [seed] : [], activeEventId: seed ? seed.id : null }));
     }
   }, { who, key, seed, signedIn });
-  if (signedIn) await assertSeedHeld(p, [key]);
+  // An empty seed is not asserted (30.12): at 1440×900 the app writes the same
+  // empty bucket back in its own shape once it sees the session — measured on
+  // the base commit too, before 195's follow-up; harmless, and it stopped the
+  // run half-way.
+  if (signedIn && seed) await assertSeedHeld(p, [key]);
   await p.goto(server.base + path);
   await waitForMount(p);
   return { ctx, p, errs, key };
@@ -232,35 +234,8 @@ const sharedSeed = () => ({ ...mkEv(), ownerId: OWNER.id });
 
 try {
   for (const vp of Object.keys(VIEWPORTS)) {
-    // ── invite ───────────────────────────────────────────────────────────────
-    console.log(`\n── the owner invites @ ${vp}`);
-    {
-      const st = makeServer();
-      const { ctx, p, errs, key } = await open(vp, OWNER, '/events/e1/setup', st, { seed: { ...mkEv(), ownerId: OWNER.id } });
-      const card = '[data-testid="managers-card"]';
-      await p.waitForSelector(`${card} [data-testid="managers-list"] li`, { timeout: 8000 });
-      ok(/owner@example\.com/.test(await p.textContent(card)) && /זה אתם/.test(await p.textContent(card)), 'the card lists the owner, as "זה אתם"');
-      ok(dirOk(await p.getAttribute(`${card} [data-testid="managers-email"]`, 'dir')), 'the address field is LTR');
-      await p.fill(`${card} [data-testid="managers-email"]`, 'partner@example');
-      await p.click(`${card} [data-testid="managers-invite-btn"]`);
-      ok(/כתבו כתובת מייל תקינה/.test(await p.textContent(card)) && !st.wire.some(w => w.startsWith('RPC invite')), 'a bad address is refused in words, nothing sent');
-      await p.fill(`${card} [data-testid="managers-email"]`, ' Partner@Example.com ');
-      await p.click(`${card} [data-testid="managers-invite-btn"]`);
-      await p.waitForSelector('[data-testid="managers-sent"]', { timeout: 6000 });
-      const link = await p.inputValue('[data-testid="managers-link"]');
-      ok(link === `${server.base}/join/${TOKEN}`, 'the invitation link is shown', link);
-      ok(st.invite?.email === 'partner@example.com', 'the server got the address, trimmed and lower-cased', st.invite?.email);
-      await p.getByRole('button', { name: 'העתיקו את הקישור' }).click();
-      await p.waitForTimeout(300);
-      ok(await p.evaluate(() => navigator.clipboard.readText()) === link, 'the copy button puts the link on the clipboard');
-      await p.waitForSelector('[data-testid="managers-invite"]', { timeout: 6000 });
-      ok(/partner@example\.com/.test(await p.textContent('[data-testid="managers-invite"]')) && /מחכה לאישור/.test(await p.textContent('[data-testid="managers-invite"]')),
-        'the invited address is listed as waiting');
-      await checkLook(p, card, 'the card');
-      ok((await stored(p, key))?.cloudId === 'CLOUD-1', 'the event is untouched on the device');
-      ok(errs.length === 0, 'no page errors', errs.slice(0, 3).join(' | '));
-      await ctx.close();
-    }
+    // ── invite ── (replaced 30.12: no link any more — qa/comanagerSimple195.mjs
+    // covers adding an address, the waiting row and cancelling.)
 
     // ── join by the link ─────────────────────────────────────────────────────
     console.log(`\n── the partner opens the link @ ${vp}`);
@@ -295,27 +270,8 @@ try {
       await ctx.close();
     }
 
-    // ── join in the app, no link ─────────────────────────────────────────────
-    console.log(`\n── the invitation waits in the app @ ${vp}`);
-    {
-      const st = makeServer({ invite: { email: PARTNER.email, token: TOKEN } });
-      const { ctx, p, errs, key } = await open(vp, PARTNER, '/app', st);
-      const banner = '[data-testid="manager-invites"]';
-      await p.waitForSelector(banner, { timeout: 8000 });
-      ok(/הוזמנתם לנהל את "החתונה של דנה ויוסי"/.test(await p.textContent(banner)) && /owner@example\.com/.test(await p.textContent(banner)), 'the invitation, and from whom');
-      await checkLook(p, banner, 'the banner');
-      await p.getByRole('button', { name: 'הצטרפו לניהול' }).click();
-      await p.waitForSelector('[data-testid="shared-badge"]', { timeout: 8000 });
-      ok(/משותף איתכם/.test(await p.textContent('[data-testid="shared-badge"]')), 'the event is on the list, marked "משותף איתכם"');
-      ok(await p.locator(banner).count() === 0, 'the banner is gone');
-      ok((await stored(p, key))?.ownerId === OWNER.id, 'and in localStorage, with its owner');
-      ok(await p.getByRole('button', { name: /^צאו מניהול האירוע: / }).count() === 1 && await p.getByRole('button', { name: /^מחקו אירוע: / }).count() === 0,
-        'its card offers leaving, not deleting');
-      const badge = lowContrast(await contrasts(p, '[data-testid="shared-badge"]'));
-      ok(badge.length === 0, 'the badge reads on its ground', badge.join(' | '));
-      ok(errs.length === 0, 'no page errors', errs.slice(0, 3).join(' | '));
-      await ctx.close();
-    }
+    // ── join in the app, no link ── (replaced 30.12: no banner, no accept —
+    // the event simply arrives; qa/comanagerSimple195.mjs.)
 
     // ── the owner removes the partner ────────────────────────────────────────
     console.log(`\n── the owner removes the partner @ ${vp}`);

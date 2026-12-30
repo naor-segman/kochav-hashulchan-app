@@ -11,7 +11,8 @@ import styles from "./HallMap.module.css";
 import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
 import { isReserve } from "../../utils/tableOrder.js";
 import { clampView, fitView, wheelFactor, zoomAt, TAP_SLOP, ZOOM_MIN, ZOOM_STEP } from "./zoomPan.js";
-import { followPointer, arrowStep, clampPos, emptiestSpot } from "./mapDrag.js";
+import { followPointer, arrowStep, clampPos, emptiestSpot, dragOnto } from "./mapDrag.js";
+import { readTrayCollapsed, writeTrayCollapsed, trayCollapsed } from "../../utils/hallTrayPref.js";
 
 /**
  * 158 — the hall as the venue's own map draws it, in our symbols (owner 9.12:
@@ -19,8 +20,8 @@ import { followPointer, arrowStep, clampPos, emptiestSpot } from "./mapDrag.js";
  *
  * Every table where the map has it, at the map's size and angle; the dance
  * floor, the stage, the bar where they are. The photograph is not shown —
- * this IS the map. A table the map does not place (added from the tray later)
- * waits in a row under the room.
+ * this IS the map. A table the map does not place (added from the tray later,
+ * or taken off the map) waits in the tray under the room (195 decision 4).
  *
  * Small screens: a dense hall drawn into 360px makes every table 20px wide and
  * every number unreadable, so the room never gets narrower than what keeps a
@@ -53,6 +54,14 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
   // stands. It waited under the room with no way onto it but re-uploading the
   // sketch, which lives only on the device that uploaded it.
   const [placing, setPlacing] = useState(null);
+  // A drag from the tray of waiting tables is not a tap on its chip.
+  const dockDrag = useRef({ dragged: false });
+  const dockRef = useRef(null);
+  // Round 3 (owner 30.12): the tray opens and closes — closed, a thin bar
+  // with the count, so the bottom of the map is not under it. The last
+  // choice is kept on this device (hallTrayPref.js).
+  const [trayChoice, setTrayChoice] = useState(readTrayCollapsed);
+  const [trayChosenHere, setTrayChosenHere] = useState(false);
   // 189 (owner 11.12): a tap on an empty spot of the room opens the whole hall
   // in one window, "כמו בחלון קובץ", and ✕ goes back to editing.
   const [whole, setWhole] = useState(false);
@@ -77,6 +86,12 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
   // drawing alone let "בר" sit under table 28's count, where a tap opened the
   // table (192 T-13, M-16, AV-22).
   const roomH = roomW / aspect;
+  const collapsed = trayCollapsed({ waiting: unplaced.length, onMap: placed.length, choice: trayChoice, chosenHere: trayChosenHere });
+  const toggleTray = () => {
+    setTrayChosenHere(true);
+    setTrayChoice(!collapsed);
+    writeTrayCollapsed(!collapsed);
+  };
   const tableBoxes = placed.map(({ t, pos }) => {
     const size = sizeOf(t, pos);
     const b = bounds(t.shape, Math.max(1, Math.round(t.capacity) || 1), pos.angle || 0);
@@ -139,6 +154,11 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
     if (!placing || !c) return;
     c.focus({ preventScroll: true });
     c.style.scrollMarginBlockStart = (hintRef.current?.offsetHeight || 0) + 8 + "px";
+    // …and of the tray, where it is stuck to the bottom of the screen (a
+    // mouse, 195 d4): the marker on the room's emptiest spot — often its
+    // bottom — was under it (measured, qa/tables192.mjs at 1440×900).
+    const dock = dockRef.current;
+    c.style.scrollMarginBlockEnd = (dock && getComputedStyle(dock).position === "sticky" ? dock.offsetHeight : 0) + 8 + "px";
     c.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [placing]);
   const startPlacing = (id) => {
@@ -241,18 +261,56 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
           )}
         </HallWhole>
       )}
-      {unplaced.length > 0 && (
+      {onPlace ? tables.length > 0 && (
+        // 195 decision 4 (owner 29.12): the tables not on the map yet wait in
+        // a tray under it — dragged onto it with a mouse, or tapped and then
+        // their spot tapped (a phone). "הורידו מהמפה" in a table's sheet
+        // puts it back here. Nothing is spread onto the map for the host.
+        <section ref={dockRef} className={[styles.dock, unplaced.length > 0 && !collapsed ? styles.dockFloat : "", collapsed ? styles.dockCollapsed : ""].filter(Boolean).join(" ")}
+          data-tour="tables.dock" data-tray={unplaced.length > 0 ? (collapsed ? "closed" : "open") : undefined} aria-labelledby="hall-dock-title">
+          <div className={styles.dockHead}>
+            {/* Closed, the title and the counter stay for a screen reader (the
+                section's name, and the counter still announces) — the bar
+                shows the count on its button. */}
+            <h3 className={collapsed ? "sr-only" : styles.dockTitle} id="hall-dock-title">שולחנות שמחכים למקום במפה</h3>
+            <span className={collapsed ? "sr-only" : styles.dockCount} role="status">
+              {unplaced.length === 0 ? `כל ${tables.length === 1 ? "השולחן" : `${tables.length} השולחנות`} במפה ✓`
+                : `עוד ${unplaced.length === 1 ? "שולחן אחד" : unplaced.length} מתוך ${tables.length}`}
+            </span>
+            {unplaced.length > 0 && (
+              <button type="button" className={styles.dockToggle} aria-expanded={!collapsed} aria-controls="hall-dock-body" onClick={toggleTray}>
+                <span>{collapsed ? `${unplaced.length === 1 ? "שולחן אחד" : `${unplaced.length} שולחנות`} במגש` : "הסתרת המגש"}</span>
+                <Icon name={collapsed ? "chevronUp" : "chevronDown"} size={18} />
+              </button>
+            )}
+          </div>
+          {unplaced.length > 0 && (
+            <div id="hall-dock-body" hidden={collapsed}>
+              <p className={styles.dockHint}>
+                <span className={styles.mouseOnly}>גוררים שולחן אל המפה — או לוחצים עליו, ואז על המקום שלו.</span>
+                <span className={styles.touchOnly}>לוחצים על שולחן, ואז על המקום שלו במפה.</span>
+              </p>
+              <div className={styles.dockChips}>
+                {unplaced.map(({ t, i }) => (
+                  <button key={t.id} type="button" className={styles.chip} aria-pressed={placing === t.id}
+                    aria-label={`מקמו את ${t.name} במפה`} title={t.name} data-place-for={t.id}
+                    onPointerDown={e => dragOnto(e, { source: e.currentTarget, target: () => roomRef.current, state: dockDrag.current,
+                      ghostClass: styles.ghost, onDrop: (fx, fy) => { setPlacing(null); placedFocus.current = t.id; onPlace(t.id, clamp(fx), clamp(fy)); } })}
+                    onClick={(e) => { if (dockDrag.current.dragged && e.detail !== 0) { dockDrag.current.dragged = false; return; } startPlacing(t.id); }}>
+                    <MapTable shape={t.shape} capacity={t.capacity} label={glyphLabel(t.name, i)} size={40}
+                      reserve={isReserve(t)} showCount={false} />
+                    <small>{t.capacity} מקומות</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      ) : unplaced.length > 0 && (
         <div className={styles.waiting}>
           <p className={styles.waitingTitle}>עוד לא על המפה</p>
           <div className={styles.waitingRow}>
-            {unplaced.map(({ t, i }) => onPlace ? (
-              <div key={t.id} className={styles.waitingItem}>
-                {tableButton(t, i, 60, 0)}
-                <button type="button" className={styles.placeBtn} aria-pressed={placing === t.id}
-                  aria-label={`מקמו את ${t.name} במפה`} data-place-for={t.id}
-                  onClick={() => startPlacing(t.id)}>מקמו</button>
-              </div>
-            ) : tableButton(t, i, 60, 0))}
+            {unplaced.map(({ t, i }) => tableButton(t, i, 60, 0))}
           </div>
         </div>
       )}
@@ -530,7 +588,7 @@ function Fixture({ el, place, onOpen, onPointerDown, onKeyDown }) {
   // 187d — opened like a table when the screen lets it be edited.
   const Tag = onOpen ? "button" : "div";
   return (
-    <Tag {...(onOpen ? { type: "button", onClick: () => onOpen(el.id),
+    <Tag data-fixture-id={el.id} {...(onOpen ? { type: "button", onClick: () => onOpen(el.id),
                          "aria-label": `${label} — ${onPointerDown ? "לחצו לעריכה, גררו או הזיזו בחצים" : "לחצו לעריכה"}`,
                          onPointerDown, onKeyDown }
                      : { role: compact ? "img" : undefined, "aria-label": compact ? label : undefined })}

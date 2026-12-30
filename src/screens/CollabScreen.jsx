@@ -174,7 +174,9 @@ function restoredFailure(fail) {
 function saveFailure(err, prev) {
   const m = String(err?.message || err || "").toLowerCase();
   if (/rate limited/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: Date.now() + 60_000 };
-  if (/invalid (album )?token|limit reached|name required/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: null };
+  // "records full" (30.12): the event's package is full — sending it again
+  // cannot help until the hosts make room, so it waits for the person.
+  if (/invalid (album )?token|limit reached|records full|name required/.test(m)) return { msg: guestWriteError(err, AUTO_RETRY_TEXT), retryAt: null };
   if (isConnectionError(err)) return { msg: AUTO_RETRY_TEXT, retryAt: 0 };
   const tries = (prev?.tries || 0) + 1;
   return tries >= REFUSED_TRIES

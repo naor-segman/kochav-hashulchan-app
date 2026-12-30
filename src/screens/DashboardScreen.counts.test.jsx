@@ -36,7 +36,7 @@ const rowsOn = (ui) => {
 
 describe("one guest-row count across the dashboard and the event map (audit 3.10, V10)", () => {
   it("both leave out the declined", () => {
-    const dash = rowsOn(<DashboardScreen events={[EV]} isPaid={() => false}
+    const dash = rowsOn(<DashboardScreen events={[EV]} deleteLocked={() => false}
       onStartEvent={() => {}} onNewEvent={() => {}} onOpenEvent={() => {}} onDeleteEvent={() => {}} onDuplicateEvent={() => {}} />);
     const hub = rowsOn(<EventHubScreen activeEvent={EV} go={vi.fn()} showToast={vi.fn()} />);
     expect(hub).toBe(3);

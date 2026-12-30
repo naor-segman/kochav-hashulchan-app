@@ -34,7 +34,8 @@ if (arg('prove-fail')) {
     { name: 'the co-manager read policy lets everyone in',
       from: `create policy "events: co-managers read" on public.events\n  for select to authenticated\n  using (deleted_at is null\n         and id in (select m.event_id from public.event_managers m where m.user_id = (select auth.uid())));`,
       to: `create policy "events: co-managers read" on public.events\n  for select to authenticated\n  using (deleted_at is null);` },
-    { name: 'a customer may change an event\'s owner',
+    { name: 'a customer may change an event\'s owner (the trigger as 20261230100300 redefines it)',
+      file: '20261230100300_comanager_simple.sql',
       from: "      raise exception 'an event''s owner cannot be changed here' using errcode = '42501';", to: '      null;' },
     { name: 'my_event_ids ignores memberships',
       from: `  union all\n  select e.id from public.event_managers m join public.events e on e.id = m.event_id\n   where m.user_id = auth.uid() and e.deleted_at is null\n$$;`, to: '$$;' },
@@ -73,9 +74,10 @@ if (arg('prove-fail')) {
       from: 'revoke all on function public.event_manager_invite_peek(text) from public, anon;', to: 'grant execute on function public.event_manager_invite_peek(text) to anon;' },
     { name: 'no cap on shared events per account',
       from: '  if n >= 20 then raise exception', to: '  if n >= 2000 then raise exception' },
-    { name: 'a transfer keeps the second manager',
-      from: "    delete from public.event_managers m where m.event_id = new.id;\n    update public.event_manager_invites i set revoked_at = now()\n     where i.event_id = new.id and i.accepted_at is null and i.revoked_at is null;\n  end if;",
-      to: "  end if;" },
+    { name: 'a transfer keeps the second manager (the trigger as 20261230100300 redefines it)',
+      file: '20261230100300_comanager_simple.sql',
+      from: "    else\n      -- To anyone else: the new owner did not choose the second manager.\n      delete from public.event_managers m where m.event_id = new.id;\n",
+      to: "    else\n      null;\n" },
     { name: 'event_records stays owner-only (195.8 as it was)',
       file: '20261222100410_event_comanager_records.sql',
       from: "       or public.i_manage_event(p_event)) then", to: "       ) then" },
@@ -399,6 +401,12 @@ let tokB;
 {
   J(accept(B, J(invite(A, 'b@x.test')).token));
   pass('back in for the bin checks', canRead(B) === 1);
+  // EA has a live package (section 6): since 20261230100100 the customer
+  // cannot bin it (13b). Refunded first — then it is free and goes to the bin.
+  const locked = sh(`delete from public.events where id = '${EA}'`, A);
+  pass('a paid event is not binned by its owner', !locked.ok && /^paid_event_locked/.test(locked.err || '')
+    && q(`select deleted_at is null from public.events where id = '${EA}'`) === 't', locked.err);
+  q(`update public.subscriptions set expires_at = now() where event_id = '${EA}'`);
   sh(`delete from public.events where id = '${EA}'`, A);
   pass('the owner bins the event', q(`select deleted_at is not null from public.events where id = '${EA}'`) === 't');
   pass('a binned event is invisible to the co-manager', canRead(B) === 0
@@ -446,8 +454,12 @@ let tokB;
   q(`update public.events set user_id = '${A}' where id = '${EA}'`);
   J(accept(B, J(invite(A, 'b@x.test')).token));
   const tr2 = sh(`select public.admin_transfer_event('${EA}', 'b@x.test')`, ADM);
-  pass('moved to its co-manager: they own it, and are no second manager of it', tr2.ok && members() === 0 && canRead(B) === 1 && canRead(A) === 0, tr2.ok ? '' : tr2.err);
+  // Since 30.12 (owner's decision 19, 20261230100300_comanager_simple): the
+  // roles swap — B owns it, A stays on as its second manager. Pinned in
+  // detail by qa/comanagerSimpleSql.mjs.
+  pass('moved to its co-manager: they own it, and the old owner becomes the second manager', tr2.ok && members() === 1 && canRead(B) === 1 && canRead(A) === 1, tr2.ok ? '' : tr2.err);
   // An open invitation does not survive a move either.
+  J(sh(`select public.remove_event_manager('${EA}')`, B));
   J(invite(B, 'u@x.test'));
   const tr3 = sh(`select public.admin_transfer_event('${EA}', 'a@x.test')`, ADM);
   pass('an open invitation does not survive a move', tr3.ok && q(`select count(*) from public.event_manager_invites where event_id = '${EA}' and accepted_at is null and revoked_at is null`) === '0', tr3.ok ? '' : tr3.err);

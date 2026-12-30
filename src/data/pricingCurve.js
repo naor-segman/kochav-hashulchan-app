@@ -72,13 +72,15 @@ export function peopleIn(guests) {
 }
 
 /** How many RECORDS a guest list prices at (8.12): one per row of the list —
-    a row is one phone, whatever its `count` — leaving out the rows that
-    declined, the same rule peopleIn() keeps for people. */
+    a row is one phone, whatever its `count`. EVERY row, the declined
+    included (owner, 30.12 — 195 decision 27b: "לא מגיע נספר תמיד… זו עדיין
+    רשומה שהם רשמו והמערכת עבדה בשבילם"). Until 30.12 the declined were left
+    out, as peopleIn() still leaves them out of the SEATS. The server counts
+    the same way (event_records_used, 20261230100400_records_block); rows sent
+    a message and then deleted are added on top by packageRecords.js
+    recordsCount. */
 export function recordsIn(guests) {
-  return (Array.isArray(guests) ? guests : [])
-    .filter(Boolean)
-    .filter(g => g.rsvp !== "declined")
-    .length;
+  return (Array.isArray(guests) ? guests : []).filter(Boolean).length;
 }
 
 /** The step that covers `people` invited — rounded UP, never to the nearest:
@@ -118,7 +120,10 @@ export const FREE_PACKAGE = {
     { ok: true,  t: "הזמנה דיגיטלית ואתר לאירוע" },
     { ok: true,  t: "אישורי הגעה בקישור — האורחים לא נרשמים" },
     { ok: true,  t: "שליחה מהוואטסאפ שלכם, בלי הגבלה" },
-    { ok: true,  t: "רשימת אורחים בלי הגבלה" },
+    // 30.12 (195 decision 27c): the free package holds 100 records, and at
+    // 100 adding stops (src/utils/packageRecords.js FREE_RECORDS, the same
+    // GUESTS_MIN). It said "בלי הגבלה" while that was only a notice.
+    { ok: true,  t: `רשימת אורחים — עד ${GUESTS_MIN} רשומות` },
     // From the gate itself, so the card and the limit cannot disagree.
     { ok: true,  t: `הושבה אוטומטית עד ${PLAN_LIMITS.free.maxSeatedSeats} מוזמנים` },
     { ok: false, t: "שליחה אוטומטית בוואטסאפ" },
@@ -167,7 +172,7 @@ export const PACKAGES = [
    כלול" window (pricing.js PLANS). */
 export const COMPARE = [
   { t: "הזמנה דיגיטלית ואתר לאירוע",                free: true,  auto: true, calls: true },
-  { t: "רשימת אורחים ואישורי הגעה, בלי הגבלה",      free: true,  auto: true, calls: true },
+  { t: "רשימת אורחים ואישורי הגעה", free: `עד ${GUESTS_MIN} רשומות`, auto: "לפי מספר הרשומות שבחרתם", calls: "לפי מספר הרשומות שבחרתם" },
   { t: "הושבה אוטומטית", free: `עד ${PLAN_LIMITS.free.maxSeatedSeats} מוזמנים`, auto: "בלי תקרה", calls: "בלי תקרה" },
   { t: "וואטסאפ", free: "שולחים בעצמכם מהוואטסאפ שלכם", auto: "יוצא לבד: הזמנה, סבב שני, תזכורת ותודה", calls: "יוצא לבד: הזמנה, סבב שני, תזכורת ותודה" },
   { t: "מספר השולחן נשלח לכל אורח ביום האירוע",     free: false, auto: true, calls: true },

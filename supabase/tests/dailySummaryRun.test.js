@@ -308,3 +308,51 @@ describe("runDailySummary", () => {
   });
 });
 
+
+// 195 follow-up (owner's decision 21, 30.12): the second manager gets the
+// summary of the events shared with them — only on their own channels.
+describe("runDailySummary — the event's second manager", () => {
+  const withShared = (db, links, events) => {
+    db.sharedEvents = async (users) => links.filter((l) => users.includes(l.manager))
+      .map((l) => ({ ...events.find((e) => e.id === l.event), manager_id: l.manager }));
+    return db;
+  };
+  it("a co-manager with a device gets the shared event's summary, and the owner still gets theirs", async () => {
+    const e1 = ev("e1", "owner");
+    const db = withShared(fakeDb({ subs: [sub("so", "owner"), sub("sp", "partner")], events: [e1], responses: [yes("e1")] }),
+      [{ event: "e1", manager: "partner" }], [e1]);
+    const { send, sent } = sender();
+    const r = await runDailySummary({ db, send, now: NOW });
+    expect(r.sent).toBe(2);
+    expect(sent.map((s) => s.endpoint).sort()).toEqual(["https://push.example/so", "https://push.example/sp"]);
+    expect(sent.find((s) => s.endpoint.endsWith("/sp")).message.url).toBe("/events/loc-e1");
+    expect(db.marked.map((m) => m.user_id).sort()).toEqual(["owner", "partner"]);
+  });
+  it("a co-manager who turned nothing on gets nothing", async () => {
+    const e1 = ev("e1", "owner");
+    const db = withShared(fakeDb({ subs: [sub("so", "owner")], events: [e1], responses: [yes("e1")] }),
+      [{ event: "e1", manager: "partner" }], [e1]);
+    const { send, sent } = sender();
+    const r = await runDailySummary({ db, send, now: NOW });
+    expect(r.hosts).toBe(1);
+    expect(sent.map((s) => s.endpoint)).toEqual(["https://push.example/so"]);
+  });
+  it("a co-manager who chose email only gets the email", async () => {
+    const e1 = ev("e1", "owner");
+    const db = withShared(fakeDb({ events: [e1], responses: [yes("e1")], emailHosts: [{ user_id: "partner", email: "p@x.test" }] }),
+      [{ event: "e1", manager: "partner" }], [e1]);
+    const mails = [];
+    const r = await runDailySummary({ db, send: sender().send, sendEmail: async (m) => { mails.push(m.to); return { ok: true, status: 200 }; }, now: NOW });
+    expect(mails).toEqual(["p@x.test"]);
+    expect(r.emailed).toBe(1);
+  });
+  it("a past shared event is left out, as an own one is", async () => {
+    const old = ev("e9", "owner", { date: "2026-12-01" });
+    const db = withShared(fakeDb({ subs: [sub("sp", "partner")], events: [old], responses: [yes("e9")] }),
+      [{ event: "e9", manager: "partner" }], [old]);
+    const { send, sent } = sender();
+    const r = await runDailySummary({ db, send, now: NOW });
+    expect(sent).toHaveLength(0);
+    expect(r.nothingNew).toBe(1);
+  });
+});

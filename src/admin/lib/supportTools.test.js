@@ -23,3 +23,14 @@ describe("support tools — helpers (195.7b)", () => {
     expect(rotatableLinks(null)).toEqual([]);
   });
 });
+
+describe("swapNote — the old owner after a move to the second manager (review of 30.12 #6)", () => {
+  it("stays on as the second manager", async () => {
+    const { swapNote } = await import("./supportTools.js");
+    expect(swapNote({ roles_swapped: true, old_owner_kept: true }, "a@x.test")).toBe(" הוחלפו תפקידים: a@x.test נשאר/ה כמנהל/ת נוסף/ת.");
+  });
+  it("says so when the 20-shared ceiling kept them off", async () => {
+    const { swapNote } = await import("./supportTools.js");
+    expect(swapNote({ roles_swapped: true, old_owner_kept: false }, "a@x.test")).toContain("לא נוסף/ה כמנהל/ת נוסף/ת");
+  });
+});

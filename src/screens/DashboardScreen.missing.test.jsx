@@ -18,7 +18,7 @@ function AppProbe(props) { appState = useLocation().state; return <DashboardScre
 const mount = ({ events = [EV], signedIn = false, state = { missingEvent: "/events/zzz/guests" } } = {}) => render(
   <MemoryRouter initialEntries={[{ pathname: "/app", state }]}>
     <Routes>
-      <Route path="/app" element={<AppProbe events={events} signedIn={signedIn} isPaid={() => false}
+      <Route path="/app" element={<AppProbe events={events} signedIn={signedIn} deleteLocked={() => false}
         onStartEvent={() => {}} onNewEvent={() => {}} onOpenEvent={() => {}} onDeleteEvent={() => {}} onDuplicateEvent={() => {}} />} />
       <Route path="/login" element={<LoginProbe />} />
     </Routes>

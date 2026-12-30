@@ -258,8 +258,13 @@ for (const n of ['A', 'B', 'anon']) {
   pass(`${n}: all ${Object.keys(pre[n]).length} shapes byte-identical`, diffs.length === 0,
     diffs.slice(0, 4).map(k => `${k}: ${pre[n][k].slice(0, 80)} → ${post[n][k].slice(0, 80)}`).join(' ‖ '));
 }
-for (const n of ['A', 'B']) pass(`${n}: deleting her own event is now a soft delete (195.7a) — the row stays, hidden by RLS`,
-  pre[n]['events: delete own'] !== '' && post[n]['events: delete own'] === '', `${pre[n]['events: delete own']} → ${post[n]['events: delete own']}`);
+// A's and B's fixture events carry a live package, so since 20261230100100
+// (195.13b) the customer's DELETE is refused outright (P0001 paid_event_locked);
+// an unpaid one goes to the bin (195.7a) and returns nothing. Either way the
+// row stays — what C must not do is let the delete through as a hard delete.
+for (const n of ['A', 'B']) pass(`${n}: deleting her own event no longer hard-deletes it (195.7a bin / 195.13b paid lock)`,
+  pre[n]['events: delete own'] !== '' && (post[n]['events: delete own'] === '' || post[n]['events: delete own'].startsWith('ERR P0001 paid_event_locked')),
+  `${pre[n]['events: delete own']} → ${post[n]['events: delete own']}`);
 pass('the escalations stay refused after C (role → admin, stripe_customer_id, email)',
   ['profiles: update own role → admin', 'profiles: update own stripe_customer_id', 'profiles: update own email'].every(k => post.A[k].startsWith('ERR 42501')),
   ['profiles: update own role → admin', 'profiles: update own stripe_customer_id', 'profiles: update own email'].map(k => post.A[k]).join(' | '));
@@ -289,12 +294,19 @@ pass('before C they returned everyone\'s (the change is real)', ids(pre.M['profi
 // events carry deleted_at — a key added by design, null for every live event.
 // Taken out of the "after" answer only for those two, so anything else that
 // changed still shows.
-const NEW_KEYS = { admin_list_events: ['deleted_at'], admin_search: ['deleted_at'] };
+// Review of 30.12 (20261230100500): a purchase row says `scope` ("event" /
+// "account", any value — the backfill sets it) and `event_deleted_at` (null
+// while the event lives) in the two readers that list purchases.
+// Round 3 (20261230100600): the customer screen says who may use the support
+// assistant — `support_bot` { access, granted, granted_at }, any value.
+const NEW_KEYS = { admin_list_events: ['deleted_at'], admin_search: ['deleted_at'],
+  admin_user_detail: ['event_deleted_at', 'scope', 'support_bot'], admin_list_purchases: ['event_deleted_at', 'scope'] };
+const ANY_VALUE = ['scope', 'support_bot'];
 const withoutNewKeys = (k, v) => {
   const keys = NEW_KEYS[k];
   if (!keys || v.startsWith('ERR')) return v;
   const walk = (x) => Array.isArray(x) ? x.map(walk) : x && typeof x === 'object'
-    ? Object.fromEntries(Object.entries(x).filter(([kk, vv]) => !(keys.includes(kk) && vv === null)).map(([kk, vv]) => [kk, walk(vv)])) : x;
+    ? Object.fromEntries(Object.entries(x).filter(([kk, vv]) => !(keys.includes(kk) && (vv === null || ANY_VALUE.includes(kk)))).map(([kk, vv]) => [kk, walk(vv)])) : x;
   return JSON.stringify(walk(JSON.parse(v)));
 };
 const admDiff = Object.keys(preAdmin).filter(k => preAdmin[k] !== withoutNewKeys(k, postAdmin[k]));
@@ -328,7 +340,7 @@ pass('— the exception: "profiles: users read own" holds no sublink (else profi
 // event_versions (20261222100100, 195.7a) — +2 on top of C's 22. And 195.7c
 // (20261222100300): event_managers_self_select, "events: co-managers read",
 // "events: co-managers update" — +3 (none grants by admin role, checked above).
-pass('public has 27 policies (35 − 12 admin − 2 merged into 1 − 1 duplicate + 1 push_subscriptions + summary_prefs + event_versions + 3 co-manager)', pol.filter(p => p.s === 'public').length === 27, String(pol.filter(p => p.s === 'public').length));
+pass('public has 28 policies (35 − 12 admin − 2 merged into 1 − 1 duplicate + 1 push_subscriptions + summary_prefs + event_versions + 3 co-manager + event_sync_pings)', pol.filter(p => p.s === 'public').length === 28, String(pol.filter(p => p.s === 'public').length));
 pass('storage.objects policies untouched (10)', pol.filter(p => p.s === 'storage').length === 10);
 const isAdm = JSON.parse(q(`select json_build_object('anon', has_function_privilege('anon', 'public.is_admin()', 'execute'),
    'auth', has_function_privilege('authenticated', 'public.is_admin()', 'execute'))`));

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { render, screen, fireEvent, within, waitFor, act } from "../../test/dom.js";
+import { render, screen, fireEvent, within, waitFor, act, cleanup } from "../../test/dom.js";
 import { normalizeEvent } from "../../utils/eventHelpers.js";
 
 vi.mock("../../hooks/useAuth.js", () => ({
@@ -69,20 +69,26 @@ describe("one hall tab, in order (195.3)", () => {
     expect(map.compareDocumentPosition(build) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("a photo up and no tables is step 2: read it with the AI, or choose — and the tables go onto the photo", async () => {
+  it("a photo up and no tables is step 2: read it with the AI, or choose — and the tables chosen wait in the tray (195 d4)", async () => {
     const toast = vi.fn();
     const state = mount({ guests: guests(20), tables: [], floorPlan: { image: PHOTO, aspect: 1.5, tablePositions: {} } }, toast);
     expect(stepNow().textContent).toMatch(/השולחנות/);
     expect(screen.getByRole("button", { name: /זהו את השולחנות בצילום/ })).toBeTruthy();
     expect(screen.getByRole("img", { name: "הצילום של מפת האולם" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /שימו את השולחנות על הצילום/ }));
+    fireEvent.click(screen.getByRole("button", { name: /הכינו את השולחנות/ }));
     const ev = state();
     expect(ev.tables.length).toBe(2);
-    for (const t of ev.tables) expect(Number.isFinite(ev.floorPlan.tablePositions[t.id]?.x)).toBe(true);
+    // Not spread over the photo: every one waits for the host to place it.
+    expect(ev.floorPlan.tablePositions).toEqual({});
     expect(ev.floorPlan.image).toBe(PHOTO);
-    // Step 3, on the map, the photo under it.
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/2 שולחנות מחכים מתחת למפה/));
+    // Step 3, on the map, the photo under it, the tray beside it.
     expect(stepNow().textContent).toMatch(/סידור על המפה/);
     expect(roomOf().querySelector("img")?.getAttribute("src")).toBe(PHOTO);
+    const dock = document.querySelector("[data-tour='tables.dock']");
+    expect(within(dock).getByText("עוד 2 מתוך 2")).toBeTruthy();
+    expect(within(dock).getAllByRole("button", { name: /^מקמו את שולחן \d במפה$/ })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /על הצילום|הניחו במפה|פרסו/ })).toBeNull();
   });
 
   // The photo is kept the moment it is picked, which takes the hall from step
@@ -251,13 +257,128 @@ describe("arranging on the map (195.3)", () => {
     expect(screen.getByRole("button", { name: "מקמו את שולחן 2 במפה" })).toBeTruthy();
   });
 
-  it("the tables still off the map go onto it in one tap, clear of the placed ones", () => {
+  // 195 decision 4: no button dumps every waiting table on the map at once.
+  it("no 'put them all on the map' — the tray counts what is left, and a mouse drags a chip onto the map", () => {
     const state = mount(mapped());
-    fireEvent.click(screen.getByRole("button", { name: "הניחו במפה את השולחן שחסר" }));
-    const tp = state().floorPlan.tablePositions;
-    expect(Number.isFinite(tp.t3.x)).toBe(true);
-    expect(tp.t1).toEqual(mapped().floorPlan.tablePositions.t1);
+    expect(screen.queryByRole("button", { name: /הניחו במפה/ })).toBeNull();
+    const dock = document.querySelector("[data-tour='tables.dock']");
+    expect(within(dock).getByText("עוד שולחן אחד מתוך 3")).toBeTruthy();
+    roomOf();
+    const chip = within(dock).getByRole("button", { name: "מקמו את שולחן 3 במפה" });
+    fireEvent.pointerDown(chip, { pointerType: "mouse", button: 0, clientX: 300, clientY: 700 });
+    fireEvent.pointerMove(window, { clientX: 280, clientY: 500 });
+    // A copy of its drawing follows the pointer, and the room says it takes it.
+    expect(document.body.querySelector(":scope > div[aria-hidden='true'] svg")).toBeTruthy();
+    fireEvent.pointerMove(window, { clientX: 150, clientY: 300 });
+    expect(roomOf().hasAttribute("data-drop-over")).toBe(true);
+    fireEvent.pointerUp(window, { clientX: 150, clientY: 300 });
+    expect(state().floorPlan.tablePositions.t3).toEqual({ x: 0.25, y: 0.75 });
+    expect(state().floorPlan.tablePositions.t1).toEqual(mapped().floorPlan.tablePositions.t1);
+    expect(document.body.querySelector(":scope > div[aria-hidden='true'] svg")).toBeNull();
+    expect(roomOf().hasAttribute("data-drop-over")).toBe(false);
+    expect(within(document.querySelector("[data-tour='tables.dock']")).getByText("כל 3 השולחנות במפה ✓")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^מקמו את/ })).toBeNull();
+    // The placed table has the focus, not <body>.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^שולחן 3, .*לחצו לעריכה/ }));
+  });
+
+  it("a chip dropped off the map stays in the tray; a touch never drags — its tap chooses the table, then a tap places it", async () => {
+    const state = mount(mapped());
+    roomOf();
+    const chip = () => screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" });
+    fireEvent.pointerDown(chip(), { pointerType: "mouse", button: 0, clientX: 300, clientY: 700 });
+    fireEvent.pointerMove(window, { clientX: 300, clientY: 600 });
+    fireEvent.pointerUp(window, { clientX: 300, clientY: 600 });
+    fireEvent.click(chip(), { detail: 1 });   // the click that ends the drag is not a tap
+    expect(state().floorPlan.tablePositions.t3).toBeUndefined();
+    expect(screen.queryByText(/לחצו במפה איפה לשים/)).toBeNull();
+    // A drag that ended off the chip fires no click on it — and does not eat
+    // the next one: Enter on the chip right after still chooses it.
+    fireEvent.pointerDown(chip(), { pointerType: "mouse", button: 0, clientX: 300, clientY: 700 });
+    fireEvent.pointerMove(window, { clientX: 300, clientY: 600 });
+    fireEvent.pointerUp(window, { clientX: 300, clientY: 600 });
+    fireEvent.click(chip(), { detail: 0 });
+    expect(screen.getByText(/לחצו במפה איפה לשים את "שולחן 3"/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+    // Nor a tap a moment later (a finger, after the mouse).
+    fireEvent.pointerDown(chip(), { pointerType: "mouse", button: 0, clientX: 300, clientY: 700 });
+    fireEvent.pointerMove(window, { clientX: 300, clientY: 600 });
+    fireEvent.pointerUp(window, { clientX: 300, clientY: 600 });
+    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    fireEvent.click(chip(), { detail: 1 });
+    expect(screen.getByText(/לחצו במפה איפה לשים את "שולחן 3"/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "ביטול" }));
+    // A finger: nothing follows it…
+    fireEvent.pointerDown(chip(), { pointerType: "touch", button: 0, clientX: 300, clientY: 700 });
+    fireEvent.pointerMove(window, { clientX: 150, clientY: 300 });
+    expect(document.body.querySelector(":scope > div[aria-hidden='true'] svg")).toBeNull();
+    fireEvent.pointerUp(window, { clientX: 150, clientY: 300 });
+    expect(state().floorPlan.tablePositions.t3).toBeUndefined();
+    // …its tap chooses the table, and the next tap on the map puts it there.
+    fireEvent.click(chip());
+    expect(chip().getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(roomOf(), { clientX: 300, clientY: 200 });
+    expect(state().floorPlan.tablePositions.t3).toEqual({ x: 0.5, y: 0.5 });
+  });
+
+  // 195 decision 7: a deleted fixture comes back, exactly, for 6 seconds.
+  const withFixtures = () => ({ ...mapped(), floorPlan: { ...mapped().floorPlan, elements: [
+    { id: "f1", kind: "stage", label: "במה מרכזית", x: 0.42, y: 0.12, len: 0.3, wid: 0.1, angle: 15, size: 1.3 },
+    { id: "f2", kind: "bar", x: 0.9, y: 0.85 },
+  ] } });
+  const deleteStage = () => {
+    fireEvent.click(screen.getByRole("button", { name: /^במה מרכזית — / }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "במה מרכזית" })).getByRole("button", { name: "מחקו מהמפה" }));
+  };
+
+  it("deleting a fixture offers 'החזירו', which brings it back exactly — place, size, angle, name, order", () => {
+    vi.useFakeTimers();
+    try {
+      const state = mount(withFixtures());
+      deleteStage();
+      expect(state().floorPlan.elements.map(e => e.id)).toEqual(["f2"]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByText('מחקנו את "במה מרכזית" מהמפה')).toBeTruthy();
+      const undo = screen.getByRole("button", { name: "החזירו" });
+      // The fixture that opened the sheet is gone: focus is on the offer.
+      expect(document.activeElement).toBe(undo);
+      act(() => { vi.advanceTimersByTime(5900); });
+      fireEvent.click(screen.getByRole("button", { name: "החזירו" }));
+      expect(state().floorPlan.elements).toEqual(withFixtures().floorPlan.elements);
+      expect(screen.queryByRole("button", { name: "החזירו" })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: /^במה מרכזית — / }));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("after 6 seconds the offer is gone and the fixture stays deleted", () => {
+    vi.useFakeTimers();
+    try {
+      const state = mount(withFixtures());
+      deleteStage();
+      act(() => { vi.advanceTimersByTime(6000); });
+      expect(screen.queryByRole("button", { name: "החזירו" })).toBeNull();
+      expect(screen.queryByText(/מחקנו את/)).toBeNull();
+      expect(state().floorPlan.elements.map(e => e.id)).toEqual(["f2"]);
+      // Focus does not fall to <body> with the offer.
+      expect(document.activeElement?.closest("[data-tour='tables.fixtures']")).toBeTruthy();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("'הורידו מהמפה' puts a table back in the tray, and it can be placed again", () => {
+    const toast = vi.fn();
+    const state = mount(mapped(), toast);
+    fireEvent.click(screen.getByRole("button", { name: /^שולחן 1, / }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "שולחן 1" })).getByRole("button", { name: "הורידו מהמפה" }));
+    expect(state().floorPlan.tablePositions.t1).toBeUndefined();
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/"שולחן 1" חזר לשולחנות שמחכים/));
+    const dock = document.querySelector("[data-tour='tables.dock']");
+    expect(within(dock).getByText("עוד 2 מתוך 3")).toBeTruthy();
+    expect(within(dock).getByRole("button", { name: "מקמו את שולחן 1 במפה" })).toBeTruthy();
+    // Every table off the map: still the map, all of them in the tray.
+    fireEvent.click(screen.getByRole("button", { name: /^שולחן 2, / }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "שולחן 2" })).getByRole("button", { name: "הורידו מהמפה" }));
+    expect(screen.getByRole("group", { name: "מפת האולם" })).toBeTruthy();
+    expect(within(document.querySelector("[data-tour='tables.dock']")).getByText("עוד 3 מתוך 3")).toBeTruthy();
   });
 
   it("the whole-hall window does not move tables — a tap there still goes back to editing", async () => {
@@ -266,5 +387,59 @@ describe("arranging on the map (195.3)", () => {
     const whole = screen.getByRole("dialog", { name: "האולם כולו" });
     await act(async () => {});
     for (const b of within(whole).queryAllByRole("button", { name: /^שולחן / })) expect(b.getAttribute("aria-label")).not.toMatch(/גררו/);
+  });
+});
+
+// 195 round 3 (owner 30.12): the tray opens and closes — closed, a thin bar
+// with the count; the choice is kept on this device.
+describe("the tray opens and closes (195 round 3)", () => {
+  const three = (positions) => ({
+    guests: guests(4),
+    tables: [T("t1", "שולחן 1"), T("t2", "שולחן 2"), T("t3", "שולחן 3")],
+    floorPlan: { aspect: 1.5, image: null, tablePositions: positions, elements: [] },
+  });
+  const toggle = () => within(document.querySelector("[data-tour='tables.dock']")).getByRole("button", { name: /במגש|הסתרת המגש/ });
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+
+  it("open by default; closed it is a bar with the count, the chips hidden — and closed again after a remount", () => {
+    mount(three({ t1: { x: 0.3, y: 0.4 }, t2: { x: 0.7, y: 0.4 } }));
+    const btn = toggle();
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(btn.tagName).toBe("BUTTON");
+    expect(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" })).toBeTruthy();
+    fireEvent.click(btn);
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().textContent).toBe("שולחן אחד במגש");
+    expect(document.querySelector("[data-tour='tables.dock']").getAttribute("data-tray")).toBe("closed");
+    expect(screen.queryByRole("button", { name: "מקמו את שולחן 3 במפה" })).toBeNull();
+    expect(document.getElementById(toggle().getAttribute("aria-controls")).hidden).toBe(true);
+    expect(localStorage.getItem("unica_hall_tray_v1")).toBe("closed");
+    cleanup();
+    mount(three({ t1: { x: 0.3, y: 0.4 } }));
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().textContent).toBe("2 שולחנות במגש");
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "מקמו את שולחן 2 במפה" })).toBeTruthy();
+    expect(localStorage.getItem("unica_hall_tray_v1")).toBe("open");
+  });
+
+  it("the map empty of tables: open even if it was closed last time; a click still closes it", () => {
+    localStorage.setItem("unica_hall_tray_v1", "closed");
+    mount(three({}));
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByRole("button", { name: /^מקמו את שולחן \d במפה$/ })).toHaveLength(3);
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().textContent).toBe("3 שולחנות במגש");
+  });
+
+  it("nothing waiting: no toggle", () => {
+    localStorage.setItem("unica_hall_tray_v1", "closed");
+    mount(three({ t1: { x: 0.3, y: 0.4 }, t2: { x: 0.7, y: 0.4 }, t3: { x: 0.5, y: 0.7 } }));
+    const dock = document.querySelector("[data-tour='tables.dock']");
+    expect(within(dock).queryByRole("button", { name: /במגש|הסתרת המגש/ })).toBeNull();
+    expect(within(dock).getByText("כל 3 השולחנות במפה ✓")).toBeTruthy();
   });
 });

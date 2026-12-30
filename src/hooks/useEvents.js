@@ -5,9 +5,12 @@ import { isSupabaseConfigured } from "../lib/supabase.js";
 import { mergeArrivals } from "../utils/arrival.js";
 import { syncBaseOf, threeWayScalars, threeWayGuests, threeWaySeating, threeWaySet, canonical, arrivalBase, guestFingerprints } from "../utils/syncBase.js";
 import { addPendingDelete, markDeleteLanded, readPendingDeletes, withoutPendingDeletes, forgetDelete } from "../utils/pendingEventDeletes.js";
+import { isPaidDeleteRefusal, paidDeleteRefusalText } from "../utils/paidEventLock.js";
 import { takeDraftCarry, readDeclinedDrafts, addDeclinedDrafts } from "../utils/draftCarry.js";
 import { nextTableNames } from "../utils/tableNames.js";
-import { isSharedWithMe, leaveEvent } from "../utils/eventManagers.js";
+import { isSharedWithMe, leaveEvent, listManagers } from "../utils/eventManagers.js";
+import { subscribeSharedPings, pingIsNews, sameIds, updatedByText, claimedText } from "../utils/sharedLive.js";
+import { recordsRefusal, dropNewestAdditions, withoutRows, keepUnsavedRows, unsavedRowsText } from "../utils/unsavedRows.js";
 import {
   SYNC_STATUS,
   fetchCloudEvents,
@@ -468,11 +471,18 @@ export function afterPush(e, sentVersion, v, sentBase, sentUpdatedAt, sentEdits)
 }
 
 // A cloud delete that is remembered until it lands (see pendingEventDeletes.js).
-function sendCloudDelete(cloudId, userId) {
+// One the server REFUSES because the event has a live package (decisions
+// 13b–13c, migration 20261230100100) is never sent again: the mark goes, so the
+// next load shows the event, and `onRefused` may bring it back at once.
+function sendCloudDelete(cloudId, userId, onRefused) {
   addPendingDelete(userId, cloudId);
   deleteCloudEvent(cloudId, userId)
     .then(() => markDeleteLanded(userId, cloudId))
-    .catch(() => { /* kept; the next load or "online" sends it again */ });
+    .catch((err) => {
+      if (!isPaidDeleteRefusal(err)) return; // kept; the next load or "online" sends it again
+      forgetDelete(userId, cloudId);
+      onRefused?.(err);
+    });
 }
 
 /* Two fix-ups after the merge, applied at both exits (audit 11.12).
@@ -1201,7 +1211,21 @@ export function useEvents(user, { paused = false } = {}) {
   // that the host would not otherwise see: an event deleted on another device
   // (SY-09), a guest they had just edited removed there (G1-08).
   const [syncNotice, setSyncNotice] = useState(null);
-  const notify = useCallback((text) => { if (text) setSyncNotice({ text, at: Date.now() }); }, []);
+  // `variant`: "err" unless said otherwise — the shared-event notes (195,
+  // decision 20) are news, not trouble.
+  const notify = useCallback((text, variant = "err") => { if (text) setSyncNotice({ text, variant, at: Date.now() }); }, []);
+  // The cloud ids of this account's events that have two managers (195,
+  // decision 20) — the only ones listened to live. Set by every read.
+  // Kept with the account it was read for: a list read for one account is
+  // never listened to under the next one.
+  const [shared, setShared] = useState({ for: null, ids: [] });
+  const takeSharedFrom = useCallback((fetched, forUid) => {
+    if (Array.isArray(fetched?.sharedIds)) {
+      setShared(prev => (prev.for === forUid && sameIds(prev.ids, fetched.sharedIds) ? prev : { for: forUid, ids: fetched.sharedIds }));
+    }
+    const said = claimedText(fetched?.claimed);
+    if (said) notify(said, "ok");
+  }, [notify]);
   const loadFailedRef = useRef(false);
   useEffect(() => { loadFailedRef.current = loadFailed; }, [loadFailed]);
 
@@ -1452,6 +1476,7 @@ export function useEvents(user, { paused = false } = {}) {
           cloudIsAuthoritative: authoritative,
           fetchedAt,
         }));
+        takeSharedFrom(fetched, userId);
         setSyncStatus(SYNC_STATUS.SYNCED);
         setLoadFailed(false);
         // Then send what this device holds and the cloud does not — an edit
@@ -1467,7 +1492,7 @@ export function useEvents(user, { paused = false } = {}) {
       }
     })();
     return () => { cancelled = true; };
-  }, [userId, notify]);
+  }, [userId, notify, takeSharedFrom]);
 
   // ── MUTATIONS ────────────────────────────────────────────────────────────────
 
@@ -1477,6 +1502,27 @@ export function useEvents(user, { paused = false } = {}) {
   // someone edited the same event on another device. Re-read the account's rows
   // and let mergeCloudWithLocal decide per event (newest updatedAt wins),
   // instead of overwriting work this tab never loaded.
+  /* A save refused for records (review of 30.12 #5 — two managers near
+   * 100%: the merged list is one over, and every later save from this
+   * device would be refused with it, stranding its other edits). Let go of
+   * this device's own newest rows the cloud never had, as many as are over;
+   * keep them on the device with a notice that names them; send the rest.
+   * True when something was let go — the push is then owed again (pushUpdate
+   * sends it from the new state). Nothing to let go: false, and the refusal
+   * is said as before. */
+  const letGoOverRecords = useCallback((ev, err, uid) => {
+    const refusal = recordsRefusal(err);
+    if (!refusal || ownerRef.current !== uid) return false;
+    const { dropped } = dropNewestAdditions(ev, refusal.used - refusal.allowance);
+    if (!dropped.length) return false;
+    const ids = dropped.map(g => g.id);
+    setEvents(prev => prev.map(e => (e.id === ev.id ? updateEventTimestamp(withoutRows(e, ids)) : e)));
+    keepUnsavedRows(ev.id, dropped);
+    notify(`${unsavedRowsText(dropped)} הם שמורים במכשיר הזה — ברשימת האורחים.`);
+    owedRef.current.add(ev.id);
+    return true;
+  }, [notify]);
+
   const pushUpdateOnce = useCallback(async (ev, uid) => {
     try {
       const version = await updateCloudEvent(ev, uid);
@@ -1552,6 +1598,7 @@ export function useEvents(user, { paused = false } = {}) {
               // tight loop would recurse. The event stays unpushed, which is
               // the honest state: the prune will leave it alone and the next
               // ordinary edit sends it.
+              if (letGoOverRecords(mergedThis, err2, uid)) return;
               writeFailed(err2, ev.id, uid, ev.version);
             }
             return;
@@ -1563,9 +1610,10 @@ export function useEvents(user, { paused = false } = {}) {
         }
         return;
       }
+      if (letGoOverRecords(ev, err, uid)) return;
       writeFailed(err, ev.id, uid, ev.version);
     }
-  }, [notify, writeFailed]);
+  }, [notify, writeFailed, letGoOverRecords]);
 
   /* One push per event on the wire (71b). The debounce fires 1.5 s after the
    * last edit; a push that takes longer than that (venue wifi) was joined by a
@@ -1668,13 +1716,19 @@ export function useEvents(user, { paused = false } = {}) {
       return;
     }
     if (ev?.cloudId) {
-      sendCloudDelete(ev.cloudId, currentUser.id);
+      // The dashboard does not offer a paid event's delete; a device whose
+      // purchases had not loaded yet can still send one. The server refuses
+      // it, and the event comes straight back with the reason.
+      sendCloudDelete(ev.cloudId, currentUser.id, (err) => {
+        setEvents(prev => prev.some(e => e.id === ev.id) ? prev : [...prev, ev]);
+        notify(paidDeleteRefusalText(err));
+      });
     } else if (ev) {
       // No cloudId yet — its initial create may still be in flight. Flag it so
       // the create handler deletes the orphaned cloud row when it resolves.
       pendingDeletes.current.add(id);
     }
-  }, []);
+  }, [notify]);
 
   /* One event's cloud write, now. The debounce below calls it 1.5 s after the
    * last edit; so do the moments a phone is about to stop running this tab —
@@ -1805,11 +1859,12 @@ export function useEvents(user, { paused = false } = {}) {
       notify(droppedNotice(droppedByCloud(eventsRef.current, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }), uid)
         || restoredNotice(eventsRef.current, cloudEvents));
       setEvents(prev => mergeCloudWithLocal(prev, cloudEvents, { cloudIsAuthoritative: authoritative, fetchedAt }));
+      takeSharedFrom(fetched, uid);
       if (loadFailedRef.current) { setLoadFailed(false); setSyncStatus(SYNC_STATUS.SYNCED); }
       setLoadedTick(t => t + 1);
     } catch { /* offline — the retry below, or the next return to the foreground, tries again */ }
     return true;
-  }, [notify, otherTabAccount]);
+  }, [notify, otherTabAccount, takeSharedFrom]);
   useEffect(() => {
     // Back in front: read the cloud, and send what is owed. When the read is
     // throttled or skipped, still send (audit PWA-02: a push that failed on
@@ -1899,6 +1954,48 @@ export function useEvents(user, { paused = false } = {}) {
       window.removeEventListener("online", onOnline);
     };
   }, [flushPending, pushUnpushed, refreshFromCloud]);
+
+  /* Live sync of the events with two managers (195, decision 20). The other
+   * manager saved: read that one row and merge it, as every read does —
+   * unless this device has a save of the same event pending or on the wire:
+   * that save then meets the version check, and the conflict path re-reads
+   * and merges (nothing is lost either way). "X עדכנ/ה את האירוע" once a
+   * minute per event at most — the other side saves every 1.5 s while typing. */
+  const toldAtRef = useRef(new Map());   // cloudId → when the note was last said
+  const whoRef    = useRef(new Map());   // cloudId → the other manager's email
+  const onPing = useCallback(async (ping) => {
+    const uid = userRef.current?.id;
+    if (!uid || ownerRef.current !== uid || pausedRef.current) return;
+    const local = eventsRef.current.find(e => e.cloudId === ping.event_id);
+    if (!pingIsNews(ping, local)) return;
+    if (local && (syncTimers.current[local.id] || inFlightRef.current.has(local.id))) return;
+    let row;
+    try { row = await fetchCloudEvent(ping.event_id); } catch { return; /* the next read brings it */ }
+    if (!row || ownerRef.current !== uid) return;
+    setEvents(prev => mergeCloudWithLocal(prev, [row], { fetchedAt: Date.now() }));
+    setLoadedTick(t => t + 1);
+    if (!ping.updated_by || ping.updated_by === uid) return;   // this account, on another device
+    const now = Date.now();
+    if (now - (toldAtRef.current.get(ping.event_id) || 0) < 60000) return;
+    toldAtRef.current.set(ping.event_id, now);
+    let who = whoRef.current.get(ping.event_id);
+    if (who === undefined) {
+      try {
+        const info = await listManagers(ping.event_id);
+        who = (info?.managers || []).find(m => !m.is_me)?.email || "";
+      } catch { who = ""; }
+      whoRef.current.set(ping.event_id, who);
+    }
+    notify(updatedByText(who), "ok");
+  }, [notify]);
+  const onPingRef = useRef(onPing);
+  useEffect(() => { onPingRef.current = onPing; }, [onPing]);
+  const sharedKey = userId && !paused && isSupabaseConfigured && shared.for === userId ? [...shared.ids].sort().join(",") : "";
+  useEffect(() => {
+    if (!sharedKey) return;
+    whoRef.current.clear();
+    return subscribeSharedPings(sharedKey.split(","), (p) => onPingRef.current(p));
+  }, [sharedKey]);
 
   const patchEventById = useCallback((id, patch) => {
     // Internal cloudId-only patches must not bump updatedAt/version or trigger

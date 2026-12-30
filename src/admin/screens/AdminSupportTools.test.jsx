@@ -120,6 +120,8 @@ describe("event: link, transfer, export, sync status (195.7b)", () => {
     expect(within(row).getByTestId("confirm-before").textContent).toBe("dana.cohen@example.com");
     fireEvent.click(within(row).getByRole("button", { name: "העברה" }));
     await waitFor(() => expect(within(screen.getByTestId("transfer-event")).getByRole("status").textContent).toMatch(/הועבר ל־yossi\.levi@example\.com, עם החבילה שלו/));
+    // yossi is the event's second manager (the fixture): the roles swap (decision 19).
+    expect(within(screen.getByTestId("transfer-event")).getByRole("status").textContent).toContain("הוחלפו תפקידים: dana.cohen@example.com נשאר/ה כמנהל/ת נוסף/ת");
     expect(calls("admin_transfer_event")[0].args).toEqual({ p_event: EV, p_to_email: "yossi.levi@example.com", p_note: null });
     await waitFor(() => expect(screen.getByRole("link", { name: "yossi.levi@example.com" })).toBeTruthy());
   });

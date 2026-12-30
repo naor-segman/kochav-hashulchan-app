@@ -22,6 +22,7 @@
  *
  * Run:  npm run build && npx vite preview --port 5188   (then)  node qa/marketingShots.mjs
  * Or just: node qa/marketingShots.mjs   — it starts its own preview server.
+ * One frame:  SHOTS_ONLY=constraints node qa/marketingShots.mjs   (after npm run build)
  */
 import { createRequire } from "node:module";
 import { startPreview } from "./lib/preview.mjs";
@@ -145,6 +146,13 @@ for (let i = 0; i < 14; i++) {
     capacity, shape, type: "regular",
   });
 }
+/* Preferences, as a host sets them on "אילוצים והעדפות" (195.4): the close
+   family at the parents' tables, the army friends together. Without them the
+   constraints frame — which opens on the preferences part since 195.4 — read
+   "0 העדפות" over a row of groups with no table (195 decision 8). */
+tables[0].prefer = { group: "משפחה קרובה", side: "bride" };
+tables[1].prefer = { group: "משפחה קרובה", side: "groom" };
+tables[4].prefer = { group: "חברים מהצבא" };
 
 /* The event is seeded with NO seating on purpose.
  *
@@ -281,7 +289,10 @@ const FRAMES = [
   // list begins. `anchor` finds the element by its text and clips from there,
   // so the frame stays correct when the screen above it changes height.
   { name: "guests",      path: "/events/e1/guests",      anchor: "סינון:",            expect: ["58 רשומות"] },
-  { name: "constraints", path: "/events/e1/constraints", anchor: "חייבים לשבת יחד" },
+  /* The screen from its top since 195 decision 8 (owner 30.12): it is
+     "אילוצים והעדפות" now — preferences first, then the constraints — and a
+     frame anchored on "חייבים לשבת יחד" showed only the old screen's part. */
+  { name: "constraints", path: "/events/e1/constraints", expect: ["אילוצים והעדפות", "העדפות — איפה כל קבוצה יושבת", "אילוצים — מי עם מי", "בשולחן"] },
   /* The tables screen opens on the hall view since 12.12 — the tables drawn
      with their seats filled, which is the picture worth showing — and the
      "השולחנות שלי" list it used to anchor on is a tab behind it. */
@@ -411,7 +422,11 @@ try {
     process.exitCode = 1;
   }
 
-  for (const f of FRAMES) {
+  /* SHOTS_ONLY=constraints,tables retakes only those frames — one screen
+     changed (195 decision 8: the constraints screen became "אילוצים
+     והעדפות") should not re-encode every other picture on the site. */
+  const only = (process.env.SHOTS_ONLY || "").split(",").map(x => x.trim()).filter(Boolean);
+  for (const f of FRAMES.filter(x => !only.length || only.includes(x.name))) {
     await page.goto(ORIGIN + f.path, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(1200);
 

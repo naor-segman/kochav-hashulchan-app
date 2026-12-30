@@ -270,7 +270,7 @@ try {
     const pos = (await stored(p)).floorPlan.tablePositions["e1-new"];
     check(`[${view}] place: the table is written where the room was tapped`, !!pos && Math.abs(pos.x - spot.fx) < 0.02 && Math.abs(pos.y - spot.fy) < 0.02, { pos, spot });
     const drawn = await p.getByRole("button", { name: /^שולחן 31, / }).count();
-    check(`[${view}] place: it is drawn on the map, not under it`, drawn === 1 && (await p.getByText("עוד לא על המפה").count()) === 0, { drawn });
+    check(`[${view}] place: it is drawn on the map, not under it`, drawn === 1 && (await p.getByRole("button", { name: "מקמו את שולחן 31 במפה" }).count()) === 0, { drawn });
     if (view === "desk") {
       // The keyboard's way (verifier): a second waiting table, placed with
       // the arrows and Enter, lands on the map and takes focus.

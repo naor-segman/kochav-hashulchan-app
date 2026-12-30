@@ -20,6 +20,7 @@ export const NAV_GROUPS = [
   { label: "לקוחות", items: [
     { key: "customers", label: "לקוחות",         path: "/admin/customers", icon: "users",     mode: "view",    live: true },
     { key: "events",    label: "אירועים",        path: "/admin/events",    icon: "calendar",  mode: "view",    live: true },
+    { key: "leads",     label: "לידים",          path: "/admin/leads",     icon: "phone",     mode: "view",    live: true },
   ] },
   { label: "כסף", items: [
     { key: "purchases", label: "רכישות",         path: "/admin/purchases", icon: "card",      mode: "view",    live: true },

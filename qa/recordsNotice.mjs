@@ -1,5 +1,6 @@
-/* The 90% / 95% records notice (WORKPLAN 195.8), in a real browser, at iPhone 13
- * and at 1440x900.
+/* The records notice (WORKPLAN 195.8) and, since 30.12, the block at 100%
+ * with the upgrade chooser (195 decisions 25 / 27 / 27b), in a real browser,
+ * at iPhone 13 and at 1440x900.
  *
  * A normal build has no Supabase, so the host is signed out and the event is a
  * free draft — the free package's 100 records (packageRecords.js FREE_RECORDS).
@@ -12,6 +13,15 @@
  * checkout; ✕ → gone, and still gone after a reload (read back from
  * localStorage); 95 → the 95% notice on the warning ground; the hub shows the
  * same; the numbers paint in reading order (Range rects).
+ *
+ * 30.12: the declined COUNT (87 + 3 declined = 90 → the notice); the upgrade
+ * button opens the chooser (4 steps, 44px) and a step leads to the "soon" with
+ * that step in the WhatsApp text. At 100 the guests screen shows the block,
+ * without ✕, and the add button is shut — typing the 101st writes nothing to
+ * localStorage; a paste of 5 at 98 adds the first 2 (read back from
+ * localStorage) and says 3 were left out; editing at 100 still saves; on the
+ * hub the 100% notice closes and stays closed (localStorage); a list already
+ * past the package (120 of 100) reads "עברתם…".
  *
  *   npm run build && node qa/recordsNotice.mjs [--port 5243]
  */
@@ -60,8 +70,8 @@ const go = async (p, base, path) => {
 const noticeLevel = (p) => p.evaluate(() => document.querySelector('[data-records-notice]')?.getAttribute('data-records-notice') ?? null);
 
 /** Every text run inside the notice against its composited ground; 44px controls; bidi. */
-const measure = (p) => p.evaluate(() => {
-  const root = document.querySelector('[data-records-notice]');
+const measure = (p, sel = '[data-records-notice]') => p.evaluate((sel) => {
+  const root = document.querySelector(sel);
   const parse = (c) => { const m = String(c).match(/rgba?\(([^)]+)\)/); if (!m) return null; const v = m[1].split(',').map(s => parseFloat(s)); return { r: v[0], g: v[1], b: v[2], a: v.length > 3 ? v[3] : 1 }; };
   const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
   const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
@@ -94,7 +104,7 @@ const measure = (p) => p.evaluate(() => {
   return { runs, controls, nums, undef: document.querySelectorAll('[class*="undefined"]').length,
     groundBg: getComputedStyle(root).backgroundColor, title: title.textContent, body: body.textContent,
     inside: tr.left >= nb.left - 1 && tr.right <= nb.right + 1 };
-});
+}, sel);
 const noHScroll = (p) => p.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); const x = window.scrollX; window.scrollTo({ left: 0, behavior: 'instant' }); return x === 0; });
 
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
@@ -110,14 +120,14 @@ try {
     const popups = [];
     ctx.on('page', pg => popups.push(pg.url()));
 
-    // 89 records (+3 declined, which do not count) → nothing.
-    await seed(p, base, event(89, 3), false);
+    // 89 records → nothing.
+    await seed(p, base, event(89), false);
     await go(p, base, '/events/e1/guests');
     ok(await p.evaluate(() => /אורחים/.test(document.querySelector('h1')?.textContent || '')), 'the guests screen is open');
-    ok(await noticeLevel(p) === null, '89 records of 100 (3 declined left out) → no notice');
+    ok(await noticeLevel(p) === null, '89 records of 100 → no notice');
 
-    // 90 → the 90% notice.
-    await seed(p, base, event(90, 3));
+    // 87 + 3 declined = 90 → the 90% notice (27b: the declined count).
+    await seed(p, base, event(87, 3));
     await go(p, base, '/events/e1/guests');
     ok(await noticeLevel(p) === '90', '90 records → the 90% notice', await noticeLevel(p));
     let m = await measure(p);
@@ -134,8 +144,13 @@ try {
     ok(m.inside, 'the title sits inside the notice');
     ok(await noHScroll(p), 'no sideways scroll (RTL way)');
 
-    // The button: the honest "soon", a WhatsApp way, no checkout.
+    // The button opens the chooser (25); a step → the honest "soon", a WhatsApp way, no checkout.
     await p.click('[data-records-notice] button[aria-expanded]');
+    await p.waitForTimeout(200);
+    const steps = await p.evaluate(() => [...document.querySelectorAll('[data-records-notice] [data-step]')].map(b => { const r = b.getBoundingClientRect(); return { s: b.getAttribute('data-step'), t: b.textContent, w: Math.round(r.width), h: Math.round(r.height) }; }));
+    ok(steps.map(x => x.s).join(',') === '150,200,300,400', 'the chooser: 150 / 200 / 300 / 400', JSON.stringify(steps.map(x => x.t)));
+    ok(steps.every(x => x.w >= 44 && x.h >= 44), 'every step at least 44×44', JSON.stringify(steps.map(x => `${x.w}×${x.h}`)));
+    await p.click('[data-records-notice] [data-step="200"]');
     await p.waitForTimeout(200);
     const soon = await p.evaluate(() => {
       const r = document.querySelector('[data-records-notice] [role="status"]');
@@ -145,7 +160,7 @@ try {
         exp: document.querySelector('[data-records-notice] button[aria-expanded]').getAttribute('aria-expanded') };
     });
     ok(/ההגדלה באתר תיפתח כאן בקרוב/.test(soon.text) && soon.exp === 'true', 'upgrade → "opens here soon", aria-expanded', soon.text.slice(0, 60));
-    ok(/^https:\/\/wa\.me\/972\d+\?text=/.test(soon.href), 'the WhatsApp way, with the numbers', decodeURIComponent(soon.href).slice(0, 90));
+    ok(/^https:\/\/wa\.me\/972\d+\?text=/.test(soon.href) && decodeURIComponent(soon.href).includes('ל-200 רשומות'), 'the WhatsApp way, with the chosen step', decodeURIComponent(soon.href).slice(0, 110));
     ok(soon.w >= 44 && soon.h >= 44, 'the WhatsApp link is 44px', `${Math.round(soon.w)}×${Math.round(soon.h)}`);
     ok(soon.url === '/events/e1/guests' && popups.length === 0, 'no checkout, no navigation');
     m = await measure(p);
@@ -161,10 +176,10 @@ try {
     const stored = await p.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), NOTICE_KEY);
     ok(stored?.e1?.allowance === 100 && stored?.e1?.at === 90, 'read back from localStorage: { e1: { allowance: 100, at: 90 } }', JSON.stringify(stored));
     const kept = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)).events[0].guests.length, KEY);
-    ok(kept === 93, 'the event itself is untouched by the notice', kept);
+    ok(kept === 90, 'the event itself is untouched by the notice', kept);
 
     // 95 → the 95% notice, louder ground.
-    await seed(p, base, event(95, 3));
+    await seed(p, base, event(92, 3));
     await go(p, base, '/events/e1/guests');
     ok(await noticeLevel(p) === '95', '95 records → the 95% notice (the 90 one was closed)', await noticeLevel(p));
     m = await measure(p);
@@ -187,6 +202,108 @@ try {
     await go(p, base, '/events/e1/guests');
     ok(await noticeLevel(p) === '95', 'with the memory cleared it shows again');
     await p.screenshot({ path: `${ROOT}/qa/shots/records-notice-${label.replace(/\W+/g, '')}.png`, fullPage: false });
+
+    // ── 30.12: the block at 100% (27) ─────────────────────────────────────────
+    const stored0 = () => p.evaluate((k) => JSON.parse(localStorage.getItem(k)).events[0].guests, KEY);
+    // One seat per row here: a row of two with no companion's name cannot be
+    // saved from the edit form at all (its own rule, not the records').
+    const single = (n) => { const e = event(n); return { ...e, guests: e.guests.map(g => ({ ...g, count: 1 })) }; };
+    await seed(p, base, single(99), false);
+    await go(p, base, '/events/e1/guests');
+    await p.fill('input[placeholder="שם ושם משפחה"]', 'האורח המאה');
+    await p.click('button:has-text("+ הוסיפו אורח")');
+    await p.waitForTimeout(700);
+    ok((await stored0()).length === 100, '99 → typing adds the 100th (read back from localStorage)', (await stored0()).length);
+    ok(await noticeLevel(p) === '100', 'at 100 the block shows', await noticeLevel(p));
+    m = await measure(p);
+    ok(m.title === 'הגעתם למספר הרשומות בחבילה', 'title at 100', m.title);
+    ok(m.body.includes('כדי להוסיף עוד — מגדילים את החבילה') && m.body.includes('כל רשומה ברשימה נספרת, גם מי שלא מגיע'), 'the block\'s words, and the rule', m.body);
+    ok(await p.evaluate(() => !document.querySelector('[data-records-notice] button[aria-label="סגירת ההתראה"]')), 'on the guests screen the block has no ✕');
+    const blockSteps = await p.evaluate(() => [...document.querySelectorAll('[data-records-notice] [data-step]')].map(b => b.getAttribute('data-step')));
+    ok(blockSteps.join(',') === '150,200,300,400', 'the chooser is open at 100', blockSteps.join(','));
+    ok(m.runs.every(r => r.r >= r.need), `contrast at 100, ${m.runs.length} runs`, m.runs.filter(r => r.r < r.need).map(r => `${r.t} ${r.r} (${r.ground})`).join(' · ') || m.runs.map(r => `${r.t.slice(0, 10)} ${r.r}`).join(' · '));
+    ok(m.controls.every(c => c.w >= 44 && c.h >= 44), '44px at 100', JSON.stringify(m.controls.filter(c => c.w < 44 || c.h < 44)));
+    ok(m.undef === 0, 'no class="undefined" at 100');
+    ok(await noHScroll(p), 'no sideways scroll at 100');
+    await p.click('[data-records-notice] [data-step="300"]');
+    await p.waitForTimeout(200);
+    const chosen = await p.evaluate(() => ({ pressed: document.querySelector('[data-records-notice] [data-step="300"]').getAttribute('aria-pressed'),
+      href: decodeURIComponent(document.querySelector('[data-records-notice] [role="status"] a')?.getAttribute('href') || '') }));
+    ok(chosen.pressed === 'true' && chosen.href.includes('ל-300 רשומות') && chosen.href.includes('100 רשומות'), 'choosing 300 → pressed, WhatsApp prefilled with 300', chosen.href.slice(0, 120));
+    m = await measure(p);
+    ok(m.runs.every(r => r.r >= r.need), 'contrast with a step chosen (the chosen tint)', m.runs.filter(r => r.r < r.need).map(r => `${r.t} ${r.r} (${r.ground})`).join(' · '));
+    await p.fill('input[placeholder="שם ושם משפחה"]', 'אחד יותר מדי');
+    const addState = await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '+ הוסיפו אורח'); return { dis: b?.disabled, title: b?.getAttribute('title') }; });
+    ok(addState.dis === true && addState.title === 'הגעתם למספר הרשומות בחבילה. כדי להוסיף עוד — מגדילים את החבילה', 'at 100 the add button is shut, with the reason', JSON.stringify(addState));
+    await p.press('input[placeholder="שם ושם משפחה"]', 'Enter');
+    await p.waitForTimeout(500);
+    ok((await stored0()).length === 100, 'Enter at 100 adds nothing (localStorage still 100)');
+    // Editing at 100 still saves.
+    await p.click('[data-gid="g5"] [data-act="edit"]');
+    await p.waitForTimeout(300);
+    const editor = p.locator('[role="group"][aria-label^="עריכת אורח"]');
+    await editor.locator('input[placeholder="שם ושם משפחה"]').fill('אורח 6 — מתוקן');
+    await editor.locator('button:has-text("שמרו שינויים")').click();
+    await p.waitForTimeout(700);
+    const g5 = (await stored0()).find(g => g.id === 'g5');
+    const said = await p.evaluate(() => [...document.querySelectorAll('[role="status"], [role="alert"]')].map(n => n.textContent).join(' | ').slice(0, 200));
+    ok(g5?.name === 'אורח 6 — מתוקן' && (await stored0()).length === 100, 'at 100 an edit still saves (localStorage)', `${g5?.name} · editors ${await editor.count()} · ${said}`);
+
+    // A paste of 5 at 98: the first 2 go in, and 3 are said left out.
+    await seed(p, base, event(98), false);
+    await go(p, base, '/events/e1/guests');
+    await p.click('button:has-text("להדביק רשימה שכבר יש לכם")');
+    await p.fill('textarea[aria-label="הדביקו כאן את רשימת השמות"]', 'אבי אבן\nנוי בר\nשי גל\nדן רז\nליה טל');
+    await p.click('button:has-text("לפני ההוספה")');
+    await p.waitForTimeout(300);
+    ok(await p.evaluate(() => document.body.textContent.includes('יש מקום לעוד 2 רשומות בחבילה, ולכן ייכנסו רק 2 הראשונות')), 'the review says only 2 will go in');
+    await p.click('button:has-text("הוסיפו 5 אורחים")');
+    await p.waitForTimeout(700);
+    const afterPaste = await stored0();
+    ok(afterPaste.length === 100 && afterPaste.slice(98).map(g => g.name).join(',') === 'אבי אבן,נוי בר', 'paste at 98 → the first 2 added (localStorage)', afterPaste.slice(98).map(g => g.name).join(','));
+    const toastText = await p.evaluate(() => [...document.querySelectorAll('[role="status"], [role="alert"]')].map(n => n.textContent).join(' | '));
+    ok(/3 לא נוספו — הגעתם למספר הרשומות בחבילה/.test(toastText), 'the toast says 3 were left out', toastText.slice(0, 160));
+    ok(await noHScroll(p), 'no sideways scroll after the paste');
+    await p.screenshot({ path: `${ROOT}/qa/shots/records-block-${label.replace(/\W+/g, '')}.png`, fullPage: false });
+
+    // The hub: the 100% notice closes, on this device.
+    await go(p, base, '/events/e1');
+    ok(await noticeLevel(p) === '100', 'the hub shows the 100% notice');
+    await p.click('[data-records-notice] button[aria-label="סגירת ההתראה"]');
+    await p.reload({ waitUntil: 'domcontentloaded' }); await waitForMount(p); await p.waitForTimeout(600);
+    ok(await noticeLevel(p) === null, 'closed on the hub, still closed after a reload');
+    const st100 = await p.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), NOTICE_KEY);
+    ok(st100?.e1?.allowance === 100 && st100?.e1?.at === 100, 'read back: { e1: { allowance: 100, at: 100 } }', JSON.stringify(st100));
+    await go(p, base, '/events/e1/guests');
+    ok(await noticeLevel(p) === '100', '…while the guests screen still shows the block (adding is shut there)');
+
+    // Past the package: 120 of 100.
+    await seed(p, base, event(120), false);
+    await go(p, base, '/events/e1/guests');
+    ok(await noticeLevel(p) === 'over', '120 of 100 → "over"', await noticeLevel(p));
+    m = await measure(p);
+    ok(m.title === 'עברתם את מספר הרשומות בחבילה', 'title past 100', m.title);
+    ok(m.runs.every(r => r.r >= r.need), 'contrast past 100', m.runs.filter(r => r.r < r.need).map(r => `${r.t} ${r.r}`).join(' · '));
+
+    // Review of 30.12 #5: rows this device let go when the cloud was full
+    // (two managers at 100%) are named on the guests screen until closed.
+    await seed(p, base, event(100), false);
+    await p.evaluate(() => localStorage.setItem('unica_unsaved_rows_v1', JSON.stringify({ e1: [
+      { id: 'u1', name: 'רונית לוי', phone: '050-1234567', count: 2 }, { id: 'u2', name: 'משה כהן', count: 1 }] })));
+    await go(p, base, '/events/e1/guests');
+    const un = await p.evaluate(() => document.querySelector('[data-unsaved-rows]')?.getAttribute('data-unsaved-rows') ?? null);
+    ok(un === '2', 'the unsaved rows notice is shown, with 2 rows', un);
+    m = await measure(p, '[data-unsaved-rows]');
+    ok(m.title === 'לא נשמרו — אין מקום בחבילה', 'its title', m.title);
+    ok(await p.evaluate(() => /רונית לוי/.test(document.querySelector('[data-unsaved-rows]').textContent) && /משה כהן/.test(document.querySelector('[data-unsaved-rows]').textContent)), 'it names both rows');
+    ok(m.runs.every(r => r.r >= r.need), `contrast on the real ground, ${m.runs.length} runs`, m.runs.filter(r => r.r < r.need).map(r => `${r.t} ${r.r}`).join(' · ') || m.runs.map(r => `${r.t.slice(0, 10)} ${r.r}`).join(' · '));
+    ok(m.controls.every(c => c.h >= 44 && c.w >= 44), 'its button is 44px', JSON.stringify(m.controls));
+    ok(m.undef === 0, 'no class="undefined"');
+    ok(await noHScroll(p), 'no sideways scroll with the notice');
+    await p.click('[data-unsaved-rows] button:has-text("הבנתי, אפשר להסתיר")');
+    await p.waitForTimeout(200);
+    ok(await p.evaluate(() => !document.querySelector('[data-unsaved-rows]') && !JSON.parse(localStorage.getItem('unica_unsaved_rows_v1') || '{}').e1),
+      'closed → gone, and cleared from localStorage');
 
     ok(errs.length === 0, 'no console errors', errs.join(' | '));
     await ctx.close();

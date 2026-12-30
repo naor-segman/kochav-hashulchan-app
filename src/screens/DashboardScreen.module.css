@@ -438,6 +438,13 @@
   color: var(--red);
 }
 
+/* 13b — on a paid event the same spot holds a lock that explains; it is not
+   a destructive action, so it does not turn red. */
+.lockBtn:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
 .eventName {
   font-size: var(--step-1);
   font-weight: 800;

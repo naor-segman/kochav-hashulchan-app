@@ -44,9 +44,16 @@ const RANK = { free: 0, pro: 1, enterprise: 2 };
  * An orphaned purchase now grants NOTHING. It stays in the table as the record of
  * a payment, for support and refunds, and the host who deleted a paid event by
  * mistake is a support case — not an automatic unlimited plan.
+ *
+ * The same hole had a second door (review of 30.12): a package the ADMIN gave
+ * for one event is manual too, so once its event was purged from the bin it
+ * read as a comp for the whole account. Since 20261230100500 a row carries
+ * `scope` — what it was granted FOR, fixed at insert — and only "account" is
+ * account-wide; the server also ends a live row whose event is deleted. A row
+ * without `scope` (a server before that migration) keeps the old reading.
  */
-function isAccountWide(p) {
-  return p.event_id == null && p.is_manually_managed === true;
+export function isAccountWide(p) {
+  return p.event_id == null && p.is_manually_managed === true && p.scope !== "event";
 }
 
 /** Rows this app is allowed to treat as paid-for-right-now. */
@@ -114,6 +121,30 @@ export function bestPlanOnAccount(purchases) {
 /** Has this specific event been paid for? */
 export function isEventPaid(purchases, ev) {
   return planForEvent(purchases, ev) !== "free";
+}
+
+/**
+ * Is this event closed to the customer's own delete? (owner 29–30.12,
+ * decisions 13b–13c: "אירוע ששולם — הלקוח לא יכול למחוק, רק לערוך".)
+ *
+ * True while the event has a LIVE package OF ITS OWN: a row of this account
+ * with event_id === ev.cloudId. A purchase and a package the admin gave for
+ * this event both count — until payments are live, that is how a package is
+ * sold. An account-wide admin comp does NOT: it is a gift to the account, not
+ * a purchase of this event, and counting it would freeze every event the
+ * account will ever hold. A refund sets expires_at, so the event is free — and
+ * deletable — again.
+ *
+ * The server holds the same rule (event_paid_lock, migration
+ * 20261230100100_paid_event_lock) and refuses the delete whatever this says;
+ * this copy only decides what the dashboard offers.
+ */
+export function isEventDeleteLocked(purchases, ev) {
+  if (!ev?.cloudId) return false;
+  const now = new Date();
+  return (purchases ?? []).some(p =>
+    !p.shared && isLive(p, now) && p.event_id === ev.cloudId
+    && (p.plan === "pro" || p.plan === "enterprise"));
 }
 
 /**

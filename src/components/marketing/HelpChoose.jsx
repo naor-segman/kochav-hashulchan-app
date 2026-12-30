@@ -5,6 +5,7 @@ import { EVENT_TYPES } from "../../data/constants.js";
 import { RECORD_EXPLAINED } from "../../data/advisorFacts.js";
 import { helpMessage } from "../../utils/helpMessage.js";
 import { askAdvisor, newConversationId, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
+import { submitLead } from "../../utils/leadClient.js";
 
 /**
  * "צריכים עזרה בבחירת החבילה?" — 181. A band under the package cards; the
@@ -16,6 +17,12 @@ import { askAdvisor, newConversationId, MAX_TURNS, MAX_INPUT } from "../../utils
  * for a human touch). Nothing is stored on our side; the server keeps hashed
  * counters only. When the chat cannot answer — not deployed, a ceiling, the
  * model down — it says so and hands the question over to WhatsApp.
+ *
+ * 195 (owner's decision 17, 30.12): once the chat hands over, it also offers
+ * "רוצים שנחזור אליכם?" — a phone and a consent box, OUTSIDE the chat (the
+ * model still never asks for a personal detail, and the phone never reaches
+ * it). Sent, it is a lead (submit-lead → the panel's "לידים" + plan@), with
+ * this conversation attached.
  */
 
 const GREETING = "היי! ספרו לנו על האירוע או שאלו כל שאלה על החבילות — ונעזור לבחור.";
@@ -23,6 +30,14 @@ const QUICK = "איזו חבילה מתאימה לנו?";
 const FALLBACK = "כרגע לא נוכל לענות כאן. כתבו לנו בוואטסאפ — השאלה כבר כתובה שם, ונחזור אליכם.";
 const CAPPED = "לשאלות נוספות כתבו לנו בוואטסאפ — נשמח להמשיך שם.";
 const HANDOFF = "כתבו לנו בוואטסאפ ←";
+const TRANSCRIPT_MAX = 3000;
+
+/** The conversation for the lead, newest turns kept. */
+function transcriptOf(chat) {
+  const lines = chat.map(m => `${m.role === "user" ? "אתם" : "אנחנו"}: ${m.text}`);
+  while (lines.length > 1 && lines.join("\n").length > TRANSCRIPT_MAX) lines.shift();
+  return lines.join("\n").slice(-TRANSCRIPT_MAX);
+}
 
 const waUrl = (form, question) =>
   `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(helpMessage({ ...form, question }))}`;
@@ -43,6 +58,11 @@ export default function HelpChoose() {
   const [busy, setBusy] = useState(false);
   const [capped, setCapped] = useState(false);
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+  // "רוצים שנחזור אליכם?" — null | "open" | "sending" | "sent" | a failure reason
+  const [callback, setCallback] = useState(null);
+  const [phone, setPhone] = useState("");
+  const [consent, setConsent] = useState(false);
+  const handedOver = chat.some(m => m.role === "assistant" && m.wa);
 
   const asked = chat.filter(m => m.role === "user").length;
   const done = capped || asked >= MAX_TURNS;
@@ -91,6 +111,18 @@ export default function HelpChoose() {
   };
 
   const onAsk = (e) => { e.preventDefault(); ask(draft); };
+
+  const sendCallback = async (e) => {
+    e.preventDefault();
+    if (!consent || !phone.trim() || callback === "sending") return;
+    setCallback("sending");
+    const lastQuestion = [...chat].reverse().find(m => m.role === "user")?.text ?? "";
+    const r = await submitLead({
+      source: "bot", contact: phone, message: lastQuestion, consent: true,
+      context: { type: form.type, records: form.records, transcript: transcriptOf(chat) },
+    });
+    setCallback(r.ok ? "sent" : r.reason);
+  };
 
   return (
     <>
@@ -167,6 +199,32 @@ export default function HelpChoose() {
               <p className={styles.count} aria-live="polite">{draft.length} מתוך {MAX_INPUT} תווים</p>
             )}
           </section>
+
+          {handedOver && callback === null && (
+            <button type="button" className={styles.quick} onClick={() => setCallback("open")}>רוצים שנחזור אליכם בטלפון?</button>
+          )}
+          {handedOver && callback !== null && callback !== "sent" && (
+            <form className={styles.callback} onSubmit={sendCallback} data-testid="callback-form">
+              <label className={styles.field}>
+                <span className={styles.label}>מספר טלפון</span>
+                <input className={styles.input} value={phone} onChange={e => setPhone(e.target.value)}
+                       type="tel" inputMode="tel" dir="ltr" autoComplete="tel" maxLength={20} placeholder="050-0000000" />
+              </label>
+              <label className={styles.consent}>
+                <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+                <span>מאשרים שתחזרו אלינו למספר הזה בעניין האירוע. נשמור גם את השיחה כאן, כדי לדעת על מה לדבר.</span>
+              </label>
+              {callback !== "open" && callback !== "sending" && (
+                <p className={styles.bad} role="alert">
+                  {callback === "invalid" ? "המספר לא נראה תקין — בדקו אותו ונסו שוב." : "לא הצלחנו לשמור את הבקשה. אפשר לנסות שוב או לכתוב לנו בוואטסאפ."}
+                </p>
+              )}
+              <button type="submit" className={styles.askBtn} disabled={!consent || !phone.trim() || callback === "sending"}>
+                {callback === "sending" ? "שולחים…" : "שנחזור אליכם"}
+              </button>
+            </form>
+          )}
+          {callback === "sent" && <p className={styles.doneNote} role="status">תודה! נחזור אליכם בהקדם.</p>}
 
           <p className={styles.or}>מעדיפים לדבר איתנו ישירות?</p>
           <button type="submit" form={`${id}-wa`} className={styles.send}>שליחה בוואטסאפ ←</button>

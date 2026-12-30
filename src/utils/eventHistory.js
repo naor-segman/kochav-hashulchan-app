@@ -15,7 +15,18 @@ const notReady = () => new Error("not_configured");
 function raise(error) {
   const e = new Error(error?.message || "request failed");
   e.code = error?.code;
+  e.hint = error?.hint;
   throw e;
+}
+
+/* A version with more records than the event's package (review of 30.12 #3,
+ * migration 20261230100500): the server says why in its hint; the numbers
+ * are in the message too, for a hint that did not arrive. */
+function versionRecordsNote(err) {
+  const m = /version_records: the version holds (\d+) records, the package (\d+)/.exec(String(err?.message ?? ""));
+  if (!m) return null;
+  const hint = typeof err?.hint === "string" && /רשומות/.test(err.hint) ? err.hint : null;
+  return hint || `הגרסה הזו מכילה ${m[1]} רשומות, יותר מהחבילה של האירוע (${m[2]}). כדי לשחזר אותה — מגדילים קודם את החבילה.`;
 }
 
 /** The versions of one event, newest first — the list only, never a payload. */
@@ -52,6 +63,8 @@ export function historyErrorNote(err) {
   if (/^(PGRST202|PGRST205|42883|42P01)$/.test(code) || err?.message === "not_configured") {
     return "האפשרות הזו עוד לא פעילה. נסו שוב מאוחר יותר.";
   }
+  const records = versionRecordsNote(err);
+  if (records) return records;
   const quota = cloudQuotaNote(err);
   if (quota) return /count/.test(String(err?.message)) ? "הגעתם למספר האירועים המרבי בחשבון. מחקו אירוע אחר ונסו שוב." : quota;
   if (code === "P0002") return "זה כבר לא נמצא — ייתכן שזה השתנה במכשיר אחר. רעננו את הדף.";

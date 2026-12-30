@@ -189,3 +189,27 @@ describe("who cannot be blocked or deleted", () => {
     expect(screen.queryByTestId("row-delete")).toBeNull();
   });
 });
+
+/* 195 round 3 (owner 30.12): the support assistant is for paid accounts; the
+   owner opens it here for anyone else — admin_set_support_bot, tier 1. */
+describe("the support assistant's switch (round 3)", () => {
+  it("a free account: closed; opened with a note, the server's row reads back 'פתוח'; then closed again", async () => {
+    open(YOSSI);
+    const r = await screen.findByTestId("row-support-bot");
+    expect(r.textContent).toContain("סגור — חשבון בלי חבילה בתשלום");
+    fireEvent.click(within(r).getByTestId("support-bot-toggle"));
+    fireEvent.change(within(r).getByLabelText(/למה/), { target: { value: "לקוח חשוב" } });
+    fireEvent.click(within(r).getByRole("button", { name: "פתיחה" }));
+    await waitFor(() => expect(row("row-support-bot").textContent).toContain("פתוח — פתחתם אותו מכאן"));
+    expect(state.supportBot[YOSSI]).toBeTruthy();
+    expect(state.audit[0]).toMatchObject({ action: "user.support_bot", target_id: YOSSI, after: { enabled: true }, note: "לקוח חשוב" });
+    fireEvent.click(within(row("row-support-bot")).getByTestId("support-bot-toggle"));
+    fireEvent.click(within(row("row-support-bot")).getByRole("button", { name: "סגירה" }));
+    await waitFor(() => expect(row("row-support-bot").textContent).toContain("סגור"));
+    expect(state.supportBot[YOSSI]).toBeUndefined();
+  });
+  it("a paid account: open because it paid — said so", async () => {
+    open(DANA);
+    expect((await screen.findByTestId("row-support-bot")).textContent).toContain("פתוח — יש לחשבון חבילה בתשלום");
+  });
+});

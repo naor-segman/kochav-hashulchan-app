@@ -21,9 +21,12 @@ vi.mock("./useAuth.js", () => ({ useAuth: () => authValue }));
 
 // A thenable query builder: the real chain now ends on .order() and is awaited.
 export let chain = [];
-const settle = () => queryResult instanceof Error
-  ? Promise.reject(queryResult)
-  : Promise.resolve(queryResult);
+// `queryQueue`, when set, answers the reads in order (then queryResult).
+let queryQueue = [];
+const settle = () => {
+  const r = queryQueue.length ? queryQueue.shift() : queryResult;
+  return r instanceof Error ? Promise.reject(r) : Promise.resolve(r);
+};
 const builder = {
   from(t) { chain.push(["from", t]); return this; },
   select(c) { chain.push(["select", c]); return this; },
@@ -65,6 +68,7 @@ beforeEach(() => {
   authValue = { user: { id: "u1" }, loading: false };
   queryResult = { data: [], error: null };
   chain = [];
+  queryQueue = [];
 });
 
 describe("usePlan — the plan featureGates is handed", () => {
@@ -167,6 +171,20 @@ describe("usePlan — the plan featureGates is handed", () => {
     // Without it every admin comp reads as an orphaned purchase and grants
     // nothing — the account-wide rule depends on this flag since 28.9.
     expect(sel[1]).toContain("is_manually_managed");
+  });
+
+  it("asks for scope, and a server without the column still answers (20261230100500)", async () => {
+    // scope tells an admin comp from a package for a deleted event. A server
+    // before the migration refuses the read with the column: read without it.
+    queryQueue = [{ data: null, error: { code: "42703", message: "column subscriptions.scope does not exist" } }];
+    queryResult = boughtWedding();
+    render(<Probe event={WEDDING} />);
+    await waitFor(() => expect(planOf()).toBe("pro"));
+    const sels = chain.filter(c => c[0] === "select").map(c => c[1]);
+    expect(sels[0]).toContain("scope");
+    expect(sels[1]).not.toContain("scope");
+    expect(sels[1]).toContain("is_manually_managed");
+    queryQueue = [];
   });
 
   it("does not take just the newest purchase", async () => {

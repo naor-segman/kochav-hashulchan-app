@@ -5,7 +5,7 @@ import SectionMark from "../components/ui/SectionMark.jsx";
 import PackagePicker from "../components/marketing/PackagePicker.jsx";
 import HelpChoose from "../components/marketing/HelpChoose.jsx";
 import { COMPANY } from "../data/company.js";
-import { HUMAN_SERVICES, GUESTS_MAX } from "../data/pricingCurve.js";
+import { HUMAN_SERVICES, GUESTS_MAX, GUESTS_MIN } from "../data/pricingCurve.js";
 import { PLAN_LIMITS } from "../admin/lib/planConfig.js";
 import { PRICING_FOOTNOTE } from "../data/pricing.js";
 import styles from "./PricingScreen.module.css";
@@ -21,13 +21,13 @@ const quoteHref = () => `https://wa.me/${COMPANY.whatsapp}?text=${encodeURICompo
 
 const FAQ = [
   { q: "למה המחיר לפי מספר הרשומות?",
-    a: "כי כל רשומה — אורח או משפחה עם טלפון אחד — מקבלת הודעות בוואטסאפ, תזכורת, מספר שולחן, ובחבילה המלאה גם שיחה. משפחה של ארבעה עם טלפון אחד היא רשומה אחת, ואתם רואים את המחיר המדויק שלכם לפני שמשלמים." },
+    a: "כי כל רשומה — אורח או משפחה עם טלפון אחד — מקבלת הודעות בוואטסאפ, תזכורת, מספר שולחן, ובחבילה המלאה גם שיחה. משפחה של ארבעה עם טלפון אחד היא רשומה אחת, ואתם רואים את המחיר המדויק שלכם לפני שמשלמים. כל רשומה ברשימה נספרת, גם מי שלא מגיע." },
   { q: "ואם מספר הרשומות משתנה?",
-    a: "משדרגים בכל רגע ומשלמים רק את ההפרש. מה שכבר בניתם — הרשימה, האישורים וההושבה — נשאר בדיוק כמו שהוא." },
+    a: "משדרגים בכל רגע ומשלמים רק את ההפרש. מה שכבר בניתם — הרשימה, האישורים וההושבה — נשאר בדיוק כמו שהוא. כשהרשימה מגיעה למספר הרשומות בחבילה, אפשר להמשיך לערוך ולהושיב — ורק כדי להוסיף רשומות חדשות מגדילים את החבילה." },
   { q: "זה מנוי?",
     a: "לא. תשלום אחד לאירוע, פעם אחת. אחרי האירוע הרשימה וההושבה נשארות אצלכם." },
   { q: "מה מקבלים בחינם?",
-    a: `הזמנה דיגיטלית, אתר לאירוע, אישורי הגעה בקישור, רשימת אורחים בלי הגבלה, והושבה אוטומטית עד ${PLAN_LIMITS.free.maxSeatedSeats} מוזמנים — כדי שתרגישו איך זה עובד לפני שמחליטים.` },
+    a: `הזמנה דיגיטלית, אתר לאירוע, אישורי הגעה בקישור, רשימת אורחים עד ${GUESTS_MIN} רשומות, והושבה אוטומטית עד ${PLAN_LIMITS.free.maxSeatedSeats} מוזמנים — כדי שתרגישו איך זה עובד לפני שמחליטים.` },
   { q: "מי מתקשר לאורחים בחבילה המלאה?",
     a: "נציג AI שלנו מתקשר למי שלא ענה בוואטסאפ, והתשובה נכנסת לרשימה שלכם לבד. אתם לא מתקשרים לאף אחד." },
   /* The gift answer has to match /services/gifts — card payment is not live

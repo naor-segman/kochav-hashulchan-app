@@ -33,15 +33,24 @@ if (arg('prove-fail')) {
     { name: 'the read policy still shows binned rows',
       from: `alter policy "events: users read own" on public.events\n  using (user_id = (select auth.uid()) and deleted_at is null);`,
       to: `alter policy "events: users read own" on public.events\n  using (user_id = (select auth.uid()));` },
+    // 20261230100100_paid_event_lock moves the soft delete's body into
+    // event_bin_move (shared with the admin's delete), so the body in force is
+    // that one's: the two mutants of it are aimed there.
     { name: 'the guest links stay live in the bin',
+      file: '20261230100100_paid_event_lock.sql',
       from: "rsvp_token = null, invite_token = null, gift_token = null, hostess_token = null, collab_token = null,", to: "" },
+    // event_apply_version's live definition is 20261230100500's since the
+    // review of 30.12 (#3, the records cap); the two mutants of its body are
+    // aimed there — a mutant of the original can no longer change anything.
     { name: 'a restore brings back the version\'s old links',
+      file: '20261230100500_followup_fixes.sql',
       from: "'albumToken',      e.payload -> 'albumToken',", to: "'albumToken',      v.payload -> 'albumToken'," },
     { name: 'no big-change snapshot',
       from: "  if big then\n    perform public.event_version_capture(old, 'big_change', 'system', new.payload);\n  elsif", to: "  if false then\n  elsif" },
     { name: 'no snapshot when a single guest is removed',
       from: "perform public.event_version_capture(old, 'deletion', 'system', new.payload);", to: "null;" },
     { name: 'no snapshot before a restore',
+      file: '20261230100500_followup_fixes.sql',
       from: "  perform public.event_version_capture(e, 'before_restore', p_actor, v.payload);\n", to: "" },
     // 195.7c (20261222100300_event_comanager) re-states this policy as "the
     // events I manage", so the policy in force is that one's: a mutant of the
@@ -57,6 +66,7 @@ if (arg('prove-fail')) {
     { name: 'restored rows stay tombstoned',
       from: "select m.key, m.value from jsonb_each(merged) m where not (m.key = any(v_ids))", to: "select m.key, m.value from jsonb_each(merged) m" },
     { name: 'the bin overflow deletes the rows (and strands their files) again',
+      file: '20261230100100_paid_event_lock.sql',
       from: "  update public.events d set deleted_at = now() - interval '30 days 1 minute'\n   where d.id in (",
       to: "  perform set_config('app.event_hard_delete', 'on', true);\n  delete from public.events d\n   where d.id in (" },
     { name: 'the backstop leaves no heartbeat',

@@ -15,6 +15,9 @@ import styles from "./JoinEventScreen.module.css";
  * out: sign in (or open an account with the invited address) and come back
  * here. Signed in: what the event is, who invited, and "הצטרפו לניהול" —
  * which works only for the account whose CONFIRMED address was invited.
+ * Since 30.12 (decision 20) no new links are made — the address alone brings
+ * the event in (claim_my_manager_invites); this page stays for links sent
+ * before, and a signed-in invitee usually lands on "אתם כבר מנהלים".
  * After accepting, the event's row is read in (`onAccepted`, useEvents'
  * adoptRestored) and the event opens once it is in the list. */
 
@@ -75,7 +78,7 @@ export default function JoinEventScreen({ events = [], onAccepted }) {
         <p className={styles.lead}>הוזמנתם לנהל אירוע יחד ב-{COMPANY.name}.</p>
         <p className={styles.text}>
           כדי להצטרף, היכנסו לחשבון שלכם — או פתחו חשבון חדש עם כתובת המייל שאליה נשלחה ההזמנה.
-          אחרי שתאשרו את המייל, ההזמנה תחכה לכם גם במסך האירועים.
+          אחרי שתאשרו את המייל, האירוע יופיע אצלכם במסך האירועים לבד.
         </p>
         <div className={styles.actions}>
           <Link className={base.btnPrimary} to="/login" state={{ from: here }}>כניסה לחשבון</Link>
