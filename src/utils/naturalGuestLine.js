@@ -64,6 +64,9 @@ for (const n of VAV_ARABIC) VAV_NAMES.add(n);
 // has: "יעקב ונטורה", "מירב ורדי", "דנה וקסמן" are one person each.
 const VAV_SURNAME_MORE = /^ו(?:נטורה|רדי|לנסי|יטל|ידאל|אקנין|ידר|רבין)/u;
 const VAV_SURNAME_END = /^ו\p{L}{2,}(?:מן|מאן|ברג|בורג|שטיין|שטין|סקי|סקה|וביץ|ביץ|פלד|בוים|זון)$/u;
+// Owner, 29.12 (195 q1): "דניאל ונוס" is Daniel VENUS — one guest, not
+// Daniel and "נוס". Whole words only: "ונוס" must not catch "ונוספים".
+const VAV_SURNAME_WHOLE = /^ו(?:נוס|עקנין|אנונו|רסנו|יזנר|ינטר)$/u;
 
 const collapse = (s) => s.replace(/\s+/g, " ").trim();
 // A family or "the kids" says nothing about HOW MANY — never a single
@@ -80,7 +83,7 @@ const UNCOUNTED = new RegExp(`^ו?(?:ה?משפחה|משפחתו|משפחתה|מ�
 function vavRest(w) {
   if (!w.startsWith("ו") || w.length < 3) return null;
   if (w.startsWith("וו") && VAV_NAMES.has(w.slice(1))) return w.slice(1);
-  if (VAV_SURNAME.test(w) || VAV_SURNAME_MORE.test(w) || VAV_SURNAME_END.test(w) || VAV_NAMES.has(w) || UNCOUNTED.test(w)) return null;
+  if (VAV_SURNAME.test(w) || VAV_SURNAME_MORE.test(w) || VAV_SURNAME_END.test(w) || VAV_SURNAME_WHOLE.test(w) || VAV_NAMES.has(w) || UNCOUNTED.test(w)) return null;
   return w.slice(1);
 }
 const isAndWord = (w) => vavRest(w) != null;

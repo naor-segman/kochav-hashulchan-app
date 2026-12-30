@@ -5,6 +5,8 @@
  *
  * Adds a topic, renames a built-in, deletes a topic that has tasks (they must
  * land in "כללי"), reloads, and reads every result back out of localStorage.
+ * "כללי" is locked (owner, 29.12, 195 q12): no pencil anywhere, and an event
+ * saved while it could be renamed (seeded "שונות") shows — and stores — "כללי".
  * Measures that the pencil paints on the LEFT of its name (Range rects, RTL),
  * that each pencil and "+ נושא חדש" is a 44px target (elementFromPoint), the
  * contrast of the pencil and the names against their real background, no
@@ -38,6 +40,8 @@ const seed = () => JSON.stringify({ activeEventId: "e1", events: [{
     T("לשלוח הזמנות", { category: "guests" }),
     T("לסגור אולם ותאריך"),                       // no category: found by its title → venue
   ],
+  // Renamed before the lock (195 q12) — must come back as "כללי".
+  taskTopics: { labels: { general: "שונות" }, hidden: [], custom: [] },
 }] });
 
 const VIEWS = {
@@ -159,13 +163,17 @@ try {
 
     // ── the pencil on the LEFT of every name, on the board ──
     const board = await penLeftOfName(p, "[data-tour='tasks.board']");
-    check(`${view}: board — a pencil beside all 7 topics (3 heads + 4 idle)`, board.n === 7, board.n);
+    check(`${view}: board — a pencil beside 6 topics (3 heads + 3 idle; כללי has none)`, board.n === 6, board.n);
+    check(`${view}: board — כללי listed (not "שונות"), with no pencil`,
+      (await p.$$eval("[role='group'][aria-label='נושאים'] [class*='topicName']", ns => ns.map(n => n.textContent))).includes("כללי")
+      && (await p.locator("button[aria-label='עריכת הנושא כללי'], button[aria-label='עריכת הנושא שונות']").count()) === 0
+      && !(await p.textContent("[data-tour='tasks.board']")).includes("שונות"));
     check(`${view}: board — every pencil paints on the LEFT of its name`, board.bad.length === 0, board.bad);
 
     // ── 44px targets and contrast on the board ──
     const boxes = await hitBoxes(p, "[data-tour='tasks.board'] button[aria-label^='עריכת הנושא '], [role='group'][aria-label='נושאים'] button");
     const small = boxes.filter(b => b.w < 44 || b.h < 44);
-    if (view === "phone") check(`${view}: board — every pencil and "+ נושא חדש" is ≥44px`, boxes.length >= 8 && small.length === 0, small.length ? small : boxes.length);
+    if (view === "phone") check(`${view}: board — every pencil and "+ נושא חדש" is ≥44px`, boxes.length >= 7 && small.length === 0, small.length ? small : boxes.length);
     const pens = await contrastOf(p, "[data-tour='tasks.board'] button[aria-label^='עריכת הנושא ']");
     check(`${view}: pencil icon ≥3:1 against its real background`, pens.every(c => c.ratio >= 3), pens.map(c => c.ratio));
     const names = await contrastOf(p, "[role='group'][aria-label='נושאים'] span[class*='topicName'], [role='group'][aria-label='נושאים'] button");
@@ -205,7 +213,7 @@ try {
     const s = await stored(p);
     const custom = s.taskTopics?.custom ?? [];
     check(`${view}: localStorage — the new topic, trimmed, with a stable id`, custom.length === 1 && custom[0].label === "ירח דבש" && /^t-/.test(custom[0].id), custom);
-    check(`${view}: localStorage — the built-in's new name`, s.taskTopics?.labels?.venue === "האולם שלנו", s.taskTopics?.labels);
+    check(`${view}: localStorage — the built-in's new name, and כללי's old rename gone`, JSON.stringify(s.taskTopics?.labels) === '{"venue":"האולם שלנו"}', s.taskTopics?.labels);
     check(`${view}: localStorage — ספקים deleted`, JSON.stringify(s.taskTopics?.hidden) === '["vendors"]', s.taskTopics?.hidden);
     const cat = Object.fromEntries(s.tasks);
     check(`${view}: localStorage — its tasks, open and done, are in כללי`, cat["לסגור צלם"] === "general" && cat["לסגור DJ"] === "general" && cat["לשלוח הזמנות"] === "guests", s.tasks);
@@ -213,17 +221,15 @@ try {
     const idle = await p.$$eval("[role='group'][aria-label='נושאים'] [class*='topicName']", ns => ns.map(n => n.textContent));
     check(`${view}: after reload — ירח דבש among the idle topics, ספקים gone`, idle.includes("ירח דבש") && !idle.includes("ספקים"), idle);
 
-    // ── כללי: rename only ──
-    await p.getByRole("button", { name: "עריכת הנושא כללי" }).click();
-    const gen = p.getByRole("group", { name: "עריכת הנושא כללי" });
-    check(`${view}: כללי has no delete button`, (await gen.getByRole("button", { name: /מחיקה/ }).count()) === 0);
-    await gen.getByRole("button", { name: "ביטול" }).click();
+    // ── כללי: locked — now a head with tasks, still no pencil ──
+    check(`${view}: כללי has no pencil on the board`, (await p.locator("button[aria-label='עריכת הנושא כללי']").count()) === 0);
 
     // ── the picker in the form ──
     await p.getByRole("button", { name: /משימה חדשה/ }).click();
     await p.waitForSelector("[role='group'][aria-label='נושא']");
     const picker = await penLeftOfName(p, "[role='group'][aria-label='נושא']");
-    check(`${view}: picker — a pencil beside each of the 7 topics`, picker.n === 7, picker.n);
+    check(`${view}: picker — a pencil beside each of the 6 topics other than כללי`, picker.n === 6, picker.n);
+    check(`${view}: picker — כללי has no pencil`, (await p.locator("[role='group'][aria-label='נושא'] button[aria-label='עריכת הנושא כללי']").count()) === 0);
     check(`${view}: picker — every pencil paints on the LEFT of its name`, picker.bad.length === 0, picker.bad);
     const pickNames = await p.$$eval("[role='group'][aria-label='נושא'] button[aria-pressed]", bs => bs.map(b => b.textContent));
     check(`${view}: picker — the event's topics, כללי last`, JSON.stringify(pickNames) === JSON.stringify(["האולם שלנו", "אורחים ואישורים", "הזמנות", "אישי וטקס", "יום האירוע", "ירח דבש", "כללי"]), pickNames);

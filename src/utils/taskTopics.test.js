@@ -8,7 +8,8 @@ import { mergeCloudWithLocal } from "../hooks/useEvents.js";
 
 /* 195.6 (owner, 22.12) — the host adds topics of their own, renames or
    deletes any topic, the seven built-ins included; a deleted topic's tasks
-   move to "כללי", which itself can be renamed but never deleted. */
+   move to "כללי", which is locked — never renamed, never deleted (owner,
+   29.12, 195 q12; it could be renamed until then). */
 
 const T = (id, o = {}) => ({ id, title: id, status: "todo", priority: "normal", due: "", ...o });
 const labels = ev => eventTopics(ev).map(t => t.label);
@@ -19,9 +20,9 @@ describe("the topics an event shows", () => {
   });
 
   it("renamed and deleted built-ins, the host's own before כללי", () => {
-    const ev = { taskTopics: { labels: { venue: "האולם", general: "שונות" }, hidden: ["invites", "day"],
+    const ev = { taskTopics: { labels: { venue: "האולם" }, hidden: ["invites", "day"],
                                custom: [{ id: "t-1", label: "ירח דבש" }] } };
-    expect(labels(ev)).toEqual(["האולם", "ספקים", "אורחים ואישורים", "אישי וטקס", "ירח דבש", "שונות"]);
+    expect(labels(ev)).toEqual(["האולם", "ספקים", "אורחים ואישורים", "אישי וטקס", "ירח דבש", "כללי"]);
     expect(eventTopics(ev).find(t => t.value === "t-1").builtin).toBe(false);
   });
 
@@ -32,6 +33,28 @@ describe("the topics an event shows", () => {
       hidden: ["general", "day", "day", "zzz"],
       custom: [{ id: "a", label: " ירח דבש " }, { id: "a", label: "שוב" }, { id: "venue", label: "x" }, { id: "", label: "x" }, { id: "b", label: "" }, null],
     })).toEqual({ labels: { venue: "האולם שלנו" }, hidden: ["day"], custom: [{ id: "a", label: "ירח דבש" }] });
+  });
+});
+
+describe("כללי is locked (195 q12)", () => {
+  it("an event whose כללי was renamed before the lock shows כללי again", () => {
+    const tt = { labels: { venue: "האולם", general: "שונות" }, hidden: [], custom: [] };
+    expect(normalizeTaskTopics(tt).labels).toEqual({ venue: "האולם" });
+    expect(labels({ taskTopics: tt }).at(-1)).toBe("כללי");
+    expect(labels({ taskTopics: tt })).not.toContain("שונות");
+  });
+
+  it("rename refuses it", () => {
+    expect(renameTopic(undefined, GENERAL_TOPIC, "שונות").labels).toEqual({});
+    expect(renameTopic({ labels: { venue: "האולם" } }, GENERAL_TOPIC, "שונות").labels).toEqual({ venue: "האולם" });
+  });
+
+  it("a topic of the host's own called כללי (possible before the lock) gets a name of its own, keeping its id", () => {
+    const tt = normalizeTaskTopics({ labels: { general: "שונות" }, custom: [{ id: "t-1", label: "כללי" }, { id: "t-2", label: "ירח דבש" }] });
+    expect(tt.custom).toEqual([{ id: "t-1", label: "כללי 2" }, { id: "t-2", label: "ירח דבש" }]);
+    expect(labels({ taskTopics: tt })).toEqual(["אולם ומקום", "ספקים", "אורחים ואישורים", "הזמנות", "אישי וטקס", "יום האירוע", "כללי 2", "ירח דבש", "כללי"]);
+    // …and the name settles: normalizing again changes nothing.
+    expect(normalizeTaskTopics(tt)).toEqual(tt);
   });
 });
 
@@ -115,7 +138,19 @@ describe("add, rename, delete", () => {
 });
 
 describe("the field travels with the event (bug class 3)", () => {
-  const tt = { labels: { venue: "האולם", general: "שונות" }, hidden: ["invites"], custom: [{ id: "t-1", label: "ירח דבש" }] };
+  const tt = { labels: { venue: "האולם" }, hidden: ["invites"], custom: [{ id: "t-1", label: "ירח דבש" }] };
+
+  it("an old event whose כללי was renamed comes back as כללי — through normalizeEvent and a cloud round-trip (195 q12)", () => {
+    const old = { labels: { venue: "האולם", general: "שונות" }, hidden: ["invites"], custom: [{ id: "t-1", label: "ירח דבש" }] };
+    expect(normalizeEvent({ id: "e", taskTopics: old }).taskTopics).toEqual(tt);
+    // A copy still in the cloud from before the lock, read down.
+    const down = normalizeEvent(mapCloudEventToLocalEvent({ id: "c", payload: { localId: "e", taskTopics: old } }));
+    expect(down.taskTopics).toEqual(tt);
+    const row = mapLocalEventToCloudPayload(down, "u");
+    expect(row.payload.taskTopics.labels).toEqual({ venue: "האולם" });
+    const back = normalizeEvent(mapCloudEventToLocalEvent({ id: "c", payload: JSON.parse(JSON.stringify(row.payload)) }));
+    expect(eventTopics(back).at(-1).label).toBe("כללי");
+  });
 
   it("normalizeEvent keeps it and fills it in on an old event", () => {
     expect(normalizeEvent({ id: "e", taskTopics: tt }).taskTopics).toEqual(tt);
