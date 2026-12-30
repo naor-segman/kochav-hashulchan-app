@@ -25,6 +25,7 @@ import { openConsentSettings } from "../utils/consent.js";
 import { analyticsConfigured } from "../lib/analytics.js";
 import DailyPushSettings from "../components/notifications/DailyPushSettings.jsx";
 import DeleteAccount from "../components/account/DeleteAccount.jsx";
+import { FREE_RECORDS } from "../utils/packageRecords.js";
 
 
 // ── Plan card feature rows ────────────────────────────────────────────────────
@@ -51,7 +52,9 @@ function planFeatures(key) {
       label:    l.maxEvents === Infinity ? "תשלום אחד — לאירוע אחד" : `${l.maxEvents === 1 ? "אירוע אחד" : `עד ${l.maxEvents} אירועים`}`,
       included: true,
     },
-    { label: "רשימת אורחים ללא הגבלה", included: l.maxGuests === Infinity },
+    // 30.12 (195 decisions 24 / 27c): records are per event — 100 on the free
+    // package, the number bought on a paid one. Not "ללא הגבלה" any more.
+    { label: key === "free" ? `רשימת אורחים — עד ${FREE_RECORDS} רשומות לאירוע` : "רשימת אורחים — לפי מספר הרשומות שבחרתם", included: true },
     { label: seats,                    included: true },
     { label: "זיהוי שולחנות מסקיצת האולם", included: l.aiFeatures },
     /* The human line last, and only on the package that has one. It comes from
@@ -483,7 +486,6 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
 
               {/* Current usage */}
               {(() => {
-                const { maxGuests } = getPlanLimits(planKey);
                 return (
                   <div className={styles.usageSection}>
                     {/* "אירועים בשימוש 2 / 1" stood here (192 ACC-14): the free
@@ -497,9 +499,9 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
                       <span className={styles.usageVal}>{eventCount}</span>
                     </div>
                     <div className={styles.usageRow}>
-                      <span className={styles.usageLabel}>מגבלת אורחים לאירוע</span>
+                      <span className={styles.usageLabel}>רשומות לאירוע</span>
                       <span className={styles.usageVal}>
-                        {maxGuests === Infinity ? "ללא הגבלה" : `עד ${maxGuests}`}
+                        {planKey === "free" ? `עד ${FREE_RECORDS}` : "לפי החבילה של כל אירוע"}
                       </span>
                     </div>
                   </div>

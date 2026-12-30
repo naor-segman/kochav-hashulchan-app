@@ -18,6 +18,8 @@ import styles from "./RSVPResponsesScreen.module.css";
 import Illustration from "../components/brand/Illustration.jsx";
 import AccountNeeded from "../components/share/AccountNeeded.jsx";
 import { useAuth } from "../hooks/useAuth.js";
+import { useRecordsRoom } from "../hooks/useRecordsRoom.js";
+import { RECORDS_FULL_TEXT } from "../utils/packageRecords.js";
 
 // Map an RSVP answer to a guest-list rsvp value.
 const GUEST_RSVP = { yes: "confirmed", maybe: "maybe", no: "declined" };
@@ -27,6 +29,10 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
   const [loadState, setLoadState] = useState("loading"); // "loading" | "ready" | "error" | "offline"
   const [showForecast, setShowForecast] = useState(false);
   const { user } = useAuth();
+  // "+ הוסיפו לרשימה" adds a NEW record — blocked at 100% of the package
+  // (owner, 30.12 — WORKPLAN 195 decision 27). Updating a guest already on
+  // the list from their answer is never blocked.
+  const { room: recordsRoomLeft } = useRecordsRoom(ev);
   // The response whose "+ הוסיפו לרשימה" is asking which side (owner, 3.10:
   // a guest added from an answer always landed on the first side).
   const [sidePickFor, setSidePickFor] = useState(null);
@@ -220,6 +226,7 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
   }, [patchEvent, showToast]);
 
   const addAsGuest = useCallback((r, side) => {
+    if (recordsRoomLeft <= 0) { showToast(RECORDS_FULL_TEXT, "err"); return; }
     const hasCount = respStatus(r) !== "no";
     const newGuest = {
       id: uid(),
@@ -233,11 +240,11 @@ export default function RSVPResponsesScreen({ activeEvent: ev, patchEvent, go, s
       companions: pickCompanions(r, []),
       meal: (r.meal || "").trim() || undefined,
     };
-    // Same rule as the shared table: a guest who answered is data, not an
-    // action the plan gets to refuse. The cap applies to what the host adds.
+    // The host adding an answer as a new row is adding a record (27); the
+    // answer itself stays in the list of answers either way.
     patchEvent(e => ({ ...e, guests: [...e.guests, newGuest] }));
     showToast(`"${newGuest.name}" נוסף לרשימת האורחים ✓`);
-  }, [patchEvent, showToast]);
+  }, [patchEvent, showToast, recordsRoomLeft]);
 
   // Auto-sync: a link-RSVP that matches a guest (by phone/name) updates that
   // guest's status automatically — once. Unmatched responses stay for a manual

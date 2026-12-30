@@ -13,6 +13,6 @@ export function recordsSource(d) {
   }
   if (Number.isInteger(d?.purchased)) return "כפי שנקנה";
   return d?.plan === "free" || !d?.plan
-    ? `החבילה החינמית — ${formatCount(FREE_RECORDS)} להתראות בלבד`
-    : "לא נשמר כמה נקנו — אין התראות";
+    ? `החבילה החינמית — ${formatCount(FREE_RECORDS)}`
+    : "לא נשמר כמה נקנו — בלי התראות ובלי חסימה";
 }

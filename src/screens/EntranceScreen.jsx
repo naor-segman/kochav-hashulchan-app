@@ -31,6 +31,8 @@ import { useGuestTitle, DEAD_LINK_TAB, OFFLINE_TAB } from "../hooks/useGuestTitl
 import GuidedTour from "../components/tour/GuidedTour.jsx";
 import { TOURS } from "../data/tours.js";
 import { useScreenTour } from "../hooks/useScreenTour.js";
+import { useRecordsRoom } from "../hooks/useRecordsRoom.js";
+import { RECORDS_FULL_TEXT } from "../utils/packageRecords.js";
 
 /**
  * עמדת הכניסה — the one screen the door runs on.
@@ -546,6 +548,10 @@ export default function EntranceScreen({
 
   const canWrite  = isToken ? !!remote?.writesOpen : true;
   const canManage = !isToken;   // walk-ins, by-table browse, the door-link switch
+  // A walk-in is a NEW record: blocked at 100% of the package (owner, 30.12 —
+  // WORKPLAN 195 decision 27), as the server refuses the save. Marking the
+  // arrival of anyone already on the list is never blocked.
+  const walkInFull = useRecordsRoom(isToken ? null : localEvent).room <= 0 && canManage;
 
   // ── UI state ───────────────────────────────────────────────────────────────
   const [search, setSearch]           = useState("");
@@ -915,7 +921,7 @@ export default function EntranceScreen({
 
   const addWalkIn = () => {
     const name = walkInName.trim();
-    if (!name || !canManage) return;
+    if (!name || !canManage || walkInFull) return;
     const id = uid();
     const newGuest = withArrivedSeats({
       id, name,
@@ -1348,6 +1354,11 @@ export default function EntranceScreen({
                 phone, and under the keyboard while the name was typed (192 M-15). */}
             <div className={styles.sheetBody}>
             <div className={styles.sheetTitle}>אורח שהגיע ולא ברשימה</div>
+            {walkInFull && (
+              <p className={styles.sheetNote} role="alert" data-records-full>
+                {RECORDS_FULL_TEXT}. את מי שכבר ברשימה מסמנים כרגיל.
+              </p>
+            )}
             <input
               className={styles.sheetInput}
               value={walkInName}
@@ -1415,7 +1426,7 @@ export default function EntranceScreen({
             </div>
 
             <div className={styles.sheetActions}>
-              <button className={styles.sheetSave} onClick={addWalkIn} disabled={!walkInName.trim()}>
+              <button className={styles.sheetSave} onClick={addWalkIn} disabled={!walkInName.trim() || walkInFull}>
                 הוסיפו וסמנו כהגיעו
               </button>
               <button className={styles.sheetCancel} onClick={() => setWalkInOpen(false)}>ביטול</button>

@@ -13,8 +13,8 @@ import { supabase } from "../lib/supabase.js";
  *                  migration not applied, any error. The notice shows NOTHING
  *                  then: a paid event must never be measured as free.
  */
-const UNKNOWN = { ready: false, plan: null, purchased: null, override: null };
-const SIGNED_OUT = { ready: true, plan: "free", purchased: null, override: null };
+const UNKNOWN = { ready: false, plan: null, purchased: null, override: null, paid: null, usedIds: [] };
+const SIGNED_OUT = { ready: true, plan: "free", purchased: null, override: null, paid: null, usedIds: [] };
 
 export async function fetchEventRecords(cloudId, client = supabase) {
   if (!client || !cloudId) return UNKNOWN;
@@ -26,11 +26,35 @@ export async function fetchEventRecords(cloudId, client = supabase) {
       plan: typeof data.plan === "string" ? data.plan : "free",
       purchased: Number.isInteger(data.purchased) ? data.purchased : null,
       override: Number.isInteger(data.override) ? data.override : null,
+      // 195 decision 28: what the purchase cost, in agorot (null until the
+      // payment webhook writes it) — the upgrade is priced against it.
+      paid: Number.isInteger(data.paid) && data.paid >= 0 ? data.paid : null,
+      // 27b: rows the system sent a message to — they count even once deleted.
+      usedIds: Array.isArray(data.used_ids) ? data.used_ids.filter((x) => typeof x === "string" && x) : [],
     };
   } catch {
     return UNKNOWN;
   }
 }
+
+/* One read per event for a short while: the guest screen, its notice and the
+   family-table sync each ask for the same event, and one answer serves them
+   all. 30 seconds — an admin change shows on the next visit to the screen. */
+const TTL_MS = 30_000;
+const cache = new Map();   // cloudId → { at, promise }
+/** The cached read, for code that is not a component (useCollabSync's pull). */
+export function readCached(cloudId) {
+  const hit = cache.get(cloudId);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.promise;
+  const promise = fetchEventRecords(cloudId).then((v) => {
+    if (!v.ready) cache.delete(cloudId);   // a failure is not kept
+    return v;
+  });
+  cache.set(cloudId, { at: Date.now(), promise });
+  return promise;
+}
+/** Tests only. */
+export function _clearPackageRecordsCache() { cache.clear(); }
 
 export function usePackageRecords(ev) {
   const { user, loading } = useAuth();
@@ -41,7 +65,7 @@ export function usePackageRecords(ev) {
   useEffect(() => {
     if (!cloudId) return undefined;
     let cancelled = false;
-    fetchEventRecords(cloudId).then((value) => { if (!cancelled) setState({ id: cloudId, value }); });
+    readCached(cloudId).then((value) => { if (!cancelled) setState({ id: cloudId, value }); });
     return () => { cancelled = true; };
   }, [cloudId]);
 

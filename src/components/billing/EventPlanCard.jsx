@@ -99,8 +99,9 @@ export default function EventPlanCard({ ev }) {
   /* The price of THIS event (136, owner 5.10): the package is priced by the
      number of invited people, and this card knows the list — so it shows the
      host's own number instead of a "from" price. Since 8.12 the unit is
-     RECORDS — rows of the list, one phone each, the declined left out
-     (recordsIn; owner: "לפי רשומות כמו אצלם"). Rounded UP to the pricing
+     RECORDS — rows of the list, one phone each, and since 30.12 the
+     declined too (recordsIn; owner: "לפי רשומות כמו אצלם"; 195 decision
+     27b: "לא מגיע נספר תמיד"). Rounded UP to the pricing
      page's 50-record steps, 100 at least, so the two surfaces quote the same
      figure for the same list. Above the stepper's top the price is a quote,
      as on the pricing page. */

@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { render, screen, act } from "../../test/dom.js";
+import { priceFor, formatShekel } from "../../data/pricingCurve.js";
 
 /* The event's package card — the only place in the product where money can be
  * spent, measured on the rendered DOM.
@@ -76,10 +77,11 @@ describe("EventPlanCard — an unpaid event", () => {
     expect(document.body.textContent).toContain("עד 350 רשומות");
   });
 
-  it("rows that declined are not priced, nor empty slots", () => {
-    // 320 rows coming + 200 declined: still the 350 step, not 550.
+  // 30.12 (195 decision 27b): the declined ARE priced — "לא מגיע נספר תמיד".
+  it("rows that declined are priced like any row; empty slots are not", () => {
+    // 320 rows coming + 200 declined: the 550 step, not 350.
     renderCard(<EventPlanCard ev={{ ...WEDDING, guests: [...WEDDING.guests, ...rows(200, { rsvp: "declined" }).map(g => ({ ...g, id: "d" + g.id })), null] }} />);
-    expect(screen.getByRole("button").textContent).toContain("₪349");
+    expect(screen.getByRole("button").textContent).toContain(formatShekel(priceFor("auto", 550)));
   });
 
   it("signed out: the price line stays, and the reason comes with a way forward", () => {

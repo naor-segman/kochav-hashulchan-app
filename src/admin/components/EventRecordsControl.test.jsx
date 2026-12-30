@@ -95,6 +95,6 @@ describe("רשומות בחבילה — the admin's number for one event", () =>
   it("recordsSource words", () => {
     expect(recordsSource({ plan: "pro", purchased: 300, override: 400 })).toBe("נקבע ידנית (נקנו 300)");
     expect(recordsSource({ plan: "free", purchased: null, override: 150 })).toBe("נקבע ידנית");
-    expect(recordsSource({ plan: "pro", purchased: null, override: null })).toBe("לא נשמר כמה נקנו — אין התראות");
+    expect(recordsSource({ plan: "pro", purchased: null, override: null })).toBe("לא נשמר כמה נקנו — בלי התראות ובלי חסימה");
   });
 });

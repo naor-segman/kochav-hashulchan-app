@@ -5,6 +5,14 @@ import { render, screen, fireEvent, within, waitFor } from "../test/dom.js";
 import { AuthProvider } from "../hooks/useAuth.js";
 import GuestManagerScreen from "./GuestManagerScreen.jsx";
 
+/* These tests are about the list itself — 250 rows, adding, scrolling — not
+ * about the package. Signed out, a draft is the free package (100 records,
+ * blocked at 100 since 30.12), so the records cap is taken out of the way
+ * here; it is measured in GuestManagerScreen.records.test.jsx. */
+vi.mock("../hooks/useRecordsRoom.js", () => ({
+  useRecordsRoom: () => ({ ready: false, plan: null, paid: null, usedIds: [], allowance: null, used: 0, room: Infinity, full: false, over: false }),
+}));
+
 /**
  * The guest edit form, which is bug class 3 — "a field ABSENT from an incoming
  * record read as an instruction to CLEAR it" — wearing a different hat.
