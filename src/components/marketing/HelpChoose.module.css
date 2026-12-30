@@ -100,3 +100,13 @@
 .askBtn:disabled, .quick:disabled { opacity: .55; cursor: default; }
 .doneNote, .count { margin: 0; font-size: var(--step--1); color: var(--text2); line-height: 1.6; }
 .or { margin: 4px 0 0; font-size: var(--step--1); color: var(--text2); }
+
+/* 195 (17) — "רוצים שנחזור אליכם?": a phone and a consent box, outside the chat. */
+.callback { display: grid; gap: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--border); }
+.consent {
+  display: flex; align-items: flex-start; gap: 10px; min-height: 44px;
+  font-size: var(--step--1); line-height: 1.6; color: var(--text); cursor: pointer;
+}
+.consent input { flex: 0 0 auto; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--cta); }
+.bad { margin: 0; padding: 8px 10px; background: var(--red-bg); color: var(--text); font-size: var(--step--1); line-height: 1.6; }
+.callback .askBtn { justify-self: start; }

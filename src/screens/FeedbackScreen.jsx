@@ -7,6 +7,8 @@ import SectionMark from "../components/ui/SectionMark.jsx";
 import Footer from "../components/layout/Footer.jsx";
 import { COMPANY, supportEmail, supportMailto } from "../data/company.js";
 import { submitFeedback, submitProblemReport, describeDevice } from "../utils/feedbackReport.js";
+import { submitLead } from "../utils/leadClient.js";
+import { scrubRoute } from "../utils/errorReport.js";
 import { useAuth } from "../hooks/useAuth.js";
 
 /* Somewhere to say what went wrong.  Checklist 25.
@@ -28,7 +30,13 @@ import { useAuth } from "../hooks/useAuth.js";
  * automatic "קיבלנו" to the account's own address), with the event and the
  * screen the app's "דווחו על תקלה" link handed over in the router state, and
  * the device. The reply goes to the account's email — there is no address
- * field to type someone else's into. Signed out, nothing changed.
+ * field to type someone else's into.
+ *
+ * 195 (owner's decisions 16 / 17, 30.12) — the page is "פנייה לתמיכה" (it was
+ * "ספרו לנו"), reached from the top bar's "?" menu. SIGNED OUT with a way to
+ * reach the sender, it is a LEAD (submit-lead → the panel's "לידים" and an
+ * email to plan@), not support; signed out without one it stays anonymous
+ * feedback, as before.
  */
 
 const KINDS = [
@@ -41,7 +49,7 @@ const MAX = 4000;
 
 export default function FeedbackScreen() {
   const { user } = useAuth();
-  const { state } = useLocation();
+  const { state, pathname } = useLocation();
   const [params] = useSearchParams();
   const fromApp = state && typeof state === "object" ? state : null;
   const [kind, setKind]       = useState("bug");
@@ -60,7 +68,9 @@ export default function FeedbackScreen() {
     setSending(true);
     const r = user
       ? await submitProblemReport({ kind, message, contact, eventId: fromApp?.eventId, from: fromApp?.from })
-      : await submitFeedback({ kind, message, contact });
+      : contact.trim()
+        ? await submitLead({ source: "form", contact, message, context: { kind, route: scrubRoute(fromApp?.from || pathname) } })
+        : await submitFeedback({ kind, message, contact });
     setSending(false);
     setMailed(!!(r.ok && r.mailed));
     setResult(r.ok ? "ok" : r.reason);
@@ -109,7 +119,7 @@ export default function FeedbackScreen() {
                 ? <>שלחנו אישור למייל <bdi dir="ltr">{user.email}</bdi>. ניצור קשר בהקדם — ובמידת הצורך גם בטלפון.</>
                 : "ניצור קשר בהקדם — במייל של החשבון, ובמידת הצורך גם בטלפון.")
               : contact.trim()
-                ? "אם נצטרך פרטים נוספים ניצור קשר."
+                ? "נחזור אליכם בהקדם."
                 : "אם תרצו שנחזור אליכם, השאירו בפעם הבאה דרך ליצור קשר."}
             <br />
             <button type="button" className={fb.again} onClick={reset}>
@@ -173,7 +183,9 @@ export default function FeedbackScreen() {
 
             {result && result !== "ok" && (
               <div className={fb.bad} role="alert">
-                {result === "throttled"
+                {result === "invalid"
+                  ? "לא הצלחנו לקרוא את פרטי הקשר. כתבו מייל או מספר טלפון, או כתבו לנו במייל — "
+                  : result === "throttled"
                   ? (user
                     ? "שלחתם כמה דיווחים ברצף, ולא הצלחנו לשמור את האחרון. נסו שוב בעוד כמה דקות, או כתבו לנו במייל — "
                     : "התקבלו הרבה הודעות ברגע זה ולא הצלחנו לשמור את שלכם. נסו שוב בעוד כמה דקות — ")

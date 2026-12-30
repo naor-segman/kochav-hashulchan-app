@@ -16,6 +16,7 @@ import AdminLimitsScreen      from "./screens/AdminLimitsScreen.jsx";
 import AdminOverridesScreen   from "./screens/AdminOverridesScreen.jsx";
 import AdminErrorsScreen      from "./screens/AdminErrorsScreen.jsx";
 import AdminFeedbackScreen    from "./screens/AdminFeedbackScreen.jsx";
+import AdminLeadsScreen       from "./screens/AdminLeadsScreen.jsx";
 import AdminAiScreen          from "./screens/AdminAiScreen.jsx";
 import AdminAuditScreen       from "./screens/AdminAuditScreen.jsx";
 import AdminAdminsScreen      from "./screens/AdminAdminsScreen.jsx";
@@ -69,6 +70,7 @@ export default function AdminApp() {
           <Route path="customers/:userId" element={<AdminCustomerScreen />} />
           <Route path="events" element={<AdminEventsScreen />} />
           <Route path="events/:eventId" element={<AdminEventDetailScreen />} />
+          <Route path="leads" element={<AdminLeadsScreen />} />
           <Route path="purchases" element={<AdminPurchasesScreen />} />
           <Route path="plans" element={<AdminPlansScreen />} />
           <Route path="limits" element={<AdminLimitsScreen />} />

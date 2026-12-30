@@ -82,3 +82,9 @@ verify_jwt = true
 [functions.support-bot]
 verify_jwt = true
 
+# 195 (17) — a new lead from the site, WITHOUT an account (the /feedback form
+# signed out, the package chat's "נחזור אליכם"). Like package-advisor: no user
+# JWT to verify; the gate is the site's own Origin and submit_lead's
+# per-address and daily ceilings.
+[functions.submit-lead]
+verify_jwt = false
