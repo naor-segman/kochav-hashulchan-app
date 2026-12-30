@@ -9,6 +9,7 @@
  * 1. the event day opens the records cap (walk-ins at the door)
  * 2. a co-manager invitation expires 14 days after it was sent; re-sending
  *    starts the clock again
+ * 3. a signup that did not finish is a lead after one day (was three)
  *
  * Acts the way PostgREST does: `set local role authenticated|anon|service_role`
  * with `request.jwt.claims`. --prove-fail edits the migration ON DISK from
@@ -50,6 +51,16 @@ const MUTANTS = [
   { name: '2: the owner listens for an expired invitation',
     from: "where inv.event_id = e.id and inv.accepted_at is null and inv.revoked_at is null\n                              and inv.expires_at > now()))",
     to: "where inv.event_id = e.id and inv.accepted_at is null and inv.revoked_at is null))" },
+  // 3 — one day
+  { name: '3: the settings row stays at 3',
+    from: "update public.app_settings set leads_stalled_days = 1\n where id = '00000000-0000-0000-0000-000000000001' and leads_stalled_days = 3;",
+    to: "select 1;" },
+  { name: '3: the column default stays 3',
+    from: "alter table public.app_settings alter column leads_stalled_days set default 1;", to: "select 1;" },
+  { name: '3: a re-run overwrites the admin\'s own number',
+    from: " where id = '00000000-0000-0000-0000-000000000001' and leads_stalled_days = 3;", to: " where id = '00000000-0000-0000-0000-000000000001';" },
+  { name: '3: the fallback stays 3',
+    from: "select greatest(coalesce(s.leads_stalled_days, 1), 1) into n_days", to: "select greatest(coalesce(s.leads_stalled_days, 3), 1) into n_days" },
 ];
 
 if (process.argv.includes('--prove-fail')) {
@@ -132,6 +143,9 @@ q(`insert into public.event_manager_invites (id, event_id, email, token_hash, in
    ('${I2}', '${EV20}', 'p20@x.test', 'h2', '${B}', now() - interval '20 days', now() - interval '13 days', null, null),
    ('${I3}', '${EVAC}', 'pac@x.test', 'h3', '${B}', now() - interval '40 days', now() - interval '33 days', now() - interval '39 days', '${PAC}')`);
 q(`insert into public.event_managers (event_id, user_id, invited_by) values ('${EVAC}', '${PAC}', '${B}')`);
+
+// 3 — the settings row as 20261230100200 left it.
+const STALLED_BEFORE = q(`select leads_stalled_days from public.app_settings where id = '00000000-0000-0000-0000-000000000001'`);
 
 const LATER = allMigs().filter(f => f >= NEW);
 for (let i = 0; i < 2; i++) {
@@ -268,6 +282,49 @@ console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·
   q(`update public.event_manager_invites set created_at = created_at - interval '2 hours', expires_at = expires_at - interval '2 hours' where id = '${r13.invite_id}'`);
   const c14 = J(sh(`select public.claim_my_manager_invites()`, C));
   pass('… 14 days and 1 hour after: not claimed', c14.claimed.length === 0, JSON.stringify(c14));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 3. A signup that did not finish is a lead after one day
+// ═════════════════════════════════════════════════════════════════════════════
+{
+  const SET = `public.app_settings where id = '00000000-0000-0000-0000-000000000001'`;
+  pass('before: the settings row held 3 (20261230100200); after: 1', STALLED_BEFORE === '3' && q(`select leads_stalled_days from ${SET}`) === '1',
+    `${STALLED_BEFORE} → ${q(`select leads_stalled_days from ${SET}`)}`);
+  pass('the column default is 1', q(`select column_default from information_schema.columns where table_name = 'app_settings' and column_name = 'leads_stalled_days'`) === '1');
+  // A number the admin chose survives a second run of the migration.
+  q(`update ${SET.replace(' where', ' set leads_stalled_days = 5 where')}`);
+  const rerun = runScript(DB, mig(NEW));
+  pass('an admin\'s own number (5) is left alone by a re-run', rerun.ok && q(`select leads_stalled_days from ${SET}`) === '5', rerun.err?.slice(0, 200));
+  q(`update ${SET.replace(' where', ' set leads_stalled_days = 1 where')}`);
+
+  const mk = (id, email, age) => {
+    q(`insert into auth.users (id, email, created_at, email_confirmed_at) values ('${id}', '${email}', now() - interval '${age}', now())`);
+    q(`update public.profiles set created_at = now() - interval '${age}' where id = '${id}'`);
+  };
+  const L25 = 'f0000000-0000-4000-8000-000000000025', L23 = 'f0000000-0000-4000-8000-000000000023', LB = 'f0000000-0000-4000-8000-0000000000bb';
+  const L89 = 'f0000000-0000-4000-8000-000000000089', L91 = 'f0000000-0000-4000-8000-000000000091', LF = 'f0000000-0000-4000-8000-0000000000ff';
+  mk(L25, 'h25@x.test', '25 hours'); mk(L23, 'h23@x.test', '23 hours'); mk(LB, 'buyer@x.test', '2 days');
+  mk(L89, 'd89@x.test', '89 days'); mk(L91, 'd91@x.test', '91 days');
+  const EB = 'f1000000-0000-4000-8000-0000000000bb';
+  q(`insert into public.events (id, user_id, name, type, payload) values ('${EB}', '${LB}', 'קנו', 'חתונה', '{"guests":[]}')`);
+  q(`insert into public.subscriptions (user_id, event_id, plan, status) values ('${LB}', '${EB}', 'pro', 'active')`);
+  const leadOf = (id) => q(`select count(*) from public.leads where source = 'signup' and user_id = '${id}'`) === '1';
+  q(`select public.leads_sync_stalled()`);
+  pass('25 hours after signing up, nothing done → a lead', leadOf(L25));
+  pass('23 hours → not yet', !leadOf(L23));
+  pass('a buyer two days on → not a lead (unchanged rule)', !leadOf(LB));
+  pass('89 days → a lead; 91 days → not (the 90-day window, unchanged)', leadOf(L89) && !leadOf(L91));
+  pass('the lead says it was made at 1 day', q(`select context ->> 'days' from public.leads where user_id = '${L25}'`) === '1');
+  // No settings row at all: the fallback is one day too.
+  mk(LF, 'h36@x.test', '36 hours');
+  q(`create table public._r3_settings as select * from public.app_settings`);
+  q(`delete from public.app_settings`);
+  q(`select public.leads_sync_stalled()`);
+  const fb = leadOf(LF);
+  q(`insert into public.app_settings select * from public._r3_settings`);
+  q(`drop table public._r3_settings`);
+  pass('with no settings row, the fallback is one day: 36 hours → a lead', fb);
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

@@ -16569,6 +16569,13 @@ revoke all on function public.event_apply_version(bigint, text) from public, ano
 --      c. Re-sending is invite_event_manager as it is: it cancels the open
 --         invitation and writes a new one — the clock starts again.
 --
+-- 3. A SIGNUP BECOMES A LEAD AFTER ONE DAY (Q-lead: "signup lead appears
+--    after 1 DAY (not 3), still 90-day window, non-buyers.")
+--      app_settings.leads_stalled_days defaults to 1, the row still on the
+--      old default (3) moves to 1, and leads_sync_stalled's fallback (no
+--      settings row) is 1. The 90-day window and the rule (lead_signup_stage:
+--      a buyer or a second manager is 'done') are unchanged.
+--
 -- Idempotent. Verified by qa/round3Sql.mjs (+ the 195 harnesses).
 -- =============================================================================
 
@@ -16716,3 +16723,43 @@ begin
 end $$;
 revoke all on function public.claim_my_manager_invites() from public, anon;
 grant execute on function public.claim_my_manager_invites() to authenticated;
+
+-- ── 3. One day ──────────────────────────────────────────────────────────────
+alter table public.app_settings alter column leads_stalled_days set default 1;
+-- The row still on 20261230100200's default. A number the admin chose
+-- (anything but 3) is left alone.
+update public.app_settings set leads_stalled_days = 1
+ where id = '00000000-0000-0000-0000-000000000001' and leads_stalled_days = 3;
+
+-- 20261230100200's body; only the fallback (no settings row) is 1.
+create or replace function public.leads_sync_stalled()
+returns integer
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  n_days integer;
+  v_n    integer;
+begin
+  select greatest(coalesce(s.leads_stalled_days, 1), 1) into n_days
+    from (select 1) one
+    left join public.app_settings s on s.id = '00000000-0000-0000-0000-000000000001';
+  insert into public.leads (source, user_id, context)
+  select 'signup', p.id, jsonb_build_object('days', n_days)
+    from public.profiles p
+   where p.role <> 'admin'
+     and p.created_at <= now() - make_interval(days => n_days)
+     and p.created_at > now() - interval '90 days'
+     and public.lead_signup_stage(p.id) <> 'done'
+     and not exists (select 1 from public.leads x where x.source = 'signup' and x.user_id = p.id)
+     -- Asked not to be contacted through the form or the chat, with the
+     -- address the account signed up with (do_not_contact). An account's own
+     -- signup row so marked stays, and is never made again (the check above).
+     and not exists (select 1 from public.leads x
+                      where x.status = 'do_not_contact' and x.contact is not null
+                        and lower(btrim(x.contact)) = lower(btrim(p.email)))
+  on conflict do nothing;
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+revoke all on function public.leads_sync_stalled() from public, anon, authenticated;

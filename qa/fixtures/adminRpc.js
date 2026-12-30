@@ -75,7 +75,7 @@ const LEADS = [
   { id: "1ead0000-0000-4000-8000-000000000002", created_at: ago(0, 6), source: "bot", contact: "052-7654321", message: "יש הנחה לבר מצווה?",
     context: { type: "בר מצווה", records: "220", transcript: "אתם: יש הנחה לבר מצווה?\nאנחנו: על הנחות נשמח לענות בוואטסאפ." }, consent: true, status: "new", status_at: null,
     mail: { plan: "sent", reason: null, at: ago(0, 6) }, user_id: null, user_email: null, signed_up_at: null, stage: null },
-  { id: "1ead0000-0000-4000-8000-000000000003", created_at: ago(1), source: "signup", contact: null, message: null, context: { days: 3 }, consent: false,
+  { id: "1ead0000-0000-4000-8000-000000000003", created_at: ago(1), source: "signup", contact: null, message: null, context: { days: 1 }, consent: false,
     status: "in_progress", status_at: ago(0, 20), mail: null, user_id: U(2), user_email: "yossi.levi@example.com", signed_up_at: ago(9), stage: "no_purchase" },
 ];
 
