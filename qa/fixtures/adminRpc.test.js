@@ -12,14 +12,14 @@ import { FIXTURES, makeAdminState, answerRpc, IDS, answerAdminFunction, FUNCTION
 // panel can call. The service-role-only ones (admin_user_action_finish, the
 // path listers) are the edge function's, never the browser's.
 const MIGS = ["20261213000100_admin_panel.sql", "20261214200100_admin_ops_2.sql", "20261222100100_event_history.sql", "20261222100200_support_tools.sql",
-  "20261222100300_event_comanager.sql", "20261222100400_package_records.sql", "20261230100200_leads.sql"];
+  "20261222100300_event_comanager.sql", "20261222100400_package_records.sql", "20261230100100_paid_event_lock.sql", "20261230100200_leads.sql"];
 const sql = MIGS.map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), "utf8")).join("\n");
 const granted = [...new Set([...sql.matchAll(/grant execute on function public\.(admin_\w+)\([^)]*\) to ([\w, ]+);/g)]
   .filter(m => m[2].split(/,\s*/).includes("authenticated")).map(m => m[1]))].sort();
 
 describe("qa/fixtures/adminRpc.js", () => {
   it("has exactly one fixture per admin function the migrations grant to authenticated", () => {
-    expect(granted.length).toBe(50);   // 34 + the event history's four (195.7a) + 6 support tools (195.7b) + the second manager's two (195.7c) + admin_event_records, admin_set_event_records (195.8) + admin_list_leads, admin_set_lead_status (195, 17)
+    expect(granted.length).toBe(51);   // admin_delete_event (195.13c) + 34 + the event history's four (195.7a) + 6 support tools (195.7b) + the second manager's two (195.7c) + admin_event_records, admin_set_event_records (195.8) + admin_list_leads, admin_set_lead_status (195, 17)
     expect(granted).not.toContain("admin_user_action_finish");
     expect(Object.keys(FIXTURES).sort()).toEqual(granted);
   });
