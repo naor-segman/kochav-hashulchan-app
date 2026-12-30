@@ -297,9 +297,11 @@ pass('before C they returned everyone\'s (the change is real)', ids(pre.M['profi
 // Review of 30.12 (20261230100500): a purchase row says `scope` ("event" /
 // "account", any value — the backfill sets it) and `event_deleted_at` (null
 // while the event lives) in the two readers that list purchases.
+// Round 3 (20261230100600): the customer screen says who may use the support
+// assistant — `support_bot` { access, granted, granted_at }, any value.
 const NEW_KEYS = { admin_list_events: ['deleted_at'], admin_search: ['deleted_at'],
-  admin_user_detail: ['event_deleted_at', 'scope'], admin_list_purchases: ['event_deleted_at', 'scope'] };
-const ANY_VALUE = ['scope'];
+  admin_user_detail: ['event_deleted_at', 'scope', 'support_bot'], admin_list_purchases: ['event_deleted_at', 'scope'] };
+const ANY_VALUE = ['scope', 'support_bot'];
 const withoutNewKeys = (k, v) => {
   const keys = NEW_KEYS[k];
   if (!keys || v.startsWith('ERR')) return v;
