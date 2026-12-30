@@ -10,6 +10,7 @@ import { takeDraftCarry, readDeclinedDrafts, addDeclinedDrafts } from "../utils/
 import { nextTableNames } from "../utils/tableNames.js";
 import { isSharedWithMe, leaveEvent, listManagers } from "../utils/eventManagers.js";
 import { subscribeSharedPings, pingIsNews, sameIds, updatedByText, claimedText } from "../utils/sharedLive.js";
+import { recordsRefusal, dropNewestAdditions, withoutRows, keepUnsavedRows, unsavedRowsText } from "../utils/unsavedRows.js";
 import {
   SYNC_STATUS,
   fetchCloudEvents,
@@ -1501,6 +1502,27 @@ export function useEvents(user, { paused = false } = {}) {
   // someone edited the same event on another device. Re-read the account's rows
   // and let mergeCloudWithLocal decide per event (newest updatedAt wins),
   // instead of overwriting work this tab never loaded.
+  /* A save refused for records (review of 30.12 #5 — two managers near
+   * 100%: the merged list is one over, and every later save from this
+   * device would be refused with it, stranding its other edits). Let go of
+   * this device's own newest rows the cloud never had, as many as are over;
+   * keep them on the device with a notice that names them; send the rest.
+   * True when something was let go — the push is then owed again (pushUpdate
+   * sends it from the new state). Nothing to let go: false, and the refusal
+   * is said as before. */
+  const letGoOverRecords = useCallback((ev, err, uid) => {
+    const refusal = recordsRefusal(err);
+    if (!refusal || ownerRef.current !== uid) return false;
+    const { dropped } = dropNewestAdditions(ev, refusal.used - refusal.allowance);
+    if (!dropped.length) return false;
+    const ids = dropped.map(g => g.id);
+    setEvents(prev => prev.map(e => (e.id === ev.id ? updateEventTimestamp(withoutRows(e, ids)) : e)));
+    keepUnsavedRows(ev.id, dropped);
+    notify(`${unsavedRowsText(dropped)} הם שמורים במכשיר הזה — ברשימת האורחים.`);
+    owedRef.current.add(ev.id);
+    return true;
+  }, [notify]);
+
   const pushUpdateOnce = useCallback(async (ev, uid) => {
     try {
       const version = await updateCloudEvent(ev, uid);
@@ -1576,6 +1598,7 @@ export function useEvents(user, { paused = false } = {}) {
               // tight loop would recurse. The event stays unpushed, which is
               // the honest state: the prune will leave it alone and the next
               // ordinary edit sends it.
+              if (letGoOverRecords(mergedThis, err2, uid)) return;
               writeFailed(err2, ev.id, uid, ev.version);
             }
             return;
@@ -1587,9 +1610,10 @@ export function useEvents(user, { paused = false } = {}) {
         }
         return;
       }
+      if (letGoOverRecords(ev, err, uid)) return;
       writeFailed(err, ev.id, uid, ev.version);
     }
-  }, [notify, writeFailed]);
+  }, [notify, writeFailed, letGoOverRecords]);
 
   /* One push per event on the wire (71b). The debounce fires 1.5 s after the
    * last edit; a push that takes longer than that (venue wifi) was joined by a

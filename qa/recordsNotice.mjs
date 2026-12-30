@@ -70,8 +70,8 @@ const go = async (p, base, path) => {
 const noticeLevel = (p) => p.evaluate(() => document.querySelector('[data-records-notice]')?.getAttribute('data-records-notice') ?? null);
 
 /** Every text run inside the notice against its composited ground; 44px controls; bidi. */
-const measure = (p) => p.evaluate(() => {
-  const root = document.querySelector('[data-records-notice]');
+const measure = (p, sel = '[data-records-notice]') => p.evaluate((sel) => {
+  const root = document.querySelector(sel);
   const parse = (c) => { const m = String(c).match(/rgba?\(([^)]+)\)/); if (!m) return null; const v = m[1].split(',').map(s => parseFloat(s)); return { r: v[0], g: v[1], b: v[2], a: v.length > 3 ? v[3] : 1 }; };
   const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
   const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
@@ -104,7 +104,7 @@ const measure = (p) => p.evaluate(() => {
   return { runs, controls, nums, undef: document.querySelectorAll('[class*="undefined"]').length,
     groundBg: getComputedStyle(root).backgroundColor, title: title.textContent, body: body.textContent,
     inside: tr.left >= nb.left - 1 && tr.right <= nb.right + 1 };
-});
+}, sel);
 const noHScroll = (p) => p.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); const x = window.scrollX; window.scrollTo({ left: 0, behavior: 'instant' }); return x === 0; });
 
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-proxy-server'] });
@@ -284,6 +284,26 @@ try {
     m = await measure(p);
     ok(m.title === 'עברתם את מספר הרשומות בחבילה', 'title past 100', m.title);
     ok(m.runs.every(r => r.r >= r.need), 'contrast past 100', m.runs.filter(r => r.r < r.need).map(r => `${r.t} ${r.r}`).join(' · '));
+
+    // Review of 30.12 #5: rows this device let go when the cloud was full
+    // (two managers at 100%) are named on the guests screen until closed.
+    await seed(p, base, event(100), false);
+    await p.evaluate(() => localStorage.setItem('unica_unsaved_rows_v1', JSON.stringify({ e1: [
+      { id: 'u1', name: 'רונית לוי', phone: '050-1234567', count: 2 }, { id: 'u2', name: 'משה כהן', count: 1 }] })));
+    await go(p, base, '/events/e1/guests');
+    const un = await p.evaluate(() => document.querySelector('[data-unsaved-rows]')?.getAttribute('data-unsaved-rows') ?? null);
+    ok(un === '2', 'the unsaved rows notice is shown, with 2 rows', un);
+    m = await measure(p, '[data-unsaved-rows]');
+    ok(m.title === 'לא נשמרו — אין מקום בחבילה', 'its title', m.title);
+    ok(await p.evaluate(() => /רונית לוי/.test(document.querySelector('[data-unsaved-rows]').textContent) && /משה כהן/.test(document.querySelector('[data-unsaved-rows]').textContent)), 'it names both rows');
+    ok(m.runs.every(r => r.r >= r.need), `contrast on the real ground, ${m.runs.length} runs`, m.runs.filter(r => r.r < r.need).map(r => `${r.t} ${r.r}`).join(' · ') || m.runs.map(r => `${r.t.slice(0, 10)} ${r.r}`).join(' · '));
+    ok(m.controls.every(c => c.h >= 44 && c.w >= 44), 'its button is 44px', JSON.stringify(m.controls));
+    ok(m.undef === 0, 'no class="undefined"');
+    ok(await noHScroll(p), 'no sideways scroll with the notice');
+    await p.click('[data-unsaved-rows] button:has-text("הבנתי, אפשר להסתיר")');
+    await p.waitForTimeout(200);
+    ok(await p.evaluate(() => !document.querySelector('[data-unsaved-rows]') && !JSON.parse(localStorage.getItem('unica_unsaved_rows_v1') || '{}').e1),
+      'closed → gone, and cleared from localStorage');
 
     ok(errs.length === 0, 'no console errors', errs.join(' | '));
     await ctx.close();

@@ -196,3 +196,15 @@
   line-height: 1.5;
   color: var(--text2);
 }
+
+/* "לא נשמרו — אין מקום בחבילה" (review of 30.12 #5): the names, ink on the
+   warning tint. */
+.unsavedList {
+  margin: 0 0 12px;
+  padding-inline-start: 20px;
+  font-size: var(--step-0);
+  line-height: 1.6;
+  color: var(--text);
+  max-height: 240px;
+  overflow-y: auto;
+}

@@ -40,6 +40,7 @@ import { requestSheetMapping } from "../utils/guestSheetAI.js";
 import { loadXlsx, xlsxLoadMessage } from "../utils/loadXlsx.js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 import RecordsNotice from "../components/billing/RecordsNotice.jsx";
+import UnsavedRowsNotice from "../components/billing/UnsavedRowsNotice.jsx";
 import { useRecordsRoom } from "../hooks/useRecordsRoom.js";
 import { RECORDS_FULL_TEXT } from "../utils/packageRecords.js";
 
@@ -974,6 +975,8 @@ export default function GuestManagerScreen({ activeEvent: ev, patchEvent, go, sh
           with the upgrade chooser. While the list is full it stays here, without
           ✕ — it is why the add button is shut. */}
       <RecordsNotice ev={ev} blocking={records.full} />
+      {/* Rows this device let go when the cloud was full (review of 30.12 #5). */}
+      <UnsavedRowsNotice ev={ev} />
 
       {/* ── The three ways in — FIRST, because they are what the page is for ──
           They used to sit under the manual form: a host typed forty names by
