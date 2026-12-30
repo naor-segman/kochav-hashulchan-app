@@ -42,6 +42,25 @@ export const peekInvite       = (token) => call("event_manager_invite_peek", { p
 export const acceptInvite     = ({ token = null, inviteId = null }) =>
   call("accept_event_manager_invite", { p_token: token, p_invite: inviteId });
 
+/** How long an addition waits for the address to sign in (round 3, owner
+ *  30.12) — the server's event_manager_invites.expires_at default
+ *  (20261230100600_round3), pinned by eventManagers.test.js. */
+export const INVITE_DAYS = 14;
+
+/**
+ * What is left of an open addition, in words: "בתוקף עוד 13 ימים", "בתוקף עוד יום אחד",
+ * "בתוקף עוד פחות מיום". Two instants subtracted — a countdown, not a calendar date, so
+ * no day can shift. "" when it is not known.
+ */
+export function inviteLeft(expiresAt, now = Date.now()) {
+  const end = Date.parse(expiresAt ?? "");
+  if (!Number.isFinite(end)) return "";
+  const days = Math.floor((end - now) / 86_400_000);
+  if (end <= now) return "";
+  if (days < 1) return "בתוקף עוד פחות מיום";
+  return days === 1 ? "בתוקף עוד יום אחד" : `בתוקף עוד ${days} ימים`;
+}
+
 /** "d***@gmail.com" — the address waiting to sign in, as the owner's card shows it. */
 export function maskEmail(raw) {
   const e = String(raw ?? "").trim();

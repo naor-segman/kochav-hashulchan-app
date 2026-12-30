@@ -2,6 +2,11 @@
  * support-bot — the support assistant inside the app (WORKPLAN 195, owner's
  * decisions 16c/16d, 30.12): "שאלו את העוזר" in the top bar's "?" menu.
  *
+ * WHO (round 3, owner 30.12): an account with a live paid package, or one
+ * the admin opened it for in the panel (support_bot_grants). The gate is
+ * claim_support_turn (20261230100600_round3); the app hides the entry for
+ * everyone else and they write through the contact form.
+ *
  * Stage 1, on the site: a signed-in customer asks how to do something; the
  * assistant answers from the app's own help content (SUPPORT_FACTS, generated
  * from src — HelpScreen.jsx's FAQ, eventAreas.js, supportBotFacts.js) and the
@@ -173,7 +178,8 @@ export function handoffMessage(messages, note = "") {
  *           env: { ANTHROPIC_API_KEY?: string, APP_ORIGINS?: string, SUPPORT_BOT_TIMEOUT_MS?: string },
  *           sleep?: (ms: number) => Promise<void>, log?: Console }} deps
  *
- * 200 { answer, handoff } · 400 · 401 · 403 · 413 · 422 refused · 429 limit ·
+ * 200 { answer, handoff } · 400 · 401 · 403 (a foreign origin; or no_access:
+ * neither a paid package nor the admin's opening — round 3) · 413 · 422 refused · 429 limit ·
  * 502 / 504 model · 503 not_configured / unavailable. Every failure carries
  * `handoff: true` — the panel then offers "להעביר לצוות".
  */
@@ -227,6 +233,11 @@ export async function handleSupportBot(req, deps) {
     log.error("claim_support_turn failed:", claimError.code ?? "", claimError.message ?? "");
     return reply(503, { error: "unavailable", handoff: true });
   }
+  // Round 3 (owner 30.12): the assistant is for accounts with a live paid
+  // package and those the admin opened it for — claim_support_turn says
+  // 'no_access' for anyone else, before counting anything. The app sends
+  // them to the contact form ("פנייה לתמיכה"), not to a hand-off.
+  if (claim?.ok !== true && claim?.reason === "no_access") return reply(403, { error: "no_access", handoff: false });
   if (!claim?.ok) return reply(429, { error: "limit", reason: String(claim?.reason ?? ""), handoff: true });
 
   try {

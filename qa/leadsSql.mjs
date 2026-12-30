@@ -25,6 +25,9 @@ if (process.argv.includes('--prove-fail')) {
   const file = `${MIGDIR}/${NEW}`;
   const orig = readFileSync(file);
   const text = orig.toString();
+  // leads_sync_stalled's and claim_support_turn's live definitions are
+  // 20261230100600_round3's (one day; who may ask): their mutants are aimed there.
+  const R3 = '20261230100600_round3.sql';
   const mutants = [
     { name: 'admin_list_leads without admin_assert',
       from: "  perform public.admin_assert('read');\n  v_st := case coalesce(p_status, 'active')\n            when 'active' then array['new', 'in_progress']", to: "  v_st := case coalesce(p_status, 'active')\n            when 'active' then array['new', 'in_progress']" },
@@ -41,11 +44,11 @@ if (process.argv.includes('--prove-fail')) {
       from: "  if v_role = 'service_role' then\n    ip := nullif(btrim(left(coalesce(p_ip, ''), 100)), '');", to: "  if true then\n    ip := nullif(btrim(left(coalesce(p_ip, ''), 100)), '');" },
     { name: 'a buyer is still a "signup" lead',
       from: "    when exists (select 1 from public.subscriptions s where s.user_id = p_user and s.plan <> 'free') then 'done'\n", to: '' },
-    { name: 'stalled after 0 days',
+    { name: 'stalled after 0 days', file: R3,
       from: "     and p.created_at <= now() - make_interval(days => n_days)\n", to: '' },
-    { name: 'per-user support-bot ceiling gone',
+    { name: 'per-user support-bot ceiling gone', file: R3,   // claim_support_turn lives in round 3 now
       from: "  elsif (select count(*) from public.support_bot_turns t where t.user_id = v_uid and t.created_at >= since) >= cap_u then\n    why := 'user_day';\n", to: '' },
-    { name: 'an account that asked not to be contacted is a "signup" lead again',
+    { name: 'an account that asked not to be contacted is a "signup" lead again', file: R3,
       from: "                      where x.status = 'do_not_contact' and x.contact is not null\n", to: "                      where false and x.contact is not null\n" },
     { name: 'the panel cannot set "do not contact"',
       from: "  if p_status is null or p_status not in ('new', 'in_progress', 'closed', 'irrelevant', 'do_not_contact') then",
@@ -58,13 +61,17 @@ if (process.argv.includes('--prove-fail')) {
       from: 'revoke all on function public.lead_mail_result(uuid, text, text) from public, anon, authenticated;', to: 'grant execute on function public.lead_mail_result(uuid, text, text) to authenticated;' },
   ];
   let allRed = true;
+  const others = new Map();
   try {
     for (const m of mutants) {
-      const mutated = text.split(m.from).join(m.to);
-      if (mutated === text) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
-      writeFileSync(file, mutated);
+      const target = m.file ? `${MIGDIR}/${m.file}` : file;
+      if (m.file && !others.has(target)) others.set(target, readFileSync(target));
+      const src = m.file ? others.get(target).toString() : text;
+      const mutated = src.split(m.from).join(m.to);
+      if (mutated === src) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
+      writeFileSync(target, mutated);
       const r = spawnSync('node', [SELF], { encoding: 'utf8', maxBuffer: 1 << 26, env: process.env });
-      writeFileSync(file, orig);
+      writeFileSync(target, m.file ? others.get(target) : orig);
       const red = r.status !== 0;
       allRed &&= red;
       const why = (r.stdout.split('\n').filter(l => l.startsWith('✗')).slice(0, 2).join(' | ')) || r.stderr.slice(0, 200);
@@ -72,8 +79,9 @@ if (process.argv.includes('--prove-fail')) {
     }
   } finally {
     writeFileSync(file, orig);
+    for (const [f, bytes] of others) writeFileSync(f, bytes);
   }
-  const back = readFileSync(file).equals(orig);
+  const back = readFileSync(file).equals(orig) && [...others].every(([f, bytes]) => readFileSync(f).equals(bytes));
   console.log(`migration restored byte for byte: ${back}`);
   process.exit(allRed && back ? 0 : 1);
 }
@@ -104,7 +112,7 @@ const NOEV = 'bbbbbbbb-0000-4000-8000-000000000001';  // 5 days, no event
 const NOG = 'bbbbbbbb-0000-4000-8000-000000000002';   // 5 days, an event with no guests
 const NOP = 'bbbbbbbb-0000-4000-8000-000000000003';   // 5 days, guests, no purchase
 const PAID = 'bbbbbbbb-0000-4000-8000-000000000004';  // 5 days, bought
-const NEWU = 'bbbbbbbb-0000-4000-8000-000000000005';  // 1 day — too early
+const NEWU = 'bbbbbbbb-0000-4000-8000-000000000005';  // 12 hours — too early (one day since round 3)
 const OLD = 'bbbbbbbb-0000-4000-8000-000000000006';   // 200 days — too late
 const BIN = 'bbbbbbbb-0000-4000-8000-000000000007';   // 5 days, only event in the bin
 const CO = 'bbbbbbbb-0000-4000-8000-000000000008';    // 5 days, second manager of NOP's event
@@ -123,7 +131,7 @@ const base = applyAll(DB, allMigs().filter(f => f < NEW), { log: false });
 if (base.some(r => !r.ok)) { console.log(base.filter(r => !r.ok).map(r => r.f + ' ' + r.err.slice(0, 300))); process.exit(1); }
 
 const users = [[A, 'admin@x.test', 90], [NOEV, 'noevent@x.test', 5], [NOG, 'noguests@x.test', 5], [NOP, 'nopurchase@x.test', 5],
-  [PAID, 'paid@x.test', 5], [NEWU, 'new@x.test', 1], [OLD, 'old@x.test', 200], [BIN, 'bin@x.test', 5], [CO, 'co@x.test', 5]];
+  [PAID, 'paid@x.test', 5], [NEWU, 'new@x.test', 0.5], [OLD, 'old@x.test', 200], [BIN, 'bin@x.test', 5], [CO, 'co@x.test', 5]];
 q(`insert into auth.users (id, email, created_at, email_confirmed_at) values ${users.map(([id, e, d]) => `('${id}', '${e}', now() - interval '${d} days', now())`).join(',')}`);
 for (const [id, , d] of users) q(`update public.profiles set created_at = now() - interval '${d} days' where id = '${id}'`);
 q(`update public.profiles set role = 'admin' where id = '${A}'`);
@@ -209,13 +217,21 @@ const page = callJ(A, 'admin_list_leads', `'all', 'signup', null, 50`);
 const stages = Object.fromEntries(page.rows.map(r => [r.user_email, r.stage]));
 pass('signup leads: no event / no guests / no purchase — each with its stage', stages['noevent@x.test'] === 'no_event' && stages['noguests@x.test'] === 'no_guests'
   && stages['nopurchase@x.test'] === 'no_purchase' && stages['bin@x.test'] === 'no_event', JSON.stringify(stages));
-pass('not a lead: the buyer, the second manager, the admin, the 1-day-old, the 200-day-old',
+pass('not a lead: the buyer, the second manager, the admin, the 12-hour-old, the 200-day-old',
   !['paid@x.test', 'co@x.test', 'admin@x.test', 'new@x.test', 'old@x.test'].some(e => e in stages), Object.keys(stages).join(','));
 callJ(A, 'admin_list_leads', `'all', 'all', null, 50`);
 pass('listing again makes no duplicates', q(`select count(*) from public.leads where source = 'signup'`) === '4');
+// N is a setting (the default is 1 since 20261230100600_round3): at 7 days a
+// 6-day-old account is not a lead; back at 1, it is.
+const SIX = 'bbbbbbbb-0000-4000-8000-000000000016';
+q(`insert into auth.users (id, email, created_at, email_confirmed_at) values ('${SIX}', 'six@x.test', now() - interval '6 days', now())`);
+q(`update public.profiles set created_at = now() - interval '6 days' where id = '${SIX}'`);
+q(`update public.app_settings set leads_stalled_days = 7 where id = '00000000-0000-0000-0000-000000000001'`);
+const p7 = callJ(A, 'admin_list_leads', `'active', 'signup', null, 50`);
+pass('N is a setting: at 7 days the 6-day-old account is not a lead', !p7.rows.some(r => r.user_email === 'six@x.test'), p7.rows.map(r => r.user_email).join(','));
 q(`update public.app_settings set leads_stalled_days = 1 where id = '00000000-0000-0000-0000-000000000001'`);
 const p1 = callJ(A, 'admin_list_leads', `'active', 'signup', null, 50`);
-pass('N is a setting: at 1 day the new account is a lead too', p1.rows.some(r => r.user_email === 'new@x.test'), p1.rows.map(r => r.user_email).join(','));
+pass('… at 1 day it is', p1.rows.some(r => r.user_email === 'six@x.test'), p1.rows.map(r => r.user_email).join(','));
 const all = callJ(A, 'admin_list_leads', `'active', 'all', null, 2`);
 pass('pages: 2 rows and a cursor; summary on the first page', all.rows.length === 2 && all.next_cursor && all.summary?.new >= 10, JSON.stringify(all.summary));
 const next = callJ(A, 'admin_list_leads', `'active', 'all', '${JSON.stringify(all.next_cursor)}'::jsonb, 2`);
@@ -275,6 +291,10 @@ pass('a deleted account takes its signup lead with it', q(`select count(*) from 
 // ── 4. the support assistant's ceiling ──────────────────────────────────────
 pass('anon cannot claim a support turn', call('anon', 'claim_support_turn').state === '42501');
 q(`update public.app_settings set support_bot_user_daily_cap = 3, support_bot_daily_global_cap = 5 where id = '00000000-0000-0000-0000-000000000001'`);
+// Since 20261230100600_round3 the assistant answers paid accounts and those
+// the admin opened it for; NOG and BIN are free, so they are opened here (who
+// may ask is measured by qa/round3Sql.mjs — this is the ceiling).
+q(`insert into public.support_bot_grants (user_id) values ('${NOG}'), ('${BIN}') on conflict do nothing`);
 const u = [1, 2, 3, 4].map(() => callJ(NOG, 'claim_support_turn'));
 pass('per account per day: 3, then refused', u.slice(0, 3).every(r => r.ok) && u[3].reason === 'user_day', JSON.stringify(u));
 const g = [1, 2, 3].map(() => callJ(BIN, 'claim_support_turn'));

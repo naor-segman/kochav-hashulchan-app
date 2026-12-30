@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("../lib/supabase.js", () => ({ isSupabaseConfigured: false, supabase: null }));
-const { cleanToken, cleanEmail, maskEmail, isSharedWithMe, managersErrorNote, inviteManager } = await import("./eventManagers.js");
+const { cleanToken, cleanEmail, maskEmail, isSharedWithMe, managersErrorNote, inviteManager, INVITE_DAYS, inviteLeft } = await import("./eventManagers.js");
+const { readFileSync } = await import("node:fs");
 const { scrubRoute } = await import("./errorReport.js");
 
 const TOKEN = "a".repeat(32) + "0123456789abcdef0123456789abcdef";
@@ -47,5 +48,25 @@ describe("eventManagers helpers (195.7c)", () => {
   });
   it("the invitation token never reaches an error report or analytics", () => {
     expect(scrubRoute(`/join/${TOKEN}`)).toBe("/join/:token");
+  });
+});
+
+/* Round 3 (owner 30.12): an addition is good for 14 days. The server's default
+ * (20261230100600_round3) and the card's words are the same number. */
+describe("the addition's 14 days (round 3)", () => {
+  it("INVITE_DAYS is the server's default", () => {
+    const sql = readFileSync(new URL("../../supabase/migrations/20261230100600_round3.sql", import.meta.url), "utf8");
+    expect(sql).toContain(`alter column expires_at set default now() + interval '${INVITE_DAYS} days';`);
+    expect(sql).toContain(`set expires_at = i.created_at + interval '${INVITE_DAYS} days'`);
+    expect(INVITE_DAYS).toBe(14);
+  });
+  it("what is left, in words", () => {
+    const now = Date.parse("2026-12-30T12:00:00Z");
+    expect(inviteLeft("2027-01-13T12:00:00Z", now)).toBe("בתוקף עוד 14 ימים");
+    expect(inviteLeft("2026-12-31T13:00:00Z", now)).toBe("בתוקף עוד יום אחד");
+    expect(inviteLeft("2026-12-30T20:00:00Z", now)).toBe("בתוקף עוד פחות מיום");
+    expect(inviteLeft("2026-12-30T11:00:00Z", now)).toBe("");
+    expect(inviteLeft(null, now)).toBe("");
+    expect(inviteLeft("nonsense", now)).toBe("");
   });
 });

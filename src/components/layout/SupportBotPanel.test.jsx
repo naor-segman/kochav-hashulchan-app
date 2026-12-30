@@ -60,6 +60,16 @@ describe("the support assistant's panel (195, 16c)", () => {
     await screen.findByText("תשובה");
     expect(invoke.mock.calls[1][1].body.messages).toEqual([{ role: "user", text: "שאלה שנייה" }]);
   });
+  it("round 3: no access (403 no_access — neither paid nor opened by the admin) → the contact form, no hand-off, no more questions", async () => {
+    invoke.mockResolvedValueOnce({ data: null, error: { message: "x", context: { status: 403, json: async () => ({ error: "no_access", handoff: false }) } } });
+    show();
+    await ask("שאלה");
+    await screen.findByText(/העוזר פתוח לחשבונות עם חבילה בתשלום/);
+    expect(screen.getByTestId("support-bot-no-access").querySelector("a").getAttribute("href")).toBe("/feedback");
+    expect(screen.queryByRole("button", { name: "להעביר לצוות" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "השאלה שלכם" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /מעדיפים שהצוות יענה/ })).toBeNull();
+  });
   it("the day's ceiling (429 limit) → no more questions here, the hand-off stays", async () => {
     invoke.mockResolvedValueOnce({ data: null, error: { message: "x", context: { status: 429, json: async () => ({ error: "limit", handoff: true }) } } });
     show();

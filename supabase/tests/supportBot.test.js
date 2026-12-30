@@ -65,6 +65,12 @@ describe("support-bot: who may ask", () => {
     expect(r.json).toMatchObject({ error: "limit", reason: "user_day", handoff: true });
     expect(r.calls.some(c => c[0] === "fetch")).toBe(false);
   });
+  it("an account with no access (round 3: neither paid nor opened by the admin) → 403 no_access, no hand-off; the model is never called", async () => {
+    const r = await run(BODY, undefined, { claim: { data: { ok: false, reason: "no_access" }, error: null } });
+    expect(r.status).toBe(403);
+    expect(r.json).toEqual({ error: "no_access", handoff: false });
+    expect(r.calls.some(c => c[0] === "fetch")).toBe(false);
+  });
   it("PGRST303 on the claim is retried once, and counts once", async () => {
     const r = await run(BODY, undefined, { claims: [{ data: null, error: { code: "PGRST303" } }, { data: { ok: true }, error: null }] });
     expect(r.status).toBe(200);

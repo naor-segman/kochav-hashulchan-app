@@ -59,6 +59,8 @@ export const AUDIT_LABELS = {
   "records.set":                    "שינוי רשומות בחבילה לאירוע",
   // 20261230100100_paid_event_lock (13b–13c).
   "event.delete":                   "מחיקת אירוע (לאירועים שנמחקו)",
+  // 20261230100600_round3 (195 round 3).
+  "user.support_bot":               "העוזר האוטומטי ללקוח",
 };
 
 export function auditLabel(action) {
@@ -182,6 +184,8 @@ export function auditChange(row) {
     }
     case "template.delete":
       return `נמחקה התבנית „${b.name ?? "תבנית"}”`;
+    case "user.support_bot":
+      return a.enabled ? "העוזר האוטומטי נפתח ללקוח" : "העוזר האוטומטי נסגר ללקוח";
     case "records.set": {
       const was = (v) => (v === null || v === undefined ? "ברירת המחדל" : `${n(v)} רשומות`);
       return `רשומות לאירוע: מ־${was(b.records)} ל־${was(a.records)}`;

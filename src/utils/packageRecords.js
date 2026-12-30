@@ -22,12 +22,61 @@ import { GUESTS_MAX, GUESTS_MIN, GUESTS_STEP, priceFor, stepFor, recordsIn } fro
  * server refuses the same thing (20261230100400_records_block): this file is
  * what the screens ask first, so a host is told before a save is refused.
  * Every OTHER gate stays off (PLAN_GATES_ENFORCED, WORKPLAN 42).
+ *
+ * EXCEPT ON THE EVENT DAY (round 3, owner 30.12 — eventDayOpen below): from
+ * 00:00 of the event's date until 06:00 the next morning nothing blocks a new
+ * record, on either side. The rows still count.
  */
 
 /** The words of the block — one place, the screens and the toasts. */
 export const RECORDS_FULL_TEXT = "הגעתם למספר הרשומות בחבילה. כדי להוסיף עוד — מגדילים את החבילה";
 export const RECORDS_OVER_TEXT = "עברתם את מספר הרשומות בחבילה";
 export const RECORDS_RULE_TEXT = "כל רשומה ברשימה נספרת, גם מי שלא מגיע";
+
+/** Said on the event day, when the list is at or past the package (round 3). */
+export const RECORDS_EVENT_DAY_TEXT = "היום יום האירוע — אפשר להוסיף אורחים שהגיעו גם מעבר לחבילה. הם נספרים ברשומות";
+
+// ── The event day (owner, 30.12 — WORKPLAN 195 round 3) ──────────────────────
+// 💬 Q-walkin: "on the EVENT DAY the host may add guests past the 100% records
+// cap (door). Other days: block stays."
+// From 00:00 of the event's date in Israel until 06:00 of the next day — an
+// event runs past midnight, and the door is still open at 01:00. The server
+// holds the same window in event_day_open() (20261230100600_round3), pinned by
+// src/utils/round3Sql.test.js. The rows added that day count as records like
+// any other.
+
+/** The hour (Israel) the event day ends, on the day after the date. */
+export const EVENT_DAY_UNTIL_HOUR = 6;
+
+const IL_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23",
+});
+const DAY_MS = 86_400_000;
+
+/**
+ * Is it the event day of `iso` ("YYYY-MM-DD") now? Calendar arithmetic on
+ * Israel's wall clock: today's date there, and — before 06:00 — yesterday's.
+ * Both ends are UTC midnights, where a day is exactly 24 hours, so a clock
+ * change in Israel moves nothing (bug class 2). `new Date("YYYY-MM-DD")` is not
+ * used: it parses as UTC and lands on the previous day here.
+ */
+export function eventDayOpen(iso, now = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? "").trim());
+  if (!m) return false;
+  const target = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const t = new Date(target);
+  // "2026-02-30" is not a date (the server's safe_iso_date says NULL) — never open.
+  if (t.getUTCFullYear() !== Number(m[1]) || t.getUTCMonth() !== Number(m[2]) - 1 || t.getUTCDate() !== Number(m[3])) return false;
+  let p;
+  try {
+    p = Object.fromEntries(IL_PARTS.formatToParts(now).map((x) => [x.type, x.value]));
+  } catch {
+    return false;   // an invalid `now`
+  }
+  const today = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day));
+  const hour = Number(p.hour) % 24;   // some engines print midnight as "24"
+  return target === today || (hour < EVENT_DAY_UNTIL_HOUR && target === today - DAY_MS);
+}
 
 /** The two thresholds, in percent — the owner's two notices. */
 export const NOTICE_LEVELS = [90, 95];

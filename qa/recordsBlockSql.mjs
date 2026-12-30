@@ -40,6 +40,9 @@ if (process.argv.includes('--prove-fail')) {
     { name: 'the collab trigger is not created',
       from: /create trigger trg_collab_guests_records_cap[\s\S]*?execute function public\.collab_guests_records_cap\(\);/, to: '' },
     { name: 'the collab trigger blocks edits of an existing row',
+      // collab_guests_records_cap's live definition is 20261230100600_round3's
+      // (the event day, round 3): a mutant of the original changes nothing.
+      file: '20261230100600_round3.sql',
       from: 'if exists (select 1 from public.collab_guests c where c.id = new.id) then return new; end if;', to: '' },
     { name: 'mark_records_used granted to authenticated',
       from: 'grant execute on function public.mark_records_used(uuid, text[]) to service_role;', to: 'grant execute on function public.mark_records_used(uuid, text[]) to service_role, authenticated;' },
@@ -47,13 +50,19 @@ if (process.argv.includes('--prove-fail')) {
       from: 'as $$ select 100 $$;', to: 'as $$ select 200 $$;' },
   ];
   let allRed = true;
+  const others = new Map();
   try {
     for (const m of mutants) {
-      const mutated = typeof m.from === 'string' ? text.split(m.from).join(m.to) : text.replace(m.from, m.to);
-      if (mutated === text) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
-      writeFileSync(file, mutated);
+      // `file`: a mutant of a function whose live definition is in a later
+      // migration is aimed there.
+      const target = m.file ? `${MIGDIR}/${m.file}` : file;
+      if (m.file && !others.has(target)) others.set(target, readFileSync(target));
+      const src = m.file ? others.get(target).toString() : text;
+      const mutated = typeof m.from === 'string' ? src.split(m.from).join(m.to) : src.replace(m.from, m.to);
+      if (mutated === src) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
+      writeFileSync(target, mutated);
       const r = spawnSync('node', [SELF], { encoding: 'utf8', maxBuffer: 1 << 26, env: process.env });
-      writeFileSync(file, orig);
+      writeFileSync(target, m.file ? others.get(target) : orig);
       const red = r.status !== 0;
       allRed &&= red;
       const why = (r.stdout.split('\n').filter(l => l.startsWith('✗')).slice(0, 2).join(' | ')) || r.stderr.slice(0, 200);
@@ -61,8 +70,9 @@ if (process.argv.includes('--prove-fail')) {
     }
   } finally {
     writeFileSync(file, orig);
+    for (const [f, bytes] of others) writeFileSync(f, bytes);
   }
-  const back = readFileSync(file).equals(orig);
+  const back = readFileSync(file).equals(orig) && [...others].every(([f, bytes]) => readFileSync(f).equals(bytes));
   console.log(`migration restored byte for byte: ${back}`);
   process.exit(allRed && back ? 0 : 1);
 }

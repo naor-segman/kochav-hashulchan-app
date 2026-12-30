@@ -21,6 +21,7 @@ const NOT_YET_APPLIED = {
   admin_list_admins: ["$[].mfa_enrolled"],                  // 20261214200100_admin_ops_2
   admin_list_events: ["$.rows[].deleted_at"],              // 20261222100500_bin_admin_fixes (195 review #4)
   admin_search: ["$.events[].deleted_at"],                 // 20261222100500_bin_admin_fixes (195 review #4)
+  admin_user_detail: ["$.support_bot", "$.support_bot.access", "$.support_bot.granted", "$.support_bot.granted_at"],   // 20261230100600_round3
 };
 
 const ARGS = {

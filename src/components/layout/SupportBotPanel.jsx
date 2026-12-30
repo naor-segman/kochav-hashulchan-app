@@ -20,6 +20,10 @@ import { submitProblemReport } from "../../utils/feedbackReport.js";
 const GREETING = "היי! במה נוכל לעזור? אפשר לשאול איך עושים משהו באפליקציה — למשל איך מוסיפים אורחים מאקסל.";
 const FALLBACK = "כרגע לא נוכל לענות כאן. אפשר להעביר את השאלה לצוות, ונחזור אליכם.";
 const CAPPED = "הגעתם למספר השאלות להיום. אפשר להעביר את השיחה לצוות, ונחזור אליכם.";
+// Round 3 (owner 30.12): the assistant is for accounts with a paid package and
+// those we opened it for. The menu hides it for anyone else; this is said only
+// when access ended while the panel was open (the server's no_access).
+const NO_ACCESS = "העוזר פתוח לחשבונות עם חבילה בתשלום. אפשר לכתוב לנו בפנייה לתמיכה, ונחזור אליכם.";
 
 /**
  * @param {{ screen?: string, support: {eventId: string|null, eventName: string, from: string}, onClose: () => void }} p
@@ -36,11 +40,12 @@ export default function SupportBotPanel({ screen = "", support, onClose }) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [capped, setCapped] = useState(false);
+  const [noAccess, setNoAccess] = useState(false);
   const [handoff, setHandoff] = useState(null);   // null | "confirm" | "sending" | "sent" | "failed"
   const [note, setNote] = useState("");
 
   const asked = chat.filter(m => m.role === "user").length;
-  const done = capped || asked >= MAX_TURNS;
+  const done = capped || noAccess || asked >= MAX_TURNS;
 
   useEffect(() => {
     const d = dialogRef.current;
@@ -65,6 +70,10 @@ export default function SupportBotPanel({ screen = "", support, onClose }) {
     setBusy(false);
     if (res.ok) {
       setChat([...next, { role: "assistant", text: res.answer, offer: res.handoff }]);
+    } else if (res.noAccess) {
+      setNoAccess(true);
+      const turns = next.map((m, i) => i === next.length - 1 ? { ...m, local: true } : m);
+      setChat([...turns, { role: "assistant", text: NO_ACCESS, local: true }]);
     } else {
       if (res.capped) setCapped(true);
       const turns = next.map((m, i) => i === next.length - 1 ? { ...m, local: true } : m);
@@ -132,6 +141,10 @@ export default function SupportBotPanel({ screen = "", support, onClose }) {
             לא הצלחנו לשלוח. אפשר לנסות שוב, או לכתוב לנו ב<Link to="/feedback" state={support} className={styles.link}>פנייה לתמיכה</Link>.
             {" "}<button type="button" className={styles.again} onClick={() => setHandoff("confirm")}>לנסות שוב</button>
           </p>
+        ) : noAccess ? (
+          <p className={styles.doneNote} data-testid="support-bot-no-access">
+            <Link to="/feedback" state={support} className={styles.link}>פנייה לתמיכה</Link>
+          </p>
         ) : done ? (
           <p className={styles.doneNote}>{capped ? CAPPED : "לעוד שאלות — אפשר להעביר את השיחה לצוות."}</p>
         ) : (
@@ -143,7 +156,7 @@ export default function SupportBotPanel({ screen = "", support, onClose }) {
           </form>
         )}
 
-        {!handoff && asked > 0 && !chat.some(m => m.offer) && (
+        {!handoff && !noAccess && asked > 0 && !chat.some(m => m.offer) && (
           <button type="button" className={styles.quiet} onClick={() => setHandoff("confirm")}>מעדיפים שהצוות יענה? להעביר לצוות</button>
         )}
       </div>

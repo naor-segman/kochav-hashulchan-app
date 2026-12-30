@@ -4,6 +4,7 @@ import Field from "../ui/Field.jsx";
 import { useConfirm } from "../ui/useConfirm.jsx";
 import {
   listManagers, inviteManager, removeManager, leaveEvent, cleanEmail, maskEmail, managersErrorNote, isSharedWithMe,
+  INVITE_DAYS, inviteLeft,
 } from "../../utils/eventManagers.js";
 import base from "../../styles/screenBase.module.css";
 import styles from "./EventManagersCard.module.css";
@@ -16,6 +17,11 @@ import styles from "./EventManagersCard.module.css";
  * their list by itself. Until then the card says "ממתין שיתחבר: d***@…", with
  * a way to cancel; the owner can remove the manager later, and the second
  * manager sees the same card and can leave.
+ *
+ * The addition is good for 14 days (round 3, owner 30.12). Past them the
+ * card says "פג תוקף" and offers "חדשו" — the same call as adding, which
+ * starts the 14 days again. The server stops the claim by itself
+ * (20261230100600_round3).
  *
  * Shown to a signed-in host only, on an event already in the cloud. */
 
@@ -81,6 +87,23 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
     }
   }
 
+  // Round 3: an expired addition is renewed — invite_event_manager cancels it
+  // and writes a new one, so the 14 days start again. Nothing is emailed
+  // (decision 20): the address itself is the invitation.
+  async function renew() {
+    if (!invite?.email) return;
+    setBusy(true);
+    try {
+      await inviteManager(cloudId, invite.email);
+      say(`חודש ל-${INVITE_DAYS} יום. ברגע שייכנסו עם המייל הזה, האירוע יופיע אצלם לבד.`);
+      await load();
+    } catch (err) {
+      say(managersErrorNote(err), "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove() {
     const who = second?.email || invite?.email || "";
     const ok = await confirm(second
@@ -139,13 +162,23 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
             </li>
           ))}
           {owner && invite && !second && (
-            <li className={styles.row} data-testid="managers-invite">
+            <li className={styles.row} data-testid="managers-invite" data-expired={invite.expired ? "true" : undefined}>
               <span className={styles.who}>
-                <span className={styles.email}>ממתין שיתחבר: <bdi dir="ltr">{maskEmail(invite.email)}</bdi></span>
-                <span className={styles.role}>האירוע יופיע אצלו/ה ברגע שייכנס/תיכנס עם המייל הזה</span>
+                <span className={styles.email}>{invite.expired ? "פג תוקף: " : "ממתין שיתחבר: "}<bdi dir="ltr">{maskEmail(invite.email)}</bdi></span>
+                {invite.expired ? (
+                  <span className={styles.expired}>עברו {INVITE_DAYS} יום, ולא נכנסו עם המייל הזה. חדשו, והאירוע יופיע אצלם כשייכנסו — {INVITE_DAYS} יום מהיום.</span>
+                ) : (
+                  <span className={styles.role}>האירוע יופיע אצלו/ה ברגע שייכנס/תיכנס עם המייל הזה{inviteLeft(invite.expires_at) ? ` · ${inviteLeft(invite.expires_at)}` : ""}</span>
+                )}
               </span>
-              <button type="button" className={styles.remove} disabled={busy} onClick={remove}
-                aria-label={`בטלו את ההוספה של ${maskEmail(invite.email)}`}>בטלו</button>
+              <span className={styles.actions}>
+                {invite.expired && (
+                  <button type="button" className={styles.renew} disabled={busy} onClick={renew} data-testid="managers-renew"
+                    aria-label={`חדשו את ההוספה של ${maskEmail(invite.email)} ל-${INVITE_DAYS} יום`}>חדשו</button>
+                )}
+                <button type="button" className={styles.remove} disabled={busy} onClick={remove}
+                  aria-label={`בטלו את ההוספה של ${maskEmail(invite.email)}`}>בטלו</button>
+              </span>
             </li>
           )}
         </ul>
@@ -161,7 +194,7 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
           </Field>
           {emailErr && <p className={base.fieldError} role="alert">{emailErr}</p>}
           <p id="managers-hint" className={base.fieldHint}>
-            למשל בן/בת הזוג. כשייכנסו עם המייל הזה (חשבון קיים או חדש), האירוע יופיע אצלם לבד — בלי קישור ובלי אישור — ותנהלו אותו יחד: אורחים, הושבה, אישורי הגעה. עד 2 מנהלים לאירוע.
+            למשל בן/בת הזוג. כשייכנסו עם המייל הזה (חשבון קיים או חדש) בתוך {INVITE_DAYS} יום, האירוע יופיע אצלם לבד — בלי קישור ובלי אישור — ותנהלו אותו יחד: אורחים, הושבה, אישורי הגעה. עד 2 מנהלים לאירוע.
           </p>
           <button type="submit" className={base.btnSecondary} disabled={busy} data-testid="managers-invite-btn">
             {busy ? "מוסיפים…" : invite ? "הוסיפו במקום" : "הוסיפו"}

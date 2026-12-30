@@ -4,7 +4,7 @@ import { COMPANY } from "../../data/company.js";
 import { useRecordsRoom } from "../../hooks/useRecordsRoom.js";
 import {
   recordsLevel, upgradeOptions, noticeToShow, readClosedNotice, closeNotice,
-  UPGRADE_CHECKOUT_LIVE, FULL_LEVEL, RECORDS_OVER_TEXT, RECORDS_RULE_TEXT,
+  UPGRADE_CHECKOUT_LIVE, FULL_LEVEL, RECORDS_OVER_TEXT, RECORDS_RULE_TEXT, RECORDS_EVENT_DAY_TEXT,
 } from "../../utils/packageRecords.js";
 import Icon from "../ui/Icon.jsx";
 import styles from "./RecordsNotice.module.css";
@@ -14,7 +14,8 @@ import styles from "./RecordsNotice.module.css";
  * holds (WORKPLAN 195.8, 22.12), and since 30.12 at 100% (decision 27):
  * "הגעתם למספר הרשומות בחבילה. כדי להוסיף עוד — מגדילים את החבילה" — and past
  * it, after a downgrade or an admin change, "עברתם את מספר הרשומות בחבילה".
- * On every package, the free one included.
+ * On every package, the free one included. On the event day (round 3) the
+ * full notice says instead that guests who came may be added past it.
  *
  * Closable on this device, once per threshold per package size (decision 26)
  * — except where adding is what the host is doing: the guest screen passes
@@ -77,7 +78,8 @@ export default function RecordsNotice({ ev, blocking = false }) {
         )}
       </div>
       <p className={styles.body}>
-        {full && <><strong>כדי להוסיף עוד — מגדילים את החבילה.</strong>{" "}</>}
+        {full && rec.eventDay && <><strong data-records-event-day>{RECORDS_EVENT_DAY_TEXT}.</strong>{" "}</>}
+        {full && !rec.eventDay && <><strong>כדי להוסיף עוד — מגדילים את החבילה.</strong>{" "}</>}
         ברשימה {used} רשומות, והחבילה של האירוע כוללת {allowance}.{" "}
         {over && "הרשימה נשמרת וממשיכים לערוך אותה כרגיל. "}
         {RECORDS_RULE_TEXT}.

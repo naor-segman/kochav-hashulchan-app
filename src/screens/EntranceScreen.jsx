@@ -550,7 +550,9 @@ export default function EntranceScreen({
   const canManage = !isToken;   // walk-ins, by-table browse, the door-link switch
   // A walk-in is a NEW record: blocked at 100% of the package (owner, 30.12 —
   // WORKPLAN 195 decision 27), as the server refuses the save. Marking the
-  // arrival of anyone already on the list is never blocked.
+  // arrival of anyone already on the list is never blocked. On the event day
+  // itself (round 3, until 06:00 the next morning) the door adds past the
+  // package — useRecordsRoom's room is open then, and so is the server.
   const walkInFull = useRecordsRoom(isToken ? null : localEvent).room <= 0 && canManage;
 
   // ── UI state ───────────────────────────────────────────────────────────────
