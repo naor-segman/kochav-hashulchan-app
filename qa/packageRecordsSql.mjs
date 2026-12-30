@@ -36,8 +36,9 @@ if (process.argv.includes('--prove-fail')) {
       from: "e.id = p_event and (e.user_id = (select auth.uid()) or public.is_admin())", to: 'e.id = p_event' },
     { name: 'the write is not logged',
       from: /v_audit := public\.admin_log\('records\.set'[\s\S]*?v_after, p_note\);/, to: 'v_audit := null;' },
-    { name: 'the declined are counted',
-      from: "and coalesce(g ->> 'rsvp', '') <> 'declined'", to: '' },
+    // 'the declined are counted' was a mutant here until 30.12: they ARE
+    // counted now (195 decision 27b), by 20261230100400_records_block, which
+    // replaces event_records_used and is proved by qa/recordsBlockSql.mjs.
     { name: 'an expired purchase still names the records',
       from: /(create or replace function public\.event_purchased_records[\s\S]*?)and \(s\.expires_at is null or s\.expires_at > now\(\)\)/, to: '$1' },
   ];
@@ -192,7 +193,8 @@ q(`insert into public.subscriptions (user_id, event_id, plan, status, records, e
 // ── 5. the admin changes one event ───────────────────────────────────────────
 {
   const read0 = J(sh(`select public.admin_event_records('${EF}')`, A));
-  pass('admin read: used counts rows, not people, without the declined or a null row (2)', read0?.used === 2, JSON.stringify(read0));
+  // 27b (30.12): the declined count — 3 rows, not people; a null row is not one.
+  pass('admin read: used counts rows, not people, the declined included, not a null row (3)', read0?.used === 3, JSON.stringify(read0));
   pass('admin read: plan free, nothing bought, no override', read0.plan === 'free' && read0.purchased === null && read0.override === null);
   const set = J(sh(`select public.admin_set_event_records('${EP}', 400, '  דני ביקש 400  ')`, A));
   pass('admin sets 400 → returns override 400, purchased 300, an audit id', set?.override === 400 && set.purchased === 300 && Number.isInteger(set.audit_id), JSON.stringify(set));
