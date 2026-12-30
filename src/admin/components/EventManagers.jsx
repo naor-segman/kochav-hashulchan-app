@@ -14,6 +14,8 @@ export function EventManagersSection({ eventId }) {
   const q = useAdminQuery("admin_event_managers", { p_event: eventId }, { pollMs: 0 });
   const [confirming, setConfirming] = useState(false);
   const [done, setDone] = useState("");
+  // The screen's clock, read once (render stays pure): is the invitation past its 14 days?
+  const [openedAt] = useState(() => Date.now());
   const managers = q.data?.managers ?? [];
   const invite = q.data?.invite ?? null;
   const has = managers.length > 0 || !!invite;
@@ -49,7 +51,10 @@ export function EventManagersSection({ eventId }) {
             <li className={styles.row}>
               <span className={s.stack}>
                 <span className={s.rowMain}><bdi dir="ltr">{invite.email}</bdi></span>
-                <span className={s.muted}>הוזמן/ה · בתוקף עד <bdi dir="ltr">{formatDateTime(invite.expires_at)}</bdi></span>
+                {/* Round 3: 14 days from the sending; past them it is not claimed until the customer renews it. */}
+                {Date.parse(invite.expires_at) <= openedAt
+                  ? <span className={s.muted} data-invite-expired>הוזמן/ה · פג תוקף ב־<bdi dir="ltr">{formatDateTime(invite.expires_at)}</bdi> — הלקוח יכול לחדש</span>
+                  : <span className={s.muted}>הוזמן/ה · בתוקף עד <bdi dir="ltr">{formatDateTime(invite.expires_at)}</bdi></span>}
               </span>
             </li>
           )}

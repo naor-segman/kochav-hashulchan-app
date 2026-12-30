@@ -85,3 +85,44 @@
 .form button {
   min-height: 44px;
 }
+
+/* Round 3 — an addition past its 14 days, and the way to renew it. */
+.expired {
+  color: var(--red-text);
+  font-size: var(--step--1);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.renew {
+  min-height: 44px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border: 1px solid var(--accent-border);
+  border-radius: 0;
+  color: var(--accent-text);
+  font-family: inherit;
+  font-size: var(--step--1);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+}
+
+.renew:hover:not(:disabled) {
+  background: var(--accent-bg);
+}
+
+.renew:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.renew:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

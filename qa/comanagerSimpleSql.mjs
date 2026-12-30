@@ -28,23 +28,26 @@ if (process.argv.includes('--prove-fail')) {
   const file = `${MIGDIR}/${NEW}`;
   const orig = readFileSync(file);
   const text = orig.toString();
+  // claim_my_manager_invites' live definition is 20261230100600_round3's
+  // (the 14-day expiry): its mutants are aimed there.
+  const R3 = '20261230100600_round3.sql';
   const mutants = [
-    { name: 'claim ignores the confirmed address',
+    { name: 'claim ignores the confirmed address', file: R3,
       from: "  me      text := public.my_confirmed_email();", to: "  me      text := (select lower(u.email) from auth.users u where u.id = auth.uid());" },
-    { name: 'claim takes any open invitation',
+    { name: 'claim takes any open invitation', file: R3,
       from: "       where inv.email = me\n", to: "       where true\n" },
-    { name: 'claim takes a cancelled invitation',
+    { name: 'claim takes a cancelled invitation', file: R3,
       from: "         and inv.accepted_at is null and inv.revoked_at is null\n         and e.user_id <> uid", to: "         and inv.accepted_at is null\n         and e.user_id <> uid" },
-    { name: 'claim ignores the 20-shared ceiling',
+    { name: 'claim ignores the 20-shared ceiling', file: R3,
       from: "      if n >= 20 then capped := capped + 1; continue; end if;", to: "" },
-    { name: 'claim takes a binned event (both guards)',
+    { name: 'claim takes a binned event (both guards)', file: R3,
       from: "        join public.events e on e.id = inv.event_id and e.deleted_at is null\n       where inv.email",
       to: "        join public.events e on e.id = inv.event_id\n       where inv.email",
       also: ["      perform 1 from public.events e where e.id = i.event_id and e.deleted_at is null for update;",
              "      perform 1 from public.events e where e.id = i.event_id for update;"] },
-    { name: 'claim leaves the invitation open',
+    { name: 'claim leaves the invitation open', file: R3,
       from: "      update public.event_manager_invites set accepted_at = now(), accepted_by = uid where id = i.id;\n", to: "" },
-    { name: 'anon may claim',
+    { name: 'anon may claim', file: R3,
       from: "revoke all on function public.claim_my_manager_invites() from public, anon;", to: "grant execute on function public.claim_my_manager_invites() to anon;" },
     { name: 'pings for every event, shared or not',
       from: "  if new.deleted_at is null\n     and exists (select 1 from public.event_managers m where m.event_id = new.id) then",
@@ -67,14 +70,18 @@ if (process.argv.includes('--prove-fail')) {
       from: "'subscriptions_moved', cardinality(v_subs), 'roles_swapped', v_swap,", to: "'subscriptions_moved', cardinality(v_subs)," },
   ];
   let allRed = true;
+  const others = new Map();
   try {
     for (const m of mutants) {
-      let mutated = text.split(m.from).join(m.to);
-      if (m.also) { const before = mutated; mutated = mutated.split(m.also[0]).join(m.also[1]); if (before === mutated) mutated = text; }
-      if (mutated === text) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
-      writeFileSync(file, mutated);
+      const target = m.file ? `${MIGDIR}/${m.file}` : file;
+      if (m.file && !others.has(target)) others.set(target, readFileSync(target));
+      const src = m.file ? others.get(target).toString() : text;
+      let mutated = src.split(m.from).join(m.to);
+      if (m.also) { const before = mutated; mutated = mutated.split(m.also[0]).join(m.also[1]); if (before === mutated) mutated = src; }
+      if (mutated === src) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
+      writeFileSync(target, mutated);
       const r = spawnSync('node', [SELF], { encoding: 'utf8', maxBuffer: 1 << 26, env: process.env });
-      writeFileSync(file, orig);
+      writeFileSync(target, m.file ? others.get(target) : orig);
       const red = r.status !== 0;
       allRed &&= red;
       const why = (r.stdout.split('\n').filter(l => l.startsWith('✗')).slice(0, 2).join(' | ')) || r.stderr.slice(0, 200);
@@ -82,8 +89,9 @@ if (process.argv.includes('--prove-fail')) {
     }
   } finally {
     writeFileSync(file, orig);
+    for (const [f, bytes] of others) writeFileSync(f, bytes);
   }
-  const back = readFileSync(file).equals(orig);
+  const back = readFileSync(file).equals(orig) && [...others].every(([f, bytes]) => readFileSync(f).equals(bytes));
   console.log(`migration restored byte for byte: ${back}`);
   process.exit(allRed && back ? 0 : 1);
 }
@@ -189,10 +197,15 @@ q(`insert into public.events (id, user_id, name, type, payload) values
   pass('…and its invitation stays open for when it is confirmed',
     q(`select count(*) from public.event_manager_invites where event_id = '${EA2}' and accepted_at is null and revoked_at is null`) === '1');
   q(`update auth.users set email_confirmed_at = now() where id = '${U}'`);
-  // Weeks later — the link's 7 days are long gone; the address still works.
-  q(`update public.event_manager_invites set expires_at = now() - interval '30 days' where event_id = '${EA2}' and accepted_at is null`);
+  // Round 3 (owner 30.12, 20261230100600_round3): the invitation is good for
+  // 14 days — it used to be claimed however old. Past them nothing is
+  // claimed, until the owner sends it again.
+  q(`update public.event_manager_invites set expires_at = now() - interval '1 day' where event_id = '${EA2}' and accepted_at is null`);
+  const uLate = J(claim(U));
+  pass('once confirmed, an EXPIRED invitation is not claimed (round 3: 14 days)', uLate.claimed.length === 0 && members(EA2) === 0, JSON.stringify(uLate));
+  J(invite(A, 'u@x.test', EA2));
   const uLater = J(claim(U));
-  pass('once confirmed it is claimed — even past the old 7-day expiry', uLater.claimed.length === 1 && memberIs(EA2, U), JSON.stringify(uLater));
+  pass('…sent again by the owner, it is claimed', uLater.claimed.length === 1 && memberIs(EA2, U), JSON.stringify(uLater));
 
   // Cancelled by the owner before the partner signed in.
   q(`delete from public.event_managers where event_id = '${EA2}'`);

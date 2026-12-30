@@ -20,6 +20,7 @@ const FIRST = '20261230100100_paid_event_lock.sql';
 const FIX = '20261230100500_followup_fixes.sql';
 const LOCK = '20261230100100_paid_event_lock.sql';
 const CS = '20261230100300_comanager_simple.sql';
+const R3 = '20261230100600_round3.sql';
 const DB = 'followup';
 const SELF = fileURLToPath(import.meta.url);
 
@@ -91,8 +92,10 @@ const MUTANTS = [
   { file: CS, name: '6: a new second manager does not ping',
     from: "  after insert on public.event_managers\n  for each row execute function public.event_managers_ping();",
     to: "  after insert on public.event_managers\n  for each row when (false) execute function public.event_managers_ping();" },
-  { file: CS, name: '6: an open invitation is not listened to',
-    from: "                or exists (select 1 from public.event_manager_invites inv\n                            where inv.event_id = e.id and inv.accepted_at is null and inv.revoked_at is null))",
+  // claim_my_manager_invites' live definition is 20261230100600_round3's (the
+  // invitation's 14 days): the mutant is aimed there, at its text.
+  { file: R3, name: '6: an open invitation is not listened to',
+    from: "                or exists (select 1 from public.event_manager_invites inv\n                            where inv.event_id = e.id and inv.accepted_at is null and inv.revoked_at is null\n                              and inv.expires_at > now()))",
     to: "                or false)" },
 ];
 

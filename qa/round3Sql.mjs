@@ -7,6 +7,8 @@
  *   QA_PG_DIR=/tmp/r3pg QA_PG_PORT=55491 node qa/round3Sql.mjs --prove-fail [--only=1]
  *
  * 1. the event day opens the records cap (walk-ins at the door)
+ * 2. a co-manager invitation expires 14 days after it was sent; re-sending
+ *    starts the clock again
  *
  * Acts the way PostgREST does: `set local role authenticated|anon|service_role`
  * with `request.jwt.claims`. --prove-fail edits the migration ON DISK from
@@ -38,6 +40,16 @@ const MUTANTS = [
   { name: '1: authenticated cannot run event_day_open (the invoker trigger breaks)',
     from: "grant execute on function public.event_day_open(text, timestamptz) to authenticated, service_role;",
     to: "revoke all on function public.event_day_open(text, timestamptz) from authenticated;" },
+  // 2 — the invitation's 14 days
+  { name: '2: new invitations still last 7 days',
+    from: "alter column expires_at set default now() + interval '14 days';", to: "alter column expires_at set default now() + interval '7 days';" },
+  { name: '2: invitations already open keep their old date',
+    from: "update public.event_manager_invites i\n   set expires_at = i.created_at + interval '14 days'\n", to: "update public.event_manager_invites i\n   set expires_at = i.expires_at\n" },
+  { name: '2: the address claims an expired invitation',
+    from: "         and inv.expires_at > now()   -- round 3: 14 days, then the owner re-sends\n", to: '' },
+  { name: '2: the owner listens for an expired invitation',
+    from: "where inv.event_id = e.id and inv.accepted_at is null and inv.revoked_at is null\n                              and inv.expires_at > now()))",
+    to: "where inv.event_id = e.id and inv.accepted_at is null and inv.revoked_at is null))" },
 ];
 
 if (process.argv.includes('--prove-fail')) {
@@ -102,6 +114,25 @@ const C = 'cccccccc-0000-4000-8000-00000000000c';   // a stranger
 newDb(DB);
 const base = applyAll(DB, allMigs().filter(f => f < NEW), { log: false });
 if (base.some(r => !r.ok)) { console.log(base.filter(r => !r.ok).map(r => r.f + ' ' + r.err.slice(0, 300))); process.exit(1); }
+q(`insert into auth.users (id, email, email_confirmed_at) values ('${A}', 'admin@x.test', now()), ('${B}', 'b@x.test', now()),
+   ('${M}', 'm@x.test', now()), ('${C}', 'c@x.test', now())`);
+q(`update public.profiles set role = 'admin' where id = '${A}'`);
+
+// 2 — invitations written BEFORE this migration, under the 7-day rule.
+const I1 = '0a000000-0000-4000-8000-000000000001';   // B's event, sent 10 days ago to p10 (expired by the old 7 days)
+const I2 = '0a000000-0000-4000-8000-000000000002';   // B's event, sent 20 days ago to p20
+const I3 = '0a000000-0000-4000-8000-000000000003';   // accepted long ago — left alone
+const P10 = 'eeeeeeee-1000-4000-8000-000000000010', P20 = 'eeeeeeee-1000-4000-8000-000000000020', PAC = 'eeeeeeee-1000-4000-8000-000000000030';
+const EV10 = 'e1000000-0000-4000-8000-000000000010', EV20 = 'e1000000-0000-4000-8000-000000000020', EVAC = 'e1000000-0000-4000-8000-000000000030';
+q(`insert into auth.users (id, email, email_confirmed_at) values ('${P10}', 'p10@x.test', now()), ('${P20}', 'p20@x.test', now()), ('${PAC}', 'pac@x.test', now())`);
+q(`insert into public.events (id, user_id, name, type, payload) values ('${EV10}', '${B}', 'עשרה ימים', 'חתונה', '{"guests":[]}'),
+   ('${EV20}', '${B}', 'עשרים יום', 'חתונה', '{"guests":[]}'), ('${EVAC}', '${B}', 'התקבלה', 'חתונה', '{"guests":[]}')`);
+q(`insert into public.event_manager_invites (id, event_id, email, token_hash, invited_by, created_at, expires_at, accepted_at, accepted_by) values
+   ('${I1}', '${EV10}', 'p10@x.test', 'h1', '${B}', now() - interval '10 days', now() - interval '3 days', null, null),
+   ('${I2}', '${EV20}', 'p20@x.test', 'h2', '${B}', now() - interval '20 days', now() - interval '13 days', null, null),
+   ('${I3}', '${EVAC}', 'pac@x.test', 'h3', '${B}', now() - interval '40 days', now() - interval '33 days', now() - interval '39 days', '${PAC}')`);
+q(`insert into public.event_managers (event_id, user_id, invited_by) values ('${EVAC}', '${PAC}', '${B}')`);
+
 const LATER = allMigs().filter(f => f >= NEW);
 for (let i = 0; i < 2; i++) {
   for (const f of LATER) {
@@ -110,9 +141,6 @@ for (let i = 0; i < 2; i++) {
   }
 }
 console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·  production: PostgreSQL 17.6');
-q(`insert into auth.users (id, email, email_confirmed_at) values ('${A}', 'admin@x.test', now()), ('${B}', 'b@x.test', now()),
-   ('${M}', 'm@x.test', now()), ('${C}', 'c@x.test', now())`);
-q(`update public.profiles set role = 'admin' where id = '${A}'`);
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 1. The event day opens the records cap
@@ -192,6 +220,54 @@ q(`update public.profiles set role = 'admin' where id = '${A}'`);
   pass('the family table on the event day, 131 of 100: a NEW row → passes', c1.ok, E(c1));
   const c2 = sh(`select public.collab_upsert_by_token('collab-token-tomorrow', ${row(R2, 'בת דודה')})`, 'anon');
   pass('… the day before, at 100 of 100: refused, "records full"', !c2.ok && /records full/.test(c2.err), E(c2));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 2. A co-manager invitation is good for 14 days
+// ═════════════════════════════════════════════════════════════════════════════
+{
+  const days = (id) => q(`select round(extract(epoch from expires_at - created_at) / 86400)::int from public.event_manager_invites where id = '${id}'`);
+  pass('the open invitation sent 10 days ago is re-dated to 14 days — live again', days(I1) === '14' && q(`select (expires_at > now())::text from public.event_manager_invites where id = '${I1}'`) === 'true', days(I1));
+  pass('the one sent 20 days ago: 14 days from its sending — expired', days(I2) === '14' && q(`select (expires_at <= now())::text from public.event_manager_invites where id = '${I2}'`) === 'true', days(I2));
+  pass('an accepted invitation is left as it was', days(I3) === '7', days(I3));
+  pass('the column default is 14 days', /14 days/.test(q(`select column_default from information_schema.columns where table_name = 'event_manager_invites' and column_name = 'expires_at'`)));
+
+  // The owner's card sees the expired one as expired; the app's list leaves it out.
+  const card = J(sh(`select public.event_managers_of('${EV20}')`, B));
+  pass("the owner's card: the invitation is there, expired", card?.invite?.email === 'p20@x.test' && card.invite.expired === true, JSON.stringify(card?.invite));
+  pass('the invitee\'s list (my_manager_invites) does not offer it', J(sh(`select public.my_manager_invites()`, P20)).length === 0);
+  const own = J(sh(`select public.claim_my_manager_invites()`, B));
+  pass('the owner does not listen for an expired invitation (shared), and does for a live one',
+    !own.shared.includes(EV20) && own.shared.includes(EV10), JSON.stringify(own.shared));
+
+  const c10 = J(sh(`select public.claim_my_manager_invites()`, P10));
+  pass('the address claims a live invitation (10 days old)', c10.claimed.length === 1 && c10.claimed[0].event_id === EV10
+    && q(`select count(*) from public.event_managers where event_id = '${EV10}' and user_id = '${P10}'`) === '1', JSON.stringify(c10));
+  const c20 = J(sh(`select public.claim_my_manager_invites()`, P20));
+  pass('… and not an expired one (20 days old): nothing claimed, not a manager', c20.claimed.length === 0
+    && q(`select count(*) from public.event_managers where event_id = '${EV20}'`) === '0', JSON.stringify(c20));
+  const acc = sh(`select public.accept_event_manager_invite(null, '${I2}')`, P20);
+  pass('accepting it by id: invite_expired', !acc.ok && /invite_expired/.test(acc.err), E(acc));
+
+  // Re-sent: a new invitation, 14 days from now; the old one cancelled.
+  const re = J(sh(`select public.invite_event_manager('${EV20}', 'p20@x.test')`, B));
+  pass('re-sending writes a new invitation good for 14 days from now',
+    q(`select (abs(extract(epoch from expires_at - (now() + interval '14 days'))) < 60)::text from public.event_manager_invites where id = '${re.invite_id}'`) === 'true'
+    && q(`select (revoked_at is not null)::text from public.event_manager_invites where id = '${I2}'`) === 'true');
+  const card2 = J(sh(`select public.event_managers_of('${EV20}')`, B));
+  pass("the owner's card: open again, not expired", card2?.invite?.expired === false, JSON.stringify(card2?.invite));
+  const c20b = J(sh(`select public.claim_my_manager_invites()`, P20));
+  pass('after the re-send the address claims it', c20b.claimed.length === 1 && c20b.claimed[0].event_id === EV20, JSON.stringify(c20b));
+  // 13 days on, still good; past 14, not.
+  const EV13 = 'e1000000-0000-4000-8000-000000000013';
+  q(`insert into public.events (id, user_id, name, type, payload) values ('${EV13}', '${B}', 'שלושה עשר', 'חתונה', '{"guests":[]}')`);
+  const r13 = J(sh(`select public.invite_event_manager('${EV13}', 'c@x.test')`, B));
+  q(`update public.event_manager_invites set created_at = created_at - interval '13 days 23 hours', expires_at = expires_at - interval '13 days 23 hours' where id = '${r13.invite_id}'`);
+  const c13 = J(sh(`select public.my_manager_invites()`, C));
+  pass('13 days and 23 hours after the sending it is still offered', c13.length === 1, JSON.stringify(c13));
+  q(`update public.event_manager_invites set created_at = created_at - interval '2 hours', expires_at = expires_at - interval '2 hours' where id = '${r13.invite_id}'`);
+  const c14 = J(sh(`select public.claim_my_manager_invites()`, C));
+  pass('… 14 days and 1 hour after: not claimed', c14.claimed.length === 0, JSON.stringify(c14));
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

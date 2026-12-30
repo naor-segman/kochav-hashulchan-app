@@ -16555,6 +16555,20 @@ revoke all on function public.event_apply_version(bigint, text) from public, ano
 --         pushes for a walk-in is never refused while the save of the list
 --         was accepted.
 --
+-- 2. A CO-MANAGER INVITATION EXPIRES AFTER 14 DAYS (Q-invite: "pending
+--    co-manager invite expires after 14 days; can be re-sent.")
+--      a. event_manager_invites.expires_at defaults to 14 days from the
+--         sending (was 7); every invitation still open is re-dated to
+--         created_at + 14 days — the rule, whatever it said before.
+--      b. claim_my_manager_invites (20261230100300) took an open invitation
+--         however old ("the 7-day expiry does NOT apply here"). It ignores an
+--         expired one now, and does not listen for it (`shared`). The link
+--         (accept_event_manager_invite), the app's list (my_manager_invites)
+--         and the owner's card (event_managers_of `expired`) already read
+--         expires_at, so they follow the new date.
+--      c. Re-sending is invite_event_manager as it is: it cancels the open
+--         invitation and writes a new one — the clock starts again.
+--
 -- Idempotent. Verified by qa/round3Sql.mjs (+ the 195 harnesses).
 -- =============================================================================
 
@@ -16634,3 +16648,71 @@ begin
   return new;
 end; $$;
 revoke all on function public.collab_guests_records_cap() from public, anon, authenticated;
+
+-- ── 2a. Fourteen days ───────────────────────────────────────────────────────
+alter table public.event_manager_invites alter column expires_at set default now() + interval '14 days';
+update public.event_manager_invites i
+   set expires_at = i.created_at + interval '14 days'
+ where i.accepted_at is null and i.revoked_at is null
+   and i.expires_at is distinct from i.created_at + interval '14 days';
+comment on column public.event_manager_invites.expires_at is
+  'An open invitation is good for 14 days from the sending (195 round 3, owner 30.12). Re-sending (invite_event_manager) cancels it and writes a new one.';
+
+-- ── 2b. The address claims only a live invitation ───────────────────────────
+-- 20261230100300's body; the expiry is read in the claim and in `shared`.
+create or replace function public.claim_my_manager_invites()
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  uid     uuid := auth.uid();
+  me      text := public.my_confirmed_email();
+  i       record;
+  n       integer;
+  claimed jsonb := '[]'::jsonb;
+  capped  integer := 0;
+begin
+  if uid is null then raise exception 'not_signed_in' using errcode = '42501'; end if;
+  if me is not null then
+    -- Same lock order as accept_event_manager_invite: invitation, event, account.
+    for i in
+      select inv.id, inv.event_id, inv.invited_by
+        from public.event_manager_invites inv
+        join public.events e on e.id = inv.event_id and e.deleted_at is null
+       where inv.email = me
+         and inv.accepted_at is null and inv.revoked_at is null
+         and e.user_id <> uid
+         and inv.expires_at > now()   -- round 3: 14 days, then the owner re-sends
+       order by inv.created_at
+         for update of inv skip locked
+    loop
+      perform 1 from public.events e where e.id = i.event_id and e.deleted_at is null for update;
+      if not found then continue; end if;
+      if exists (select 1 from public.event_managers m where m.event_id = i.event_id) then continue; end if;
+      perform pg_advisory_xact_lock(hashtextextended('event_managers:' || uid::text, 0));
+      select count(*) into n from public.event_managers m where m.user_id = uid;
+      if n >= 20 then capped := capped + 1; continue; end if;
+      insert into public.event_managers (event_id, user_id, invited_by) values (i.event_id, uid, i.invited_by);
+      update public.event_manager_invites set accepted_at = now(), accepted_by = uid where id = i.id;
+      claimed := claimed || jsonb_build_array(jsonb_build_object(
+        'event_id', i.event_id, 'name', (select e.name from public.events e where e.id = i.event_id)));
+    end loop;
+  end if;
+  return jsonb_build_object(
+    'claimed', claimed,
+    'capped', capped,
+    -- My live events that have a second manager — or an invitation still
+    -- open and not expired, so the app is listening before the partner
+    -- arrives — and the live events I co-manage.
+    'shared', (select coalesce(jsonb_agg(x.id), '[]'::jsonb) from (
+        select e.id from public.events e
+         where e.user_id = uid and e.deleted_at is null
+           and (exists (select 1 from public.event_managers m where m.event_id = e.id)
+                or exists (select 1 from public.event_manager_invites inv
+                            where inv.event_id = e.id and inv.accepted_at is null and inv.revoked_at is null
+                              and inv.expires_at > now()))
+        union
+        select m.event_id from public.event_managers m
+          join public.events e on e.id = m.event_id and e.deleted_at is null
+         where m.user_id = uid) x));
+end $$;
+revoke all on function public.claim_my_manager_invites() from public, anon;
+grant execute on function public.claim_my_manager_invites() to authenticated;
