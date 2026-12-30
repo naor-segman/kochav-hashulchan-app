@@ -11,7 +11,7 @@ const EVENTS = [ev("e1", "החתונה של דנה ויוסי"), ev("e2", "הח�
 
 const open = (props = {}) => {
   const handlers = { onOpenEvent: vi.fn(), onDeleteEvent: vi.fn(), onDuplicateEvent: vi.fn() };
-  render(<MemoryRouter><DashboardScreen events={EVENTS} isPaid={() => false}
+  render(<MemoryRouter><DashboardScreen events={EVENTS} deleteLocked={() => false}
     onStartEvent={() => {}} onNewEvent={() => {}} {...handlers} {...props} /></MemoryRouter>);
   return handlers;
 };
@@ -58,7 +58,7 @@ describe("dashboard — 'מקומות' is chairs, people are 'אורחים' (aud
       ],
       seating: { a: "t1" },
     };
-    const { container } = render(<MemoryRouter><DashboardScreen events={[wedding]} isPaid={() => false}
+    const { container } = render(<MemoryRouter><DashboardScreen events={[wedding]} deleteLocked={() => false}
       onStartEvent={() => {}} onNewEvent={() => {}} onOpenEvent={() => {}} onDeleteEvent={() => {}} onDuplicateEvent={() => {}} /></MemoryRouter>);
     expect(screen.getByText("12 מקומות")).toBeInTheDocument();          // the chairs
     expect(screen.getByText("4 מתוך 7 אורחים שובצו")).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe("dashboard — 'מקומות' is chairs, people are 'אורחים' (aud
       tables: [{ id: "t1", name: "1", capacity: 4, shape: "round" }],
       guests: [{ id: "a", name: "א", count: 1 }], seating: {},
     };
-    const { container } = render(<MemoryRouter><DashboardScreen events={[solo]} isPaid={() => false}
+    const { container } = render(<MemoryRouter><DashboardScreen events={[solo]} deleteLocked={() => false}
       onStartEvent={() => {}} onNewEvent={() => {}} onOpenEvent={() => {}} onDeleteEvent={() => {}} onDuplicateEvent={() => {}} /></MemoryRouter>);
     const labels = [...container.querySelectorAll("[data-tour='dashboard.stats'] > div > span:last-child")].map(s => s.textContent);
     expect(labels).toContain("אורח לשבץ");

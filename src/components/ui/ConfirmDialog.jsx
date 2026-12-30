@@ -27,6 +27,7 @@ export default function ConfirmDialog({
   defaultValue = "",
   maxLength,
   requireText,
+  children,
   onClose,
   ...unknown
 }) {
@@ -120,6 +121,9 @@ export default function ConfirmDialog({
             {rest.map((l, i) => <p key={i} className={styles.line}>{l}</p>)}
           </div>
         )}
+        {/* Links the text needs (a paid event's explanation points at the
+            refund policy and at support) — a string cannot carry them. */}
+        {children && <div className={styles.extra}>{children}</div>}
 
         {typed && (
           <label className={styles.typedLabel}>
@@ -161,7 +165,10 @@ export default function ConfirmDialog({
           >
             {confirmLabel || (mode === "prompt" ? "הוסיפו" : danger ? "כן, המשיכו" : "אישור")}
           </button>
-          <button ref={mode !== "prompt" && danger && !typed ? firstRef : undefined} className={[base.btnSecondary].join(" ")} onClick={cancel}>{cancelLabel}</button>
+          {/* cancelLabel={null}: an explanation with one way out ("הבנתי"). */}
+          {cancelLabel !== null && (
+            <button ref={mode !== "prompt" && danger && !typed ? firstRef : undefined} className={[base.btnSecondary].join(" ")} onClick={cancel}>{cancelLabel}</button>
+          )}
         </div>
       </div>
     </div>

@@ -152,7 +152,18 @@ export default function RefundScreen() {
         </section>
 
         <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>8. מסמכים קשורים</h2>
+          <h2 className={styles.sectionTitle}>8. רוצים למחוק אירוע ששולם</h2>
+          <p className={styles.text}>
+            מחיקה אינה ביטול. אירוע שנרכשה לו חבילה לא נמחק מתוך האפליקציה — אפשר
+            לשנות בו הכל, גם את התאריך (סעיף 4). רוצים לבטל את העסקה? פנו אלינו
+            (סעיף 6): אם מגיע החזר לפי סעיפים 2–4, נחזיר את הכסף, ואם תבקשו נמחק גם
+            את האירוע. אחרי החזר האירוע חוזר למסלול החינמי (סעיף 7), ואפשר למחוק
+            אותו גם בעצמכם — הוא נשמר עוד 30 יום ב"אירועים שנמחקו", ואז נמחק לצמיתות.
+          </p>
+        </section>
+
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>9. מסמכים קשורים</h2>
           <p className={styles.text}>
             <Link to="/terms">תנאי השימוש</Link> · <Link to="/privacy">מדיניות הפרטיות</Link> · <Link to="/pricing">המחירים</Link>
           </p>

@@ -401,6 +401,12 @@ let tokB;
 {
   J(accept(B, J(invite(A, 'b@x.test')).token));
   pass('back in for the bin checks', canRead(B) === 1);
+  // EA has a live package (section 6): since 20261230100100 the customer
+  // cannot bin it (13b). Refunded first — then it is free and goes to the bin.
+  const locked = sh(`delete from public.events where id = '${EA}'`, A);
+  pass('a paid event is not binned by its owner', !locked.ok && /^paid_event_locked/.test(locked.err || '')
+    && q(`select deleted_at is null from public.events where id = '${EA}'`) === 't', locked.err);
+  q(`update public.subscriptions set expires_at = now() where event_id = '${EA}'`);
   sh(`delete from public.events where id = '${EA}'`, A);
   pass('the owner bins the event', q(`select deleted_at is not null from public.events where id = '${EA}'`) === 't');
   pass('a binned event is invisible to the co-manager', canRead(B) === 0

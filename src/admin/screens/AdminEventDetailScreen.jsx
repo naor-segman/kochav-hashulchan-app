@@ -4,7 +4,7 @@ import TableGlyph from "../../components/ui/TableGlyph.jsx";
 import AdminPageHeader from "../components/AdminPageHeader.jsx";
 import InlineConfirm from "../components/InlineConfirm.jsx";
 import NotMigrated from "../components/NotMigrated.jsx";
-import { RotateLinkRow, TransferEventRow, ExportGuestsRow, SyncStatusSection } from "../components/EventSupportTools.jsx";
+import { RotateLinkRow, TransferEventRow, ExportGuestsRow, DeleteEventRow, SyncStatusSection } from "../components/EventSupportTools.jsx";
 import { EventVersionsSection } from "../components/EventHistory.jsx";
 import { EventManagersSection } from "../components/EventManagers.jsx";
 import EventRecordsControl from "../components/EventRecordsControl.jsx";
@@ -107,6 +107,7 @@ export default function AdminEventDetailScreen() {
               <RotateLinkRow ev={ev} onChanged={q.reload} />
               <ExportGuestsRow ev={ev} />
               <TransferEventRow ev={ev} onChanged={q.reload} />
+              <DeleteEventRow ev={ev} paid={plan !== "free"} onChanged={q.reload} />
               <DisabledRow title="מתנות באשראי" why="עוד לא נבנה, תלוי בספק הסליקה (41) ובמודל (145)." />
               <DisabledRow title="סגירת דפי האורחים" why="נבנה כשנחליט (186)." />
               <NoteEditor type="event" id={ev.id} note={ev.note} onChanged={q.reload} label="הערה על האירוע" srLabel="הערה פנימית על האירוע" />

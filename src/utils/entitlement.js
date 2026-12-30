@@ -117,6 +117,30 @@ export function isEventPaid(purchases, ev) {
 }
 
 /**
+ * Is this event closed to the customer's own delete? (owner 29–30.12,
+ * decisions 13b–13c: "אירוע ששולם — הלקוח לא יכול למחוק, רק לערוך".)
+ *
+ * True while the event has a LIVE package OF ITS OWN: a row of this account
+ * with event_id === ev.cloudId. A purchase and a package the admin gave for
+ * this event both count — until payments are live, that is how a package is
+ * sold. An account-wide admin comp does NOT: it is a gift to the account, not
+ * a purchase of this event, and counting it would freeze every event the
+ * account will ever hold. A refund sets expires_at, so the event is free — and
+ * deletable — again.
+ *
+ * The server holds the same rule (event_paid_lock, migration
+ * 20261230100100_paid_event_lock) and refuses the delete whatever this says;
+ * this copy only decides what the dashboard offers.
+ */
+export function isEventDeleteLocked(purchases, ev) {
+  if (!ev?.cloudId) return false;
+  const now = new Date();
+  return (purchases ?? []).some(p =>
+    !p.shared && isLive(p, now) && p.event_id === ev.cloudId
+    && (p.plan === "pro" || p.plan === "enterprise"));
+}
+
+/**
  * How many of the host's events are still unpaid.
  *
  * This is what the event-creation allowance counts now, and the change is not

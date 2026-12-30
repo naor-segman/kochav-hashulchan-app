@@ -5,6 +5,7 @@ import { isSupabaseConfigured } from "../lib/supabase.js";
 import { mergeArrivals } from "../utils/arrival.js";
 import { syncBaseOf, threeWayScalars, threeWayGuests, threeWaySeating, threeWaySet, canonical, arrivalBase, guestFingerprints } from "../utils/syncBase.js";
 import { addPendingDelete, markDeleteLanded, readPendingDeletes, withoutPendingDeletes, forgetDelete } from "../utils/pendingEventDeletes.js";
+import { isPaidDeleteRefusal, paidDeleteRefusalText } from "../utils/paidEventLock.js";
 import { takeDraftCarry, readDeclinedDrafts, addDeclinedDrafts } from "../utils/draftCarry.js";
 import { nextTableNames } from "../utils/tableNames.js";
 import { isSharedWithMe, leaveEvent, listManagers } from "../utils/eventManagers.js";
@@ -469,11 +470,18 @@ export function afterPush(e, sentVersion, v, sentBase, sentUpdatedAt, sentEdits)
 }
 
 // A cloud delete that is remembered until it lands (see pendingEventDeletes.js).
-function sendCloudDelete(cloudId, userId) {
+// One the server REFUSES because the event has a live package (decisions
+// 13b–13c, migration 20261230100100) is never sent again: the mark goes, so the
+// next load shows the event, and `onRefused` may bring it back at once.
+function sendCloudDelete(cloudId, userId, onRefused) {
   addPendingDelete(userId, cloudId);
   deleteCloudEvent(cloudId, userId)
     .then(() => markDeleteLanded(userId, cloudId))
-    .catch(() => { /* kept; the next load or "online" sends it again */ });
+    .catch((err) => {
+      if (!isPaidDeleteRefusal(err)) return; // kept; the next load or "online" sends it again
+      forgetDelete(userId, cloudId);
+      onRefused?.(err);
+    });
 }
 
 /* Two fix-ups after the merge, applied at both exits (audit 11.12).
@@ -1684,13 +1692,19 @@ export function useEvents(user, { paused = false } = {}) {
       return;
     }
     if (ev?.cloudId) {
-      sendCloudDelete(ev.cloudId, currentUser.id);
+      // The dashboard does not offer a paid event's delete; a device whose
+      // purchases had not loaded yet can still send one. The server refuses
+      // it, and the event comes straight back with the reason.
+      sendCloudDelete(ev.cloudId, currentUser.id, (err) => {
+        setEvents(prev => prev.some(e => e.id === ev.id) ? prev : [...prev, ev]);
+        notify(paidDeleteRefusalText(err));
+      });
     } else if (ev) {
       // No cloudId yet — its initial create may still be in flight. Flag it so
       // the create handler deletes the orphaned cloud row when it resolves.
       pendingDeletes.current.add(id);
     }
-  }, []);
+  }, [notify]);
 
   /* One event's cloud write, now. The debounce below calls it 1.5 s after the
    * last edit; so do the moments a phone is about to stop running this tab —

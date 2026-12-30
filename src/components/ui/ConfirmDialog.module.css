@@ -123,6 +123,20 @@
   line-height: 1.55;
 }
 
+/* `children` — text with links (a paid event's explanation). Same voice as
+   .line; a link is accent TEXT, never the fill accent (bug class 4). */
+.extra {
+  margin-bottom: 14px;
+  font-size: var(--step--1);
+  color: var(--text2);
+  line-height: 1.55;
+}
+.extra p { margin: 0 0 4px; }
+.extra a {
+  color: var(--accent-text);
+  font-weight: var(--font-weight-bold);
+}
+
 .field {
   margin-bottom: 14px;
 }
