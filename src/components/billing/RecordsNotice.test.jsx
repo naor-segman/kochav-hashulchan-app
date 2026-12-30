@@ -115,6 +115,20 @@ describe("RecordsNotice", () => {
     expect(notice().textContent).toContain("כדי להוסיף עוד — מגדילים את החבילה");
     expect([...document.querySelectorAll("[data-step]")].map((b) => b.getAttribute("data-step"))).toEqual(["150", "200", "300", "400"]);
   });
+  it("from free the price is the full price — never 'הפרש' (round 3, owner 30.12)", () => {
+    pkg = { ready: true, plan: "free", purchased: null, override: null };
+    render(<RecordsNotice ev={ev(90)} />);
+    const btn = screen.getByRole("button", { name: /שדרגו/ });
+    const p150 = `₪${priceFor("auto", 150).toLocaleString("en-US")}`;
+    expect(btn.textContent).toBe(`שדרגו את החבילה — מ-${p150}`);
+    act(() => btn.click());
+    expect(document.querySelector('[data-step="150"]').textContent).toBe(`עד 150 רשומות${p150}`);
+    expect(notice().textContent).not.toContain("הפרש");
+    act(() => document.querySelector('[data-step="150"]').click());
+    const text = decodeURIComponent(screen.getByRole("link", { name: "כתבו לנו בוואטסאפ" }).getAttribute("href"));
+    expect(text).toContain(`(במחיר ${p150})`);
+    expect(text).not.toContain("הפרש");
+  });
   it("past 100% (after a change): 'עברתם…'", () => {
     pkg = { ready: true, plan: "pro", purchased: 300, override: 250 };
     render(<RecordsNotice ev={ev(270)} />);

@@ -22,7 +22,8 @@ import styles from "./RecordsNotice.module.css";
  * it is the reason the add form is shut.
  *
  * The upgrade is a CHOICE (decision 25): up to four steps of the price curve,
- * each with the difference over what was paid. Buying is not built (payments,
+ * each with the difference over what was paid — or, from the free package,
+ * the full price of the step (round 3, 30.12). Buying is not built (payments,
  * WORKPLAN 41), so a choice leads to the honest "בקרוב" and a WhatsApp line
  * with the chosen step already written; the owner raises the event's records
  * from the admin panel.
@@ -51,8 +52,12 @@ export default function RecordsNotice({ ev, blocking = false }) {
   const titleId = `records-notice-${level}`;
   const name = ev.name || "שלי";
   const pick = options.find((o) => o.to === chosen);
+  // From the free package nothing was paid: the price is the full price of
+  // the package chosen, never "הפרש" (owner, 30.12 — round 3). The difference
+  // wording stays for a paid package growing into a bigger one.
+  const fullPrice = options.length > 0 && options[0].fullPrice;
   const waText = pick
-    ? `היי, אשמח להגדיל את החבילה של האירוע "${name}" ל-${pick.to} רשומות (הפרש של ${formatShekel(pick.price)}). כרגע יש ברשימה ${used} רשומות, והחבילה כוללת ${allowance}.`
+    ? `היי, אשמח להגדיל את החבילה של האירוע "${name}" ל-${pick.to} רשומות (${fullPrice ? "במחיר" : "הפרש של"} ${formatShekel(pick.price)}). כרגע יש ברשימה ${used} רשומות, והחבילה כוללת ${allowance}.`
     : `היי, אשמח להצעת מחיר להגדלת החבילה של האירוע "${name}" — יש ברשימה ${used} רשומות, והחבילה כוללת ${allowance}.`;
 
   return (
@@ -87,7 +92,11 @@ export default function RecordsNotice({ ev, blocking = false }) {
             aria-controls={`${titleId}-choose`}
             onClick={() => setOpen((o) => !o)}
           >
-            {options.length ? `שדרגו — משלמים רק את ההפרש (מ-${formatShekel(options[0].price)})` : "שדרגו — הצעת מחיר"}
+            {!options.length
+              ? "שדרגו — הצעת מחיר"
+              : fullPrice
+                ? `שדרגו את החבילה — מ-${formatShekel(options[0].price)}`
+                : `שדרגו — משלמים רק את ההפרש (מ-${formatShekel(options[0].price)})`}
           </button>
         </div>
       )}
@@ -107,11 +116,13 @@ export default function RecordsNotice({ ev, blocking = false }) {
                   onClick={() => setChosen(o.to)}
                 >
                   <span className={styles.optionTo}>עד {o.to} רשומות</span>
-                  <span className={styles.optionPrice}>{o.price > 0 ? `${formatShekel(o.price)} הפרש` : "בלי תוספת"}</span>
+                  <span className={styles.optionPrice}>{o.price > 0 ? (fullPrice ? formatShekel(o.price) : `${formatShekel(o.price)} הפרש`) : "בלי תוספת"}</span>
                 </button>
               ))}
               <p className={styles.fine}>
-                {Number.isInteger(rec.paid) ? "המחיר הוא ההפרש ממה ששילמתם." : "המחיר הוא ההפרש בלבד — משלמים רק על ההגדלה."}
+                {fullPrice
+                  ? "המחיר המלא של החבילה לאירוע הזה, בתשלום אחד."
+                  : Number.isInteger(rec.paid) ? "המחיר הוא ההפרש ממה ששילמתם." : "המחיר הוא ההפרש בלבד — משלמים רק על ההגדלה."}
               </p>
             </fieldset>
           ) : (

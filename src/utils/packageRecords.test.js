@@ -107,6 +107,12 @@ describe("upgradeQuote — משלמים רק את ההפרש, from the one price
     expect(upgradeQuote({ plan: "pro", allowance: 980, used: 1001 })).toBeNull();
   });
   it("no allowance → null", () => expect(upgradeQuote({ plan: "pro", allowance: null })).toBeNull());
+  it("fullPrice (round 3, 30.12): true from free — the price is the full price; false for a paid package's difference", () => {
+    expect(upgradeQuote({ plan: "free", allowance: 100, used: 90 }).fullPrice).toBe(true);
+    expect(upgradeOptions({ plan: "free", allowance: 100, used: 90 }).every((o) => o.fullPrice === true)).toBe(true);
+    expect(upgradeQuote({ plan: "pro", allowance: 300, used: 285 }).fullPrice).toBe(false);
+    expect(upgradeOptions({ plan: "pro", allowance: 300, used: 285 }).every((o) => o.fullPrice === false)).toBe(true);
+  });
   it("upgrade checkout is not live (payments, WORKPLAN 41)", () => expect(UPGRADE_CHECKOUT_LIVE).toBe(false));
 });
 

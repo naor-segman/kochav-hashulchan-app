@@ -139,6 +139,10 @@ function paidSoFar({ plan, allowance, paidAgorot, key }) {
  * Target: the first 50-record step above both the package and the list.
  * `null` when the next step is above the stepper's top — a quote, as on the
  * pricing page.
+ *
+ * `fullPrice`: nothing was paid (the free package — owner, 30.12, round 3):
+ * the price IS the target package's full price, and the wording must not
+ * call it a difference ("₪169 הפרש" from free was wrong).
  */
 export function upgradeQuote({ plan = "free", allowance, used = 0, paidAgorot = null } = {}) {
   const a = posInt(allowance);
@@ -148,7 +152,7 @@ export function upgradeQuote({ plan = "free", allowance, used = 0, paidAgorot = 
   if (to === null) return null;
   const paid = paidSoFar({ plan, allowance: a, paidAgorot, key });
   const full = priceFor(key, to);
-  return { key, from: a, to, price: Math.max(0, Math.round(full - paid)), full, paid };
+  return { key, from: a, to, price: Math.max(0, Math.round(full - paid)), full, paid, fullPrice: paid === 0 };
 }
 
 /**
@@ -169,7 +173,7 @@ export function upgradeOptions({ plan = "free", allowance, used = 0, paidAgorot 
   const steps = [...new Set([s1, s2, s3, s4])].filter((n) => n <= GUESTS_MAX);
   return steps.map((to) => {
     const full = priceFor(first.key, to);
-    return { key: first.key, from: first.from, to, full, paid: first.paid, price: Math.max(0, Math.round(full - first.paid)) };
+    return { key: first.key, from: first.from, to, full, paid: first.paid, price: Math.max(0, Math.round(full - first.paid)), fullPrice: first.fullPrice };
   });
 }
 
