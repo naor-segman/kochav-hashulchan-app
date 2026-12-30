@@ -20,7 +20,12 @@
  *   • record the day only when at least one channel took it — a host whose
  *     every device and email failed is tried again at the next run;
  *   • a batch whose reads fail is counted (`batchErrors`) and skipped — the
- *     other hosts of the evening still get theirs.
+ *     other hosts of the evening still get theirs;
+ *   • an event's SECOND manager (195.7c) gets it too, for the events shared
+ *     with them, on their own channels (owner's decision 21, 30.12: "גם
+ *     למנהל הנוסף, רק אם הפעיל אצלו התראות/מייל") — they are among the hosts
+ *     above only when they subscribed a device or chose email themselves.
+ *     `db.sharedEvents(users)` reads those events; without it, own events only.
  *
  * Plain JavaScript, no imports beyond its neighbour.
  */
@@ -84,18 +89,21 @@ export async function runDailySummary({ db, send, sendEmail = null, now = new Da
     // Every read of the batch happens before anything is sent, so a failure
     // here skips this batch whole — nobody in it half-notified — and the
     // evening goes on with the next one.
-    let states, due, events, responses, views;
+    let states, due, events, shared, responses, views;
     try {
       states = new Map((await db.states(batch)).map((r) => [r.user_id, r]));
       due = batch.filter((u) => String(states.get(u)?.last_day ?? "").slice(0, 10) !== day);
       if (!due.length) { report.skippedToday += batch.length; continue; }
 
       // Upcoming events only: a date today or later, or no date yet.
-      events = (await db.events(due)).filter((e) => {
+      const upcoming = (e) => {
         const d = daysBetween(today, e.date ?? e.payload?.date);
         return d == null ? !e.date : d >= 0;
-      });
-      const ids = events.map((e) => e.id);
+      };
+      events = (await db.events(due)).filter(upcoming);
+      // The events these hosts co-manage: { manager_id, id, user_id, name, date, payload }.
+      shared = db.sharedEvents ? (await db.sharedEvents(due)).filter(upcoming) : [];
+      const ids = [...new Set(events.map((e) => e.id).concat(shared.map((e) => e.id)))];
       responses = await inChunks(ids, (chunk) => db.responses(chunk, since.toISOString()));
       views = await inChunks(ids, (chunk) => db.views(chunk, since.toISOString()));
     } catch {
@@ -106,7 +114,9 @@ export async function runDailySummary({ db, send, sendEmail = null, now = new Da
 
     for (const u of due) {
       const items = [];
-      for (const e of events.filter((x) => x.user_id === u)) {
+      const mine = events.filter((x) => x.user_id === u);
+      const theirs = shared.filter((x) => x.manager_id === u && !mine.some((m) => m.id === x.id));
+      for (const e of mine.concat(theirs)) {
         const p = e.payload && typeof e.payload === "object" ? e.payload : {};
         const summary = computeDailySummary({
           event: { ...p, name: e.name || p.name, date: e.date || p.date },
