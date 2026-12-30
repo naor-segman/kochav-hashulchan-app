@@ -321,6 +321,49 @@ describe("arranging on the map (195.3)", () => {
     expect(state().floorPlan.tablePositions.t3).toEqual({ x: 0.5, y: 0.5 });
   });
 
+  // 195 decision 7: a deleted fixture comes back, exactly, for 6 seconds.
+  const withFixtures = () => ({ ...mapped(), floorPlan: { ...mapped().floorPlan, elements: [
+    { id: "f1", kind: "stage", label: "במה מרכזית", x: 0.42, y: 0.12, len: 0.3, wid: 0.1, angle: 15, size: 1.3 },
+    { id: "f2", kind: "bar", x: 0.9, y: 0.85 },
+  ] } });
+  const deleteStage = () => {
+    fireEvent.click(screen.getByRole("button", { name: /^במה מרכזית — / }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "במה מרכזית" })).getByRole("button", { name: "מחקו מהמפה" }));
+  };
+
+  it("deleting a fixture offers 'החזירו', which brings it back exactly — place, size, angle, name, order", () => {
+    vi.useFakeTimers();
+    try {
+      const state = mount(withFixtures());
+      deleteStage();
+      expect(state().floorPlan.elements.map(e => e.id)).toEqual(["f2"]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByText('מחקנו את "במה מרכזית" מהמפה')).toBeTruthy();
+      const undo = screen.getByRole("button", { name: "החזירו" });
+      // The fixture that opened the sheet is gone: focus is on the offer.
+      expect(document.activeElement).toBe(undo);
+      act(() => { vi.advanceTimersByTime(5900); });
+      fireEvent.click(screen.getByRole("button", { name: "החזירו" }));
+      expect(state().floorPlan.elements).toEqual(withFixtures().floorPlan.elements);
+      expect(screen.queryByRole("button", { name: "החזירו" })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: /^במה מרכזית — / }));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("after 6 seconds the offer is gone and the fixture stays deleted", () => {
+    vi.useFakeTimers();
+    try {
+      const state = mount(withFixtures());
+      deleteStage();
+      act(() => { vi.advanceTimersByTime(6000); });
+      expect(screen.queryByRole("button", { name: "החזירו" })).toBeNull();
+      expect(screen.queryByText(/מחקנו את/)).toBeNull();
+      expect(state().floorPlan.elements.map(e => e.id)).toEqual(["f2"]);
+      // Focus does not fall to <body> with the offer.
+      expect(document.activeElement?.closest("[data-tour='tables.fixtures']")).toBeTruthy();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("'הורידו מהמפה' puts a table back in the tray, and it can be placed again", () => {
     const toast = vi.fn();
     const state = mount(mapped(), toast);

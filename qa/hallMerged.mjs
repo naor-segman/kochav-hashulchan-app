@@ -13,6 +13,8 @@
 //     drags a chip onto the map, a finger taps the chip and then the spot;
 //     "הורידו מהמפה" puts it back. Positions read from localStorage, and
 //     again after a reload.
+//   195 d7: a fixture deleted from its sheet — "החזירו" for 6 seconds brings
+//     it back exactly; after 6 seconds it is gone.
 //   195.4: the constraints screen is "אילוצים והעדפות", in two parts —
 //     preferences first (a group put at a table from the group's sheet,
 //     read back from localStorage), then the constraints.
@@ -374,6 +376,49 @@ try {
     pc = await pageChecks(p);
     ok(!pc.sideways && pc.undef === 0, 'no sideways scroll, no class="undefined"', JSON.stringify(pc));
     await p.screenshot({ path: `/tmp/qa-hallMerged-tray-${phone ? 'phone' : 'desk'}.png` });
+
+    // ── 195 d7 · a fixture deleted, "החזירו" for 6 seconds ──────────────
+    console.log('── 195 d7 · deleting a fixture can be undone for 6 seconds');
+    await p.locator('[data-tour="tables.fixtures"] button', { hasText: 'במה' }).first().click();
+    await p.waitForTimeout(400);
+    // Its own name and size first — "exactly" means those too.
+    await p.locator(`${roomSel} button[aria-label^="במה —"]`).click();
+    await p.waitForTimeout(300);
+    await p.locator('dialog[open] #fixture-name').fill('במה ללהקה');
+    await p.locator('dialog[open] button', { hasText: 'סיימתי' }).click();
+    await p.waitForTimeout(400);
+    const stage0 = (await stored(p, 'e3')).floorPlan.elements.find(el => el.kind === 'stage');
+    ok(stage0?.label === 'במה ללהקה', 'a stage on the map, named', JSON.stringify(stage0));
+    const delStage = async () => {
+      await p.locator(`${roomSel} button[aria-label^="במה ללהקה —"]`).click();
+      await p.waitForTimeout(300);
+      await p.locator('dialog[open] button', { hasText: 'מחקו מהמפה' }).click();
+      await p.waitForTimeout(300);
+    };
+    await delStage();
+    let els = (await stored(p, 'e3')).floorPlan.elements;
+    const offer = await p.evaluate(() => {
+      const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'החזירו');
+      const r = b?.getBoundingClientRect();
+      return { text: b?.parentElement?.innerText.replace(/\s+/g, ' '), focused: document.activeElement === b, w: r?.width, h: r?.height, bottom: r && innerHeight - r.bottom };
+    });
+    ok(els.length === 0 && /מחקנו את "במה ללהקה" מהמפה/.test(offer.text || ''), 'deleted — and "החזירו" is offered', JSON.stringify(offer));
+    ok(offer.w >= 44 && offer.h >= 44 && offer.focused, '"החזירו" ≥ 44px, and has the focus (the fixture that opened the sheet is gone)', JSON.stringify(offer));
+    const c6 = await contrastOf(p, '[class*="undoBar"] span, [class*="undoBar"] button');
+    ok(c6.length === 2 && c6.every(c => c.ratio >= 4.5), 'the offer\'s text ≥ 4.5:1 on its own ground', c6.map(c => c.ratio).join(' '));
+    await p.waitForTimeout(2500);
+    await p.locator('button', { hasText: 'החזירו' }).click();
+    await p.waitForTimeout(400);
+    els = (await stored(p, 'e3')).floorPlan.elements;
+    ok(els.length === 1 && JSON.stringify(els[0]) === JSON.stringify(stage0), 'within 6 seconds "החזירו" brings it back exactly (read from localStorage)', JSON.stringify(els[0]));
+    ok(await p.evaluate(() => !!document.querySelector('[role="group"][aria-label="מפת האולם"] button[aria-label^="במה ללהקה —"]')), 'and it is drawn on the map again');
+    await delStage();
+    await p.waitForTimeout(6300);
+    els = (await stored(p, 'e3')).floorPlan.elements;
+    ok(els.length === 0 && await p.evaluate(() => ![...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'החזירו')),
+      'after 6 seconds the offer is gone, and the stage stays deleted');
+    pc = await pageChecks(p);
+    ok(!pc.sideways && pc.undef === 0, 'no sideways scroll, no class="undefined"', JSON.stringify(pc));
 
     // ── 195.4 · "אילוצים והעדפות" ───────────────────────────────────────
     if (process.env.ONLY_HALL !== '1') {

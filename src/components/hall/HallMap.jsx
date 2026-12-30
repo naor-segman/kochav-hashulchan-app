@@ -566,7 +566,7 @@ function Fixture({ el, place, onOpen, onPointerDown, onKeyDown }) {
   // 187d — opened like a table when the screen lets it be edited.
   const Tag = onOpen ? "button" : "div";
   return (
-    <Tag {...(onOpen ? { type: "button", onClick: () => onOpen(el.id),
+    <Tag data-fixture-id={el.id} {...(onOpen ? { type: "button", onClick: () => onOpen(el.id),
                          "aria-label": `${label} — ${onPointerDown ? "לחצו לעריכה, גררו או הזיזו בחצים" : "לחצו לעריכה"}`,
                          onPointerDown, onKeyDown }
                      : { role: compact ? "img" : undefined, "aria-label": compact ? label : undefined })}

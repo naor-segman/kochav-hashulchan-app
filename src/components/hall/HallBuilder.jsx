@@ -51,10 +51,22 @@ import styles from "./HallBuilder.module.css";
    guests at tables of 8 is 250). */
 const GUESS_MAX = 2000;
 const BUILD_MAX = 300;
+/* 195 decision 7 (owner 29.12): a stage, a bar or a dance floor deleted from
+   its sheet can be brought back — exactly as it was — for this long. */
+export const FIXTURE_UNDO_MS = 6000;
 
 export default function HallBuilder({ ev, patchEvent, showToast, confirm, removeTable, guestSeats }) {
   const [openId, setOpenId] = useState(null);
   const [openFixtureId, setOpenFixtureId] = useState(null);
+  // The fixture just deleted, and where it stood in the list: { el, index }.
+  const [undoFix, setUndoFix] = useState(null);
+  const undoTimer = useRef(null);
+  const undoBtnRef = useRef(null);
+  const focusFixture = useRef(null);
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
+  // The sheet's opener (the fixture) is gone with it, so focus goes to
+  // "החזירו" rather than to <body>; once the offer ends, to the fixtures strip.
+  useEffect(() => { if (undoFix) undoBtnRef.current?.focus(); }, [undoFix]);
   const [manual, setManual] = useState(false);
   const [pick, setPick]     = useState(TABLE_KINDS[0].key);
   const [guessSeats, setGuessSeats] = useState("100");
@@ -261,6 +273,35 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const placeTable = (id, x, y) => patchPositions(tp => ({ ...tp, [id]: { ...(tp[id] || {}), x, y } }));
   const patchFixtures = (fn) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}), elements: fn(e.floorPlan?.elements || []) } }));
   const moveFixture = (id, x, y) => patchFixtures(els => els.map(el => el.id === id ? { ...el, x, y } : el));
+  const deleteFixture = (el) => {
+    const index = (ev.floorPlan?.elements || []).findIndex(x => x.id === el.id);
+    patchFixtures(els => els.filter(x => x.id !== el.id));
+    setOpenFixtureId(null);
+    clearTimeout(undoTimer.current);
+    setUndoFix({ el, index });
+    undoTimer.current = setTimeout(() => {
+      const mine = document.activeElement === undoBtnRef.current;
+      setUndoFix(null);
+      if (mine) document.querySelector("[data-tour='tables.fixtures'] button")?.focus();
+    }, FIXTURE_UNDO_MS);
+  };
+  // Back in its place in the list, with every field it had — where it stood,
+  // its size and angle, its name.
+  const restoreFixture = () => {
+    if (!undoFix) return;
+    const { el, index } = undoFix;
+    clearTimeout(undoTimer.current);
+    setUndoFix(null);
+    focusFixture.current = el.id;
+    patchFixtures(els => (els.some(x => x.id === el.id) ? els
+      : [...els.slice(0, Math.max(0, index)), el, ...els.slice(Math.max(0, index))]));
+  };
+  useEffect(() => {
+    const id = focusFixture.current;
+    if (!id) return;
+    const node = document.querySelector(`[data-fixture-id="${CSS.escape(id)}"]`);
+    if (node) { focusFixture.current = null; node.focus(); }
+  });
   // 158: once the venue's map gave the hall its proportions, the hall is
   // drawn as that map — not as a grid. It stays one with no table on it yet
   // (195 decision 4: a photo's tables start in the tray), or with every table
@@ -464,9 +505,17 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
       {openFixture && (
         <FixtureSheet key={openFixture.id} el={openFixture}
           onChange={patch => patchFixtures(els => els.map(el => el.id === openFixture.id ? { ...el, ...patch } : el))}
-          onDelete={() => { patchFixtures(els => els.filter(el => el.id !== openFixture.id)); setOpenFixtureId(null); }}
+          onDelete={() => deleteFixture(openFixture)}
           onClose={() => setOpenFixtureId(null)} />
       )}
+      <div role="status" aria-live="polite">
+        {undoFix && (
+          <div className={styles.undoBar}>
+            <span>{`מחקנו את "${undoFix.el.label || venueElement(undoFix.el.kind)?.label || "אחר"}" מהמפה`}</span>
+            <button type="button" ref={undoBtnRef} className={styles.undoBtn} onClick={restoreFixture}>החזירו</button>
+          </div>
+        )}
+      </div>
     </>
   );
 
