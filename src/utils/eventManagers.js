@@ -48,8 +48,8 @@ export const acceptInvite     = ({ token = null, inviteId = null }) =>
 export const INVITE_DAYS = 14;
 
 /**
- * What is left of an open addition, in words: "עוד 13 ימים", "עוד יום אחד",
- * "פחות מיום". Two instants subtracted — a countdown, not a calendar date, so
+ * What is left of an open addition, in words: "בתוקף עוד 13 ימים", "בתוקף עוד יום אחד",
+ * "בתוקף עוד פחות מיום". Two instants subtracted — a countdown, not a calendar date, so
  * no day can shift. "" when it is not known.
  */
 export function inviteLeft(expiresAt, now = Date.now()) {
