@@ -15351,7 +15351,15 @@ grant execute on function public.claim_support_turn() to authenticated;
 --      Moved to anyone else: as before — the second manager goes. Open
 --      invitations go either way.
 --   4. admin_transfer_event — same body, and says whether the roles were
---      swapped (return value and admin_log).
+--      swapped (return value and admin_log), and whether the old owner could
+--      stay on: the swap holds the 20-shared-events ceiling of every other
+--      way in — an old owner already managing 20 others' events is not added
+--      (old_owner_kept false, reason 'shared_cap'; review of 30.12 #6).
+--   5. A new second manager pings: an event_managers insert writes the
+--      event's ping (updated_by null — nobody "updated" anything), and the
+--      owner's app already listens to it, since `shared` (1.) also lists the
+--      owner's events with an invitation still open. So the owner's open app
+--      hears the partner's first save without waiting for its next read.
 --
 -- Idempotent — safe to run more than once. Verified by qa/comanagerSimpleSql.mjs.
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -15395,11 +15403,15 @@ begin
   return jsonb_build_object(
     'claimed', claimed,
     'capped', capped,
-    -- My live events that have a second manager, and the live events I co-manage.
+    -- My live events that have a second manager — or an invitation still
+    -- open, so the app is listening before the partner arrives (review of
+    -- 30.12 #6) — and the live events I co-manage.
     'shared', (select coalesce(jsonb_agg(x.id), '[]'::jsonb) from (
         select e.id from public.events e
          where e.user_id = uid and e.deleted_at is null
-           and exists (select 1 from public.event_managers m where m.event_id = e.id)
+           and (exists (select 1 from public.event_managers m where m.event_id = e.id)
+                or exists (select 1 from public.event_manager_invites inv
+                            where inv.event_id = e.id and inv.accepted_at is null and inv.revoked_at is null))
         union
         select m.event_id from public.event_managers m
           join public.events e on e.id = m.event_id and e.deleted_at is null
@@ -15475,11 +15487,16 @@ begin
     if old.user_id is not null
        and exists (select 1 from public.event_managers m where m.event_id = new.id and m.user_id = new.user_id) then
       -- To its second manager: they own it now, and the old owner stays on as
-      -- its second manager (owner 29.12, decision 19).
+      -- its second manager (owner 29.12, decision 19) — within the ceiling
+      -- every other way in holds: at most 20 events shared with one account.
+      -- Over it the old owner is not added (admin_transfer_event says so).
       delete from public.event_managers m where m.event_id = new.id;
-      insert into public.event_managers (event_id, user_id, invited_by)
-      values (new.id, old.user_id, new.user_id)
-      on conflict do nothing;
+      perform pg_advisory_xact_lock(hashtextextended('event_managers:' || old.user_id::text, 0));
+      if (select count(*) from public.event_managers m where m.user_id = old.user_id) < 20 then
+        insert into public.event_managers (event_id, user_id, invited_by)
+        values (new.id, old.user_id, new.user_id)
+        on conflict do nothing;
+      end if;
     else
       -- To anyone else: the new owner did not choose the second manager.
       delete from public.event_managers m where m.event_id = new.id;
@@ -15512,6 +15529,7 @@ declare
   v_n      integer;
   v_stored bigint;
   v_swap   boolean;
+  v_kept   boolean;
 begin
   perform public.admin_assert('write');
   select * into e from public.events where id = p_event for update;
@@ -15555,18 +15573,44 @@ begin
     from public.subscriptions s where s.event_id = p_event;
   update public.subscriptions set user_id = v_to where id = any (v_subs);
   update public.events set user_id = v_to where id = p_event;
+  -- Did the old owner stay on? Not when they already manage 20 others' events.
+  v_kept := v_swap and exists (select 1 from public.event_managers m
+                                where m.event_id = p_event and m.user_id = e.user_id);
 
   v_audit := public.admin_log('event.transfer', 'event', p_event::text,
                jsonb_build_object('user_id', e.user_id, 'email', v_from_em, 'event_name', e.name,
                                   'subscriptions', to_jsonb(v_subs)),
-               jsonb_build_object('user_id', v_to, 'email', v_to_em, 'roles_swapped', v_swap), p_note);
+               jsonb_build_object('user_id', v_to, 'email', v_to_em, 'roles_swapped', v_swap,
+                                  'old_owner_kept', v_kept,
+                                  'old_owner_not_kept', case when v_swap and not v_kept then 'shared_cap' end), p_note);
   return jsonb_build_object('to_user', v_to, 'to_email', v_to_em,
                             'subscriptions_moved', cardinality(v_subs), 'roles_swapped', v_swap,
+                            'old_owner_kept', v_kept,
                             'audit_id', v_audit);
 end;
 $$;
 revoke all on function public.admin_transfer_event(uuid, text, text) from public, anon;
 grant execute on function public.admin_transfer_event(uuid, text, text) to authenticated;
+
+-- ── 5. A new second manager pings ───────────────────────────────────────────
+-- Every way a row reaches event_managers (claim, the link, the swap, the
+-- admin): the event's ping moves, with nobody named, so the owner's open app
+-- (listening since the invitation, 1.) re-reads the event and its managers.
+create or replace function public.event_managers_ping()
+returns trigger language plpgsql volatile security definer set search_path = public, pg_temp as $$
+begin
+  insert into public.event_sync_pings as p (event_id, version, updated_by, updated_at)
+  select e.id, e.version, null, now() from public.events e
+   where e.id = new.event_id and e.deleted_at is null
+  on conflict (event_id) do update
+    set version = excluded.version, updated_by = null, updated_at = excluded.updated_at;
+  return null;
+end $$;
+revoke all on function public.event_managers_ping() from public, anon, authenticated;
+drop trigger if exists trg_event_managers_ping on public.event_managers;
+create trigger trg_event_managers_ping
+  after insert on public.event_managers
+  for each row execute function public.event_managers_ping();
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 20261230100400_records_block.sql

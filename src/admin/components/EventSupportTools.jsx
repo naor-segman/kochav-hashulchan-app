@@ -4,7 +4,7 @@ import InlineConfirm from "./InlineConfirm.jsx";
 import { ControlRow } from "./ControlRows.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
-import { LINK_LABELS, rotatableLinks, downloadGuestFile } from "../lib/supportTools.js";
+import { LINK_LABELS, rotatableLinks, downloadGuestFile, swapNote } from "../lib/supportTools.js";
 import { formatBytes, formatCount, formatDateTime } from "../lib/adminFormat.js";
 import s from "../screens/adminScreen.module.css";
 import c from "./ControlRows.module.css";
@@ -84,7 +84,7 @@ export function TransferEventRow({ ev, onChanged }) {
             setStep("closed");
             setEmail("");
             setDone(`האירוע הועבר ל־${res?.to_email ?? to}${res?.subscriptions_moved ? ", עם החבילה שלו" : ""}.`
-              + (res?.roles_swapped ? ` הוחלפו תפקידים: ${ev.owner?.email || "הבעלים הקודם/ת"} נשאר/ה כמנהל/ת נוסף/ת.` : ""));
+              + (res?.roles_swapped ? swapNote(res, ev.owner?.email) : ""));
             onChanged();
           }} />
       )}

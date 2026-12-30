@@ -240,8 +240,12 @@ q(`insert into public.events (id, user_id, name, type, payload) values
   const p2 = q(`select version || '|' || coalesce(updated_by::text, '') from public.event_sync_pings where event_id = '${EA}'`);
   pass('the second manager saves: one row, updated, says B', r2.ok && p2 === `${v0 + 2}|${B}` && q(`select count(*) from public.event_sync_pings where event_id = '${EA}'`) === '1', r2.ok ? p2 : r2.err);
   q(`delete from public.event_managers where event_id = '${EA2}'`);
+  // Since the review of 30.12 (#6) a manager's ARRIVAL pings once, so the
+  // row may exist; what must not happen is a save moving it.
+  const pv = () => q(`select coalesce((select version || '|' || updated_at from public.event_sync_pings where event_id = '${EA2}'), 'none')`);
+  const before2 = pv();
   bump(EA2, A);
-  pass('an event with no second manager makes no ping', q(`select count(*) from public.event_sync_pings where event_id = '${EA2}'`) === '0');
+  pass('an event with no second manager makes no ping', pv() === before2, `${before2} → ${pv()}`);
   // Every write moves the version (events_version_monotone), so every save of
   // a shared event pings — including one that sends the same version back.
   sh(`update public.events set name = 'שם חדש' where id = '${EA}'`, A);

@@ -57,3 +57,13 @@ export async function downloadGuestFile(data) {
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.writeFile(wb, exportFileName(data?.event_name));
 }
+
+/* What the swap did to the old owner (20261230100300): they stay on as the
+ * second manager — unless they already manage 20 others' events, the ceiling
+ * every other way in holds (old_owner_kept false). */
+export function swapNote(res, ownerEmail) {
+  const who = ownerEmail || "הבעלים הקודם/ת";
+  return res?.old_owner_kept === false
+    ? ` ${who} לא נוסף/ה כמנהל/ת נוסף/ת — כבר מנהל/ת 20 אירועים של אחרים, המקסימום לחשבון.`
+    : ` הוחלפו תפקידים: ${who} נשאר/ה כמנהל/ת נוסף/ת.`;
+}

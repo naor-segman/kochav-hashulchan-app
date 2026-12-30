@@ -81,6 +81,19 @@ const MUTANTS = [
   { file: CS, name: '4: the second manager is not named',
     from: "       and not exists (select 1 from public.event_managers m where m.event_id = new.id and m.user_id = v_by) then\n      v_by := null;",
     to: "       then\n      v_by := null;" },
+  // 6 — the swap keeps to the shared ceiling; a new second manager pings
+  { file: CS, name: '6: the swap adds the old owner past 20',
+    from: "      if (select count(*) from public.event_managers m where m.user_id = old.user_id) < 20 then",
+    to: "      if true then" },
+  { file: CS, name: '6: the transfer does not say the old owner was left off',
+    from: "  v_kept := v_swap and exists (select 1 from public.event_managers m\n                                where m.event_id = p_event and m.user_id = e.user_id);",
+    to: "  v_kept := v_swap;" },
+  { file: CS, name: '6: a new second manager does not ping',
+    from: "  after insert on public.event_managers\n  for each row execute function public.event_managers_ping();",
+    to: "  after insert on public.event_managers\n  for each row when (false) execute function public.event_managers_ping();" },
+  { file: CS, name: '6: an open invitation is not listened to',
+    from: "                or exists (select 1 from public.event_manager_invites inv\n                            where inv.event_id = e.id and inv.accepted_at is null and inv.revoked_at is null))",
+    to: "                or false)" },
 ];
 
 if (process.argv.includes('--prove-fail')) {
@@ -141,6 +154,9 @@ const ADM = uid(1);
 const V1 = uid(31), VM = uid(32), EV = eid(31), EW = eid(32), EX = eid(33);
 // 4 — pings
 const P1 = uid(41), PM = uid(42), EP4 = eid(41);
+// 6 — swap ceiling, the new manager's ping
+const O6 = uid(61), N6 = uid(62), O7 = uid(71), M7 = uid(72), E6 = eid(61), E7 = eid(71);
+const OTH = Array.from({ length: 20 }, (_, i) => uid(600 + i)), OTHE = Array.from({ length: 20 }, (_, i) => eid(600 + i));
 // 2 — account deletion
 const D1 = uid(21), D2 = uid(22), D3 = uid(23), ED1 = eid(21), ED3 = eid(23);
 // 1 — packages
@@ -152,7 +168,7 @@ newDb(DB);
 const base = applyAll(DB, allMigs().filter(f => f < FIRST), { log: false });
 if (base.some(r => !r.ok)) { console.log(base.filter(r => !r.ok).map(r => r.f + ' ' + r.err.slice(0, 300))); process.exit(1); }
 q(`insert into auth.users (id, email, created_at, email_confirmed_at) values ('${ADM}', 'admin@x.test', now(), now()),
-   ${[U1, U2, U3, U4, U5, D1, D2, D3, V1, VM, P1, PM].map((u, i) => `('${u}', 'u${i + 1}@x.test', now(), now())`).join(', ')}`);
+   ${[U1, U2, U3, U4, U5, D1, D2, D3, V1, VM, P1, PM, O6, N6, O7, M7, ...OTH].map((u, i) => `('${u}', 'u${i + 1}@x.test', now(), now())`).join(', ')}`);
 q(`update public.profiles set role = 'admin' where id = '${ADM}'`);
 q(`insert into public.events (id, user_id, name, payload) values
    ('${E1}', '${U1}', 'נמכרה ביד', ${lit({ guests: [] })}), ('${E1b}', '${U1}', 'אירוע אחר', ${lit({ guests: rows(100) })}),
@@ -337,6 +353,49 @@ console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·
     a.ok && q(`select version from public.events where id = '${EP4}'`) !== vb && by() === 'null', a.err ?? by());
   const pm = sh(`select coalesce(updated_by::text, 'none') from public.event_sync_pings where event_id = '${EP4}'`, PM);
   pass('4 …so the manager reading the ping (under RLS) sees no admin\'s account id', pm.ok && pm.out === 'none', pm.out ?? pm.err);
+}
+
+// ── 6. the swap keeps to the shared ceiling; a new second manager pings ───
+{
+  // O6 already co-manages 20 other accounts' events — the ceiling.
+  q(`insert into public.events (id, user_id, name, payload) values
+     ${OTHE.map((e, i) => `('${e}', '${OTH[i]}', 'של אחרים ${i}', ${lit({ guests: [] })})`).join(', ')},
+     ('${E6}', '${O6}', 'עובר לבן הזוג', ${lit({ guests: [] })})`);
+  q(`insert into public.event_managers (event_id, user_id, invited_by) values
+     ${OTHE.map((e, i) => `('${e}', '${O6}', '${OTH[i]}')`).join(', ')}, ('${E6}', '${N6}', '${O6}')`);
+  const n6 = q(`select email from public.profiles where id = '${N6}'`);
+  const r = J(sh(`select public.admin_transfer_event('${E6}', '${n6}', 'החלפה')`, ADM));
+  pass('6 a move to the second manager swaps the roles…', r?.roles_swapped === true && q(`select user_id from public.events where id = '${E6}'`) === N6, JSON.stringify(r));
+  pass('6 …but an old owner already at 20 shared events is not added (the review saw a 21st)',
+    q(`select count(*) from public.event_managers where event_id = '${E6}'`) === '0'
+    && q(`select count(*) from public.event_managers where user_id = '${O6}'`) === '20');
+  pass('6 …and the transfer says so: old_owner_kept false, logged with the reason',
+    r?.old_owner_kept === false
+    && q(`select (after ->> 'old_owner_kept') || '|' || (after ->> 'old_owner_not_kept') from public.admin_audit_log where action = 'event.transfer' and target_id = '${E6}' order by id desc limit 1`) === 'false|shared_cap');
+
+  // Under the ceiling the swap keeps both (one shared event freed).
+  q(`delete from public.event_managers where event_id = '${OTHE[0]}'`);
+  q(`insert into public.event_managers (event_id, user_id, invited_by) values ('${E6}', '${O6}', '${N6}')`);
+  const o6 = q(`select email from public.profiles where id = '${O6}'`);
+  const back = J(sh(`select public.admin_transfer_event('${E6}', '${o6}', 'בחזרה')`, ADM));
+  pass('6 under the ceiling the swap keeps both, old_owner_kept true',
+    back?.roles_swapped === true && back?.old_owner_kept === true
+    && q(`select user_id from public.event_managers where event_id = '${E6}'`) === N6, JSON.stringify(back));
+
+  // The new manager's ping, and the owner listening from the invitation.
+  q(`insert into public.events (id, user_id, name, payload) values ('${E7}', '${O7}', 'נוסיף מנהל', ${lit({ guests: [] })})`);
+  const shared = () => J(sh(`select public.claim_my_manager_invites()`, O7))?.shared ?? [];
+  pass('6 no invitation: the event is not listened to', !shared().includes(E7));
+  const m7 = q(`select email from public.profiles where id = '${M7}'`);
+  const inv = sh(`select public.invite_event_manager('${E7}', '${m7}')`, O7);
+  pass('6 an open invitation: the owner\'s app listens to the event already', inv.ok && shared().includes(E7), inv.err ?? JSON.stringify(shared()));
+  pass('6 …no ping yet', q(`select count(*) from public.event_sync_pings where event_id = '${E7}'`) === '0');
+  const cl = J(sh(`select public.claim_my_manager_invites()`, M7));
+  pass('6 the partner signs in: the invitation is taken', (cl?.claimed || []).some(c => c.event_id === E7), JSON.stringify(cl));
+  pass('6 …and the event pinged at once, naming nobody, at the event\'s version',
+    q(`select (version = (select version from public.events where id = '${E7}'))::text || '|' || coalesce(updated_by::text, 'null') from public.event_sync_pings where event_id = '${E7}'`) === 'true|null');
+  pass('6 …the owner still listens to it (now a shared event)', shared().includes(E7));
+  q(`update public.event_manager_invites set revoked_at = now() where event_id = '${E7}'`);
 }
 
 const failed = checks.filter(c => !c).length;

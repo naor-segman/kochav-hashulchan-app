@@ -610,8 +610,9 @@ export const FIXTURES = {
     s.managers[e.id] = swap ? [{ user_id: from.id, email: from.email, since: new Date().toISOString() }] : [];
     const subs = s.purchases.filter((p) => p.event_id === e.id);
     subs.forEach((p) => { p.user_id = to.id; p.email = to.email; });
-    return { to_user: to.id, to_email: to.email, subscriptions_moved: subs.length, roles_swapped: swap,
-      audit_id: audit(s, "event.transfer", "event", e.id, { user_id: from.id, email: from.email, event_name: e.name, subscriptions: subs.map((p) => p.id) }, { user_id: to.id, email: to.email, roles_swapped: swap }, a.p_note ?? null) };
+    return { to_user: to.id, to_email: to.email, subscriptions_moved: subs.length, roles_swapped: swap, old_owner_kept: swap,
+      audit_id: audit(s, "event.transfer", "event", e.id, { user_id: from.id, email: from.email, event_name: e.name, subscriptions: subs.map((p) => p.id) },
+        { user_id: to.id, email: to.email, roles_swapped: swap, old_owner_kept: swap, old_owner_not_kept: null }, a.p_note ?? null) };
   },
 
   // 20261230100100 (13b–13c): into the owner's bin; a second delete finds nothing.
