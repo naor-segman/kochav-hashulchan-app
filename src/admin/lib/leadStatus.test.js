@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { LEAD_STATUSES, leadStatusLabel, leadSourceLabel, leadStageLabel, leadMailLine } from "./leadStatus.js";
 
 describe("leads in words (195, 17)", () => {
-  it("the owner's four statuses, in his words and order", () => {
-    expect(LEAD_STATUSES.map(leadStatusLabel)).toEqual(["חדש", "בטיפול", "נסגר", "לא רלוונטי"]);
+  it("the owner's statuses, in his words and order — and \"ביקש/ה לא לפנות\" (30.12, Privacy §10)", () => {
+    expect(LEAD_STATUSES.map(leadStatusLabel)).toEqual(["חדש", "בטיפול", "נסגר", "לא רלוונטי", "ביקש/ה לא לפנות"]);
   });
   it("every source and stage the SQL sends has words", () => {
     for (const s of ["form", "bot", "signup"]) expect(leadSourceLabel(s)).not.toBe("לא ידוע");

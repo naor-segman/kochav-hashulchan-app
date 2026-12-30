@@ -1,8 +1,11 @@
 /* Leads (WORKPLAN 195, owner's decision 17, 30.12): the four statuses
    ("חדש / בטיפול / נסגר / לא רלוונטי"), the three sources, where a signed-up
    account stopped, and what happened to the mail to plan@ — in words. */
-export const LEAD_STATUSES = ["new", "in_progress", "closed", "irrelevant"];
-const STATUS = { new: "חדש", in_progress: "בטיפול", closed: "נסגר", irrelevant: "לא רלוונטי" };
+// do_not_contact (owner 30.12, Privacy §10): the person asked not to be
+// contacted. The account is not made a "signup" lead again, and the panel
+// offers no way to reach them while it stands.
+export const LEAD_STATUSES = ["new", "in_progress", "closed", "irrelevant", "do_not_contact"];
+const STATUS = { new: "חדש", in_progress: "בטיפול", closed: "נסגר", irrelevant: "לא רלוונטי", do_not_contact: "ביקש/ה לא לפנות" };
 export const leadStatusLabel = (st) => STATUS[st] ?? "לא ידוע";
 
 const SOURCE = { form: "טופס באתר", bot: "בוט החבילות", signup: "נרשמו ולא סיימו" };

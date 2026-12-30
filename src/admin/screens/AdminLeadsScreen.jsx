@@ -15,7 +15,8 @@ import styles from "./AdminQueue.module.css";
 const DEFAULTS = { show: "active", source: "all" };
 const CHIPS = { param: "show", label: "אילו לידים", options: [
   { value: "active", label: "פתוחים" }, { value: "new", label: "חדשים" }, { value: "in_progress", label: "בטיפול" },
-  { value: "closed", label: "נסגרו" }, { value: "irrelevant", label: "לא רלוונטיים" }, { value: "all", label: "הכל" },
+  { value: "closed", label: "נסגרו" }, { value: "irrelevant", label: "לא רלוונטיים" },
+  { value: "do_not_contact", label: "ביקשו לא לפנות" }, { value: "all", label: "הכל" },
 ] };
 const SELECTS = [{ param: "source", label: "מקור", options: [
   { value: "all", label: "כל המקורות" }, { value: "form", label: "טופס באתר" }, { value: "bot", label: "בוט החבילות" }, { value: "signup", label: "נרשמו ולא סיימו" },
@@ -23,10 +24,10 @@ const SELECTS = [{ param: "source", label: "מקור", options: [
 const HELP = {
   see: ["פניות מהאתר בלי חשבון, שהשאירו מייל או טלפון", "מי שביקש מבוט החבילות שנחזור אליו (טלפון רק בהסכמה), עם השיחה",
     "מי שנרשם ולא סיים: בלי אירוע, בלי אורחים, או בלי רכישה — 3 ימים אחרי ההרשמה"],
-  change: ["מצב לכל ליד: חדש · בטיפול · נסגר · לא רלוונטי"],
+  change: ["מצב לכל ליד: חדש · בטיפול · נסגר · לא רלוונטי · ביקש/ה לא לפנות (מי שביקש — לא פונים אליו, והוא לא יחזור כ\"נרשם ולא סיים\")"],
   code: ["אחרי כמה ימים נרשם נחשב ליד (leads_stalled_days בהגדרות המערכת)"],
 };
-const TAG = { new: s.tagRed, in_progress: s.tagWarn, closed: s.tagOk, irrelevant: "" };
+const TAG = { new: s.tagRed, in_progress: s.tagWarn, closed: s.tagOk, irrelevant: "", do_not_contact: "" };
 
 /**
  * לידים (WORKPLAN 195, owner's decision 17, 30.12) — admin_list_leads /
@@ -45,7 +46,7 @@ export default function AdminLeadsScreen() {
         explainer="מי שאפשר לחזור אליו: פנייה מהאתר בלי חשבון, בקשה מהבוט שנחזור, או מי שנרשם ולא סיים. מסמנים בטיפול כשחזרתם, ונסגר או לא רלוונטי כשסיימתם."
         updatedAt={list.updatedAt} onRefresh={list.reload} refreshing={list.refreshing} help={HELP} />
       <p className={styles.summaryLine} data-testid="lead-summary">
-        {sum ? <>חדשים: {formatCount(sum.new ?? 0)} · בטיפול: {formatCount(sum.in_progress ?? 0)} · נסגרו: {formatCount(sum.closed ?? 0)} · לא רלוונטיים: {formatCount(sum.irrelevant ?? 0)}</> : "\u00a0"}
+        {sum ? <>חדשים: {formatCount(sum.new ?? 0)} · בטיפול: {formatCount(sum.in_progress ?? 0)} · נסגרו: {formatCount(sum.closed ?? 0)} · לא רלוונטיים: {formatCount(sum.irrelevant ?? 0)} · ביקשו לא לפנות: {formatCount(sum.do_not_contact ?? 0)}</> : "\u00a0"}
       </p>
       <AdminTable list={list} params={params} setParams={set} filtered={filtered} onClearFilters={() => set({ show: "active", source: "all" })}
         chips={CHIPS} selects={SELECTS} columns={[]} renderCard={(l) => <LeadItem l={l} onChanged={list.reload} />} layout="cards" caption="לידים"
@@ -113,8 +114,12 @@ function LeadItem({ l, onChanged }) {
               onClick={() => setStatus(st)} disabled={busy}>{leadStatusLabel(st)}</button>
           ))}
         </div>
-        {email && <a className={styles.linkBtn} href={replyHref(email)}>השיבו במייל</a>}
-        {phone && <a className={styles.linkBtn} href={`tel:${phone.replace(/[^\d+]/g, "")}`} dir="ltr">{phone}</a>}
+        {l.status === "do_not_contact"
+          ? <span className={s.cardLine2} data-testid="lead-optout">ביקש/ה לא לפנות — לא פונים. כדי לבטל, מחזירים למצב אחר.</span>
+          : <>
+            {email && <a className={styles.linkBtn} href={replyHref(email)}>השיבו במייל</a>}
+            {phone && <a className={styles.linkBtn} href={`tel:${phone.replace(/[^\d+]/g, "")}`} dir="ltr">{phone}</a>}
+          </>}
         {err && <span className={styles.bad} role="alert">{err}</span>}
       </div>
     </div>

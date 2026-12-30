@@ -404,19 +404,19 @@ export const FIXTURES = {
 
   // 195 (17) — the "לידים" screen.
   admin_list_leads: (a = {}, s) => {
-    const want = { active: ["new", "in_progress"], all: ["new", "in_progress", "closed", "irrelevant"], new: ["new"], in_progress: ["in_progress"],
-      closed: ["closed"], irrelevant: ["irrelevant"] }[a.p_status ?? "active"];
+    const want = { active: ["new", "in_progress"], all: ["new", "in_progress", "closed", "irrelevant", "do_not_contact"], new: ["new"], in_progress: ["in_progress"],
+      closed: ["closed"], irrelevant: ["irrelevant"], do_not_contact: ["do_not_contact"] }[a.p_status ?? "active"];
     const src = { all: ["form", "bot", "signup"], form: ["form"], bot: ["bot"], signup: ["signup"] }[a.p_source ?? "all"];
     if (!want || !src) invalid("מצב לא מוכר");
     const rows = LEADS.map((l) => ({ ...l, status: s.leadStatus[l.id] })).filter((l) => want.includes(l.status) && src.includes(l.source));
     const all = LEADS.filter((l) => src.includes(l.source)).map((l) => s.leadStatus[l.id]);
     const n = (st) => all.filter((x) => x === st).length;
     return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }),
-      summary: a.p_cursor ? null : { new: n("new"), in_progress: n("in_progress"), closed: n("closed"), irrelevant: n("irrelevant") } };
+      summary: a.p_cursor ? null : { new: n("new"), in_progress: n("in_progress"), closed: n("closed"), irrelevant: n("irrelevant"), do_not_contact: n("do_not_contact") } };
   },
 
   admin_set_lead_status: (a = {}, s) => {
-    if (!["new", "in_progress", "closed", "irrelevant"].includes(a.p_status)) invalid("מצב לא מוכר");
+    if (!["new", "in_progress", "closed", "irrelevant", "do_not_contact"].includes(a.p_status)) invalid("מצב לא מוכר");
     if (!Array.isArray(a.p_ids) || a.p_ids.length === 0 || a.p_ids.length > 200) invalid("אפשר לעדכן בין ליד אחד ל־200 בבת אחת");
     const ids = a.p_ids.filter((id) => id in s.leadStatus && s.leadStatus[id] !== a.p_status);
     if (!ids.length) return { count: 0, audit_id: null };

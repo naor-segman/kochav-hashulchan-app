@@ -14833,7 +14833,11 @@ grant execute on function public.admin_delete_event(uuid, text) to authenticated
 --                 an event with no guests, or no purchase, N days after
 --                 signing up (app_settings.leads_stalled_days, default 3).
 --      Status: new / in_progress / closed / irrelevant
---      ("חדש / בטיפול / נסגר / לא רלוונטי", owner 30.12).
+--      ("חדש / בטיפול / נסגר / לא רלוונטי", owner 30.12), and do_not_contact
+--      ("ביקש/ה לא לפנות", owner 30.12 — the owner does call signups and
+--      the people who left details, Privacy §10): an account so marked, or
+--      one whose address a lead so marked holds, is never made a "signup"
+--      lead again. Moving the row back to another status lifts it.
 --   b. submit_lead — the ONLY way in for anon (and the submit-lead edge
 --      function, as service_role). Throttled per address (a salted hash, the
 --      package chat's daily salt), and globally per day. A double tap returns
@@ -14884,7 +14888,7 @@ create table if not exists public.leads (
   context    jsonb       not null default '{}'::jsonb,
   consent    boolean     not null default false,
   user_id    uuid        references auth.users(id) on delete cascade,
-  status     text        not null default 'new' check (status in ('new', 'in_progress', 'closed', 'irrelevant')),
+  status     text        not null default 'new' check (status in ('new', 'in_progress', 'closed', 'irrelevant', 'do_not_contact')),
   status_at  timestamptz,
   mail       jsonb,
   -- form / bot: someone to call; signup: the account.
@@ -14892,6 +14896,10 @@ create table if not exists public.leads (
     (source = 'signup' and user_id is not null)
     or (source in ('form', 'bot') and user_id is null and contact is not null))
 );
+-- The fifth status on a table made before it (a second run): the check by name.
+alter table public.leads drop constraint if exists leads_status_check;
+alter table public.leads
+  add constraint leads_status_check check (status in ('new', 'in_progress', 'closed', 'irrelevant', 'do_not_contact'));
 create index if not exists leads_status_idx on public.leads (status, created_at desc);
 create index if not exists leads_created_idx on public.leads (created_at desc);
 create unique index if not exists leads_one_per_signup on public.leads (user_id) where source = 'signup';
@@ -15119,6 +15127,12 @@ begin
      and p.created_at > now() - interval '90 days'
      and public.lead_signup_stage(p.id) <> 'done'
      and not exists (select 1 from public.leads x where x.source = 'signup' and x.user_id = p.id)
+     -- Asked not to be contacted through the form or the chat, with the
+     -- address the account signed up with (do_not_contact). An account's own
+     -- signup row so marked stays, and is never made again (the check above).
+     and not exists (select 1 from public.leads x
+                      where x.status = 'do_not_contact' and x.contact is not null
+                        and lower(btrim(x.contact)) = lower(btrim(p.email)))
   on conflict do nothing;
   get diagnostics v_n = row_count;
   return v_n;
@@ -15126,8 +15140,8 @@ end;
 $$;
 revoke all on function public.leads_sync_stalled() from public, anon, authenticated;
 
--- p_status: new | in_progress | closed | irrelevant | active (new +
--- in_progress) | all. p_source: form | bot | signup | all. `summary` (counts
+-- p_status: new | in_progress | closed | irrelevant | do_not_contact |
+-- active (new + in_progress) | all. p_source: form | bot | signup | all. `summary` (counts
 -- per status) comes with the first page.
 create or replace function public.admin_list_leads(
   p_status text default 'active', p_source text default 'all',
@@ -15150,11 +15164,12 @@ begin
   perform public.admin_assert('read');
   v_st := case coalesce(p_status, 'active')
             when 'active' then array['new', 'in_progress']
-            when 'all' then array['new', 'in_progress', 'closed', 'irrelevant']
+            when 'all' then array['new', 'in_progress', 'closed', 'irrelevant', 'do_not_contact']
             when 'new' then array['new']
             when 'in_progress' then array['in_progress']
             when 'closed' then array['closed']
             when 'irrelevant' then array['irrelevant']
+            when 'do_not_contact' then array['do_not_contact']
           end;
   v_src := case coalesce(p_source, 'all')
              when 'all' then array['form', 'bot', 'signup']
@@ -15206,7 +15221,8 @@ begin
              'new', count(*) filter (where l.status = 'new'),
              'in_progress', count(*) filter (where l.status = 'in_progress'),
              'closed', count(*) filter (where l.status = 'closed'),
-             'irrelevant', count(*) filter (where l.status = 'irrelevant'))
+             'irrelevant', count(*) filter (where l.status = 'irrelevant'),
+             'do_not_contact', count(*) filter (where l.status = 'do_not_contact'))
       into v_summary from public.leads l where l.source = any (v_src);
   end if;
   return jsonb_build_object('rows', v_rows, 'next_cursor', v_next, 'summary', v_summary,
@@ -15227,7 +15243,7 @@ declare
   v_audit  bigint;
 begin
   perform public.admin_assert('write');
-  if p_status is null or p_status not in ('new', 'in_progress', 'closed', 'irrelevant') then
+  if p_status is null or p_status not in ('new', 'in_progress', 'closed', 'irrelevant', 'do_not_contact') then
     raise exception 'מצב לא מוכר' using errcode = '22023';
   end if;
   if p_ids is null or cardinality(p_ids) = 0 or cardinality(p_ids) > 200 then

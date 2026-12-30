@@ -42,6 +42,21 @@ describe("legal pages match the product", () => {
     const sql = readFileSync(new URL("../../supabase/migrations/20261230100200_leads.sql", import.meta.url), "utf8");
     expect(sql).toMatch(/delete from public\.support_bot_turns where created_at < now\(\) - interval '2 days'/);
   });
+  it("privacy §10: we may contact you about what you started; no bulk advertising without consent; stop on request (owner 30.12)", () => {
+    const t = read("./PrivacyScreen.jsx");
+    // The owner calls the people who signed up and did not finish (leads,
+    // 20261230100200) — "איננו שולחים דיוור שיווקי" alone no longer told it.
+    expect(t).not.toMatch(/איננו שולחים דיוור שיווקי/);
+    const s10 = t.slice(t.indexOf("10. הזכויות שלכם"), t.indexOf("11. קטינים"));
+    expect(s10).toMatch(/ייתכן שנחזור אליכם בטלפון, במייל או בוואטסאפ על השירות שהתחלתם או ששאלתם עליו/);
+    expect(s10).toMatch(/נרשמתם ולא סיימתם/);
+    expect(s10).toMatch(/דיוור פרסומי המוני לא נשלח בלי הסכמתכם/);
+    expect(s10).toMatch(/אפשר לבקש שנפסיק בכל רגע[^<]*<Link to="\/feedback">פנייה לתמיכה<\/Link> — ואז לא נפנה אליכם שוב/);
+    // …and the panel can honour it: the status exists, and a "signup" lead
+    // is never made for an account that asked.
+    const sql = readFileSync(new URL("../../supabase/migrations/20261230100200_leads.sql", import.meta.url), "utf8");
+    expect(sql).toMatch(/'do_not_contact'/);
+  });
   it("terms: no subscription clause, no bit / PayBox", () => {
     const t = read("./TermsScreen.jsx");
     expect(t).not.toMatch(/תקופת החיוב/);

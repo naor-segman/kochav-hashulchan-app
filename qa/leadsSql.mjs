@@ -45,6 +45,13 @@ if (process.argv.includes('--prove-fail')) {
       from: "     and p.created_at <= now() - make_interval(days => n_days)\n", to: '' },
     { name: 'per-user support-bot ceiling gone',
       from: "  elsif (select count(*) from public.support_bot_turns t where t.user_id = v_uid and t.created_at >= since) >= cap_u then\n    why := 'user_day';\n", to: '' },
+    { name: 'an account that asked not to be contacted is a "signup" lead again',
+      from: "                      where x.status = 'do_not_contact' and x.contact is not null\n", to: "                      where false and x.contact is not null\n" },
+    { name: 'the panel cannot set "do not contact"',
+      from: "  if p_status is null or p_status not in ('new', 'in_progress', 'closed', 'irrelevant', 'do_not_contact') then",
+      to: "  if p_status is null or p_status not in ('new', 'in_progress', 'closed', 'irrelevant') then" },
+    { name: 'the "do not contact" filter lists nothing',
+      from: "            when 'do_not_contact' then array['do_not_contact']\n", to: "            when 'do_not_contact' then array['x']\n" },
     { name: 'anon can read the leads table',
       from: 'revoke all on table public.leads from public, anon, authenticated;', to: 'grant select on table public.leads to anon;' },
     { name: 'lead_mail_result open to authenticated',
@@ -231,6 +238,39 @@ pass('an account that bought later: the row stays, stage "done"', after.rows.fin
 // Deleting the account deletes its signup lead.
 q(`delete from auth.users where id = '${NOEV}'`);
 pass('a deleted account takes its signup lead with it', q(`select count(*) from public.leads where user_id = '${NOEV}'`) === '0');
+
+// ── 3b. "ביקש/ה לא לפנות" (owner 30.12, Privacy §10) ─────────────────────────
+{
+  const DN1 = 'bbbbbbbb-0000-4000-8000-000000000011';   // asked through the form, then signed up
+  const DN2 = 'bbbbbbbb-0000-4000-8000-000000000012';   // a signup lead that asked
+  q(`insert into auth.users (id, email, created_at, email_confirmed_at) values
+     ('${DN1}', 'dn1@x.test', now() - interval '5 days', now()), ('${DN2}', 'dn2@x.test', now() - interval '5 days', now())`);
+  q(`update public.profiles set created_at = now() - interval '5 days' where id in ('${DN1}', '${DN2}')`);
+  const form = q(`insert into public.leads (source, contact, message) values ('form', ' DN1@x.test ', 'שאלה') returning id`);
+  const s1 = callJ(A, 'admin_set_lead_status', `array['${form}'::uuid], 'do_not_contact', 'ביקשה בטלפון'`);
+  pass('the panel sets "ביקש/ה לא לפנות" (logged)', s1.count === 1
+    && q(`select after ->> 'status' from public.admin_audit_log where id = ${s1.audit_id}`) === 'do_not_contact');
+  const l1 = callJ(A, 'admin_list_leads', `'all', 'signup', null, 50`);
+  const emails = l1.rows.map(r => r.user_email);
+  pass('an account whose address asked not to be contacted is not made a "signup" lead', !emails.includes('dn1@x.test') && emails.includes('dn2@x.test'), emails.join(','));
+  const dn2 = l1.rows.find(r => r.user_email === 'dn2@x.test');
+  callJ(A, 'admin_set_lead_status', `array['${dn2.id}'::uuid], 'do_not_contact'`);
+  const act2 = callJ(A, 'admin_list_leads', `'active', 'all', null, 200`);
+  pass('"active" leaves out who asked not to be contacted', !act2.rows.some(r => r.id === dn2.id || r.id === form));
+  pass('…the summary counts them', act2.summary?.do_not_contact === 2, JSON.stringify(act2.summary));
+  const only = callJ(A, 'admin_list_leads', `'do_not_contact', 'all', null, 50`);
+  pass('the "ביקשו לא לפנות" filter lists exactly them', only.rows.length === 2 && only.rows.every(r => r.status === 'do_not_contact'), only.rows.map(r => r.id).join(','));
+  pass('"all" includes them', callJ(A, 'admin_list_leads', `'all', 'all', null, 200`).rows.some(r => r.id === form));
+  // The account's own signup row so marked stays as it is: a re-sync makes
+  // no second row for it.
+  callJ(A, 'admin_list_leads', `'all', 'all', null, 50`);
+  pass('…and a re-sync makes no second row for a signup that asked', q(`select count(*) from public.leads where user_id = '${DN2}'`) === '1'
+    && q(`select status from public.leads where user_id = '${DN2}'`) === 'do_not_contact');
+  // Lifted: the form lead back to "closed" — the account is a lead again.
+  callJ(A, 'admin_set_lead_status', `array['${form}'::uuid], 'closed'`);
+  const l2 = callJ(A, 'admin_list_leads', `'all', 'signup', null, 50`);
+  pass('moved back to another status, the request is lifted: the account is a lead again', l2.rows.some(r => r.user_email === 'dn1@x.test'));
+}
 
 // ── 4. the support assistant's ceiling ──────────────────────────────────────
 pass('anon cannot claim a support turn', call('anon', 'claim_support_turn').state === '42501');
