@@ -15,6 +15,19 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
  * @param {{ source: "form"|"bot", contact: string, message?: string, context?: object, consent?: boolean }} lead
  * @returns {Promise<{ ok: true } | { ok: false, reason: "throttled"|"invalid"|"error"|"offline"|"empty" }>}
  */
+/**
+ * Is this a way to get back to someone — an address or a phone? The server's
+ * rule (submit_lead, 20261230100200): an email shape, or 9–15 digits. Anything
+ * else ("דנה", "בפייסבוק") is not a lead; the /feedback form then saves the
+ * message as anonymous feedback with the text kept (review of 30.12 #7).
+ */
+export function isReachableContact(contact) {
+  const c = String(contact || "").trim().slice(0, 200);
+  if (!c) return false;
+  const digits = c.replace(/[^0-9]/g, "");
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c) || (digits.length >= 9 && digits.length <= 15);
+}
+
 export async function submitLead({ source, contact, message, context, consent = false }, { client = supabase } = {}) {
   const who = String(contact || "").trim().slice(0, 200);
   if (!who) return { ok: false, reason: "empty" };

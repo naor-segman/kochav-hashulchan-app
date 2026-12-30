@@ -156,7 +156,7 @@ async function context(vp, { signedIn = true, lead = 'ok', bot = 'handoff' } = {
     }
     const rpc = (u.pathname.match(/\/rest\/v1\/rpc\/([a-z_]+)/) || [])[1];
     if (rpc === 'submit_lead') { wire.push({ rpc, args: body() }); return j({ ok: true, id: 'l-2', fresh: true }); }
-    if (rpc) { wire.push({ rpc }); return j(null); }
+    if (rpc) { wire.push({ rpc, args: rpc === 'submit_feedback' ? body() : undefined }); return j(null); }
     return j(req.method() === 'GET' ? [] : {});
   });
   await ctx.route((url) => !/^(127\.0\.0\.1|localhost)$/.test(new URL(url).hostname), (r) => r.fulfill({ status: 204, body: '' }));
@@ -179,7 +179,17 @@ async function context(vp, { signedIn = true, lead = 'ok', bot = 'handoff' } = {
   }
   return { ctx, p, wire, errs };
 }
-const closeTour = async (p) => { const skip = p.getByRole('button', { name: 'דלגו על ההסבר' }); if (await skip.count()) await skip.first().click().catch(() => {}); };
+// The tour's blocker outlives the skip click by its closing transition: a
+// click on the "?" right after it was intercepted (seen 3 runs in 4, 30.12).
+// `wait`: the tour was just asked for — its skip button may not be drawn yet.
+const closeTour = async (p, wait = 0) => {
+  const skip = p.getByRole('button', { name: 'דלגו על ההסבר' });
+  if (wait) await skip.first().waitFor({ state: 'visible', timeout: wait }).catch(() => {});
+  if (!(await skip.count())) return;
+  await skip.first().click().catch(() => {});
+  await skip.first().waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
+  await p.waitForTimeout(400);
+};
 
 try {
   for (const vp of Object.keys(VIEWPORTS)) {
@@ -225,7 +235,7 @@ try {
       await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
       await p.getByRole('menuitem', { name: 'סיור במסך הזה' }).click();
       ok(await p.locator('[role="dialog"][data-side]').count() >= 1 || await p.getByRole('button', { name: 'דלגו על ההסבר' }).count() >= 1, 'סיור במסך הזה opens the tour');
-      await closeTour(p);
+      await closeTour(p, 5000);
       // מדריך שימוש
       await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
       await p.getByRole('menuitem', { name: 'מדריך שימוש' }).click();
@@ -303,6 +313,22 @@ try {
       ok(!wire.some((w) => w.rpc === 'submit_feedback'), `(${lead}) not feedback`);
       if (lead === 'notDeployed') ok(wire.some((w) => w.rpc === 'submit_lead' && w.args?.p_source === 'form'), '404 → the submit_lead RPC stored it');
       ok(/נחזור אליכם/.test(st), `(${lead}) "נחזור אליכם"`, st.replace(/\n/g, ' '));
+      await ctx.close();
+    }
+    {
+      // Review of 30.12 #7: a contact that is neither an address nor a phone
+      // is not a lead — saved as anonymous feedback, the text kept.
+      const { ctx, p, wire, errs } = await context(vp, { signedIn: false, lead: 'ok' });
+      await p.goto(server.base + '/feedback');
+      await p.getByLabel('מה קרה?').fill('שאלה קטנה');
+      await p.getByLabel('איך לחזור אליכם? (לא חובה)').fill('בבית');
+      await p.getByRole('button', { name: 'שליחה' }).click();
+      const st = await p.getByRole('status').innerText();
+      const fb = wire.find((w) => w.rpc === 'submit_feedback')?.args;
+      ok(!wire.some((w) => w.fn === 'submit-lead' || w.rpc === 'submit_lead'), '"בבית" is not sent as a lead');
+      ok(fb && fb.p_contact === 'בבית' && fb.p_message === 'שאלה קטנה', '…it is saved as feedback, the contact kept as text', JSON.stringify(fb));
+      ok(/השאירו בפעם הבאה מייל או מספר טלפון/.test(st), '…and the page asks for an email or a phone next time', st.replace(/\n/g, ' '));
+      ok(errs.length === 0, 'no console errors (feedback fallback)', errs.join(' | '));
       await ctx.close();
     }
     {

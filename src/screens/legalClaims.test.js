@@ -34,6 +34,14 @@ describe("legal pages match the product", () => {
     expect(s8).toMatch(/Google Analytics[^<]*14 חודשים/);
     expect(t).not.toMatch(/13 חודשים \(סעיף 6\)/);
   });
+  it("privacy §8: the assistant's turns — account id and time, two days — as the migration keeps them (review of 30.12 #7)", () => {
+    const t = read("./PrivacyScreen.jsx");
+    const s8 = t.slice(t.indexOf("8. כמה זמן המידע נשמר"), t.indexOf("9. אבטחה"));
+    expect(s8).toMatch(/שאלו את העוזר[^<]*<\/strong>|שאלות לעוזר באפליקציה/);
+    expect(s8).toMatch(/מזהה החשבון ושעת כל שאלה, ונמחקים אחרי יומיים/);
+    const sql = readFileSync(new URL("../../supabase/migrations/20261230100200_leads.sql", import.meta.url), "utf8");
+    expect(sql).toMatch(/delete from public\.support_bot_turns where created_at < now\(\) - interval '2 days'/);
+  });
   it("terms: no subscription clause, no bit / PayBox", () => {
     const t = read("./TermsScreen.jsx");
     expect(t).not.toMatch(/תקופת החיוב/);

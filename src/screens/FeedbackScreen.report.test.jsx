@@ -16,7 +16,7 @@ vi.mock("../utils/feedbackReport.js", () => ({
   describeDevice: () => "iPhone · Safari · 390×844",
 }));
 const submitLead = vi.fn(async () => ({ ok: true }));
-vi.mock("../utils/leadClient.js", () => ({ submitLead: (...a) => submitLead(...a) }));
+vi.mock("../utils/leadClient.js", async (orig) => ({ ...(await orig()), submitLead: (...a) => submitLead(...a) }));
 vi.mock("../components/layout/Footer.jsx", () => ({ default: () => null }));
 const FeedbackScreen = (await import("./FeedbackScreen.jsx")).default;
 
@@ -66,14 +66,26 @@ describe("FeedbackScreen as the problem report (195.7b)", () => {
     expect(submitFeedback).not.toHaveBeenCalled();
     expect(submitProblemReport).not.toHaveBeenCalled();
   });
-  it("signed out, a contact the server cannot read: says so, nothing claimed", async () => {
+  it("signed out, a contact that is neither an address nor a phone: saved as anonymous feedback, the text kept (review of 30.12 #7)", async () => {
     auth = { user: null, loading: false };
-    submitLead.mockResolvedValueOnce({ ok: false, reason: "invalid" });
     show(null);
     fireEvent.change(screen.getByLabelText("מה קרה?"), { target: { value: "שלום" } });
     fireEvent.change(screen.getByLabelText("איך לחזור אליכם? (לא חובה)"), { target: { value: "בבית" } });
     fireEvent.click(screen.getByRole("button", { name: "שליחה" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("לא הצלחנו לקרוא את פרטי הקשר"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("השאירו בפעם הבאה מייל או מספר טלפון"));
+    expect(submitLead).not.toHaveBeenCalled();
+    expect(submitFeedback).toHaveBeenCalledWith(expect.objectContaining({ message: "שלום", contact: "בבית" }));
+  });
+  it("signed out, a lead the server still refuses: not lost — saved as feedback", async () => {
+    auth = { user: null, loading: false };
+    submitLead.mockResolvedValueOnce({ ok: false, reason: "invalid" });
+    show(null);
+    fireEvent.change(screen.getByLabelText("מה קרה?"), { target: { value: "שלום" } });
+    fireEvent.change(screen.getByLabelText("איך לחזור אליכם? (לא חובה)"), { target: { value: "050-123456789012" } });
+    fireEvent.click(screen.getByRole("button", { name: "שליחה" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("קיבלנו"));
+    expect(submitLead).toHaveBeenCalled();
+    expect(submitFeedback).toHaveBeenCalledWith(expect.objectContaining({ contact: "050-123456789012" }));
   });
   it("signed out: the anonymous path and no context box", async () => {
     auth = { user: null, loading: false };

@@ -48,3 +48,16 @@ describe("submitLead", () => {
     expect(await submitLead(L, { client: null })).toEqual({ ok: false, reason: "offline" });
   });
 });
+
+describe("isReachableContact — the server's rule for a lead (review of 30.12 #7)", async () => {
+  const { isReachableContact } = await import("./leadClient.js");
+  it("an address or 9–15 digits is a way back; anything else is not", () => {
+    expect(isReachableContact("dana@example.com")).toBe(true);
+    expect(isReachableContact("050-1234567")).toBe(true);
+    expect(isReachableContact("+972 50 123 4567")).toBe(true);
+    expect(isReachableContact("בבית")).toBe(false);
+    expect(isReachableContact("dana@")).toBe(false);
+    expect(isReachableContact("12345")).toBe(false);
+    expect(isReachableContact("")).toBe(false);
+  });
+});

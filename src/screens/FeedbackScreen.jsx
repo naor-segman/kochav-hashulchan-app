@@ -7,7 +7,7 @@ import SectionMark from "../components/ui/SectionMark.jsx";
 import Footer from "../components/layout/Footer.jsx";
 import { COMPANY, supportEmail, supportMailto } from "../data/company.js";
 import { submitFeedback, submitProblemReport, describeDevice } from "../utils/feedbackReport.js";
-import { submitLead } from "../utils/leadClient.js";
+import { submitLead, isReachableContact } from "../utils/leadClient.js";
 import { scrubRoute } from "../utils/errorReport.js";
 import { useAuth } from "../hooks/useAuth.js";
 
@@ -58,6 +58,9 @@ export default function FeedbackScreen() {
   const [contact, setContact] = useState("");
   const [sending, setSending] = useState(false);
   const [result, setResult]   = useState(null);   // null | "ok" | reason string
+  // Signed out: was it saved as a lead (a way back to the sender), or as
+  // anonymous feedback with the contact kept as text?
+  const [asLead, setAsLead]   = useState(false);
 
   const tooLong = message.length > MAX;
   const canSend = message.trim().length > 0 && !tooLong && !sending;
@@ -66,11 +69,20 @@ export default function FeedbackScreen() {
     e.preventDefault();
     if (!canSend) return;
     setSending(true);
-    const r = user
-      ? await submitProblemReport({ kind, message, contact, eventId: fromApp?.eventId, from: fromApp?.from })
-      : contact.trim()
-        ? await submitLead({ source: "form", contact, message, context: { kind, route: scrubRoute(fromApp?.from || pathname) } })
-        : await submitFeedback({ kind, message, contact });
+    let r, lead = false;
+    if (user) {
+      r = await submitProblemReport({ kind, message, contact, eventId: fromApp?.eventId, from: fromApp?.from });
+    } else {
+      // A contact that is neither an address nor a phone is not a lead — and
+      // a lead the server will not take is not lost either: both are saved
+      // as anonymous feedback, the contact kept as text (review of 30.12 #7).
+      if (isReachableContact(contact)) {
+        r = await submitLead({ source: "form", contact, message, context: { kind, route: scrubRoute(fromApp?.from || pathname) } });
+        lead = r.ok;
+      }
+      if (!r || (!r.ok && r.reason === "invalid")) r = await submitFeedback({ kind, message, contact });
+    }
+    setAsLead(lead);
     setSending(false);
     setMailed(!!(r.ok && r.mailed));
     setResult(r.ok ? "ok" : r.reason);
@@ -79,6 +91,7 @@ export default function FeedbackScreen() {
   function reset() {
     setMessage("");
     setContact("");
+    setAsLead(false);
     setResult(null);
   }
 
@@ -118,9 +131,11 @@ export default function FeedbackScreen() {
               ? (mailed
                 ? <>שלחנו אישור למייל <bdi dir="ltr">{user.email}</bdi>. ניצור קשר בהקדם — ובמידת הצורך גם בטלפון.</>
                 : "ניצור קשר בהקדם — במייל של החשבון, ובמידת הצורך גם בטלפון.")
-              : contact.trim()
+              : asLead
                 ? "נחזור אליכם בהקדם."
-                : "אם תרצו שנחזור אליכם, השאירו בפעם הבאה דרך ליצור קשר."}
+                : contact.trim()
+                  ? "כדי שנוכל לחזור אליכם, השאירו בפעם הבאה מייל או מספר טלפון."
+                  : "אם תרצו שנחזור אליכם, השאירו בפעם הבאה דרך ליצור קשר."}
             <br />
             <button type="button" className={fb.again} onClick={reset}>
               לכתוב עוד משהו
