@@ -1,6 +1,7 @@
 // WORKPLAN 107 — "נשמר" is not said before the cloud has answered. A signed-in
 // host on a phone (390), the app built against a stand-in Supabase whose write
-// is held, then refused, then let through; and a signed-out host.
+// is held, then refused, then let through; and a signed-out host. The copy of 104 is
+// read off the same pages: the per-guest price and the answers' wording.
 //
 //   node qa/savedWords107.mjs            (SW_OUT=<dir> reuses a build)
 import { createRequire } from 'module';
@@ -113,10 +114,36 @@ try {
     await waitChip(p, 'synced');
     const line = () => p.locator('[class*="savedHint"]').innerText();
     ok((await line()).trim() === 'נשמר אוטומטית', 'held by the cloud: "נשמר אוטומטית"');
+    // 104: the painted order of the per-guest price, by Range rects, right to left.
+    const painted = await p.evaluate(() => {
+      const el = [...document.querySelectorAll('[class*="cateringHint"] span')].find(s => /קייטרינג =/.test(s.textContent));
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), chars = [];
+      for (let n = w.nextNode(); n; n = w.nextNode()) for (let i = 0; i < n.length; i++) {
+        const g = document.createRange(); g.setStart(n, i); g.setEnd(n, i + 1);
+        const b = g.getBoundingClientRect(); chars.push({ c: n.data[i], x: b.left, y: Math.round(b.top) });
+      }
+      const all = chars.map(c => c.c).join('');
+      const at = (word) => { const i = all.indexOf(word), xs = chars.slice(i, i + word.length).map(c => c.x); return { word, i, left: Math.min(...xs), right: Math.max(...xs), y: chars[i]?.y }; };
+      return { text: el.textContent, words: ['קייטרינג', '100', 'אורחים', '200', 'לאורח'].map(at) };
+    });
+    ok(painted.words.every((w, i, a) => w.i >= 0 && (!i || w.y > a[i - 1].y || w.right < a[i - 1].left)),
+      'the catering line paints in reading order (104)', painted.text);
+    ok((await p.locator('[class*="statLabel"]', { hasText: 'עלות לאורח' }).locator('xpath=preceding-sibling::*[1]').innerText()) === '₪200', 'the tile shows the number alone, over "עלות לאורח"');
+    ok(await noScroll(p), 'no sideways scroll');
+    await shot(p, 'costs');
     await p.locator('input[value="20000"]').first().fill('21000');
     await waitChip(p, 'error');
     ok((await line()).trim() === DEVICE, 'the write failed: the line says so', await line());
     ok(errs.length === 0, 'no page errors', errs.join(' | '));
+    await ctx.close();
+  }
+  console.log('── the public pages (104)');
+  for (const [path, words] of [['/', 'התשובות מגיעות אליכם לבד'], ['/services/rsvp', 'רק לפי שם, או שלא זוהתה, מחכה לכם שם ללחיצה']]) {
+    const { ctx, p } = await open(path, { signedIn: false, mode: { v: 'ok' } });
+    await p.waitForSelector('main h1');
+    const t = await p.evaluate(() => document.querySelector('main').textContent);
+    ok(t.includes(words) && !/(נכנסת|נכנסות) לרשימה (שלכם )?לבד/.test(t), path + ' says what enters the list, and when');
+    ok(await noScroll(p), path + ': no sideways scroll');
     await ctx.close();
   }
   console.log('── signed out');

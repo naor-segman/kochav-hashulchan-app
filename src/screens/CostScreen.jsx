@@ -330,7 +330,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast, sav
         <div className={styles.stat}>
           <span className={styles.statNum}>
             {costPerGuest > 0
-              ? "₪" + costPerGuest.toLocaleString("he-IL") + "‏/אורח"
+              ? fmtILS(costPerGuest)
               : "—"}
           </span>
           <span className={styles.statLabel}>עלות לאורח</span>
@@ -342,7 +342,7 @@ export default function CostScreen({ activeEvent: ev, patchEvent, showToast, sav
         <div className={styles.cateringHint}>
           <span className={styles.cateringHintIcon} aria-hidden="true"><Icon name="food" size={16} /></span>
           <span>
-            קייטרינג = {totalGuests.toLocaleString("he-IL")} אורחים × ₪{cateringPerGuest.toLocaleString("he-IL")}/אורח
+            קייטרינג = {totalGuests.toLocaleString("he-IL")} אורחים × ₪{cateringPerGuest.toLocaleString("he-IL")} לאורח
           </span>
         </div>
       )}

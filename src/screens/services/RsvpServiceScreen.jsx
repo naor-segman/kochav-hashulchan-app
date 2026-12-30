@@ -19,10 +19,10 @@ import styles from "./ServicePage.module.css";
  * The phone round says AI (164: where people want the work done for them).
  *
  * ── Verified before writing (87). What is NOT claimed, and why ─────────────
- *   • The RSVP link is PER EVENT, not per guest: no "personal link", no "we
- *     know who answered". The guest types a name, and the page says so.
- *   • Matching is by phone, then by name; unmatched answers wait for one
- *     "+ הוסיפו לרשימה". Not called automatic.
+ *   • What enters the list by itself (104; the help page's FAQ says the same):
+ *     an answer from a guest's personal link, or matched by phone, and only
+ *     when "אישורי הגעה" opens. Matched by name alone, or not at all, it
+ *     waits there for a tap. So the page says "מגיעות", and the rule in notes.
  *   • The "sent" mark is set when WhatsApp OPENS — said in notes.
  *   • Sending on the free plan is one guest at a time, from the host's own
  *     WhatsApp — said in notes.
@@ -118,7 +118,7 @@ export default function RsvpServiceScreen({ user = null }) {
       ]}
       notes={[
         "בחבילה החינמית שולחים מהוואטסאפ שלכם: לחיצה פותחת את וואטסאפ עם הטקסט, ואתם לוחצים \"שלח\". הסימון \"נשלח\" נעשה כשוואטסאפ נפתח.",
-        "תשובה שלא הותאמה לאורח מחכה לכם בלחיצה אחת של \"הוסיפו לרשימה\".",
+        "תשובה מקישור אישי, או שזוהתה לפי הטלפון, מתעדכנת ברשימה כשנכנסים ל\"אישורי הגעה\". תשובה שזוהתה רק לפי שם, או שלא זוהתה, מחכה לכם שם ללחיצה.",
         "הקישור לאורחים נפתח אחרי פתיחת חשבון. החשבון חינם.",
       ]}
       close={{ title: "תנו לרשימה לעבוד בשבילכם." }}

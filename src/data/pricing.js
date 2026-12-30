@@ -207,8 +207,9 @@ export const PLANS = [
     // "במחיר של שתי מנות באולם" put a hall meal at ₪345. Nothing in the repo
     // sources that number, and rule 3 above bans an unearned one.
     desc: "כל הערב מסודר — מההושבה ועד הדלת",
-    cta: "קונים את האירוע",
-    ctaTo: "/signup",
+    // Not "קונים את האירוע": buying on the site is not open yet (104).
+    cta: "מחשבים את המחיר",
+    ctaTo: "/pricing",
     highlight: true,
     note: "תשלום אחד לאירוע. לא מנוי.",
     inherits: "כל מה שבחינם, ועוד:",

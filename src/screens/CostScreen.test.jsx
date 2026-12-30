@@ -67,6 +67,10 @@ describe("CostScreen — a guest who said no is not a cover", () => {
     const hint = screen.getByText(/קייטרינג =/);
     expect(hint.textContent).toContain("100");
     expect(hint.textContent).not.toContain("106");
+    // Words, not "₪200/אורח" (104): a slash between a number and a word is
+    // left to the bidi order. Under "עלות לאורח" the number stands alone.
+    expect(hint.textContent).toBe("קייטרינג = 100 אורחים × ₪200 לאורח");
+    expect(screen.getByText("עלות לאורח").previousSibling.textContent).toBe("₪200");
   });
 });
 
