@@ -53,6 +53,10 @@ const MUTANTS = [
     to: '    null;' },
   { file: FIX, name: '1: the panel does not hear the scope',
     from: "             'scope', s.scope, 'event_deleted_at', s.event_deleted_at,\n", to: '' },
+  // admin_user_detail's live definition is 20261230100600_round3's (it adds
+  // support_bot): the customer screen's half of the mutant above is aimed there.
+  { file: R3, name: '1: the customer screen does not hear the scope',
+    from: "               'scope', s.scope, 'event_deleted_at', s.event_deleted_at,\n", to: '' },
   { file: LOCK, name: '1: the admin delete leaves the package live',
     from: "    update public.subscriptions set status = 'cancelled', expires_at = now(), updated_at = now()\n     where id = s.id;\n",
     to: '' },

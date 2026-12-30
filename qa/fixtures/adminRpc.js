@@ -139,6 +139,8 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
     versions: {},
     // 20261222100300_event_comanager (195.7c): the second manager per event.
     managers: { [E(1)]: [{ user_id: U(2), email: "yossi.levi@example.com", since: ago(5) }] },
+    // 20261230100600_round3: accounts the admin opened the support assistant for.
+    supportBot: {},
     bin: { [U(1)]: [{ id: E(90), name: "החינה של דנה", type: "חינה", date: "2027-02-20", guest_count: 64, table_count: 7,
       deleted_at: ago(3), purge_at: ago(-27), restorable: true }] },
     // 20261222100400_package_records (195.8): the admin's number per event.
@@ -252,6 +254,13 @@ export const FIXTURES = {
         route: "/events/x/tables", created_at: ago(1, 3), seen: false, fingerprint: ERROR_GROUPS[0].fingerprint }] : [],
       audit: s.audit.filter((r) => (r.target_type === "user" && r.target_id === c.id) || EVENTS.some((e) => e.owner_id === c.id && r.target_id === e.id)).slice(0, 20),
       note: s.notes[`user:${c.id}`] ?? null,
+      // 20261230100600_round3 — the support assistant: who may use it
+      // (support_bot_access: admin / paid / granted / null) and the admin's switch.
+      support_bot: {
+        access: s.admins.includes(c.id) ? "admin" : c.best_plan !== "free" ? "paid" : s.supportBot[c.id] ? "granted" : null,
+        granted: !!s.supportBot[c.id],
+        granted_at: s.supportBot[c.id]?.granted_at ?? null,
+      },
     };
   },
 
@@ -478,6 +487,19 @@ export const FIXTURES = {
   },
 
   // ── writes ─────────────────────────────────────────────────────────────────
+  // 20261230100600_round3 — the panel's switch for the support assistant.
+  admin_set_support_bot: (a = {}, s) => {
+    if (!a.p_user || typeof a.p_enabled !== "boolean") invalid("p_user and p_enabled are required");
+    const c = [...CUSTOMERS, ...(s.extraCustomers ?? [])].find((x) => x.id === a.p_user && !s.deleted.includes(x.id));
+    if (!c) notFound();
+    const before = !!s.supportBot[c.id];
+    const access = () => (s.admins.includes(c.id) ? "admin" : c.best_plan !== "free" ? "paid" : s.supportBot[c.id] ? "granted" : null);
+    if (before === a.p_enabled) return { enabled: a.p_enabled, changed: false, audit_id: null, access: access() };
+    if (a.p_enabled) s.supportBot[c.id] = { granted_at: new Date().toISOString() }; else delete s.supportBot[c.id];
+    const id = audit(s, "user.support_bot", "user", c.id, { enabled: before }, { enabled: a.p_enabled }, a.p_note ?? null);
+    return { enabled: a.p_enabled, changed: true, audit_id: id, access: access() };
+  },
+
   admin_set_event_records: (a = {}, s) => {
     const n = a.p_records;
     if (n !== null && (!Number.isInteger(n) || n < 1 || n > 100000)) invalid("מספר הרשומות צריך להיות בין 1 ל־100,000");

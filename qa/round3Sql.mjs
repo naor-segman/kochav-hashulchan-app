@@ -10,6 +10,8 @@
  * 2. a co-manager invitation expires 14 days after it was sent; re-sending
  *    starts the clock again
  * 3. a signup that did not finish is a lead after one day (was three)
+ * 4. the support assistant answers paid accounts and those the admin opened
+ *    it for; everyone else is refused before anything is counted
  *
  * Acts the way PostgREST does: `set local role authenticated|anon|service_role`
  * with `request.jwt.claims`. --prove-fail edits the migration ON DISK from
@@ -61,6 +63,24 @@ const MUTANTS = [
     from: " where id = '00000000-0000-0000-0000-000000000001' and leads_stalled_days = 3;", to: " where id = '00000000-0000-0000-0000-000000000001';" },
   { name: '3: the fallback stays 3',
     from: "select greatest(coalesce(s.leads_stalled_days, 1), 1) into n_days", to: "select greatest(coalesce(s.leads_stalled_days, 3), 1) into n_days" },
+  // 4 — who may ask the support assistant
+  { name: '4: the gate lets everyone in',
+    from: "  if public.support_bot_access(v_uid) is null then\n    return jsonb_build_object('ok', false, 'reason', 'no_access');\n  end if;\n", to: '' },
+  { name: '4: no_access is counted',
+    from: "  if public.support_bot_access(v_uid) is null then\n    return jsonb_build_object('ok', false, 'reason', 'no_access');\n  end if;\n  perform pg_advisory_xact_lock(hashtextextended('support_bot', 0));",
+    to: "  perform pg_advisory_xact_lock(hashtextextended('support_bot', 0));\n  insert into public.support_bot_daily (day) values (d) on conflict (day) do nothing;\n  if public.support_bot_access(v_uid) is null then\n    update public.support_bot_daily set refused = refused + 1 where day = d;\n    return jsonb_build_object('ok', false, 'reason', 'no_access');\n  end if;" },
+  { name: '4: every account counts as paid',
+    from: "    when public.account_best_plan(p_user) in ('pro', 'enterprise') then 'paid'", to: "    when true then 'paid'" },
+  { name: '4: the admin\'s opening does nothing',
+    from: "    when exists (select 1 from public.support_bot_grants g where g.user_id = p_user) then 'granted'\n", to: '' },
+  { name: '4: the switch without admin_assert',
+    from: "  perform public.admin_assert('write');\n  if p_user is null or p_enabled is null then", to: "  if p_user is null or p_enabled is null then" },
+  { name: '4: the switch writes no audit row',
+    from: "  v_audit := public.admin_log('user.support_bot', 'user', p_user::text,", to: "  v_audit := null; perform jsonb_build_object('user.support_bot', 'user', p_user::text," },
+  { name: '4: anon may ask who may ask',
+    from: "revoke all on function public.my_support_bot_access() from public, anon;", to: "grant execute on function public.my_support_bot_access() to anon;" },
+  { name: '4: the panel does not hear the switch',
+    from: "           'support_bot', jsonb_build_object(", to: "           'support_bot_hidden', jsonb_build_object(" },
 ];
 
 if (process.argv.includes('--prove-fail')) {
@@ -325,6 +345,87 @@ console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·
   q(`insert into public.app_settings select * from public._r3_settings`);
   q(`drop table public._r3_settings`);
   pass('with no settings row, the fallback is one day: 36 hours → a lead', fb);
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 4. Who may ask the support assistant
+// ═════════════════════════════════════════════════════════════════════════════
+{
+  const FREE = 'b4000000-0000-4000-8000-000000000001', PAID = 'b4000000-0000-4000-8000-000000000002';
+  const COMP = 'b4000000-0000-4000-8000-000000000003', EXP = 'b4000000-0000-4000-8000-000000000004';
+  q(`insert into auth.users (id, email, email_confirmed_at) values ('${FREE}', 'free@x.test', now()), ('${PAID}', 'paid@x.test', now()),
+     ('${COMP}', 'comp@x.test', now()), ('${EXP}', 'exp@x.test', now())`);
+  const EPD = 'e4000000-0000-4000-8000-000000000002', EEX = 'e4000000-0000-4000-8000-000000000004';
+  q(`insert into public.events (id, user_id, name, type, payload) values ('${EPD}', '${PAID}', 'שולם', 'חתונה', '{"guests":[]}'),
+     ('${EEX}', '${EXP}', 'פג', 'חתונה', '{"guests":[]}')`);
+  q(`insert into public.subscriptions (user_id, event_id, plan, status, expires_at, is_manually_managed) values
+     ('${PAID}', '${EPD}', 'pro', 'active', null, false),
+     ('${EXP}', '${EEX}', 'pro', 'active', now() - interval '1 day', false),
+     ('${COMP}', null, 'enterprise', 'active', null, true)`);
+
+  // a. the shape and the grants
+  pass('support_bot_grants: RLS on, no policy, nothing granted to authenticated or anon',
+    q(`select relrowsecurity::text || ':' || (select count(*) from pg_policies where tablename = 'support_bot_grants') from pg_class where oid = 'public.support_bot_grants'::regclass`) === 'true:0'
+    && q(`select (has_table_privilege('authenticated', 'public.support_bot_grants', 'select') or has_table_privilege('anon', 'public.support_bot_grants', 'select'))::text`) === 'false');
+  pass('support_bot_access: internal — nobody', !grantOf('support_bot_access(uuid)', 'authenticated') && !grantOf('support_bot_access(uuid)', 'anon') && !toPublic('support_bot_access(uuid)'));
+  pass('my_support_bot_access: authenticated, not anon, not PUBLIC', grantOf('my_support_bot_access()', 'authenticated') && !grantOf('my_support_bot_access()', 'anon') && !toPublic('my_support_bot_access()'));
+  pass('admin_set_support_bot: authenticated (admin_assert inside), not anon, not PUBLIC; a definer with search_path',
+    grantOf('admin_set_support_bot(uuid, boolean, text)', 'authenticated') && !grantOf('admin_set_support_bot(uuid, boolean, text)', 'anon') && !toPublic('admin_set_support_bot(uuid, boolean, text)')
+    && q(`select prosecdef::text || '|' || array_to_string(proconfig, ',') from pg_proc where oid = 'public.admin_set_support_bot(uuid, boolean, text)'::regprocedure`) === 'true|search_path=public, pg_temp');
+  const directGrant = sh(`insert into public.support_bot_grants (user_id) values ('${FREE}')`, FREE);
+  pass('a customer cannot open it for themselves', !directGrant.ok && directGrant.state === '42501', E(directGrant));
+
+  // b. who may ask
+  const mine = (who) => J(sh(`select public.my_support_bot_access()`, who));
+  const views = [FREE, PAID, COMP, EXP, A].map(mine);
+  pass('my_support_bot_access: free → no; paid → paid; an account comp → paid; an expired package → no; the admin → admin',
+    JSON.stringify(views) === JSON.stringify([{ why: null, allowed: false }, { why: 'paid', allowed: true }, { why: 'paid', allowed: true },
+      { why: null, allowed: false }, { why: 'admin', allowed: true }]), JSON.stringify(views));
+  const day = () => q(`select coalesce((select answered || '/' || refused from public.support_bot_daily where day = (now() at time zone 'Asia/Jerusalem')::date), '0/0')`);
+  const before = day();
+  const cf = J(sh(`select public.claim_support_turn()`, FREE));
+  pass('THE GATE: a free account claiming a turn → { ok: false, reason: no_access }', cf?.ok === false && cf.reason === 'no_access', JSON.stringify(cf));
+  pass('… and nothing is counted (the day, the account\'s turns)', day() === before && q(`select count(*) from public.support_bot_turns where user_id = '${FREE}'`) === '0', `${before} → ${day()}`);
+  const ce = J(sh(`select public.claim_support_turn()`, EXP));
+  pass('an expired package → no_access', ce?.reason === 'no_access', JSON.stringify(ce));
+  const cp = J(sh(`select public.claim_support_turn()`, PAID));
+  pass('a paid account → ok, counted', cp?.ok === true && q(`select count(*) from public.support_bot_turns where user_id = '${PAID}'`) === '1', JSON.stringify(cp));
+  pass('anon still cannot claim', sh(`select public.claim_support_turn()`, 'anon').state === '42501');
+
+  // c. the admin's switch
+  const asCust = sh(`select public.admin_set_support_bot('${FREE}', true, null)`, PAID);
+  pass('a customer calling admin_set_support_bot → 42501 admin only', !asCust.ok && asCust.state === '42501' && /admin only/.test(asCust.err), E(asCust));
+  const nAudit = () => q(`select count(*) from public.admin_audit_log where action = 'user.support_bot' and target_id = '${FREE}'`);
+  const on = J(sh(`select public.admin_set_support_bot('${FREE}', true, 'לקוח חשוב')`, A));
+  pass('the admin opens it for the free account: changed, access granted', on.changed === true && on.enabled === true && on.access === 'granted' && Number.isInteger(on.audit_id), JSON.stringify(on));
+  pass('… one audit row: user.support_bot, before false → after true, with the note',
+    q(`select before ->> 'enabled' || '/' || (after ->> 'enabled') || '/' || note || '/' || target_type from public.admin_audit_log where id = ${on.audit_id}`) === 'false/true/לקוח חשוב/user');
+  pass('… the grant row names who and when', q(`select (granted_by = '${A}')::text || '/' || (granted_at is not null)::text || '/' || note from public.support_bot_grants where user_id = '${FREE}'`) === 'true/true/לקוח חשוב');
+  pass('… the account may ask now', mine(FREE).why === 'granted' && J(sh(`select public.claim_support_turn()`, FREE))?.ok === true);
+  const det = J(sh(`select public.admin_user_detail('${FREE}')`, A)).support_bot;
+  pass('admin_user_detail answers support_bot { access, granted, granted_at }', det?.access === 'granted' && det.granted === true && !!det.granted_at
+    && JSON.stringify(Object.keys(det).sort()) === '["access","granted","granted_at"]', JSON.stringify(det));
+  const again = J(sh(`select public.admin_set_support_bot('${FREE}', true, null)`, A));
+  pass('opening it again changes nothing and logs nothing', again.changed === false && again.audit_id === null && nAudit() === '1', JSON.stringify(again));
+  // The ceilings hold for an opened account too.
+  q(`update public.app_settings set support_bot_user_daily_cap = 1 where id = '00000000-0000-0000-0000-000000000001'`);
+  const capped = J(sh(`select public.claim_support_turn()`, FREE));
+  pass('the per-account ceiling still holds (1 here): the second turn → user_day', capped?.ok === false && capped.reason === 'user_day', JSON.stringify(capped));
+  q(`update public.app_settings set support_bot_user_daily_cap = 30 where id = '00000000-0000-0000-0000-000000000001'`);
+  const off = J(sh(`select public.admin_set_support_bot('${FREE}', false, null)`, A));
+  pass('closed again: access null, the row gone, a second audit row', off.changed === true && off.access === null && nAudit() === '2'
+    && q(`select count(*) from public.support_bot_grants where user_id = '${FREE}'`) === '0', JSON.stringify(off));
+  pass('… and the gate refuses again', J(sh(`select public.claim_support_turn()`, FREE))?.reason === 'no_access');
+  const paidDet = J(sh(`select public.admin_user_detail('${PAID}')`, A)).support_bot;
+  pass('a paid account: access paid, not granted', paidDet?.access === 'paid' && paidDet.granted === false && paidDet.granted_at === null, JSON.stringify(paidDet));
+  const nul = sh(`select public.admin_set_support_bot('${FREE}', null, null)`, A);
+  pass('p_enabled null → 22023', !nul.ok && nul.state === '22023', E(nul));
+  const nf = sh(`select public.admin_set_support_bot('${'f'.repeat(8)}-0000-4000-8000-000000000000', true, null)`, A);
+  pass('an unknown account → P0002', !nf.ok && nf.state === 'P0002', E(nf));
+  // Deleted with the account.
+  J(sh(`select public.admin_set_support_bot('${EXP}', true, null)`, A));
+  q(`delete from auth.users where id = '${EXP}'`);
+  pass('an opened account deleted takes its row with it', q(`select count(*) from public.support_bot_grants where user_id = '${EXP}'`) === '0');
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

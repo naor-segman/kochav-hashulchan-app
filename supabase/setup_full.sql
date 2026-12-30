@@ -16576,6 +16576,30 @@ revoke all on function public.event_apply_version(bigint, text) from public, ano
 --      settings row) is 1. The 90-day window and the rule (lead_signup_stage:
 --      a buyer or a second manager is 'done') are unchanged.
 --
+-- 4. THE SUPPORT ASSISTANT IS FOR PAID ACCOUNTS + THOSE THE ADMIN OPENS
+--    (Q-bot access: "support bot only for accounts with a paid package +
+--    accounts the admin opens from the panel. Free accounts get only the
+--    contact form. Caps 30/user, 300/day stay as protection.")
+--      a. support_bot_grants — one row per account the admin opened it for.
+--         No per-account override existed (the overrides are per event:
+--         event_flags, ai_event_bonus, event_record_overrides), so this is a
+--         table of its own. RLS on, no policy, nothing granted.
+--      b. support_bot_access(user) — internal: 'paid' (account_best_plan, the
+--         entitlement rule: a live pro/enterprise package of the account's,
+--         for an event or an account comp), 'granted' (the admin opened it),
+--         'admin' (the panel's own accounts, to try it), else NULL.
+--      c. my_support_bot_access() — the app asks it before showing "שאלו את
+--         העוזר" (the client only hides; this is not the gate).
+--      d. claim_support_turn — THE GATE: the support-bot function claims a
+--         turn under the caller's JWT before any model call; an account
+--         without access gets { ok: false, reason: 'no_access' } and nothing
+--         is counted. The ceilings (30 a day per account, 300 for everyone)
+--         are unchanged, after it.
+--      e. admin_set_support_bot(user, enabled, note) — the panel's switch:
+--         admin_assert('write'), one admin_log row 'user.support_bot' per
+--         real change; admin_user_detail answers `support_bot` { access,
+--         granted, granted_at }.
+--
 -- Idempotent. Verified by qa/round3Sql.mjs (+ the 195 harnesses).
 -- =============================================================================
 
@@ -16763,3 +16787,208 @@ begin
 end;
 $$;
 revoke all on function public.leads_sync_stalled() from public, anon, authenticated;
+
+-- ── 4a. The accounts the admin opened it for ────────────────────────────────
+create table if not exists public.support_bot_grants (
+  user_id    uuid        primary key references auth.users (id) on delete cascade,
+  granted_by uuid        references public.profiles (id) on delete set null,
+  granted_at timestamptz not null default now(),
+  note       text        check (note is null or char_length(note) <= 500)
+);
+alter table public.support_bot_grants enable row level security;
+revoke all on table public.support_bot_grants from public, anon, authenticated;
+comment on table public.support_bot_grants is
+  'Accounts the admin opened the support assistant for (195 round 3, owner 30.12) — on top of every account with a live paid package. Written only by admin_set_support_bot().';
+
+-- ── 4b. Who may use it ──────────────────────────────────────────────────────
+create or replace function public.support_bot_access(p_user uuid)
+returns text
+language sql stable security definer set search_path = public, pg_temp
+as $$
+  select case
+    when p_user is null then null
+    when exists (select 1 from public.profiles p where p.id = p_user and p.role = 'admin') then 'admin'
+    when public.account_best_plan(p_user) in ('pro', 'enterprise') then 'paid'
+    when exists (select 1 from public.support_bot_grants g where g.user_id = p_user) then 'granted'
+  end;
+$$;
+revoke all on function public.support_bot_access(uuid) from public, anon, authenticated;
+
+-- ── 4c. The app asks ────────────────────────────────────────────────────────
+create or replace function public.my_support_bot_access()
+returns jsonb
+language sql stable security definer set search_path = public, pg_temp
+as $$
+  select jsonb_build_object('allowed', a is not null, 'why', a)
+    from (select public.support_bot_access(auth.uid()) as a) x;
+$$;
+revoke all on function public.my_support_bot_access() from public, anon;
+grant execute on function public.my_support_bot_access() to authenticated;
+
+-- ── 4d. The gate ────────────────────────────────────────────────────────────
+-- 20261230100200's body, with the access check first.
+create or replace function public.claim_support_turn()
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_uid  uuid := auth.uid();
+  d      date := (now() at time zone 'Asia/Jerusalem')::date;
+  since  timestamptz := (d::timestamp at time zone 'Asia/Jerusalem');
+  cap_u  integer;
+  cap_g  integer;
+  used   integer;
+  why    text;
+begin
+  if v_uid is null then
+    raise exception 'sign in first' using errcode = '42501';
+  end if;
+  -- Round 3 (owner 30.12): a paid account, or one the admin opened it for.
+  -- Anyone else gets the contact form; nothing is counted for them.
+  if public.support_bot_access(v_uid) is null then
+    return jsonb_build_object('ok', false, 'reason', 'no_access');
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('support_bot', 0));
+  -- Two days of memory, no more.
+  delete from public.support_bot_turns where created_at < now() - interval '2 days';
+
+  select coalesce(s.support_bot_user_daily_cap, 30), coalesce(s.support_bot_daily_global_cap, 300)
+    into cap_u, cap_g
+    from (select 1) one
+    left join public.app_settings s on s.id = '00000000-0000-0000-0000-000000000001';
+
+  insert into public.support_bot_daily (day) values (d) on conflict (day) do nothing;
+  select a.answered into used from public.support_bot_daily a where a.day = d;
+  if used >= cap_g then
+    why := 'global';
+  elsif (select count(*) from public.support_bot_turns t where t.user_id = v_uid and t.created_at >= since) >= cap_u then
+    why := 'user_day';
+  end if;
+  if why is not null then
+    update public.support_bot_daily set refused = refused + 1 where day = d;
+    return jsonb_build_object('ok', false, 'reason', why);
+  end if;
+  insert into public.support_bot_turns (user_id) values (v_uid);
+  update public.support_bot_daily set answered = answered + 1 where day = d;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+revoke all on function public.claim_support_turn() from public, anon;
+grant execute on function public.claim_support_turn() to authenticated;
+
+-- ── 4e. The panel's switch ──────────────────────────────────────────────────
+create or replace function public.admin_set_support_bot(p_user uuid, p_enabled boolean, p_note text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_before boolean;
+  v_audit  bigint;
+begin
+  perform public.admin_assert('write');
+  if p_user is null or p_enabled is null then
+    raise exception 'p_user and p_enabled are required' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.profiles p where p.id = p_user) then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('support_bot_grants:' || p_user::text, 0));
+  v_before := exists (select 1 from public.support_bot_grants g where g.user_id = p_user);
+  if v_before = p_enabled then
+    return jsonb_build_object('enabled', p_enabled, 'changed', false, 'audit_id', null,
+                              'access', public.support_bot_access(p_user));
+  end if;
+  if p_enabled then
+    insert into public.support_bot_grants (user_id, granted_by, note)
+    values (p_user, auth.uid(), nullif(left(btrim(coalesce(p_note, '')), 500), ''));
+  else
+    delete from public.support_bot_grants where user_id = p_user;
+  end if;
+  v_audit := public.admin_log('user.support_bot', 'user', p_user::text,
+               jsonb_build_object('enabled', v_before), jsonb_build_object('enabled', p_enabled), p_note);
+  return jsonb_build_object('enabled', p_enabled, 'changed', true, 'audit_id', v_audit,
+                            'access', public.support_bot_access(p_user));
+end;
+$$;
+revoke all on function public.admin_set_support_bot(uuid, boolean, text) from public, anon;
+grant execute on function public.admin_set_support_bot(uuid, boolean, text) to authenticated;
+
+-- 20261230100500's body, plus `support_bot`.
+create or replace function public.admin_user_detail(p_id uuid)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_today date := (now() at time zone 'Asia/Jerusalem')::date;
+  v jsonb;
+begin
+  perform public.admin_assert('read');
+  select jsonb_build_object(
+           'id', p.id, 'email', p.email, 'full_name', p.full_name, 'role', p.role,
+           'created_at', p.created_at,
+           'last_sign_in_at', u.last_sign_in_at,
+           'email_confirmed_at', u.email_confirmed_at,
+           'banned_until', u.banned_until,
+           'best_plan', public.account_best_plan(p.id),
+           -- Round 3: the support assistant — who may use it, and whether the
+           -- admin opened it for this account (the panel's switch).
+           'support_bot', jsonb_build_object(
+             'access',     public.support_bot_access(p.id),
+             'granted',    exists (select 1 from public.support_bot_grants g where g.user_id = p.id),
+             'granted_at', (select g.granted_at from public.support_bot_grants g where g.user_id = p.id)))
+    into v
+    from public.profiles p left join auth.users u on u.id = p.id
+   where p.id = p_id;
+  if v is null then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+
+  return v || jsonb_build_object(
+    'events', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', e.id, 'name', e.name, 'type', e.type, 'date', e.date,
+               'days', public.safe_iso_date(e.date) - v_today,
+               'venue', e.venue, 'guest_count', e.guest_count, 'table_count', e.table_count,
+               'seated_pct', e.seated_pct, 'updated_at', e.updated_at, 'created_at', e.created_at,
+               'plan', public.event_entitlement_plan(e.id),
+               'has_override', exists (select 1 from public.ai_event_bonus b where b.event_id = e.id)
+                            or exists (select 1 from public.event_flags f where f.event_id = e.id))
+             order by e.updated_at desc, e.id desc)
+        from (select * from public.events x where x.user_id = p_id and x.deleted_at is null
+               order by x.updated_at desc, x.id desc limit 200) e), '[]'::jsonb),
+    'purchases', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', s.id, 'event_id', s.event_id,
+               'event_name', (select e.name from public.events e where e.id = s.event_id),
+               'plan', s.plan, 'status', s.status,
+               'is_manually_managed', s.is_manually_managed, 'payment_past_due', s.payment_past_due,
+               'scope', s.scope, 'event_deleted_at', s.event_deleted_at,
+               'created_at', s.created_at, 'expires_at', s.expires_at,
+               'live', s.status in ('active', 'trialing') and (s.expires_at is null or s.expires_at > now()))
+             order by s.created_at desc, s.id desc)
+        from (select * from public.subscriptions x where x.user_id = p_id
+               order by x.created_at desc, x.id desc limit 100) s), '[]'::jsonb),
+    'feedback', coalesce((
+      select jsonb_agg(jsonb_build_object('id', f.id, 'kind', f.kind, 'message', left(f.message, 500),
+               'route', f.route, 'created_at', f.created_at, 'seen', f.seen) order by f.created_at desc, f.id desc)
+        from (select * from public.feedback x where x.user_id = p_id
+               order by x.created_at desc, x.id desc limit 20) f), '[]'::jsonb),
+    'errors', coalesce((
+      select jsonb_agg(jsonb_build_object('id', r.id, 'kind', r.kind,
+               'message', left(split_part(coalesce(r.message, ''), E'\n', 1), 200),
+               'route', r.route, 'created_at', r.created_at, 'seen', r.seen,
+               'fingerprint', public.admin_error_fp(r.kind, r.message, r.route)) order by r.created_at desc, r.id desc)
+        from (select * from public.error_reports x where x.user_id = p_id
+               order by x.created_at desc, x.id desc limit 20) r), '[]'::jsonb),
+    'audit', coalesce((
+      select jsonb_agg(to_jsonb(a) order by a.id desc)
+        from (select * from public.admin_audit_log x
+               where (x.target_type = 'user' and x.target_id = p_id::text)
+                  or (x.target_type = 'event' and x.target_id in
+                        (select e.id::text from public.events e where e.user_id = p_id))
+               order by x.id desc limit 20) a), '[]'::jsonb),
+    'note', (select n.body from public.admin_notes n where n.target_type = 'user' and n.target_id = p_id));
+end;
+$$;
+revoke all on function public.admin_user_detail(uuid) from public, anon;
+grant execute on function public.admin_user_detail(uuid) to authenticated;

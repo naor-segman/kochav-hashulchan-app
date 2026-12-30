@@ -25,8 +25,8 @@ if (process.argv.includes('--prove-fail')) {
   const file = `${MIGDIR}/${NEW}`;
   const orig = readFileSync(file);
   const text = orig.toString();
-  // leads_sync_stalled's live definition is 20261230100600_round3's (one day):
-  // its mutants are aimed there.
+  // leads_sync_stalled's and claim_support_turn's live definitions are
+  // 20261230100600_round3's (one day; who may ask): their mutants are aimed there.
   const R3 = '20261230100600_round3.sql';
   const mutants = [
     { name: 'admin_list_leads without admin_assert',
@@ -46,7 +46,7 @@ if (process.argv.includes('--prove-fail')) {
       from: "    when exists (select 1 from public.subscriptions s where s.user_id = p_user and s.plan <> 'free') then 'done'\n", to: '' },
     { name: 'stalled after 0 days', file: R3,
       from: "     and p.created_at <= now() - make_interval(days => n_days)\n", to: '' },
-    { name: 'per-user support-bot ceiling gone',
+    { name: 'per-user support-bot ceiling gone', file: R3,   // claim_support_turn lives in round 3 now
       from: "  elsif (select count(*) from public.support_bot_turns t where t.user_id = v_uid and t.created_at >= since) >= cap_u then\n    why := 'user_day';\n", to: '' },
     { name: 'an account that asked not to be contacted is a "signup" lead again', file: R3,
       from: "                      where x.status = 'do_not_contact' and x.contact is not null\n", to: "                      where false and x.contact is not null\n" },
@@ -291,6 +291,10 @@ pass('a deleted account takes its signup lead with it', q(`select count(*) from 
 // ── 4. the support assistant's ceiling ──────────────────────────────────────
 pass('anon cannot claim a support turn', call('anon', 'claim_support_turn').state === '42501');
 q(`update public.app_settings set support_bot_user_daily_cap = 3, support_bot_daily_global_cap = 5 where id = '00000000-0000-0000-0000-000000000001'`);
+// Since 20261230100600_round3 the assistant answers paid accounts and those
+// the admin opened it for; NOG and BIN are free, so they are opened here (who
+// may ask is measured by qa/round3Sql.mjs — this is the ceiling).
+q(`insert into public.support_bot_grants (user_id) values ('${NOG}'), ('${BIN}') on conflict do nothing`);
 const u = [1, 2, 3, 4].map(() => callJ(NOG, 'claim_support_turn'));
 pass('per account per day: 3, then refused', u.slice(0, 3).every(r => r.ok) && u[3].reason === 'user_day', JSON.stringify(u));
 const g = [1, 2, 3].map(() => callJ(BIN, 'claim_support_turn'));

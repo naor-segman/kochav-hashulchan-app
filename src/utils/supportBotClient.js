@@ -15,14 +15,16 @@ export { MAX_TURNS, MAX_INPUT, handoffMessage };
 /**
  * @param {object|null} client   the Supabase client (null when not configured)
  * @param {{messages: {role: "user"|"assistant", text: string}[], screen?: string}} req
- * @returns {Promise<{ok: true, answer: string, handoff: boolean} | {ok: false, capped: boolean}>}
+ * @returns {Promise<{ok: true, answer: string, handoff: boolean} | {ok: false, capped: boolean, noAccess?: true}>}
  */
 export async function askSupportBot(client, req) {
   if (!client?.functions?.invoke) return { ok: false, capped: false };
   try {
     const { data, error } = await client.functions.invoke("support-bot", { body: req });
     const failure = await readFunctionFailure(error, data);
-    if (failure) return { ok: false, capped: failure.code === "limit" };
+    // no_access (round 3): neither a paid package nor the admin's opening —
+    // the panel points to the contact form instead of a hand-off.
+    if (failure) return { ok: false, capped: failure.code === "limit", ...(failure.code === "no_access" ? { noAccess: true } : {}) };
     if (typeof data?.answer !== "string" || !data.answer.trim()) return { ok: false, capped: false };
     return { ok: true, answer: data.answer.trim(), handoff: data.handoff === true };
   } catch {

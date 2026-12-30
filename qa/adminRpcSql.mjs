@@ -118,7 +118,9 @@ const PUBLIC_FNS = ['admin_whoami', 'admin_overview', 'admin_list_users', 'admin
   // 20261230100100_paid_event_lock (13b–13c): the admin deletes a paid event.
   'admin_delete_event',
   // 20261230100200_leads (195, decision 17).
-  'admin_list_leads', 'admin_set_lead_status'].sort();
+  'admin_list_leads', 'admin_set_lead_status',
+  // 20261230100600_round3: the support assistant, opened for an account.
+  'admin_set_support_bot'].sort();
 
 // ── build the database ───────────────────────────────────────────────────────
 newDb(DB);

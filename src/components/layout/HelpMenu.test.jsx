@@ -9,6 +9,10 @@ import { render, screen, fireEvent, act } from "../../test/dom.js";
  * did, 195.7b); the screen's tour is its first line. */
 let auth;
 vi.mock("../../hooks/useAuth.js", () => ({ useAuth: () => auth, AuthProvider: ({ children }) => children }));
+// Round 3 (owner 30.12): the assistant is shown to a paid account or one the
+// admin opened it for — the server's answer, mocked here.
+let botAllowed = true;
+vi.mock("../../utils/supportBotAccess.js", () => ({ readSupportBotAccess: vi.fn(async () => botAllowed) }));
 Element.prototype.scrollBy ??= () => {};
 const Shell = (await import("./Shell.jsx")).default;
 
@@ -28,6 +32,7 @@ const show = (screenId = "seating", path = "/events/loc-1/seating") => render(
 const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "עזרה ותמיכה" }));
 
 beforeEach(() => {
+  botAllowed = true;
   auth = { user: { id: "u1", email: "dana@walla.co.il" }, loading: false, sessionLost: false, dismissSessionLost: vi.fn() };
   try { localStorage.clear(); } catch { /* none */ }
 });
@@ -38,15 +43,25 @@ describe('the "?" menu (195, 16/16c)', () => {
     expect(screen.queryByText(/משהו לא עובד/)).toBeNull();
     expect(screen.queryByText(/דווחו על תקלה/)).toBeNull();
   });
-  it("closed until pressed; then the guide, the assistant and פנייה לתמיכה, as menu items", () => {
+  it("closed until pressed; then the guide, the assistant and פנייה לתמיכה, as menu items", async () => {
     show();
     const btn = screen.getByRole("button", { name: "עזרה ותמיכה" });
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("menu")).toBeNull();
     openMenu();
     expect(btn.getAttribute("aria-expanded")).toBe("true");
+    await screen.findByRole("menuitem", { name: "שאלו את העוזר" });
     const names = screen.getAllByRole("menuitem").map(i => i.textContent);
     expect(names).toEqual(expect.arrayContaining(["מדריך שימוש", "שאלו את העוזר", "פנייה לתמיכה"]));
+  });
+  it("round 3: an account with neither a paid package nor the admin's opening sees no assistant — the contact form stays", async () => {
+    botAllowed = false;
+    show();
+    openMenu();
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole("menuitem", { name: "שאלו את העוזר" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "פנייה לתמיכה" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "מדריך שימוש" })).toBeTruthy();
   });
   it("פנייה לתמיכה: /feedback, the event and the screen in STATE — not in the URL", () => {
     show();

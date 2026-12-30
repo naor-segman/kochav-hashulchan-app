@@ -28,7 +28,7 @@ import styles from "./AdminCustomerScreen.module.css";
 const HELP = {
   see: ["פרטי החשבון, האירועים, הרכישות, הפניות ופעולות המנהל על הלקוח הזה"],
   change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "החזרת אירוע שהלקוח מחק (30 יום)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור",
-    "אישור המייל ידנית, ושינוי המייל של הלקוח (רק מכאן)", "הערה פנימית — רק מנהלים רואים אותה",
+    "אישור המייל ידנית, ושינוי המייל של הלקוח (רק מכאן)", "פתיחת העוזר האוטומטי לחשבון בלי חבילה בתשלום (וסגירה)", "הערה פנימית — רק מנהלים רואים אותה",
     "חסימת חשבון וביטול חסימה (אישור אחד)", "מחיקת חשבון — מקלידים את המייל של הלקוח לאישור. לא ניתן לבטל"],
   code: ["לא ניתן לחסום או למחוק מנהל או את החשבון שלכם", "חשבון עם רכישה פעילה בתשלום לא נמחק — השרת מסרב ואומר למה"],
 };
@@ -97,6 +97,7 @@ export default function AdminCustomerScreen() {
               )}
               <ConfirmEmailRow user={u} onChanged={q.reload} />
               <ChangeEmailRow user={u} onChanged={q.reload} />
+              <SupportBotRow user={u} onChanged={q.reload} />
               <NoteEditor type="user" id={u.id} note={u.note} onChanged={q.reload} srLabel="הערה פנימית על הלקוח" />
               <CopyId id={u.id} />
               {refusal ? (
@@ -128,6 +129,41 @@ export default function AdminCustomerScreen() {
 }
 
 // ── controls ────────────────────────────────────────────────────────────────
+
+/* The support assistant ("שאלו את העוזר") for this account — 195 round 3
+ * (owner 30.12): open to every account with a paid package; the owner opens
+ * it here for anyone else (admin_set_support_bot). A paid account needs no
+ * switch: the row says so. Tier 1: before → after, an optional note, אישור. */
+const BOT_WHY = { paid: "פתוח — יש לחשבון חבילה בתשלום", admin: "פתוח — חשבון מנהל", granted: "פתוח — פתחתם אותו מכאן" };
+function SupportBotRow({ user, onChanged }) {
+  const [step, setStep] = useState("closed");
+  const [msg, setMsg] = useState("");
+  const bot = user.support_bot;
+  if (!bot) return null;   // the migration is not applied yet
+  const on = bot.granted;
+  return (
+    <ControlRow title="העוזר האוטומטי (שאלו את העוזר)" open={step !== "closed"} testId="row-support-bot">
+      <p className={c.why}>
+        {bot.access ? BOT_WHY[bot.access] ?? "פתוח" : "סגור — חשבון בלי חבילה בתשלום רואה רק את טופס הפנייה לתמיכה"}
+        {bot.access === "paid" && on ? ". גם פתחתם אותו מכאן — זה יישאר פתוח אם החבילה תסתיים" : ""}
+      </p>
+      {msg && step === "closed" && <p className={c.ok} role="status">{msg}</p>}
+      {step === "closed" ? (
+        <button type="button" className={s.btn} onClick={() => { setMsg(""); setStep("confirm"); }} data-testid="support-bot-toggle">
+          {on ? "סגירת העוזר לחשבון" : "פתיחת העוזר לחשבון"}
+        </button>
+      ) : (
+        <InlineConfirm
+          title={<>{on ? "לסגור את העוזר האוטומטי ל־" : "לפתוח את העוזר האוטומטי ל־"}<bdi dir="ltr">{user.email}</bdi>?</>}
+          before={on ? "פתוח" : "סגור"} after={on ? "סגור" : "פתוח"}
+          note noteLabel="למה (לא חובה, נשמר ביומן)" confirmLabel={on ? "סגירה" : "פתיחה"}
+          onCancel={() => setStep("closed")}
+          onConfirm={(note) => rpc("admin_set_support_bot", { p_user: user.id, p_enabled: !on, p_note: note })}
+          onDone={() => { setStep("closed"); setMsg(on ? "העוזר נסגר לחשבון." : "העוזר נפתח לחשבון."); onChanged(); }} />
+      )}
+    </ControlRow>
+  );
+}
 
 /** Tier 1 (spec §4.3): choose target and plan → before → after → אישור → 10 s undo. */
 function GrantPackage({ user, onChanged }) {

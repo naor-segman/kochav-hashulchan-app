@@ -13,6 +13,7 @@ const support = readFileSync(new URL("../../../supabase/migrations/2026122210020
 const history = readFileSync(new URL("../../../supabase/migrations/20261222100100_event_history.sql", import.meta.url), "utf8");
 const records = readFileSync(new URL("../../../supabase/migrations/20261222100400_package_records.sql", import.meta.url), "utf8");   // 195.8
 const paidLock = readFileSync(new URL("../../../supabase/migrations/20261230100100_paid_event_lock.sql", import.meta.url), "utf8");  // 13b
+const round3 = readFileSync(new URL("../../../supabase/migrations/20261230100600_round3.sql", import.meta.url), "utf8");  // 195 round 3
 // admin_user_action_begin logs 'user.' || p_action — a dynamic name the
 // literal regex sees as "user."; the real names come from finish's list of
 // begin actions, and each of those also gets a '.done' and a '.failed' row.
@@ -20,7 +21,7 @@ const beginList = (src) => (src.match(/b\.action not in \(([^)]*)\)/)?.[1] ?? ""
 const beginActions = beginList(ops2);
 const supportBegin = beginList(support);
 const finishActions = beginActions.flatMap((a) => [`${a}.done`, `${a}.failed`]);
-const logged = [...(sql + ops2 + history + support + records + paidLock).matchAll(/admin_log\('([\w.]+)'/g)].map((m) => m[1]).filter((a) => !a.endsWith("."))
+const logged = [...(sql + ops2 + history + support + records + paidLock + round3).matchAll(/admin_log\('([\w.]+)'/g)].map((m) => m[1]).filter((a) => !a.endsWith("."))
   .concat(beginActions, finishActions, supportBegin, supportBegin.flatMap((a) => [`${a}.done`, `${a}.failed`]));
 const recorded = (sql.match(/p_action not in \(([^)]*)\)/)?.[1] ?? "").match(/'([\w.]+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
 
@@ -46,6 +47,9 @@ describe("auditLabels", () => {
   });
   it("read the paid-event lock migration's admin delete (13b)", () => {
     expect(logged).toContain("event.delete");
+  });
+  it("read round 3's switch for the support assistant", () => {
+    expect(logged).toContain("user.support_bot");
   });
   it("labels every action the server writes, the finish rows' .done / .failed included", () => {
     const missing = [...new Set([...logged, ...recorded])].filter((a) => !(a in AUDIT_LABELS));
@@ -93,6 +97,8 @@ describe("auditChange — before → after in words, never a bare number line", 
     [{ action: "event.undelete", before: { deleted_at: "2026-12-20T10:00:00Z" } }, "האירוע חזר לרשימת האירועים של הלקוח"],
     [{ action: "event.delete", before: { paid: true } }, "עבר לאירועים שנמחקו — היה לו חבילה פעילה"],
     [{ action: "event.delete", before: { paid: false } }, "עבר לאירועים שנמחקו של הלקוח"],
+    [{ action: "user.support_bot", before: { enabled: false }, after: { enabled: true } }, "העוזר האוטומטי נפתח ללקוח"],
+    [{ action: "user.support_bot", before: { enabled: true }, after: { enabled: false } }, "העוזר האוטומטי נסגר ללקוח"],
   ];
   it("each action reads as a sentence", () => {
     for (const [row, want] of rows) expect(auditChange(row), row.action).toBe(want);
