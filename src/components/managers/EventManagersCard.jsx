@@ -168,7 +168,7 @@ export default function EventManagersCard({ activeEvent: ev, userId = null, show
                 {invite.expired ? (
                   <span className={styles.expired}>עברו {INVITE_DAYS} יום, ולא נכנסו עם המייל הזה. חדשו, והאירוע יופיע אצלם כשייכנסו — {INVITE_DAYS} יום מהיום.</span>
                 ) : (
-                  <span className={styles.role}>האירוע יופיע אצלו/ה ברגע שייכנס/תיכנס עם המייל הזה · {inviteLeft(invite.expires_at)}</span>
+                  <span className={styles.role}>האירוע יופיע אצלו/ה ברגע שייכנס/תיכנס עם המייל הזה{inviteLeft(invite.expires_at) ? ` · ${inviteLeft(invite.expires_at)}` : ""}</span>
                 )}
               </span>
               <span className={styles.actions}>
