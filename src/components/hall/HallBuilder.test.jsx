@@ -172,8 +172,10 @@ describe("the hall drawn as the venue's map (158)", () => {
     expect(inRoom[0]).toMatch(/^שולחן 7,/);
     expect(within(room).getByText("רחבת ריקודים")).toBeTruthy();
     expect(within(room).getByText("פסנתר")).toBeTruthy();
-    expect(screen.getByText("עוד לא על המפה")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^שולחן 9,/ })).toBeTruthy();
+    // 195 decision 4: the rest wait in the tray under the map.
+    const dock = document.querySelector("[data-tour='tables.dock']");
+    expect(within(dock).getByText("עוד שולחן אחד מתוך 3")).toBeTruthy();
+    expect(within(dock).getByRole("button", { name: "מקמו את שולחן 9 במפה" }).textContent).toContain("8 מקומות");
     // The photograph is not shown — this is the map.
     expect(room.querySelector("img")).toBeNull();
   });

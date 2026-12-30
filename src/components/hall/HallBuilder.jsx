@@ -51,10 +51,22 @@ import styles from "./HallBuilder.module.css";
    guests at tables of 8 is 250). */
 const GUESS_MAX = 2000;
 const BUILD_MAX = 300;
+/* 195 decision 7 (owner 29.12): a stage, a bar or a dance floor deleted from
+   its sheet can be brought back — exactly as it was — for this long. */
+export const FIXTURE_UNDO_MS = 6000;
 
 export default function HallBuilder({ ev, patchEvent, showToast, confirm, removeTable, guestSeats }) {
   const [openId, setOpenId] = useState(null);
   const [openFixtureId, setOpenFixtureId] = useState(null);
+  // The fixture just deleted, and where it stood in the list: { el, index }.
+  const [undoFix, setUndoFix] = useState(null);
+  const undoTimer = useRef(null);
+  const undoBtnRef = useRef(null);
+  const focusFixture = useRef(null);
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
+  // The sheet's opener (the fixture) is gone with it, so focus goes to
+  // "החזירו" rather than to <body>; once the offer ends, to the fixtures strip.
+  useEffect(() => { if (undoFix) undoBtnRef.current?.focus(); }, [undoFix]);
   const [manual, setManual] = useState(false);
   const [pick, setPick]     = useState(TABLE_KINDS[0].key);
   const [guessSeats, setGuessSeats] = useState("100");
@@ -116,15 +128,18 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
     if (count < 1) return;
     patchEvent(e => withTables(e, kind, count));
   };
-  // Step 2 with a photo already up (195.3): the tables chosen go straight
-  // onto it, to be moved into place — that is what the photo is there for.
+  // Step 2 with a photo already up: the tables chosen wait in the tray under
+  // the map, and the host puts each where the photo has it (195 decision 4,
+  // owner 29.12 — they were spread over the photo in a grid, and every one
+  // had to be dragged off a spot it never stood on).
   const build = (kind, n) => {
     const count = Math.max(0, Math.min(BUILD_MAX, Math.floor(n) || 0));
     if (count < 1) return;
-    patchEvent(e => (e.floorPlan?.image ? spreadTables(withTables(e, kind, count)).ev : withTables(e, kind, count)));
-    showToast(image ? `${count} שולחנות על הצילום — גררו כל אחד למקום ✓` : `האולם מוכן — ${count} שולחנות ✓`);
+    patchEvent(e => withTables(e, kind, count));
+    showToast(image ? `${count} שולחנות מחכים מתחת למפה — מניחים כל אחד במקום שלו ✓` : `האולם מוכן — ${count} שולחנות ✓`);
   };
-  // "פרסו על המפה": every table with no place yet gets one (spreadTables).
+  // "פרסו את השולחנות על מפה" — a hall built in taps, with no photo to
+  // follow, gets a starting grid (spreadTables).
   const spread = () => {
     const r = spreadTables(ev);
     if (!r.added) return;
@@ -193,7 +208,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
         <h3 className={styles.quickSub}>כמה שולחנות צריך?</h3>
         <p className={styles.quickLead}>
           {image
-            ? "בוחרים איזה שולחן יש באולם, והשולחנות יונחו על הצילום — ואז גוררים כל אחד למקום שלו."
+            ? "בוחרים איזה שולחן יש באולם — והשולחנות יחכו מתחת למפה, ומשם מניחים כל אחד במקום שלו."
             : "בוחרים איזה שולחן יש באולם — ונבנה את האולם לפי הרשימה שלכם. אחר כך משנים כל שולחן כמו שרוצים."}
         </p>
 
@@ -237,7 +252,7 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
 
         <button type="button" className={[base.btnPrimary, styles.build].join(" ")} disabled={seats < 1 || tooMany}
           onClick={() => build(kind, n)}>
-          {image ? "שימו את השולחנות על הצילום ←" : "בנו לי את האולם ←"}
+          {image ? "הכינו את השולחנות ←" : "בנו לי את האולם ←"}
         </button>
         <button type="button" className={styles.manual} onClick={() => setManual(true)}>אבנה בעצמי</button>
       </div>
@@ -258,11 +273,41 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
   const placeTable = (id, x, y) => patchPositions(tp => ({ ...tp, [id]: { ...(tp[id] || {}), x, y } }));
   const patchFixtures = (fn) => patchEvent(e => ({ ...e, floorPlan: { ...(e.floorPlan || {}), elements: fn(e.floorPlan?.elements || []) } }));
   const moveFixture = (id, x, y) => patchFixtures(els => els.map(el => el.id === id ? { ...el, x, y } : el));
-  // 158: once the venue's map gave the hall its proportions and at least one
-  // table its place, the hall is drawn as that map — not as a grid.
+  const deleteFixture = (el) => {
+    const index = (ev.floorPlan?.elements || []).findIndex(x => x.id === el.id);
+    patchFixtures(els => els.filter(x => x.id !== el.id));
+    setOpenFixtureId(null);
+    clearTimeout(undoTimer.current);
+    setUndoFix({ el, index });
+    undoTimer.current = setTimeout(() => {
+      const mine = document.activeElement === undoBtnRef.current;
+      setUndoFix(null);
+      if (mine) document.querySelector("[data-tour='tables.fixtures'] button")?.focus();
+    }, FIXTURE_UNDO_MS);
+  };
+  // Back in its place in the list, with every field it had — where it stood,
+  // its size and angle, its name.
+  const restoreFixture = () => {
+    if (!undoFix) return;
+    const { el, index } = undoFix;
+    clearTimeout(undoTimer.current);
+    setUndoFix(null);
+    focusFixture.current = el.id;
+    patchFixtures(els => (els.some(x => x.id === el.id) ? els
+      : [...els.slice(0, Math.max(0, index)), el, ...els.slice(Math.max(0, index))]));
+  };
+  useEffect(() => {
+    const id = focusFixture.current;
+    if (!id) return;
+    const node = document.querySelector(`[data-fixture-id="${CSS.escape(id)}"]`);
+    if (node) { focusFixture.current = null; node.focus(); }
+  });
+  // 158: once the venue's map gave the hall its proportions, the hall is
+  // drawn as that map — not as a grid. It stays one with no table on it yet
+  // (195 decision 4: a photo's tables start in the tray), or with every table
+  // taken off it again.
   const placed = (id) => Number.isFinite(positions[id]?.x) && Number.isFinite(positions[id]?.y);
-  const asMap = aspectOf(fp.aspect) !== null && tables.some(t => placed(t.id));
-  const unplacedCount = tables.filter(t => !placed(t.id)).length;
+  const asMap = aspectOf(fp.aspect) !== null;
   // Read off the venue's map (the detection measures every table's length) —
   // or placed by hand, on a photo or on none.
   const measured = tables.some(t => placed(t.id) && Number.isFinite(positions[t.id]?.len) && positions[t.id].len > 0);
@@ -326,11 +371,6 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
               <button type="button" className={styles.tool} onClick={() => resizeAll(-SIZE_STEP)} aria-label="הקטינו את כל השולחנות">−</button>
               <button type="button" className={styles.tool} onClick={() => resizeAll(SIZE_STEP)} aria-label="הגדילו את כל השולחנות">+</button>
             </span>
-            {unplacedCount > 0 && (
-              <button type="button" className={styles.tool} onClick={spread}>
-                <Icon name="sparkle" size={15} />{unplacedCount === 1 ? "הניחו במפה את השולחן שחסר" : `הניחו במפה את ${unplacedCount} שעוד חסרים`}
-              </button>
-            )}
           </div>
         )}
         {asMap ? (
@@ -350,16 +390,15 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
         </div>
         )}
         {/* Step 3 for a hall built in taps: it becomes a map when the host
-            asks — places change who sits near whom, so never silently. */}
-        {!asMap && tables.length > 0 && (
+            asks — places change who sits near whom, so never silently. A hall
+            with a photo is a map already (its proportions are the photo's). */}
+        {!asMap && !image && tables.length > 0 && (
           <div className={styles.spread} data-tour="tables.spread">
             <p className={styles.spreadText}>
-              <b>{image ? "מסדרים על הצילום" : "רוצים שהמפה תיראה כמו האולם?"}</b>
-              {image ? " השולחנות יונחו על הצילום של המפה, ומשם גוררים כל אחד למקום שלו." : " פורסים את השולחנות על מפה, ומזיזים כל אחד למקום שלו — וגם במה, רחבה ובר."}
+              <b>רוצים שהמפה תיראה כמו האולם?</b>
+              {" פורסים את השולחנות על מפה, ומזיזים כל אחד למקום שלו — וגם במה, רחבה ובר."}
             </p>
-            <button type="button" className={base.btnSecondary} onClick={spread}>
-              {image ? "שימו את השולחנות על הצילום" : "פרסו את השולחנות על מפה"}
-            </button>
+            <button type="button" className={base.btnSecondary} onClick={spread}>פרסו את השולחנות על מפה</button>
           </div>
         )}
       </div>
@@ -443,7 +482,10 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
                   <button type="button" className={styles.tool} onClick={() => resizeOne(open.id, -SIZE_STEP)} aria-label="הקטינו את השולחן במפה">−</button>
                   <button type="button" className={styles.tool} onClick={() => resizeOne(open.id, SIZE_STEP)} aria-label="הגדילו את השולחן במפה">+</button>
                 </span>
-                <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => { unplace(open.id); setOpenId(null); }}>
+                <button type="button" className={[base.btnSm, base.btnGhost].join(" ")} onClick={() => {
+                  unplace(open.id); setOpenId(null);
+                  showToast(`"${open.name}" חזר לשולחנות שמחכים מתחת למפה`);
+                }}>
                   הורידו מהמפה
                 </button>
               </div>
@@ -463,9 +505,17 @@ export default function HallBuilder({ ev, patchEvent, showToast, confirm, remove
       {openFixture && (
         <FixtureSheet key={openFixture.id} el={openFixture}
           onChange={patch => patchFixtures(els => els.map(el => el.id === openFixture.id ? { ...el, ...patch } : el))}
-          onDelete={() => { patchFixtures(els => els.filter(el => el.id !== openFixture.id)); setOpenFixtureId(null); }}
+          onDelete={() => deleteFixture(openFixture)}
           onClose={() => setOpenFixtureId(null)} />
       )}
+      <div role="status" aria-live="polite">
+        {undoFix && (
+          <div className={styles.undoBar}>
+            <span>{`מחקנו את "${undoFix.el.label || venueElement(undoFix.el.kind)?.label || "אחר"}" מהמפה`}</span>
+            <button type="button" ref={undoBtnRef} className={styles.undoBtn} onClick={restoreFixture}>החזירו</button>
+          </div>
+        )}
+      </div>
     </>
   );
 
