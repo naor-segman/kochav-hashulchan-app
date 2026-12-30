@@ -12,6 +12,7 @@ import { useRestoreFocus } from "../../hooks/useRestoreFocus.js";
 import { isReserve } from "../../utils/tableOrder.js";
 import { clampView, fitView, wheelFactor, zoomAt, TAP_SLOP, ZOOM_MIN, ZOOM_STEP } from "./zoomPan.js";
 import { followPointer, arrowStep, clampPos, emptiestSpot, dragOnto } from "./mapDrag.js";
+import { readTrayCollapsed, writeTrayCollapsed, trayCollapsed } from "../../utils/hallTrayPref.js";
 
 /**
  * 158 — the hall as the venue's own map draws it, in our symbols (owner 9.12:
@@ -56,6 +57,11 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
   // A drag from the tray of waiting tables is not a tap on its chip.
   const dockDrag = useRef({ dragged: false });
   const dockRef = useRef(null);
+  // Round 3 (owner 30.12): the tray opens and closes — closed, a thin bar
+  // with the count, so the bottom of the map is not under it. The last
+  // choice is kept on this device (hallTrayPref.js).
+  const [trayChoice, setTrayChoice] = useState(readTrayCollapsed);
+  const [trayChosenHere, setTrayChosenHere] = useState(false);
   // 189 (owner 11.12): a tap on an empty spot of the room opens the whole hall
   // in one window, "כמו בחלון קובץ", and ✕ goes back to editing.
   const [whole, setWhole] = useState(false);
@@ -80,6 +86,12 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
   // drawing alone let "בר" sit under table 28's count, where a tap opened the
   // table (192 T-13, M-16, AV-22).
   const roomH = roomW / aspect;
+  const collapsed = trayCollapsed({ waiting: unplaced.length, onMap: placed.length, choice: trayChoice, chosenHere: trayChosenHere });
+  const toggleTray = () => {
+    setTrayChosenHere(true);
+    setTrayChoice(!collapsed);
+    writeTrayCollapsed(!collapsed);
+  };
   const tableBoxes = placed.map(({ t, pos }) => {
     const size = sizeOf(t, pos);
     const b = bounds(t.shape, Math.max(1, Math.round(t.capacity) || 1), pos.angle || 0);
@@ -254,16 +266,26 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
         // a tray under it — dragged onto it with a mouse, or tapped and then
         // their spot tapped (a phone). "הורידו מהמפה" in a table's sheet
         // puts it back here. Nothing is spread onto the map for the host.
-        <section ref={dockRef} className={[styles.dock, unplaced.length > 0 ? styles.dockFloat : ""].filter(Boolean).join(" ")} data-tour="tables.dock" aria-labelledby="hall-dock-title">
+        <section ref={dockRef} className={[styles.dock, unplaced.length > 0 && !collapsed ? styles.dockFloat : "", collapsed ? styles.dockCollapsed : ""].filter(Boolean).join(" ")}
+          data-tour="tables.dock" data-tray={unplaced.length > 0 ? (collapsed ? "closed" : "open") : undefined} aria-labelledby="hall-dock-title">
           <div className={styles.dockHead}>
-            <h3 className={styles.dockTitle} id="hall-dock-title">שולחנות שמחכים למקום במפה</h3>
-            <span className={styles.dockCount} role="status">
+            {/* Closed, the title and the counter stay for a screen reader (the
+                section's name, and the counter still announces) — the bar
+                shows the count on its button. */}
+            <h3 className={collapsed ? "sr-only" : styles.dockTitle} id="hall-dock-title">שולחנות שמחכים למקום במפה</h3>
+            <span className={collapsed ? "sr-only" : styles.dockCount} role="status">
               {unplaced.length === 0 ? `כל ${tables.length === 1 ? "השולחן" : `${tables.length} השולחנות`} במפה ✓`
                 : `עוד ${unplaced.length === 1 ? "שולחן אחד" : unplaced.length} מתוך ${tables.length}`}
             </span>
+            {unplaced.length > 0 && (
+              <button type="button" className={styles.dockToggle} aria-expanded={!collapsed} aria-controls="hall-dock-body" onClick={toggleTray}>
+                <span>{collapsed ? `${unplaced.length === 1 ? "שולחן אחד" : `${unplaced.length} שולחנות`} במגש` : "הסתרת המגש"}</span>
+                <Icon name={collapsed ? "chevronUp" : "chevronDown"} size={18} />
+              </button>
+            )}
           </div>
           {unplaced.length > 0 && (
-            <>
+            <div id="hall-dock-body" hidden={collapsed}>
               <p className={styles.dockHint}>
                 <span className={styles.mouseOnly}>גוררים שולחן אל המפה — או לוחצים עליו, ואז על המקום שלו.</span>
                 <span className={styles.touchOnly}>לוחצים על שולחן, ואז על המקום שלו במפה.</span>
@@ -281,7 +303,7 @@ export default function HallMap({ ev, seatedAt, onOpen, onOpenFixture, onPlace, 
                   </button>
                 ))}
               </div>
-            </>
+            </div>
           )}
         </section>
       ) : unplaced.length > 0 && (

@@ -379,7 +379,30 @@
   .dockFloat .dockChips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .dockFloat .chip { flex: none; }
 }
-.dockHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.dockHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; }
+/* Round 3 (owner 30.12): the tray opens and closes. Closed, it is a thin bar —
+   the button alone, the count on it — and no longer stuck to the bottom of the
+   screen (HallMap drops .dockFloat), so no part of the map is under it. */
+.dockCollapsed { padding-block: 2px; }
+.dockCollapsed .dockHead { justify-content: center; }
+.dockToggle {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 10px;
+  margin-inline-start: auto;
+  border: 0;
+  background: none;
+  color: var(--text2);
+  font-family: inherit;
+  font-size: var(--step--2);
+  font-weight: 800;
+  cursor: pointer;
+}
+.dockCollapsed .dockToggle { margin-inline: 0; flex: 1; justify-content: center; color: var(--text); font-size: var(--step--1); }
+.dockToggle:hover { text-decoration: underline; }
+.dockToggle:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .dockTitle { margin: 0; font-size: var(--step--1); font-weight: 800; color: var(--text); }
 .dockCount { font-size: var(--step--2); font-weight: 800; color: var(--text2); }
 .dockHint { margin: 4px 0 8px; font-size: var(--step--2); font-weight: 600; color: var(--muted); }

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { render, screen, fireEvent, within, waitFor, act } from "../../test/dom.js";
+import { render, screen, fireEvent, within, waitFor, act, cleanup } from "../../test/dom.js";
 import { normalizeEvent } from "../../utils/eventHelpers.js";
 
 vi.mock("../../hooks/useAuth.js", () => ({
@@ -387,5 +387,59 @@ describe("arranging on the map (195.3)", () => {
     const whole = screen.getByRole("dialog", { name: "האולם כולו" });
     await act(async () => {});
     for (const b of within(whole).queryAllByRole("button", { name: /^שולחן / })) expect(b.getAttribute("aria-label")).not.toMatch(/גררו/);
+  });
+});
+
+// 195 round 3 (owner 30.12): the tray opens and closes — closed, a thin bar
+// with the count; the choice is kept on this device.
+describe("the tray opens and closes (195 round 3)", () => {
+  const three = (positions) => ({
+    guests: guests(4),
+    tables: [T("t1", "שולחן 1"), T("t2", "שולחן 2"), T("t3", "שולחן 3")],
+    floorPlan: { aspect: 1.5, image: null, tablePositions: positions, elements: [] },
+  });
+  const toggle = () => within(document.querySelector("[data-tour='tables.dock']")).getByRole("button", { name: /במגש|הסתרת המגש/ });
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+
+  it("open by default; closed it is a bar with the count, the chips hidden — and closed again after a remount", () => {
+    mount(three({ t1: { x: 0.3, y: 0.4 }, t2: { x: 0.7, y: 0.4 } }));
+    const btn = toggle();
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(btn.tagName).toBe("BUTTON");
+    expect(screen.getByRole("button", { name: "מקמו את שולחן 3 במפה" })).toBeTruthy();
+    fireEvent.click(btn);
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().textContent).toBe("שולחן אחד במגש");
+    expect(document.querySelector("[data-tour='tables.dock']").getAttribute("data-tray")).toBe("closed");
+    expect(screen.queryByRole("button", { name: "מקמו את שולחן 3 במפה" })).toBeNull();
+    expect(document.getElementById(toggle().getAttribute("aria-controls")).hidden).toBe(true);
+    expect(localStorage.getItem("unica_hall_tray_v1")).toBe("closed");
+    cleanup();
+    mount(three({ t1: { x: 0.3, y: 0.4 } }));
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().textContent).toBe("2 שולחנות במגש");
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "מקמו את שולחן 2 במפה" })).toBeTruthy();
+    expect(localStorage.getItem("unica_hall_tray_v1")).toBe("open");
+  });
+
+  it("the map empty of tables: open even if it was closed last time; a click still closes it", () => {
+    localStorage.setItem("unica_hall_tray_v1", "closed");
+    mount(three({}));
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByRole("button", { name: /^מקמו את שולחן \d במפה$/ })).toHaveLength(3);
+    fireEvent.click(toggle());
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().textContent).toBe("3 שולחנות במגש");
+  });
+
+  it("nothing waiting: no toggle", () => {
+    localStorage.setItem("unica_hall_tray_v1", "closed");
+    mount(three({ t1: { x: 0.3, y: 0.4 }, t2: { x: 0.7, y: 0.4 }, t3: { x: 0.5, y: 0.7 } }));
+    const dock = document.querySelector("[data-tour='tables.dock']");
+    expect(within(dock).queryByRole("button", { name: /במגש|הסתרת המגש/ })).toBeNull();
+    expect(within(dock).getByText("כל 3 השולחנות במפה ✓")).toBeTruthy();
   });
 });
