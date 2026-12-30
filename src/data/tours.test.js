@@ -134,7 +134,9 @@ describe("tours — the texts keep up with the screens", () => {
     expect(step("tables", "tables.steps").text).toMatch(/מפת האולם, השולחנות, ואז הסידור/);
     expect(step("tables", "tables.hall").text).toContain("פרסו את השולחנות על מפה");
     const fx = step("tables", "tables.fixtures").text;
-    for (const word of ["גוררים שולחן", "בטלפון לוחצים עליו רגע", "גודל השולחנות", "מקמו", "חופה, במה, בר"]) expect(fx).toContain(word);
+    for (const word of ["גוררים שולחן", "בטלפון לוחצים עליו רגע", "גודל השולחנות", "חופה, במה, בר"]) expect(fx).toContain(word);
+    // 195 decision 4: the tray of tables waiting for a place — drag, tap-tap, and back.
+    for (const word of ["גוררים אותו אל המפה", "בטלפון לוחצים עליו, ואז על המקום שלו", "הורידו מהמפה"]) expect(fx).toContain(word);
     expect(JSON.stringify(TOURS.tables)).not.toMatch(/סקיצת אולם/);
   });
 

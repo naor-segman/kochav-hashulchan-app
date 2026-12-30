@@ -8,6 +8,11 @@
 //     tap still opens a table. Then an event from before — a photo with
 //     tables placed on it by hand, no proportions — opens as that map, the
 //     photo under it. Every position is read back out of localStorage.
+//   195 d4 (owner 29.12): a photo and a number of tables without the AI —
+//     the tables wait in a tray under the map ("עוד 30 מתוך 30"); a mouse
+//     drags a chip onto the map, a finger taps the chip and then the spot;
+//     "הורידו מהמפה" puts it back. Positions read from localStorage, and
+//     again after a reload.
 //   195.4: the constraints screen is "אילוצים והעדפות", in two parts —
 //     preferences first (a group put at a table from the group's sheet,
 //     read back from localStorage), then the constraints.
@@ -262,6 +267,113 @@ try {
     pc = await pageChecks(p);
     ok(!pc.sideways && pc.undef === 0, 'no sideways scroll, no class="undefined"', JSON.stringify(pc));
     await p.screenshot({ path: `/tmp/qa-hallMerged-legacy-${phone ? 'phone' : 'desk'}.png` });
+
+    // ── 195 d4 · a photo + a number of tables, no AI: the tray ──────────
+    console.log('── 195 d4 · the tray of tables waiting for a place');
+    // e2 stays: the 195.4 part below opens it.
+    await seed(p, [baseEv('e3', { guests: guestsOf(300), floorPlan: { image: photo, aspect: 1.5, tablePositions: {}, elements: [] } }), await stored(p, 'e2')]);
+    await p.goto(`${base}/events/e3/tables`, { waitUntil: 'domcontentloaded' });
+    await p.waitForSelector('[data-tour="tables.quick"]', { timeout: 30000 });
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    await p.locator('[data-tour="tables.quick"] [aria-label="סוג השולחן"] button', { hasText: 'עגול ל-10' }).click();
+    await p.locator('[data-tour="tables.quick"] button', { hasText: 'הכינו את השולחנות' }).click();
+    await p.waitForTimeout(700);
+    let e3 = await stored(p, 'e3');
+    ok(e3.tables.length === 30 && Object.keys(e3.floorPlan.tablePositions || {}).length === 0,
+      'thirty tables built, none spread on the photo (read from localStorage)', `${e3.tables.length} tables, ${Object.keys(e3.floorPlan.tablePositions || {}).length} placed`);
+    const dockText = () => p.evaluate(() => document.querySelector('[data-tour="tables.dock"] [role="status"]')?.textContent.trim());
+    ok(await dockText() === 'עוד 30 מתוך 30', 'the tray counts them: "עוד 30 מתוך 30"', await dockText());
+    ok(await p.evaluate(() => !!document.querySelector('[role="group"][aria-label="מפת האולם"] img') && document.querySelectorAll('[data-tour="tables.dock"] button[data-place-for]').length === 30),
+      'the map is up with the photo under it, and thirty chips wait under it');
+    ok(await p.evaluate(() => ![...document.querySelectorAll('button')].some(x => /הניחו במפה|שימו את השולחנות על הצילום|פרסו את השולחנות/.test(x.textContent))),
+      'no button spreads them all at once');
+    const chip1 = await p.evaluate(() => document.querySelector('[data-tour="tables.dock"] button[data-place-for]')?.innerText.replace(/\s+/g, ' ').trim());
+    ok(/^1 10 מקומות$/.test(chip1 || ''), 'a chip shows the table\'s number and its seats', chip1);
+    await p.locator('[role="group"][aria-label="מפת האולם"]').first().evaluate(r => { document.documentElement.style.scrollBehavior = 'auto'; r.scrollIntoView({ block: 'start' }); window.scrollBy(0, -130); });
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: `/tmp/qa-hallMerged-tray0-${phone ? 'phone' : 'desk'}.png` });
+    const firstId = e3.tables[0].id, secondId = e3.tables[1].id;
+    const roomSel = '[role="group"][aria-label="מפת האולם"]';
+    // A free spot on the floor, on the screen, as near (fx, fy) of the room
+    // as there is one (on a phone the room is wider than the screen).
+    const spotAt = async (fx, fy) => p.locator(roomSel).first().evaluate((r, [fx, fy]) => {
+      const q = r.getBoundingClientRect();
+      let best = null;
+      for (let gy = 0.1; gy <= 0.9; gy += 0.05) for (let gx = 0.1; gx <= 0.9; gx += 0.05) {
+        const x = q.left + q.width * gx, y = q.top + q.height * gy;
+        if (x < 16 || x > innerWidth - 16 || y < 140 || y > innerHeight - 16 || document.elementFromPoint(x, y) !== r) continue;
+        const d = Math.hypot(gx - fx, gy - fy);
+        if (!best || d < best.d) best = { x, y, fx: (x - q.left) / q.width, fy: (y - q.top) / q.height, d };
+      }
+      return best;
+    }, [fx, fy]);
+    if (!phone) {
+      // The mouse: a chip dragged from the tray onto the map.
+      // The map scrolled into view: the tray stays at the bottom of the
+      // screen with it (sticky on a desktop), so the chip and the spot are
+      // on the screen together.
+      await p.locator(roomSel).first().evaluate(r => { document.documentElement.style.scrollBehavior = 'auto'; r.scrollIntoView({ block: 'start' }); window.scrollBy(0, -130); });
+      await p.waitForTimeout(200);
+      const chip = p.locator(`[data-tour="tables.dock"] button[data-place-for="${firstId}"]`);
+      const roomBox = await p.locator(roomSel).first().boundingBox();
+      const cb = await chip.boundingBox();
+      const target = { x: roomBox.x + roomBox.width * 0.3, y: roomBox.y + roomBox.height * 0.4 };
+      const chipOwn = await p.evaluate(([x, y, id]) => document.elementFromPoint(x, y)?.closest('[data-place-for]')?.getAttribute('data-place-for') === id, [cb.x + cb.width / 2, cb.y + cb.height / 2, firstId]);
+      ok(target.y > 110 && chipOwn && cb.y + cb.height <= 900, 'the chip (in the tray, stuck to the bottom) and the spot are on the screen together',
+        `spot y ${Math.round(target.y)}, chip ${Math.round(cb.y)}–${Math.round(cb.y + cb.height)}, own ${chipOwn}`);
+      await p.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2); await p.mouse.down();
+      for (let i = 1; i <= 10; i++) await p.mouse.move(cb.x + cb.width / 2 + (target.x - cb.x - cb.width / 2) * i / 10, cb.y + cb.height / 2 + (target.y - cb.y - cb.height / 2) * i / 10);
+      const mid = await p.evaluate((sel) => ({ ghost: !!document.querySelector('body > div[aria-hidden="true"] svg'), over: document.querySelector(sel).hasAttribute('data-drop-over') }), roomSel);
+      ok(mid.ghost && mid.over, 'while dragged, the table\'s drawing follows the mouse and the map is marked', JSON.stringify(mid));
+      await p.mouse.up(); await p.waitForTimeout(600);
+      e3 = await stored(p, 'e3');
+      const pos = e3.floorPlan.tablePositions[firstId];
+      ok(!!pos && Math.abs(pos.x - 0.3) < 0.01 && Math.abs(pos.y - 0.4) < 0.01, 'dropped where it was let go (read from localStorage)', JSON.stringify(pos));
+      ok(await p.evaluate(() => !document.querySelector('body > div[aria-hidden="true"] svg') && !document.querySelector('dialog[open]')), 'the drawing is gone, no sheet opened');
+    } else {
+      // A finger: tap the chip, then tap its spot.
+      const chip = p.locator(`[data-tour="tables.dock"] button[data-place-for="${firstId}"]`);
+      await chip.scrollIntoViewIfNeeded();
+      const cb = await chip.boundingBox();
+      // The build's toast stands over the tray for a few seconds on a phone.
+      await p.waitForFunction(() => !document.querySelector('[class*="_toast_"]'), null, { timeout: 12000 }).catch(() => {});
+      await p.touchscreen.tap(cb.x + cb.width / 2, cb.y + cb.height / 2);
+      await p.waitForTimeout(800);
+      const st = await p.evaluate((id) => ({ pressed: document.querySelector(`[data-place-for="${id}"]`)?.getAttribute('aria-pressed'),
+        hint: document.querySelector('p[role="status"][class*="placeHint"]')?.textContent || '' }), firstId);
+      ok(st.pressed === 'true' && /לחצו במפה איפה לשים את "שולחן 1"/.test(st.hint), 'a tap on the chip chooses the table and says to tap its spot', JSON.stringify(st));
+      const spot = await spotAt(0.5, 0.6);
+      await p.touchscreen.tap(spot.x, spot.y);
+      await p.waitForTimeout(700);
+      e3 = await stored(p, 'e3');
+      const pos = e3.floorPlan.tablePositions[firstId];
+      ok(!!spot && !!pos && Math.abs(pos.x - spot.fx) < 0.01 && Math.abs(pos.y - spot.fy) < 0.01, 'the tap on the map puts it there (read from localStorage)', JSON.stringify({ pos, spot }));
+      const sm = await small(p, '[data-tour="tables.dock"] button');
+      ok(sm.length === 0, 'every chip in the tray ≥ 44px', JSON.stringify(sm.slice(0, 5)));
+    }
+    ok(await dockText() === 'עוד 29 מתוך 30', 'the counter goes down: "עוד 29 מתוך 30"', await dockText());
+    ok(await p.evaluate((id) => !!document.querySelector(`[role="group"][aria-label="מפת האולם"] [data-table-id="${id}"]`) && !document.querySelector(`[data-place-for="${id}"]`), firstId),
+      'it is drawn on the map, and gone from the tray');
+    const c5 = await contrastOf(p, '[data-tour="tables.dock"] h3, [data-tour="tables.dock"] [role="status"], [data-tour="tables.dock"] p span, [data-tour="tables.dock"] button small');
+    ok(c5.length >= 4 && c5.every(c => c.ratio >= 4.5), 'the tray\'s text ≥ 4.5:1 on its real ground', c5.slice(0, 6).map(c => c.ratio).join(' '));
+    // Kept: after a reload it is still there.
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForSelector(roomSel, { timeout: 30000 });
+    await p.keyboard.press('Escape'); await p.waitForTimeout(500);
+    ok(await p.evaluate((id) => !!document.querySelector(`[role="group"][aria-label="מפת האולם"] [data-table-id="${id}"]`), firstId) && await dockText() === 'עוד 29 מתוך 30',
+      'after a reload: still on the map, still 29 waiting');
+    // "הורידו מהמפה": back to the tray.
+    await p.locator(`${roomSel} [data-table-id="${firstId}"] > button`).click();
+    await p.waitForTimeout(300);
+    await p.locator('dialog[open] button', { hasText: 'הורידו מהמפה' }).click();
+    await p.waitForTimeout(500);
+    e3 = await stored(p, 'e3');
+    ok(!e3.floorPlan.tablePositions[firstId] && await dockText() === 'עוד 30 מתוך 30' && await p.evaluate((id) => !!document.querySelector(`[data-place-for="${id}"]`), firstId),
+      '"הורידו מהמפה" puts it back in the tray (localStorage, counter, chip)', await dockText());
+    void secondId;
+    pc = await pageChecks(p);
+    ok(!pc.sideways && pc.undef === 0, 'no sideways scroll, no class="undefined"', JSON.stringify(pc));
+    await p.screenshot({ path: `/tmp/qa-hallMerged-tray-${phone ? 'phone' : 'desk'}.png` });
 
     // ── 195.4 · "אילוצים והעדפות" ───────────────────────────────────────
     if (process.env.ONLY_HALL !== '1') {
