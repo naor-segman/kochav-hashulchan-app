@@ -19,6 +19,7 @@ import { newDb, applyAll, allMigs, runScript, mig, psql, MIGDIR, HOST, PORT } fr
 const FIRST = '20261230100100_paid_event_lock.sql';
 const FIX = '20261230100500_followup_fixes.sql';
 const LOCK = '20261230100100_paid_event_lock.sql';
+const CS = '20261230100300_comanager_simple.sql';
 const DB = 'followup';
 const SELF = fileURLToPath(import.meta.url);
 
@@ -74,6 +75,12 @@ const MUTANTS = [
     from: "      v_new := public.event_records_count(e.id, v_pay);", to: "      v_new := public.event_records_used(v_pay);" },
   { file: FIX, name: '3: no Hebrew hint',
     from: /,\n                hint = format\('הגרסה הזו[^\n]*\);/, to: ';' },
+  // 4 — the ping names a manager, never an admin
+  { file: CS, name: '4: the ping stores whoever wrote',
+    from: "    if v_by is not null and v_by is distinct from new.user_id\n", to: "    if false and v_by is distinct from new.user_id\n" },
+  { file: CS, name: '4: the second manager is not named',
+    from: "       and not exists (select 1 from public.event_managers m where m.event_id = new.id and m.user_id = v_by) then\n      v_by := null;",
+    to: "       then\n      v_by := null;" },
 ];
 
 if (process.argv.includes('--prove-fail')) {
@@ -132,6 +139,8 @@ const purge = (id) => { q(`update public.events set deleted_at = now() - interva
 const ADM = uid(1);
 // 3 — versions
 const V1 = uid(31), VM = uid(32), EV = eid(31), EW = eid(32), EX = eid(33);
+// 4 — pings
+const P1 = uid(41), PM = uid(42), EP4 = eid(41);
 // 2 — account deletion
 const D1 = uid(21), D2 = uid(22), D3 = uid(23), ED1 = eid(21), ED3 = eid(23);
 // 1 — packages
@@ -143,7 +152,7 @@ newDb(DB);
 const base = applyAll(DB, allMigs().filter(f => f < FIRST), { log: false });
 if (base.some(r => !r.ok)) { console.log(base.filter(r => !r.ok).map(r => r.f + ' ' + r.err.slice(0, 300))); process.exit(1); }
 q(`insert into auth.users (id, email, created_at, email_confirmed_at) values ('${ADM}', 'admin@x.test', now(), now()),
-   ${[U1, U2, U3, U4, U5, D1, D2, D3, V1, VM].map((u, i) => `('${u}', 'u${i + 1}@x.test', now(), now())`).join(', ')}`);
+   ${[U1, U2, U3, U4, U5, D1, D2, D3, V1, VM, P1, PM].map((u, i) => `('${u}', 'u${i + 1}@x.test', now(), now())`).join(', ')}`);
 q(`update public.profiles set role = 'admin' where id = '${ADM}'`);
 q(`insert into public.events (id, user_id, name, payload) values
    ('${E1}', '${U1}', 'נמכרה ביד', ${lit({ guests: [] })}), ('${E1b}', '${U1}', 'אירוע אחר', ${lit({ guests: rows(100) })}),
@@ -309,6 +318,25 @@ console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·
   const up = version(EX, 95);
   const ru = sh(`select public.restore_event_version(${up})`, V1);
   pass('3 …one that grows it is refused (90 → 95 of 50)', !ru.ok && /^version_records/.test(ru.err) && count(EX) === '90', ru.ok ? ru.out : ru.err);
+}
+
+// ── 4. the ping names a manager, never an admin ─────────────────────────────
+{
+  q(`insert into public.events (id, user_id, name, payload) values ('${EP4}', '${P1}', 'משותף', ${lit({ guests: rows(3) })})`);
+  q(`insert into public.event_managers (event_id, user_id, invited_by) values ('${EP4}', '${PM}', '${P1}')`);
+  const by = () => q(`select coalesce(updated_by::text, 'null') from public.event_sync_pings where event_id = '${EP4}'`);
+  const o = sh(`update public.events set name = 'משותף 2' where id = '${EP4}'`, P1);
+  pass('4 the owner saves → the ping names the owner', o.ok && by() === P1, o.err ?? by());
+  const m = sh(`update public.events set name = 'משותף 3' where id = '${EP4}'`, PM);
+  pass('4 the second manager saves → the ping names them', m.ok && by() === PM, m.err ?? by());
+  const v = q(`insert into public.event_versions (event_id, user_id, reason, actor, guest_rows, payload)
+     values ('${EP4}', '${P1}', 'auto', 'system', 2, ${lit({ guests: rows(2) })}) returning id`);
+  const vb = q(`select version from public.events where id = '${EP4}'`);
+  const a = sh(`select public.admin_restore_event_version(${v}, 'בקשת הלקוח')`, ADM);
+  pass('4 support restores a version → the ping moves, and names nobody (the review saw the admin\'s id)',
+    a.ok && q(`select version from public.events where id = '${EP4}'`) !== vb && by() === 'null', a.err ?? by());
+  const pm = sh(`select coalesce(updated_by::text, 'none') from public.event_sync_pings where event_id = '${EP4}'`, PM);
+  pass('4 …so the manager reading the ping (under RLS) sees no admin\'s account id', pm.ok && pm.out === 'none', pm.out ?? pm.err);
 }
 
 const failed = checks.filter(c => !c).length;

@@ -15426,13 +15426,23 @@ create policy event_sync_pings_managers_select on public.event_sync_pings
   using (event_id in (select public.my_event_ids()));
 
 -- A definer: the saver (owner or co-manager) has no write grant on the table.
+-- updated_by is the saver only when the saver manages THIS event (its owner
+-- or its second manager); an admin action, a restore by support or a service
+-- write leaves it null — the app says nothing for a null, and neither manager
+-- learns an admin's account id (review of 30.12 #4).
 create or replace function public.events_sync_ping()
 returns trigger language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  v_by uuid := auth.uid();
 begin
   if new.deleted_at is null
      and exists (select 1 from public.event_managers m where m.event_id = new.id) then
+    if v_by is not null and v_by is distinct from new.user_id
+       and not exists (select 1 from public.event_managers m where m.event_id = new.id and m.user_id = v_by) then
+      v_by := null;
+    end if;
     insert into public.event_sync_pings as p (event_id, version, updated_by, updated_at)
-    values (new.id, new.version, auth.uid(), now())
+    values (new.id, new.version, v_by, now())
     on conflict (event_id) do update
       set version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
   end if;
