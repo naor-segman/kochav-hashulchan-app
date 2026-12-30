@@ -39,13 +39,18 @@ if (arg('prove-fail')) {
     { name: 'the guest links stay live in the bin',
       file: '20261230100100_paid_event_lock.sql',
       from: "rsvp_token = null, invite_token = null, gift_token = null, hostess_token = null, collab_token = null,", to: "" },
+    // event_apply_version's live definition is 20261230100500's since the
+    // review of 30.12 (#3, the records cap); the two mutants of its body are
+    // aimed there — a mutant of the original can no longer change anything.
     { name: 'a restore brings back the version\'s old links',
+      file: '20261230100500_followup_fixes.sql',
       from: "'albumToken',      e.payload -> 'albumToken',", to: "'albumToken',      v.payload -> 'albumToken'," },
     { name: 'no big-change snapshot',
       from: "  if big then\n    perform public.event_version_capture(old, 'big_change', 'system', new.payload);\n  elsif", to: "  if false then\n  elsif" },
     { name: 'no snapshot when a single guest is removed',
       from: "perform public.event_version_capture(old, 'deletion', 'system', new.payload);", to: "null;" },
     { name: 'no snapshot before a restore',
+      file: '20261230100500_followup_fixes.sql',
       from: "  perform public.event_version_capture(e, 'before_restore', p_actor, v.payload);\n", to: "" },
     // 195.7c (20261222100300_event_comanager) re-states this policy as "the
     // events I manage", so the policy in force is that one's: a mutant of the

@@ -54,9 +54,10 @@ if (process.argv.includes('--prove-fail')) {
     { name: 'the pings are not published',
       from: "    alter publication supabase_realtime add table public.event_sync_pings;", to: "    null;" },
     { name: 'the ping does not say who saved',
-      from: "    values (new.id, new.version, auth.uid(), now())", to: "    values (new.id, new.version, null, now())" },
+      // Since the review of 30.12 (#4) the saver is v_by — the owner or the second manager.
+      from: "    values (new.id, new.version, v_by, now())", to: "    values (new.id, new.version, null, now())" },
     { name: 'a move to the second manager drops the old owner',
-      from: "      insert into public.event_managers (event_id, user_id, invited_by)\n      values (new.id, old.user_id, new.user_id)\n      on conflict do nothing;", to: "      null;" },
+      from: "        insert into public.event_managers (event_id, user_id, invited_by)\n        values (new.id, old.user_id, new.user_id)\n        on conflict do nothing;", to: "        null;" },
     { name: 'a move to anyone keeps the second manager',
       from: "    else\n      -- To anyone else: the new owner did not choose the second manager.\n      delete from public.event_managers m where m.event_id = new.id;\n",
       to: "    else\n      null;\n" },
