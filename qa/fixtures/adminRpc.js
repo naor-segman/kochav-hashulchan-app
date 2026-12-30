@@ -126,7 +126,7 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
     // customer, the events in the bin.
     versions: {},
     // 20261222100300_event_comanager (195.7c): the second manager per event.
-    managers: { [E(1)]: [{ user_id: "c0000000-0000-4000-8000-0000000000b2", email: "yossi.levi@example.com", since: ago(5) }] },
+    managers: { [E(1)]: [{ user_id: U(2), email: "yossi.levi@example.com", since: ago(5) }] },
     bin: { [U(1)]: [{ id: E(90), name: "החינה של דנה", type: "חינה", date: "2027-02-20", guest_count: 64, table_count: 7,
       deleted_at: ago(3), purge_at: ago(-27), restorable: true }] },
     // 20261222100400_package_records (195.8): the admin's number per event.
@@ -566,10 +566,14 @@ export const FIXTURES = {
     if (to.id === from.id) invalid("האירוע כבר בחשבון הזה");
     if (s.admins.includes(to.id)) invalid("לא מעבירים אירוע לחשבון מנהל");
     s.owners[e.id] = { id: to.id, email: to.email };
+    // To the event's second manager the roles swap (20261230100300, decision 19);
+    // to anyone else the second manager goes.
+    const swap = (s.managers[e.id] ?? []).some((m) => m.user_id === to.id);
+    s.managers[e.id] = swap ? [{ user_id: from.id, email: from.email, since: new Date().toISOString() }] : [];
     const subs = s.purchases.filter((p) => p.event_id === e.id);
     subs.forEach((p) => { p.user_id = to.id; p.email = to.email; });
-    return { to_user: to.id, to_email: to.email, subscriptions_moved: subs.length,
-      audit_id: audit(s, "event.transfer", "event", e.id, { user_id: from.id, email: from.email, event_name: e.name, subscriptions: subs.map((p) => p.id) }, { user_id: to.id, email: to.email }, a.p_note ?? null) };
+    return { to_user: to.id, to_email: to.email, subscriptions_moved: subs.length, roles_swapped: swap,
+      audit_id: audit(s, "event.transfer", "event", e.id, { user_id: from.id, email: from.email, event_name: e.name, subscriptions: subs.map((p) => p.id) }, { user_id: to.id, email: to.email, roles_swapped: swap }, a.p_note ?? null) };
   },
 
   admin_mark_feedback: (a = {}, s) => {

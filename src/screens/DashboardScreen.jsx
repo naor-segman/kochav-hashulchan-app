@@ -8,7 +8,6 @@ import Icon from "../components/ui/Icon.jsx";
 import TableGlyph from "../components/ui/TableGlyph.jsx";
 import StartScreen from "./StartScreen.jsx";
 import DeletedEventsPanel from "../components/history/DeletedEventsPanel.jsx";
-import ManagerInvitesBanner from "../components/managers/ManagerInvitesBanner.jsx";
 import { isSharedWithMe } from "../utils/eventManagers.js";
 import base from "../styles/screenBase.module.css";
 import { useConfirm } from "../components/ui/useConfirm.jsx";
@@ -101,14 +100,12 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
   const bin = (
     <DeletedEventsPanel signedIn={signedIn} refreshKey={events.length} onRestored={onRestoreEvent} showToast={showToast} />
   );
-  // 195.7c — an owner invited this account to manage their event.
-  const invites = <ManagerInvitesBanner signedIn={signedIn} onAccepted={onRestoreEvent} showToast={showToast} />;
 
   if (!hasEvents) {
     // The host who deleted their only event lands here — the bin is above the
     // start form, or the way back would be one screen they never see.
     return <>
-      {(missingNote || signedIn) && <div className={base.pageWide}>{missingNote}{invites}{bin}</div>}
+      {(missingNote || signedIn) && <div className={base.pageWide}>{missingNote}{bin}</div>}
       <StartScreen onStart={onStartEvent} signedIn={signedIn} />
     </>;
   }
@@ -122,7 +119,6 @@ export default function DashboardScreen({ events, signedIn = false, cloudCapped 
           would say the same thing twice. */}
       <h1 className="sr-only">האירועים שלי</h1>
       {missingNote}
-      {invites}
 
       {/* ── Compact header ── */}
       <div className={styles.heroBar}>

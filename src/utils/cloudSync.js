@@ -498,13 +498,46 @@ export async function fetchCloudEvents(userId, { signal } = {}) {
 
   if (error) throw error;
   const own = (data ?? []).map(mapCloudEventToLocalEvent);
+  // Before the memberships are read: an invitation to this account's address
+  // taken now is in the read below (195 decision 20 — no link, no click).
+  const claim = await claimManagerInvites({ signal });
   const shared = await fetchSharedCloudEvents(userId, { signal });
   const out = shared.length ? own.concat(shared.filter(e => !own.some(o => o.cloudId === e.cloudId))) : own;
   // What CLOUD_EVENTS_LIMIT speaks about: the account's OWN rows. The shared
   // ones are read whole (at most SHARED_EVENTS_MAX, a server ceiling), so they
   // never make a complete read look cut off.
   out.ownCount = own.length;
+  // The events with two managers — the server's answer when it gave one (it
+  // also knows which of MY events have a second manager), else the ones
+  // shared with me. useEvents listens live to these only.
+  out.sharedIds = claim ? claim.shared : shared.map(e => e.cloudId).filter(Boolean);
+  out.claimed = claim ? claim.claimed : [];
   return out;
+}
+
+/**
+ * 195 follow-up (decision 20) — the open invitations to this account's
+ * CONFIRMED address become memberships (claim_my_manager_invites, migration
+ * 20261230100300). Never fails the read: a server without the function, or
+ * any error, answers null and the account's events load as before.
+ *
+ * @returns {Promise<{claimed: {event_id: string, name: string}[], shared: string[], capped: number}|null>}
+ */
+async function claimManagerInvites({ signal } = {}) {
+  if (typeof supabase.rpc !== "function") return null;
+  try {
+    let r = supabase.rpc("claim_my_manager_invites", {});
+    if (signal && typeof r?.abortSignal === "function") r = r.abortSignal(signal);
+    const { data, error } = await r;
+    if (error || !data || typeof data !== "object") return null;
+    return {
+      claimed: Array.isArray(data.claimed) ? data.claimed.filter(c => c && typeof c.event_id === "string") : [],
+      shared: Array.isArray(data.shared) ? data.shared.filter(id => typeof id === "string") : [],
+      capped: Number.isFinite(data.capped) ? data.capped : 0,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** The server's ceiling on events shared with one account (accept_event_manager_invite). */

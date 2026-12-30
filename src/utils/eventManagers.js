@@ -3,13 +3,16 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 /* 195.7c — a second manager for an event (owner 22.12: "להוסיף משתמש מנהל
  * נוסף לאותו אירוע… הבן זוג… עד 2"). Migration 20261222100300_event_comanager.
  *
- * The owner invites an address; the invitation is a link (shown to the owner
- * to send — and, once the email service is set up, mailed) and is also offered
- * in the app to whoever signs in with that CONFIRMED address. Accepting adds
- * the account as the event's second manager: it then reads and edits the
- * event like the owner. Only the owner invites, removes, and deletes the
- * event; the second manager can leave. At most two managers — the server's
- * rule, not this file's. */
+ * Simpler since 30.12 (owner's decision 20, migration 20261230100300): the
+ * owner adds an address, and that is all. Whoever signs in with that
+ * CONFIRMED address finds the event in their list — no link, no invitation
+ * screen, no accept click (cloudSync's fetchCloudEvents claims it on every
+ * read). The second manager reads and edits the event like the owner. Only
+ * the owner adds, removes, and deletes the event; the second manager can
+ * leave. At most two managers — the server's rule, not this file's.
+ *
+ * /join/<token> still works for links sent before 30.12 (peekInvite,
+ * acceptInvite — JoinEventScreen). No new links are shown. */
 
 const notReady = () => Object.assign(new Error("not_configured"), { code: "not_configured" });
 
@@ -38,15 +41,12 @@ export const leaveEvent       = (cloudId) => call("leave_managed_event", { p_eve
 export const peekInvite       = (token) => call("event_manager_invite_peek", { p_token: token });
 export const acceptInvite     = ({ token = null, inviteId = null }) =>
   call("accept_event_manager_invite", { p_token: token, p_invite: inviteId });
-export const declineInvite    = (inviteId) => call("decline_event_manager_invite", { p_invite: inviteId });
-export const myPendingInvites = async () => {
-  const d = await call("my_manager_invites", {});
-  return Array.isArray(d) ? d : [];
-};
 
-/** The link the owner sends. The token is in the PATH, never logged by us. */
-export function inviteLink(token, origin = typeof window !== "undefined" ? window.location.origin : "") {
-  return `${origin}/join/${token}`;
+/** "d***@gmail.com" — the address waiting to sign in, as the owner's card shows it. */
+export function maskEmail(raw) {
+  const e = String(raw ?? "").trim();
+  const at = e.indexOf("@");
+  return at < 1 ? e : `${e[0]}***${e.slice(at)}`;
 }
 
 /** A token as the link carries it — 64 hex characters, or null. */

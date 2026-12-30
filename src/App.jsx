@@ -318,7 +318,7 @@ function AppRoutes() {
   // What the merge did that the host would not otherwise see — an event or a
   // guest deleted on another device (audit SY-09, G1-08).
   useEffect(() => {
-    if (syncNotice?.text) showToast(syncNotice.text, "err");
+    if (syncNotice?.text) showToast(syncNotice.text, syncNotice.variant || "err");
   }, [syncNotice, showToast]);
 
   // Full browser storage: nothing saved, or everything but the floor-plan

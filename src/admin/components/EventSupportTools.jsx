@@ -62,7 +62,7 @@ export function TransferEventRow({ ev, onChanged }) {
   const ok = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to);
   return (
     <ControlRow title="העברת האירוע לחשבון אחר" open={step !== "closed"} testId="transfer-event">
-      <p className={c.why}>האירוע, הרשימות והחבילה שלו עוברים לחשבון אחר. מי שמחזיק אותו עכשיו לא יראה אותו יותר.</p>
+      <p className={c.why}>האירוע, הרשימות והחבילה שלו עוברים לחשבון אחר. מי שמחזיק אותו עכשיו לא יראה אותו יותר — חוץ מהעברה למנהל/ת הנוסף/ת של האירוע: אז מחליפים תפקידים ושניהם נשארים.</p>
       {done && step === "closed" && <p className={c.ok} role="status">{done}</p>}
       {step === "closed" && (
         <div className={c.row}>
@@ -83,7 +83,8 @@ export function TransferEventRow({ ev, onChanged }) {
           onDone={(res) => {
             setStep("closed");
             setEmail("");
-            setDone(`האירוע הועבר ל־${res?.to_email ?? to}${res?.subscriptions_moved ? ", עם החבילה שלו" : ""}.`);
+            setDone(`האירוע הועבר ל־${res?.to_email ?? to}${res?.subscriptions_moved ? ", עם החבילה שלו" : ""}.`
+              + (res?.roles_swapped ? ` הוחלפו תפקידים: ${ev.owner?.email || "הבעלים הקודם/ת"} נשאר/ה כמנהל/ת נוסף/ת.` : ""));
             onChanged();
           }} />
       )}

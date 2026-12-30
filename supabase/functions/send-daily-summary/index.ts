@@ -25,6 +25,10 @@ import { EMAIL_FROM, EMAIL_REPLY_TO } from "../_shared/summaryEmail.js";
 // Response (JSON): { day, hosts, sent, skippedToday, nothingNew, sameAsLast, batchErrors,
 //   expired, failed, emailed, emailFailed, emailUnconfigured } (+ messages on a dry run).
 //
+// SECOND MANAGER (30.12, owner's decision 21): an event's second manager gets
+// the summary of the events shared with them too — on their own devices and
+// their own email choice, never the owner's (db.sharedEvents).
+//
 // EMAIL (14.12, opt-in per account — summary_prefs, migration 20261214300200):
 // the same summary to the hosts who chose "גם במייל", through Resend
 // (../_shared/resend.js, ../_shared/summaryEmail.js). The key is Vault's
@@ -156,6 +160,29 @@ Deno.serve(async (req) => {
         return await all((a, b) => sb.from("events")
           .select("id, user_id, name, date, payload").in("user_id", users).order("id").range(a, b));
       }
+    },
+    // The live events these hosts co-manage (195.7c; owner's decision 21) —
+    // each row tagged with the manager it is read for.
+    sharedEvents: async (users: string[]) => {
+      let links: any[];
+      try {
+        links = await all((a, b) => sb.from("event_managers")
+          .select("event_id, user_id").in("user_id", users).order("event_id").order("user_id").range(a, b));
+      } catch (e) {
+        // A server without 195.7c: nobody co-manages anything.
+        if (!/^(PGRST205|42P01)$/.test(String((e as { code?: string })?.code ?? ""))) throw e;
+        return [];
+      }
+      const ids = [...new Set(links.map((l: any) => l.event_id))];
+      const rows: any[] = [];
+      for (let i = 0; i < ids.length; i += 100) {
+        rows.push(...await all((a, b) => sb.from("events")
+          .select("id, user_id, name, date, payload").in("id", ids.slice(i, i + 100)).is("deleted_at", null)
+          .order("id").range(a, b)));
+      }
+      const byId = new Map(rows.map((e: any) => [e.id, e]));
+      return links.filter((l: any) => byId.has(l.event_id))
+        .map((l: any) => ({ ...byId.get(l.event_id), manager_id: l.user_id }));
     },
     // Every answer of these events, not only today's: "עוד לא ענו" leaves out
     // the guests a personal link answered for — as the card in the app does.
