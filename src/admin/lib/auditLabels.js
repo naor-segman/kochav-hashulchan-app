@@ -57,6 +57,8 @@ export const AUDIT_LABELS = {
   "event.remove_manager":           "הסרת מנהל נוסף מאירוע",
   // 20261222100400_package_records (195.8)
   "records.set":                    "שינוי רשומות בחבילה לאירוע",
+  // 20261230100100_paid_event_lock (13b–13c).
+  "event.delete":                   "מחיקת אירוע (לאירועים שנמחקו)",
 };
 
 export function auditLabel(action) {
@@ -156,6 +158,8 @@ export function auditChange(row) {
       return b.version_at ? `לגרסה מ־${whenWords(b.version_at)}` : "לגרסה קודמת";
     case "event.undelete":
       return "האירוע חזר לרשימת האירועים של הלקוח";
+    case "event.delete":
+      return b.paid ? "עבר לאירועים שנמחקו — היה לו חבילה פעילה" : "עבר לאירועים שנמחקו של הלקוח";
     // 195.7c — who was removed (an open invitation counts as cancelled).
     case "event.remove_manager": {
       const who = (b.managers ?? []).map((m) => m.email).filter(Boolean).join(", ");
