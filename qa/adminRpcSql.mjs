@@ -116,7 +116,9 @@ const PUBLIC_FNS = ['admin_whoami', 'admin_overview', 'admin_list_users', 'admin
   // 20261222100300_event_comanager (195.7c): the event's second manager.
   'admin_event_managers', 'admin_remove_event_manager',
   // 20261230100100_paid_event_lock (13b–13c): the admin deletes a paid event.
-  'admin_delete_event'].sort();
+  'admin_delete_event',
+  // 20261230100200_leads (195, decision 17).
+  'admin_list_leads', 'admin_set_lead_status'].sort();
 
 // ── build the database ───────────────────────────────────────────────────────
 newDb(DB);
