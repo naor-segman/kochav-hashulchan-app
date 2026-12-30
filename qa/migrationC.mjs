@@ -294,12 +294,17 @@ pass('before C they returned everyone\'s (the change is real)', ids(pre.M['profi
 // events carry deleted_at — a key added by design, null for every live event.
 // Taken out of the "after" answer only for those two, so anything else that
 // changed still shows.
-const NEW_KEYS = { admin_list_events: ['deleted_at'], admin_search: ['deleted_at'] };
+// Review of 30.12 (20261230100500): a purchase row says `scope` ("event" /
+// "account", any value — the backfill sets it) and `event_deleted_at` (null
+// while the event lives) in the two readers that list purchases.
+const NEW_KEYS = { admin_list_events: ['deleted_at'], admin_search: ['deleted_at'],
+  admin_user_detail: ['event_deleted_at', 'scope'], admin_list_purchases: ['event_deleted_at', 'scope'] };
+const ANY_VALUE = ['scope'];
 const withoutNewKeys = (k, v) => {
   const keys = NEW_KEYS[k];
   if (!keys || v.startsWith('ERR')) return v;
   const walk = (x) => Array.isArray(x) ? x.map(walk) : x && typeof x === 'object'
-    ? Object.fromEntries(Object.entries(x).filter(([kk, vv]) => !(keys.includes(kk) && vv === null)).map(([kk, vv]) => [kk, walk(vv)])) : x;
+    ? Object.fromEntries(Object.entries(x).filter(([kk, vv]) => !(keys.includes(kk) && (vv === null || ANY_VALUE.includes(kk)))).map(([kk, vv]) => [kk, walk(vv)])) : x;
   return JSON.stringify(walk(JSON.parse(v)));
 };
 const admDiff = Object.keys(preAdmin).filter(k => preAdmin[k] !== withoutNewKeys(k, postAdmin[k]));

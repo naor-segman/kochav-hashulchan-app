@@ -44,9 +44,16 @@ const RANK = { free: 0, pro: 1, enterprise: 2 };
  * An orphaned purchase now grants NOTHING. It stays in the table as the record of
  * a payment, for support and refunds, and the host who deleted a paid event by
  * mistake is a support case — not an automatic unlimited plan.
+ *
+ * The same hole had a second door (review of 30.12): a package the ADMIN gave
+ * for one event is manual too, so once its event was purged from the bin it
+ * read as a comp for the whole account. Since 20261230100500 a row carries
+ * `scope` — what it was granted FOR, fixed at insert — and only "account" is
+ * account-wide; the server also ends a live row whose event is deleted. A row
+ * without `scope` (a server before that migration) keeps the old reading.
  */
-function isAccountWide(p) {
-  return p.event_id == null && p.is_manually_managed === true;
+export function isAccountWide(p) {
+  return p.event_id == null && p.is_manually_managed === true && p.scope !== "event";
 }
 
 /** Rows this app is allowed to treat as paid-for-right-now. */

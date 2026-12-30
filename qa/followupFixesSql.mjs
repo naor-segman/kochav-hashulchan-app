@@ -1,0 +1,233 @@
+/* WORKPLAN 195 follow-up — the second review of the 30.12 tracks, on a real
+ * PostgreSQL 16: every migration before 20261230100100 replayed in order, a
+ * few rows written the way production could hold them, then 20261230100100
+ * and everything after it applied TWICE.
+ *
+ *   QA_PG_DIR=/tmp/fx2-pg QA_PG_PORT=7377 bash qa/migrationFlight/pgstart.sh
+ *   QA_PG_DIR=/tmp/fx2-pg QA_PG_PORT=7377 node qa/followupFixesSql.mjs
+ *   QA_PG_DIR=/tmp/fx2-pg QA_PG_PORT=7377 node qa/followupFixesSql.mjs --prove-fail
+ *
+ * Calls are sent as PostgREST sends them: `set local role authenticated` with
+ * `request.jwt.claims`, under RLS. --prove-fail edits the migrations ON DISK
+ * from bytes held in memory and writes them back in a finally.
+ */
+import { spawnSync } from 'child_process';
+import { readFileSync, writeFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { newDb, applyAll, allMigs, runScript, mig, psql, MIGDIR, HOST, PORT } from './migrationFlight/lib.mjs';
+
+const FIRST = '20261230100100_paid_event_lock.sql';
+const FIX = '20261230100500_followup_fixes.sql';
+const LOCK = '20261230100100_paid_event_lock.sql';
+const DB = 'followup';
+const SELF = fileURLToPath(import.meta.url);
+
+// ── prove-fail ───────────────────────────────────────────────────────────────
+const MUTANTS = [
+  // 1 — a package for one event never spans the account
+  { file: FIX, name: '1: the entitlement reads the old "null and manual" comp test',
+    from: "and (s.event_id = e.id or (s.event_id is null and s.scope = 'account'))\n       and s.plan in ('pro', 'enterprise')\n     order by case s.plan when 'enterprise' then 2 when 'pro' then 1 else 0 end desc\n     limit 1), 'free');",
+    to: "and (s.event_id = e.id or (s.event_id is null and s.is_manually_managed is true))\n       and s.plan in ('pro', 'enterprise')\n     order by case s.plan when 'enterprise' then 2 when 'pro' then 1 else 0 end desc\n     limit 1), 'free');" },
+  { file: FIX, name: '1: the allowance reads the old comp test',
+    from: "(s.event_id = p_event or (s.event_id is null and s.scope = 'account'))",
+    to: "(s.event_id = p_event or (s.event_id is null and s.is_manually_managed is true))" },
+  { file: FIX, name: '1: the best plan of the account reads the old comp test',
+    from: "(s.event_id is not null or s.scope = 'account')\n       and s.plan in ('pro', 'enterprise')",
+    to: "(s.event_id is not null or s.is_manually_managed is true)\n       and s.plan in ('pro', 'enterprise')" },
+  { file: FIX, name: '1: the purchased records read the old comp test',
+    from: "     and (s.event_id = e.id or (s.event_id is null and s.scope = 'account'))\n     and s.plan in ('pro', 'enterprise')\n   order by case s.plan when 'enterprise' then 2 when 'pro' then 1 else 0 end desc,\n            (s.event_id is not null) desc, s.created_at desc\n   limit 1;\n$$;\nrevoke all on function public.event_purchased_records",
+    to: "     and (s.event_id = e.id or (s.event_id is null and s.is_manually_managed is true))\n     and s.plan in ('pro', 'enterprise')\n   order by case s.plan when 'enterprise' then 2 when 'pro' then 1 else 0 end desc,\n            (s.event_id is not null) desc, s.created_at desc\n   limit 1;\n$$;\nrevoke all on function public.event_purchased_records" },
+  { file: FIX, name: '1: an insert without scope is always "event"',
+    from: "case when new.event_id is null and new.is_manually_managed then 'account' else 'event' end);",
+    to: "'event');" },
+  { file: FIX, name: '1: a deleted event does not end its package',
+    from: "      new.expires_at := now();\n    end if;\n    new.updated_at := now();",
+    to: "      null;\n    end if;\n    new.updated_at := now();" },
+  { file: FIX, name: '1: the backfill calls every manual row without an event a comp',
+    from: "          and not exists (select 1 from public.admin_audit_log a\n                           where a.action = 'package.grant'\n                             and a.after ->> 'subscription_id' = s.id::text\n                             and a.after ->> 'event_id' is not null)\n",
+    to: '\n' },
+  { file: FIX, name: '1: the scope can be changed later',
+    from: "    raise exception 'subscriptions.scope is fixed when the row is written' using errcode = '22023';",
+    to: '    null;' },
+  { file: FIX, name: '1: the panel does not hear the scope',
+    from: "             'scope', s.scope, 'event_deleted_at', s.event_deleted_at,\n", to: '' },
+  { file: LOCK, name: '1: the admin delete leaves the package live',
+    from: "    update public.subscriptions set status = 'cancelled', expires_at = now(), updated_at = now()\n     where id = s.id;\n",
+    to: '' },
+  { file: LOCK, name: '1: the cancelled package is not logged',
+    from: "    perform public.admin_log('package.revoke', 'event', e.id::text,", to: "    perform public.admin_log('package.other', 'event', e.id::text," },
+];
+
+if (process.argv.includes('--prove-fail')) {
+  const only = process.argv.find(a => a.startsWith('--only='))?.slice(7);
+  const list = only ? MUTANTS.filter(m => m.name.startsWith(only + ':')) : MUTANTS;
+  const files = [...new Set(list.map(m => m.file))];
+  const orig = Object.fromEntries(files.map(f => [f, readFileSync(`${MIGDIR}/${f}`)]));
+  let allRed = true;
+  try {
+    for (const m of list) {
+      const text = orig[m.file].toString();
+      const mutated = typeof m.from === 'string' ? text.split(m.from).join(m.to) : text.replace(m.from, m.to);
+      if (mutated === text) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
+      writeFileSync(`${MIGDIR}/${m.file}`, mutated);
+      const r = spawnSync('node', [SELF], { encoding: 'utf8', maxBuffer: 1 << 26, env: process.env });
+      writeFileSync(`${MIGDIR}/${m.file}`, orig[m.file]);
+      const red = r.status !== 0;
+      allRed &&= red;
+      const why = (r.stdout.split('\n').filter(l => l.startsWith('✗')).slice(0, 2).join(' | ')) || r.stderr.slice(0, 200);
+      console.log(`${red ? '✓' : '✗'} mutant "${m.name}" → ${red ? 'RED' : 'still green'}  — ${why.slice(0, 300)}`);
+    }
+  } finally {
+    for (const f of files) writeFileSync(`${MIGDIR}/${f}`, orig[f]);
+  }
+  const back = files.every(f => readFileSync(`${MIGDIR}/${f}`).equals(orig[f]));
+  console.log(`migrations restored byte for byte: ${back}`);
+  process.exit(allRed && back ? 0 : 1);
+}
+
+// ── plumbing ─────────────────────────────────────────────────────────────────
+const checks = [];
+const pass = (name, good, detail = '') => { checks.push(!!good); console.log(`${good ? '✓' : '✗'} ${name}${detail !== '' ? '  — ' + String(detail).slice(0, 300) : ''}`); };
+const q = (sql) => psql(DB, sql);
+const roleOf = (who) => who === 'anon' ? `set local role anon; set local request.jwt.claims = '{"role":"anon"}';`
+  : who === 'service' ? `set local role service_role; set local request.jwt.claims = '{"role":"service_role"}';`
+  : `set local role authenticated; set local request.jwt.claims = '${JSON.stringify({ sub: who, role: 'authenticated' })}';`;
+function sh(sql, who) {
+  const r = spawnSync('psql', ['-X', '-h', HOST, '-p', PORT, '-U', 'postgres', '-d', DB, '-tAq', '-v', 'ON_ERROR_STOP=1'],
+    { input: `\\set VERBOSITY verbose\nbegin; ${who ? roleOf(who) : ''} ${sql}; commit;`, encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (r.status === 0) return { ok: true, out: r.stdout.trim() };
+  return {
+    ok: false,
+    state: (r.stderr.match(/ERROR:\s+([0-9A-Z]{5}):/) || [])[1],
+    err: (r.stderr.match(/ERROR:\s+[0-9A-Z]{5}:\s*([^\n]*)/) || [])[1] || r.stderr,
+    hint: (r.stderr.match(/HINT:\s+([^\n]*)/) || [])[1] || '',
+  };
+}
+const J = (r) => { if (!r.ok) throw new Error(r.err); return JSON.parse(r.out || 'null'); };
+const lit = (o) => `'${JSON.stringify(o).replace(/'/g, "''")}'::jsonb`;
+const rows = (n, from = 0, p = 'g') => Array.from({ length: n }, (_, i) => ({ id: `${p}${from + i}`, name: `אורח ${from + i}` }));
+const uid = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const eid = (n) => `${String(n).padStart(8, '0')}-1111-4111-8111-${String(n).padStart(12, '0')}`;
+const live = (id) => q(`select deleted_at is null from public.events where id = '${id}'`) === 't';
+const purge = (id) => { q(`update public.events set deleted_at = now() - interval '31 days' where id = '${id}'`); return sh(`select public.event_bin_purge_finalize('${id}')`, 'service'); };
+
+const ADM = uid(1);
+// 1 — packages
+const U1 = uid(11), U2 = uid(12), U3 = uid(13), U4 = uid(14), U5 = uid(15);
+const E1 = eid(11), E1b = eid(111), E2 = eid(12), E2b = eid(121), E3 = eid(13), E3b = eid(131), E4 = eid(14), E5 = eid(15), E5b = eid(151);
+
+// ── build: the base, then rows production could hold, then the new files ──
+newDb(DB);
+const base = applyAll(DB, allMigs().filter(f => f < FIRST), { log: false });
+if (base.some(r => !r.ok)) { console.log(base.filter(r => !r.ok).map(r => r.f + ' ' + r.err.slice(0, 300))); process.exit(1); }
+q(`insert into auth.users (id, email, created_at, email_confirmed_at) values ('${ADM}', 'admin@x.test', now(), now()),
+   ${[U1, U2, U3, U4, U5].map((u, i) => `('${u}', 'u${i + 1}@x.test', now(), now())`).join(', ')}`);
+q(`update public.profiles set role = 'admin' where id = '${ADM}'`);
+q(`insert into public.events (id, user_id, name, payload) values
+   ('${E1}', '${U1}', 'נמכרה ביד', ${lit({ guests: [] })}), ('${E1b}', '${U1}', 'אירוע אחר', ${lit({ guests: rows(100) })}),
+   ('${E2}', '${U2}', 'נמכרה ביד ונמחקה לפני התיקון', ${lit({ guests: [] })}), ('${E2b}', '${U2}', 'אחר', ${lit({ guests: [] })}),
+   ('${E3}', '${U3}', 'אירוע', ${lit({ guests: [] })}), ('${E3b}', '${U3}', 'אירוע שני', ${lit({ guests: [] })}),
+   ('${E4}', '${U4}', 'אירוע', ${lit({ guests: [] })}),
+   ('${E5}', '${U5}', 'שולם', ${lit({ guests: [] })}), ('${E5b}', '${U5}', 'אחר', ${lit({ guests: [] })})`);
+// Production-shaped history, BEFORE the fix: an admin package for E2, whose
+// event was then deleted for real — event_id went null and the row is still live.
+J(sh(`select public.admin_grant_package('${U2}', '${E2}', 'pro', null, 'נמכר ביד')`, ADM));
+q(`delete from public.events where id = '${E2}'`);
+// …and an account comp (U3), granted with no event.
+J(sh(`select public.admin_grant_package('${U3}', null, 'pro', null, 'מתנה')`, ADM));
+
+const LATER = allMigs().filter(f => f >= FIRST);
+for (let i = 0; i < 2; i++) {
+  for (const f of LATER) {
+    const r = runScript(DB, mig(f));
+    pass(`${f} applies (run ${i + 1})`, r.ok, r.ok ? '' : r.err.split('\n').filter(l => /ERROR/.test(l)).join(' '));
+  }
+}
+console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·  production: PostgreSQL 17');
+
+// ── 1. a package for one event never turns account-wide ─────────────────────
+{
+  pass('1 backfill: the comp granted with no event is "account"',
+    q(`select string_agg(scope, ',') from public.subscriptions where user_id = '${U3}'`) === 'account');
+  pass('1 backfill: the package granted for E2 (its event already gone) is "event", and ended',
+    q(`select scope || '|' || (expires_at <= now())::text || '|' || (event_deleted_at is not null)::text from public.subscriptions where user_id = '${U2}'`) === 'event|true|true',
+    q(`select scope || '|' || coalesce(expires_at::text, 'null') from public.subscriptions where user_id = '${U2}'`));
+  pass('1 …so U2\'s other event is free (it read "pro" before the fix)',
+    q(`select public.event_entitlement_plan('${E2b}') || '|' || public.event_record_allowance('${E2b}', '${U2}')`) === 'free|100');
+
+  const g = J(sh(`select public.admin_grant_package('${U1}', '${E1}', 'pro', null, 'נמכר ביד')`, ADM));
+  q(`update public.subscriptions set records = 300 where id = '${g.id}'`);
+  pass('1 a package given for an event is "event"', q(`select scope from public.subscriptions where id = '${g.id}'`) === 'event');
+  const c = J(sh(`select public.admin_grant_package('${U4}', null, 'enterprise', null, 'מתנה')`, ADM));
+  pass('1 a package given with no event is "account"', q(`select scope from public.subscriptions where id = '${c.id}'`) === 'account');
+  q(`insert into public.subscriptions (user_id, event_id, plan, status) values ('${U5}', '${E5}', 'pro', 'active')`);
+  pass('1 a provider purchase is "event"', q(`select scope from public.subscriptions where user_id = '${U5}'`) === 'event');
+  pass('1 before: E1 pro / 300, the other event free / 100',
+    q(`select public.event_entitlement_plan('${E1}') || '|' || public.event_record_allowance('${E1}', '${U1}') || '|' || public.event_entitlement_plan('${E1b}') || '|' || public.event_record_allowance('${E1b}', '${U1}')`) === 'pro|300|free|100');
+
+  // The path that turned it account-wide: the event purged with its package still live.
+  const pr = purge(E1);
+  pass('1 E1 purged from the bin with its package still live', pr.ok && q(`select count(*) from public.events where id = '${E1}'`) === '0', pr.err);
+  pass('1 …the row is kept (the record of the sale), without its event, stamped and ended',
+    q(`select (event_id is null)::text || '|' || scope || '|' || (event_deleted_at is not null)::text || '|' || (expires_at <= now())::text from public.subscriptions where id = '${g.id}'`) === 'true|event|true|true',
+    q(`select row_to_json(s)::text from public.subscriptions s where id = '${g.id}'`));
+  pass('1 …and the account\'s other event stays free / 100 (the review measured pro / 300)',
+    q(`select public.event_entitlement_plan('${E1b}') || '|' || public.event_record_allowance('${E1b}', '${U1}') || '|' || coalesce(public.event_purchased_records('${E1b}')::text, 'null') || '|' || public.account_best_plan('${U1}')`) === 'free|100|null|free',
+    q(`select public.event_entitlement_plan('${E1b}') || '|' || public.event_record_allowance('${E1b}', '${U1}')`));
+  const add = sh(`update public.events set payload = ${lit({ guests: rows(101) })} where id = '${E1b}'`, U1);
+  pass('1 …so its 101st record is refused', !add.ok && /event_quota:records/.test(add.err), add.err);
+
+  // Belt and braces: the rules themselves read the scope, not the expiry
+  // alone. A live manual row with no event that was NOT granted as a comp
+  // (written by hand, say) grants nothing either.
+  q(`insert into public.subscriptions (user_id, event_id, plan, status, is_manually_managed, scope, records)
+     values ('${U1}', null, 'enterprise', 'active', true, 'event', 500)`);
+  pass('1 a live manual row of scope "event" with no event grants nothing (plan, records, amount)',
+    q(`select public.event_entitlement_plan('${E1b}') || '|' || public.event_record_allowance('${E1b}', '${U1}') || '|' || coalesce(public.event_purchased_records('${E1b}')::text, 'null') || '|' || coalesce(public.event_purchased_amount('${E1b}')::text, 'null') || '|' || public.account_best_plan('${U1}')`) === 'free|100|null|null|free',
+    q(`select public.event_entitlement_plan('${E1b}') || '|' || public.event_record_allowance('${E1b}', '${U1}') || '|' || public.account_best_plan('${U1}')`));
+
+  const del3 = purge(E3);
+  pass('1 an account comp is not touched by another event\'s purge: U3\'s other event stays pro',
+    del3.ok && q(`select public.event_entitlement_plan('${E3b}') || '|' || scope || '|' || (expires_at is null)::text from public.subscriptions where user_id = '${U3}'`) === 'pro|account|true');
+
+  const sc = sh(`update public.subscriptions set scope = 'account', event_id = null where id = '${g.id}'`);
+  pass('1 the scope cannot be changed afterwards', !sc.ok && /scope is fixed/.test(sc.err), sc.err);
+  const shape = sh(`insert into public.subscriptions (user_id, event_id, plan, status, is_manually_managed, scope) values ('${U5}', '${E5b}', 'pro', 'active', true, 'account')`);
+  pass('1 "account" with an event is refused by the check', !shape.ok && /subscriptions_scope_account_shape/.test(shape.err), shape.err);
+  const paidComp = sh(`insert into public.subscriptions (user_id, event_id, plan, status, is_manually_managed, scope) values ('${U5}', null, 'pro', 'active', false, 'account')`);
+  pass('1 "account" for a provider row is refused too', !paidComp.ok && /subscriptions_scope_account_shape/.test(paidComp.err), paidComp.err);
+
+  const lp = J(sh(`select public.admin_list_purchases('all', null, 50)`, ADM));
+  const row = (lp?.rows || []).find(r => r.id === g.id);
+  pass('1 the panel\'s purchases list says scope and event_deleted_at', row?.scope === 'event' && !!row?.event_deleted_at, JSON.stringify(row));
+  const lv = J(sh(`select public.admin_list_purchases('live', null, 50)`, ADM));
+  pass('1 …and the ended row is not among the live ones', !(lv?.rows || []).some(r => r.id === g.id));
+  const ud = J(sh(`select public.admin_user_detail('${U3}')`, ADM));
+  pass('1 the customer screen says scope', ud?.purchases?.[0]?.scope === 'account', JSON.stringify(ud?.purchases?.[0]));
+}
+
+// ── 1'. the admin's delete ends the event's package (cancel → refund → delete)
+{
+  const r = J(sh(`select public.admin_delete_event('${E4}', 'ביקש למחוק')`, ADM));
+  pass('1 the admin deletes an event of an account with a comp: nothing is cancelled', r?.packages_cancelled === 0 && !live(E4), JSON.stringify(r));
+  pass('1 …the account comp stays live',
+    q(`select status || '|' || (expires_at is null)::text from public.subscriptions where user_id = '${U4}'`) === 'active|true');
+}
+{
+  const r = J(sh(`select public.admin_delete_event('${E5}', 'ביטול עסקה, הוחזר')`, ADM));
+  pass('1 the admin deletes a PAID event: its package is cancelled', r?.paid === true && r?.packages_cancelled === 1 && !live(E5), JSON.stringify(r));
+  pass('1 …the row: cancelled, expired now, kept',
+    q(`select status || '|' || (expires_at <= now())::text from public.subscriptions where event_id = '${E5}'`) === 'cancelled|true');
+  pass('1 …logged as package.revoke with the note, and in event.delete',
+    q(`select note from public.admin_audit_log where action = 'package.revoke' and target_id = '${E5}' order by id desc limit 1`) === 'ביטול עסקה, הוחזר'
+    && q(`select jsonb_array_length(after -> 'packages_cancelled') from public.admin_audit_log where action = 'event.delete' and target_id = '${E5}' order by id desc limit 1`) === '1');
+  const back = sh(`select public.restore_deleted_event('${E5}')`, U5);
+  pass('1 the customer takes it back from the bin — it comes back FREE',
+    back.ok && live(E5) && q(`select public.event_paid_lock('${E5}')::text || '|' || public.event_entitlement_plan('${E5}')`) === 'false|free', back.err);
+  const del = sh(`delete from public.events where id = '${E5}'`, U5);
+  pass('1 …and, free, the customer can delete it again', del.ok && !live(E5), del.err);
+}
+
+const failed = checks.filter(c => !c).length;
+console.log(`\n${checks.length - failed}/${checks.length} checks passed`);
+process.exit(failed ? 1 : 0);

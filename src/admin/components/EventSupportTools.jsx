@@ -97,7 +97,8 @@ export function TransferEventRow({ ev, onChanged }) {
  * delete an event with a live package; a cancellation goes through us — we
  * refund, then delete. Into the owner's "אירועים שנמחקו" for 30 days, so it
  * can come back (admin_restore_deleted_event, on the customer's screen). The
- * refund itself is its own step: this does not touch the purchase.
+ * event's own package ends with the delete (status cancelled, logged) — so it
+ * comes back free; the refund of the money is its own step, at the provider.
  */
 export function DeleteEventRow({ ev, paid, onChanged }) {
   const [step, setStep] = useState("closed");
@@ -106,7 +107,7 @@ export function DeleteEventRow({ ev, paid, onChanged }) {
     <ControlRow title="מחיקת האירוע" open={step !== "closed"} testId="delete-event">
       <p className={c.why}>
         האירוע עובר ל„אירועים שנמחקו” של הלקוח ל־30 יום, והקישורים שלו נכבים מיד. משם אפשר להחזיר אותו.
-        {paid ? " לאירוע יש חבילה פעילה — הלקוח לא יכול למחוק אותו בעצמו. ההחזר הכספי הוא צעד נפרד, והמחיקה לא נוגעת בחבילה." : ""}
+        {paid ? " לאירוע יש חבילה פעילה — הלקוח לא יכול למחוק אותו בעצמו. החבילה של האירוע מבוטלת — ההחזר הכספי בנפרד. אם האירוע יחזור מהמחיקה, הוא יחזור בלי חבילה." : ""}
       </p>
       {done && step === "closed" && <p className={c.ok} role="status">{done}</p>}
       {step === "closed" && !done && (
@@ -117,9 +118,10 @@ export function DeleteEventRow({ ev, paid, onChanged }) {
           confirmLabel="מחיקה" note noteLabel="למה (לא חובה, נשמר ביומן)"
           onCancel={() => setStep("closed")}
           onConfirm={(note) => rpc("admin_delete_event", { p_event: ev.id, p_note: note })}
-          onDone={() => {
+          onDone={(res) => {
             setStep("closed");
-            setDone("האירוע נמחק ועבר לאירועים שנמחקו של הלקוח. אפשר להחזיר אותו בתוך 30 יום ממסך הלקוח.");
+            setDone(`האירוע נמחק ועבר לאירועים שנמחקו של הלקוח. אפשר להחזיר אותו בתוך 30 יום ממסך הלקוח.${
+              res?.packages_cancelled > 0 ? " החבילה של האירוע מבוטלת — ההחזר הכספי בנפרד." : ""}`);
             onChanged();
           }} />
       )}

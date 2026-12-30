@@ -209,8 +209,12 @@ q(`insert into public.event_managers (event_id, user_id, invited_by) values ('${
   pass('…logged as event.delete, with "paid" and the note',
     Number(q(`select count(*) from public.admin_audit_log where action = 'event.delete'`)) === before + 1
     && q(`select (before ->> 'paid') || '|' || note from public.admin_audit_log where action = 'event.delete' order by id desc limit 1`) === 'true|ביטול עסקה, הוחזר כסף');
-  pass('…the purchase row is not touched (the refund is its own step)',
-    q(`select status || '|' || coalesce(expires_at::text, 'null') from public.subscriptions where event_id = '${EP2}'`) === 'active|null');
+  // Review of 30.12: cancel → refund → delete (13c). The delete ends the
+  // event's own package (kept as the record; the money is refunded apart),
+  // so the event comes back from the bin free (qa/followupFixesSql.mjs).
+  pass('…the event\'s package is cancelled with it — the row kept, the refund its own step',
+    q(`select status || '|' || (expires_at <= now())::text from public.subscriptions where event_id = '${EP2}'`) === 'cancelled|true'
+    && r?.packages_cancelled === 1);
   const again = sh(`select public.admin_delete_event('${EP2}', null)`, ADM);
   pass('deleting it again: not found', !again.ok && again.state === 'P0002', again.state);
   const back = J(sh(`select public.admin_restore_deleted_event('${EP2}', null)`, ADM));

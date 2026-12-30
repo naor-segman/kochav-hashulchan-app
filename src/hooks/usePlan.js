@@ -42,18 +42,24 @@ import { planForEvent, bestPlanOnAccount, unpaidEventCount } from "../utils/enti
 async function fetchPurchases(userId) {
   if (!supabase) return [];
   try {
-    const { data } = await supabase
+    // event_id is the column this whole change is about. `expires_at` comes
+    // with it because a refund revokes by setting it, and a row can still say
+    // status "active" at that moment. `scope` (20261230100500) tells an admin
+    // comp for the whole account from a package for an event that was
+    // deleted; a server without the column refuses the read, and the read
+    // without it stands (entitlement.js keeps the old rule for such rows).
+    const read = (cols) => supabase
       .from("subscriptions")
-      // event_id is the column this whole change is about. `expires_at` comes
-      // with it because a refund revokes by setting it, and a row can still say
-      // status "active" at that moment.
-      .select("plan, event_id, status, expires_at, started_at, is_manually_managed")
+      .select(cols)
       .eq("user_id", userId)
       .in("status", ["active", "trialing"])
       // No `.limit(1)`. A host with three events can hold three purchases, and
       // taking the newest one was exactly how a per-event model got flattened
       // into a per-account one.
       .order("started_at", { ascending: false });
+    const COLS = "plan, event_id, status, expires_at, started_at, is_manually_managed";
+    let { data, error } = await read(`${COLS}, scope`);
+    if (error) ({ data } = await read(COLS));
     const own = Array.isArray(data) ? data : [];
     // 195.7c — the package of an event SHARED with this account belongs to
     // its owner's account; the server hands the plan over (never the owner's

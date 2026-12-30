@@ -1,5 +1,6 @@
 import { getPlanLabel } from "./planConfig.js";
 import { auditLabel } from "./auditLabels.js";
+import { isAccountWide } from "../../utils/entitlement.js";
 
 /* ציר זמן ללקוח (spec night2 D17, WORKPLAN 176).
  *
@@ -69,7 +70,7 @@ export function buildCustomerTimeline(detail, now = new Date()) {
   for (const p of Array.isArray(detail.purchases) ? detail.purchases : []) {
     if (!p?.id) continue;
     const plan = getPlanLabel(p.plan || "free");
-    const what = p.event_id ? ` לאירוע ${eventName(p.event_name)}` : p.is_manually_managed ? " לכל החשבון" : "";
+    const what = p.event_id ? ` לאירוע ${eventName(p.event_name)}` : isAccountWide(p) ? " לכל החשבון" : p.event_deleted_at ? " לאירוע שנמחק" : "";
     add("purchase", p.id, p.created_at, p.is_manually_managed ? `קיבל חבילה ${plan} ממנהל${what}` : `רכש חבילה ${plan}${what}`);
     const end = ts(p.expires_at);
     if (end !== null && end <= nowT) add("purchase_ended", p.id, p.expires_at, `החבילה ${plan} הסתיימה`);

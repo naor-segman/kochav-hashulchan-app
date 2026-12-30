@@ -32,9 +32,13 @@
 --   4. admin_delete_event(event, note) — the admin's delete from the panel:
 --      admin_assert('write'), the same move into the owner's bin (30 days,
 --      restorable with admin_restore_deleted_event), admin_log 'event.delete'
---      with whether the event had a package. A refund is still done through
---      the payment provider / admin_revoke_package — this does not touch the
---      purchase row.
+--      with whether the event had a package. The owner's flow is cancel →
+--      refund → delete (13c), so the delete ENDS the event's own live
+--      packages itself (status cancelled, expires_at now — what
+--      admin_revoke_package does), one 'package.revoke' log row each: the
+--      event comes back from the bin FREE, whoever restores it, and a
+--      package for one event can never outlive it. The money is refunded
+--      separately, through the payment provider; the purchase row stays.
 --
 -- Idempotent. Verified by qa/paidEventLockSql.mjs.
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -114,7 +118,9 @@ create or replace function public.admin_delete_event(p_event uuid, p_note text d
 returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
   e       public.events%rowtype;
+  s       public.subscriptions%rowtype;
   v_paid  boolean;
+  v_ended uuid[] := '{}';
   v_audit bigint;
 begin
   perform public.admin_assert('write');
@@ -124,10 +130,29 @@ begin
   if not public.event_bin_move(e.id, e.user_id) then
     raise exception 'not found' using errcode = 'P0002';
   end if;
+  -- The event's own live packages end with it (13c: cancel → refund → delete).
+  for s in
+    select * from public.subscriptions x
+     where x.event_id = e.id
+       and x.status in ('active', 'trialing') and (x.expires_at is null or x.expires_at > now())
+     order by x.created_at, x.id
+       for update
+  loop
+    update public.subscriptions set status = 'cancelled', expires_at = now(), updated_at = now()
+     where id = s.id;
+    perform public.admin_log('package.revoke', 'event', e.id::text,
+              jsonb_build_object('subscription_id', s.id, 'status', s.status, 'expires_at', s.expires_at,
+                                 'plan', s.plan, 'is_manually_managed', s.is_manually_managed),
+              jsonb_build_object('subscription_id', s.id, 'status', 'cancelled', 'expires_at', now(),
+                                 'plan', s.plan, 'reason', 'event.delete'),
+              coalesce(p_note, 'האירוע נמחק מהפאנל'));
+    v_ended := v_ended || s.id;
+  end loop;
   v_audit := public.admin_log('event.delete', 'event', e.id::text,
                jsonb_build_object('name', e.name, 'date', e.date, 'user_id', e.user_id, 'paid', v_paid),
-               jsonb_build_object('deleted_at', now()), p_note);
-  return jsonb_build_object('event_id', e.id, 'paid', v_paid, 'audit_id', v_audit);
+               jsonb_build_object('deleted_at', now(), 'packages_cancelled', to_jsonb(v_ended)), p_note);
+  return jsonb_build_object('event_id', e.id, 'paid', v_paid, 'packages_cancelled', cardinality(v_ended),
+                            'audit_id', v_audit);
 end $$;
 revoke all on function public.admin_delete_event(uuid, text) from public, anon;
 grant execute on function public.admin_delete_event(uuid, text) to authenticated;

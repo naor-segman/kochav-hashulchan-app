@@ -16,6 +16,7 @@ import { BAN_COPY, UNBAN_COPY, deleteMessage, userActionError, targetRefusal } f
 import { useUndo, UNDO_MS } from "../lib/undoContext.js";
 import { PLAN_META, getPlanLabel, getStatusLabel } from "../lib/planConfig.js";
 import { auditLabel } from "../lib/auditLabels.js";
+import { purchaseTarget } from "../lib/purchases.js";
 import { buildCustomerTimeline, TIMELINE_KIND } from "../lib/customerTimeline.js";
 import { CUSTOMER_RESET_URL } from "../lib/adminUrls.js";
 import { daysPhrase, formatCount, formatDate, formatDateTime, signInPhrase } from "../lib/adminFormat.js";
@@ -448,7 +449,7 @@ function PurchasesSection({ purchases }) {
             <li key={p.id} className={styles.plainRow}>
               <span className={s.stack}>
                 <span className={s.rowMain}>
-                  {p.event_id ? (p.event_name || "אירוע שנמחק") : p.is_manually_managed ? "כל החשבון (ידני)" : "— לא פותח אירוע"}
+                  {purchaseTarget(p)}
                 </span>
                 <span className={s.muted}>
                   {getPlanLabel(p.plan)} · {p.is_manually_managed ? "ניתן ידנית" : "תשלום"} · נוצר <bdi dir="ltr">{formatDate(p.created_at)}</bdi>

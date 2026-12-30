@@ -42,14 +42,14 @@ const EVENTS = [
 ];
 
 const PURCHASES = [
-  { id: "50000000-0000-4000-8000-000000000001", user_id: U(1), email: "dana.cohen@example.com", event_id: E(1), event_name: "החתונה של דנה ויוסי", plan: "pro", status: "active", display_status: "active", is_manually_managed: true, payment_past_due: false, created_at: ago(1), expires_at: null },
-  { id: "50000000-0000-4000-8000-000000000002", user_id: U(4), email: "office@example.com", event_id: E(4), event_name: "כנס לקוחות 2027", plan: "enterprise", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, created_at: ago(60), expires_at: null },
-  { id: "50000000-0000-4000-8000-000000000003", user_id: U(2), email: "yossi.levi@example.com", event_id: null, event_name: null, plan: "pro", status: "cancelled", display_status: "cancelled", is_manually_managed: true, payment_past_due: false, created_at: ago(8), expires_at: ago(7) },
+  { id: "50000000-0000-4000-8000-000000000001", user_id: U(1), email: "dana.cohen@example.com", event_id: E(1), event_name: "החתונה של דנה ויוסי", plan: "pro", status: "active", display_status: "active", is_manually_managed: true, payment_past_due: false, scope: "event", event_deleted_at: null, created_at: ago(1), expires_at: null },
+  { id: "50000000-0000-4000-8000-000000000002", user_id: U(4), email: "office@example.com", event_id: E(4), event_name: "כנס לקוחות 2027", plan: "enterprise", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, scope: "event", event_deleted_at: null, created_at: ago(60), expires_at: null },
+  { id: "50000000-0000-4000-8000-000000000003", user_id: U(2), email: "yossi.levi@example.com", event_id: null, event_name: null, plan: "pro", status: "cancelled", display_status: "cancelled", is_manually_managed: true, payment_past_due: false, scope: "account", event_deleted_at: null, created_at: ago(8), expires_at: ago(7) },
   // Paid, and its event was deleted: still "active" in the table, grants nothing (20260928000200).
-  { id: "50000000-0000-4000-8000-000000000004", user_id: U(4), email: "office@example.com", event_id: null, event_name: null, plan: "pro", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, created_at: ago(90), expires_at: null },
+  { id: "50000000-0000-4000-8000-000000000004", user_id: U(4), email: "office@example.com", event_id: null, event_name: null, plan: "pro", status: "active", display_status: "active", is_manually_managed: false, payment_past_due: false, scope: "event", event_deleted_at: ago(30), created_at: ago(90), expires_at: null },
 ];
 /** What admin_list_purchases' summary and admin_overview count as live: the entitlement rule. */
-const grants = (p) => p.display_status === "active" && (p.event_id || p.is_manually_managed);
+const grants = (p) => p.display_status === "active" && (p.event_id || p.scope === "account");
 
 const ERROR_GROUPS = [
   { id: "9b1d0a3f6c2e4b8a9d7f1e2c3b4a5d6e", fingerprint: "9b1d0a3f6c2e4b8a9d7f1e2c3b4a5d6e", message: "Object.hasOwn is not a function", kind: "render", route_norm: "/", count: 3, users: 0, first_at: "2026-08-31T12:35:16Z", last_at: "2026-09-03T21:46:57Z", unseen: 3,
@@ -242,6 +242,7 @@ export const FIXTURES = {
       purchases: s.purchases.filter((p) => p.user_id === c.id).map((p) => ({
         id: p.id, event_id: p.event_id, event_name: p.event_name, plan: p.plan, status: p.status,
         is_manually_managed: p.is_manually_managed, payment_past_due: p.payment_past_due,
+        scope: p.scope, event_deleted_at: p.event_deleted_at,
         created_at: p.created_at, expires_at: p.expires_at, live: p.display_status === "active" })),
       feedback: FEEDBACK.filter((f) => f.user_id === c.id).map(({ id, kind, message, route, created_at }) => ({ id, kind, message, route, created_at, seen: s.feedbackSeen[id] })),
       // The keys admin_user_detail's errors arm sends (checked against
@@ -555,7 +556,7 @@ export const FIXTURES = {
     if (a.p_event && ev?.owner_id !== c.id) invalid("האירוע לא שייך ללקוח הזה");
     const id = `50000000-0000-4000-8000-${String(s.purchases.length + 1).padStart(12, "0")}`;
     s.purchases.unshift({ id, user_id: c.id, email: c.email, event_id: ev?.id ?? null, event_name: ev?.name ?? null, plan: a.p_plan, status: "active", display_status: "active",
-      is_manually_managed: true, payment_past_due: false, created_at: new Date().toISOString(), expires_at: a.p_expires_at ?? null });
+      is_manually_managed: true, payment_past_due: false, scope: ev ? "event" : "account", event_deleted_at: null, created_at: new Date().toISOString(), expires_at: a.p_expires_at ?? null });
     return { id, audit_id: audit(s, "package.grant", ev ? "event" : "user", ev?.id ?? c.id, null, { subscription_id: id, plan: a.p_plan, event_id: ev?.id ?? null }, a.p_note ?? null) };
   },
 
@@ -621,8 +622,12 @@ export const FIXTURES = {
     if (s.adminDeleted.includes(e.id)) notFound();
     s.adminDeleted.push(e.id);
     const paid = e.plan !== "free";
-    return { event_id: e.id, paid,
-      audit_id: audit(s, "event.delete", "event", e.id, { name: e.name, date: e.date, user_id: e.owner_id, paid }, { deleted_at: new Date().toISOString() }, a.p_note ?? null) };
+    // The event's own live packages end with it (20261230100100, review of 30.12).
+    const ended = s.purchases.filter((p) => p.event_id === e.id && p.display_status === "active");
+    for (const p of ended) { p.status = "cancelled"; p.display_status = "cancelled"; p.expires_at = new Date().toISOString(); }
+    return { event_id: e.id, paid, packages_cancelled: ended.length,
+      audit_id: audit(s, "event.delete", "event", e.id, { name: e.name, date: e.date, user_id: e.owner_id, paid },
+        { deleted_at: new Date().toISOString(), packages_cancelled: ended.map((p) => p.id) }, a.p_note ?? null) };
   },
 
   admin_mark_feedback: (a = {}, s) => {

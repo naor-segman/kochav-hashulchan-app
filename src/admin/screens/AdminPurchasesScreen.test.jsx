@@ -42,7 +42,8 @@ describe("רכישות", () => {
     open(AdminPurchasesScreen);
     expect(await screen.findByText("החתונה של דנה ויוסי")).toBeTruthy();
     expect(screen.getByText("כל החשבון (ידני)")).toBeTruthy();
-    expect(screen.getByText("— לא פותח אירוע")).toBeTruthy();
+    // The paid row whose event was deleted (event_deleted_at, 20261230100500).
+    expect(screen.getByText("האירוע נמחק — החבילה לא פעילה")).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: "אירוע" })).toBeTruthy();
   });
 
@@ -59,7 +60,7 @@ describe("רכישות", () => {
     const paid = rowOf("כנס לקוחות 2027");
     expect(within(paid).queryByRole("button")).toBeNull();
     expect(within(paid).getByText("החזר כספי — דורש קוד (41)")).toBeTruthy();
-    expect(within(rowOf("— לא פותח אירוע")).queryByRole("button")).toBeNull();
+    expect(within(rowOf("האירוע נמחק — החבילה לא פעילה")).queryByRole("button")).toBeNull();
     expect(within(rowOf("כל החשבון (ידני)")).queryByRole("button")).toBeNull();   // already cancelled
   });
 
