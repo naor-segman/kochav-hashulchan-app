@@ -16382,3 +16382,72 @@ end;
 $$;
 revoke all on function public.account_delete_begin(text) from public, anon, service_role;
 grant execute on function public.account_delete_begin(text) to authenticated;
+
+-- ── 3. A restored version keeps to the records cap ─────────────────────────
+-- Same body as 20261222100100, with the payload built first and checked.
+create or replace function public.event_apply_version(p_version bigint, p_actor text)
+returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  v      public.event_versions%rowtype;
+  e      public.events%rowtype;
+  now_ms bigint := floor(extract(epoch from clock_timestamp()) * 1000)::bigint;
+  new_v  integer;
+  v_pay  jsonb;
+  v_new  integer;
+  v_old  integer;
+  v_allow integer;
+begin
+  select * into v from public.event_versions where id = p_version;
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  select * into e from public.events where id = v.event_id for update;
+  if not found or e.deleted_at is not null then raise exception 'not found' using errcode = 'P0002'; end if;
+
+  -- What the row will hold: the version, with the links as they are NOW,
+  -- never as they were (one replaced because it leaked must not come back
+  -- with an old copy).
+  v_pay := (v.payload - 'tokens' - 'albumToken' - 'tokensRotatedAt' - 'tokenRotations' - 'localId')
+           || jsonb_strip_nulls(jsonb_build_object(
+                'localId',         coalesce(e.payload -> 'localId', v.payload -> 'localId'),
+                'tokens',          e.payload -> 'tokens',
+                'albumToken',      e.payload -> 'albumToken',
+                'tokensRotatedAt', e.payload -> 'tokensRotatedAt',
+                'tokenRotations',  e.payload -> 'tokenRotations'))
+           || jsonb_build_object(
+                'deletedRows', public.event_tombstones_after_restore(v.payload, e.payload, now_ms),
+                'restoredAt',  now_ms,
+                'updatedAt',   now_ms,
+                'version',     e.version + 1);
+
+  -- The records cap (20261230100400) holds for the host's restore too: this
+  -- function is a definer, so trg_events_records_cap does not see it. Its
+  -- own rule: a restore that does not grow the count always passes; one
+  -- that does may not end above the allowance. The admin is exempt, as from
+  -- the cap.
+  if p_actor is distinct from 'admin' then
+    v_allow := public.event_record_allowance(e.id, e.user_id);
+    if v_allow is not null then
+      v_new := public.event_records_count(e.id, v_pay);
+      v_old := public.event_records_count(e.id, e.payload);
+      if v_new > v_old and v_new > v_allow then
+        raise exception 'version_records: the version holds % records, the package %', v_new, v_allow
+          using errcode = 'P0001',
+                hint = format('הגרסה הזו מכילה %s רשומות, יותר מהחבילה של האירוע (%s). כדי לשחזר אותה — מגדילים קודם את החבילה.', v_new, v_allow);
+      end if;
+    end if;
+  end if;
+
+  perform public.event_version_capture(e, 'before_restore', p_actor, v.payload);
+
+  perform set_config('app.event_restore', 'on', true);
+  update public.events
+     set name = coalesce(v.name, e.name), type = coalesce(v.type, e.type), date = v.date, venue = v.venue,
+         guest_count = v.guest_count, table_count = v.table_count, seated_pct = coalesce(v.seated_pct, 0),
+         updated_at = now(),
+         payload = v_pay
+   where id = e.id
+   returning version into new_v;
+  perform set_config('app.event_restore', 'off', true);
+
+  return jsonb_build_object('event_id', e.id, 'version', new_v, 'restored_from', v.created_at, 'restored_at', now_ms);
+end $$;
+revoke all on function public.event_apply_version(bigint, text) from public, anon, authenticated;

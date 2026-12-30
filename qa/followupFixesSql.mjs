@@ -62,6 +62,18 @@ const MUTANTS = [
     to: "          and s.is_manually_managed = false\n" },
   { file: FIX, name: '2: account deletion no longer counts a provider purchase',
     from: "          and (s.is_manually_managed = false\n               or (s.event_id is not null", to: "          and (false\n               or (s.event_id is not null" },
+  // 3 — a restored version keeps to the records cap
+  { file: FIX, name: '3: the restore does not check the records',
+    from: "  if p_actor is distinct from 'admin' then\n    v_allow := public.event_record_allowance(e.id, e.user_id);",
+    to: "  if false then\n    v_allow := public.event_record_allowance(e.id, e.user_id);" },
+  { file: FIX, name: '3: a restore that does not grow the count is refused too',
+    from: "      if v_new > v_old and v_new > v_allow then", to: "      if v_new > v_allow then" },
+  { file: FIX, name: '3: the admin is held to the cap',
+    from: "  if p_actor is distinct from 'admin' then", to: "  if true then" },
+  { file: FIX, name: '3: the used-and-deleted rows are not counted',
+    from: "      v_new := public.event_records_count(e.id, v_pay);", to: "      v_new := public.event_records_used(v_pay);" },
+  { file: FIX, name: '3: no Hebrew hint',
+    from: /,\n                hint = format\('הגרסה הזו[^\n]*\);/, to: ';' },
 ];
 
 if (process.argv.includes('--prove-fail')) {
@@ -118,6 +130,8 @@ const live = (id) => q(`select deleted_at is null from public.events where id = 
 const purge = (id) => { q(`update public.events set deleted_at = now() - interval '31 days' where id = '${id}'`); return sh(`select public.event_bin_purge_finalize('${id}')`, 'service'); };
 
 const ADM = uid(1);
+// 3 — versions
+const V1 = uid(31), VM = uid(32), EV = eid(31), EW = eid(32), EX = eid(33);
 // 2 — account deletion
 const D1 = uid(21), D2 = uid(22), D3 = uid(23), ED1 = eid(21), ED3 = eid(23);
 // 1 — packages
@@ -129,7 +143,7 @@ newDb(DB);
 const base = applyAll(DB, allMigs().filter(f => f < FIRST), { log: false });
 if (base.some(r => !r.ok)) { console.log(base.filter(r => !r.ok).map(r => r.f + ' ' + r.err.slice(0, 300))); process.exit(1); }
 q(`insert into auth.users (id, email, created_at, email_confirmed_at) values ('${ADM}', 'admin@x.test', now(), now()),
-   ${[U1, U2, U3, U4, U5, D1, D2, D3].map((u, i) => `('${u}', 'u${i + 1}@x.test', now(), now())`).join(', ')}`);
+   ${[U1, U2, U3, U4, U5, D1, D2, D3, V1, VM].map((u, i) => `('${u}', 'u${i + 1}@x.test', now(), now())`).join(', ')}`);
 q(`update public.profiles set role = 'admin' where id = '${ADM}'`);
 q(`insert into public.events (id, user_id, name, payload) values
    ('${E1}', '${U1}', 'נמכרה ביד', ${lit({ guests: [] })}), ('${E1b}', '${U1}', 'אירוע אחר', ${lit({ guests: rows(100) })}),
@@ -255,6 +269,46 @@ console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·
   q(`insert into public.subscriptions (user_id, event_id, plan, status) values ('${D3}', null, 'pro', 'active')`);
   const r4 = sh(`select public.account_delete_begin('מחיקה')`, D3);
   pass('2 a live provider purchase still blocks it (as before)', !r4.ok && /רכישה פעילה/.test(r4.err), r4.ok ? r4.out : r4.err);
+}
+
+// ── 3. a restored version keeps to the records cap ──────────────────────────
+{
+  const version = (ev, n, from = 0) => q(`insert into public.event_versions (event_id, user_id, reason, actor, guest_rows, payload)
+     values ('${ev}', '${V1}', 'auto', 'system', ${n}, ${lit({ guests: rows(n, from) })}) returning id`);
+  const count = (ev) => q(`select public.event_records_count('${ev}', payload) from public.events where id = '${ev}'`);
+  q(`insert into public.events (id, user_id, name, payload) values
+     ('${EV}', '${V1}', 'גרסאות', ${lit({ guests: [...rows(50), ...rows(50, 500)] })}),
+     ('${EW}', '${V1}', 'גרסה קטנה', ${lit({ guests: rows(50) })}),
+     ('${EX}', '${V1}', 'מעל אחרי הורדה', ${lit({ guests: rows(100) })})`);
+  q(`insert into public.event_managers (event_id, user_id, invited_by) values ('${EV}', '${VM}', '${V1}')`);
+  // The review's path: 100 rows, the second 50 were sent a message and then
+  // replaced — they keep counting; the old version brings 100 rows back.
+  const old = version(EV, 100);
+  J(sh(`select public.mark_records_used('${EV}', array(select 'g' || (500 + i) from generate_series(0, 49) i))`, 'service'));
+  q(`update public.events set payload = ${lit({ guests: [...rows(50), ...rows(50, 900)] })} where id = '${EV}'`);
+  q(`update public.events set payload = ${lit({ guests: rows(50) })} where id = '${EV}'`);
+  pass('3 …the host trims the list to 50 rows: 100 records with the 50 used', count(EV) === '100', count(EV));
+  const r = sh(`select public.restore_event_version(${old})`, V1);
+  pass('3 restoring the 100-row version (→ 150 records, package 100) is refused (the review measured it written)',
+    !r.ok && /^version_records/.test(r.err) && count(EV) === '100', `${r.ok ? r.out : r.err} | ${count(EV)}`);
+  pass('3 …with the Hebrew sentence and both numbers', /הגרסה הזו מכילה 150 רשומות/.test(r.hint) && /\(100\)/.test(r.hint), r.hint);
+  pass('3 …and no "before restore" copy was written', q(`select count(*) from public.event_versions where event_id = '${EV}' and reason = 'before_restore'`) === '0');
+  const rm = sh(`select public.restore_event_version(${old})`, VM);
+  pass('3 the second manager is refused the same way', !rm.ok && /^version_records/.test(rm.err), rm.ok ? rm.out : rm.err);
+  const ra = sh(`select public.admin_restore_event_version(${old}, 'בקשת הלקוח')`, ADM);
+  pass('3 the admin may restore it (exempt, as from the cap)', ra.ok && count(EV) === '150', ra.ok ? count(EV) : ra.err);
+
+  const small = version(EW, 80);
+  const rs = sh(`select public.restore_event_version(${small})`, V1);
+  pass('3 a version within the package restores (50 → 80 of 100)', rs.ok && count(EW) === '80', rs.ok ? count(EW) : rs.err);
+
+  J(sh(`select public.admin_set_event_records('${EX}', 50, 'הורדה')`, ADM));
+  const down = version(EX, 90);
+  const rd = sh(`select public.restore_event_version(${down})`, V1);
+  pass('3 over the package after a downgrade: a version that does not grow the count restores (100 → 90 of 50)', rd.ok && count(EX) === '90', rd.ok ? count(EX) : rd.err);
+  const up = version(EX, 95);
+  const ru = sh(`select public.restore_event_version(${up})`, V1);
+  pass('3 …one that grows it is refused (90 → 95 of 50)', !ru.ok && /^version_records/.test(ru.err) && count(EX) === '90', ru.ok ? ru.out : ru.err);
 }
 
 const failed = checks.filter(c => !c).length;
