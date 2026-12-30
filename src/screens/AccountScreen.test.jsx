@@ -59,7 +59,8 @@ describe("AccountScreen — deleting the account is a button now (195.7b; a mail
 describe("AccountScreen — reporting a problem", () => {
   it("routes to the feedback form, not to a mailbox", () => {
     renderScreen();
-    const link = screen.getByRole("link", { name: /משוב|בעיה/ });
+    // "פנייה לתמיכה" since 195 (owner's decision 16, 30.12).
+    const link = screen.getByRole("link", { name: "פנייה לתמיכה" });
     expect(link.getAttribute("href")).toBe("/feedback");
   });
 
@@ -69,7 +70,7 @@ describe("AccountScreen — reporting a problem", () => {
     // browser, and points at a domain with no mailbox behind it until
     // checklist 13 lands.
     renderScreen();
-    const link = screen.getByRole("link", { name: /משוב|בעיה/ });
+    const link = screen.getByRole("link", { name: "פנייה לתמיכה" });
     expect(link.getAttribute("href")).not.toMatch(/^mailto:/);
   });
 });

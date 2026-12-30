@@ -27,3 +27,7 @@
 .bulk { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-block-end: 10px; }
 /* 195.7b — the three counts above the reports, and the guide's link. */
 .summaryLine { margin: 0 0 10px; font-size: var(--step--1); color: var(--text2); }
+
+/* A lead's chat with the package bot (195, 17): folded, 44px to open on touch. */
+.fold > summary { display: flex; align-items: center; min-height: 32px; cursor: pointer; }
+@media (pointer: coarse) { .fold > summary { min-height: 44px; } }

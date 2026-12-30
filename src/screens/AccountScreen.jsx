@@ -746,7 +746,7 @@ export default function AccountScreen({ events = [], eventCount = 0, showToast }
             route and the browser attached. The mail route is still offered on
             that page for anyone who would rather write an email. */}
         <Link to="/feedback" className={styles.feedbackLink}>
-          <Icon name="mail" /> שלחו משוב / דווחו על בעיה
+          <Icon name="mail" /> פנייה לתמיכה
         </Link>
 
         {/* Deleting the whole account: a button since 195.7b (owner 22.12 —

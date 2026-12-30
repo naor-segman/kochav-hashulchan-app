@@ -1,7 +1,8 @@
 /* 195.7b — support in a real browser, on an iPhone 13 and at 1440×900.
  *
  *   customer  (the customer build, signed in, a fake server answered here)
- *     report  the "דווחו על תקלה" link at the foot of the event's page → the
+ *     report  "פנייה לתמיכה" in the top bar's "?" menu (195, 16 — it replaced
+ *             the foot line "דווחו על תקלה") on the event's page → the
  *             form says what goes with it (event, device, the account's own
  *             address); sending goes to report-problem with the event's cloud
  *             id, read off the wire; "קיבלנו" — and NOT "שלחנו אישור" while the
@@ -175,15 +176,17 @@ try {
       const { ctx, p, wire, errs } = await signedIn(vp);
       await p.goto(server.base + '/app');
       await p.getByText('החתונה של משפחת', { exact: false }).first().click();
-      const link = p.getByRole('link', { name: /דווחו על תקלה/ });
-      await link.waitFor();
+      const help = p.getByRole('button', { name: 'עזרה ותמיכה' });
+      await help.waitFor();
+      await help.click();
+      const link = p.getByRole('menuitem', { name: 'פנייה לתמיכה' });
       const box = await link.boundingBox();
-      ok(box && box.height >= 44, 'the foot link is ≥ 44px tall', box && `${Math.round(box.width)}×${Math.round(box.height)}`);
+      ok(box && box.height >= 44, 'the menu item is ≥ 44px tall', box && `${Math.round(box.width)}×${Math.round(box.height)}`);
       await link.click();
-      await p.waitForURL(/\/feedback\?kind=bug$/);
+      await p.waitForURL(/\/feedback$/);
       const ctxBox = p.getByRole('list', { name: 'מה יצורף לדיווח' });
       const ctxText = await ctxBox.innerText();
-      ok(/דיווח על תקלה/.test(ctxText) && ctxText.includes('החתונה של משפחת אלכסנדרוביץ׳-רוזנבלום') && ctxText.includes('host@example.com'),
+      ok(/יצורפו להודעה/.test(ctxText) && ctxText.includes('החתונה של משפחת אלכסנדרוביץ׳-רוזנבלום') && ctxText.includes('host@example.com'),
         'the form says what goes with it: the event, the device, the account address', ctxText.replace(/\n/g, ' · '));
       ok(!p.url().includes(CLOUD) && !decodeURIComponent(p.url()).includes('החתונה'), 'the event is not in the address bar', p.url());
       await p.getByLabel('מה קרה?').fill('השולחנות נעלמו אחרי שסידרתי');

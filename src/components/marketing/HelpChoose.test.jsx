@@ -9,6 +9,8 @@ vi.mock("../../utils/packageAdvisorClient.js", async (importOriginal) => ({
   askAdvisor: vi.fn(),
 }));
 import { askAdvisor, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
+vi.mock("../../utils/leadClient.js", () => ({ submitLead: vi.fn(async () => ({ ok: true })) }));
+import { submitLead } from "../../utils/leadClient.js";
 import HelpChoose from "./HelpChoose.jsx";
 
 const waForm = () => document.querySelector("dialog form");
@@ -19,7 +21,7 @@ const typeAndSend = (text) => {
 };
 const bubbles = () => [...document.querySelectorAll('[role="log"] li')].map(li => li.textContent);
 
-beforeEach(() => { askAdvisor.mockReset(); });
+beforeEach(() => { askAdvisor.mockReset(); submitLead.mockClear(); });
 
 /* 181 (owner, 8.12): WhatsApp already brings the name and the number — the
  * form asks only the kind of event and its size, neither required. */
@@ -136,5 +138,43 @@ describe("the privacy policy says what the chat sends, and what it keeps (181)",
   it("section 8: the text is not kept; only a hashed address and conversation id, for about a day", () => {
     expect(privacy).toMatch(/<strong>שאלות בחלון העזרה בבחירת חבילה<\/strong> — מה שנכתב בחלון לא נשמר אצלנו/);
     expect(privacy).toMatch(/ערך מגובב \(hash\) של כתובת הרשת ומזהה אקראי של השיחה/);
+  });
+});
+
+/* 195 (owner's decision 17, 30.12) — once the chat hands over, it offers a
+ * call back: a phone and a consent box, outside the chat. Only with the box
+ * ticked; the phone never goes to the model. */
+describe("help choosing a package: the call back (195, 17)", () => {
+  const callbackButton = () => screen.queryByRole("button", { name: "רוצים שנחזור אליכם בטלפון?", hidden: true });
+  it("not offered before a hand-off", async () => {
+    askAdvisor.mockResolvedValue({ ok: true, answer: "רץ אוטומטי.", package: "auto", handoff: false });
+    render(<HelpChoose />);
+    typeAndSend("מה ההבדל?");
+    await waitFor(() => expect(bubbles().some(t => t.includes("רץ אוטומטי"))).toBe(true));
+    expect(callbackButton()).toBeNull();
+  });
+  it("after a hand-off: phone + consent → a bot lead with the chat; never without the box", async () => {
+    askAdvisor.mockResolvedValue({ ok: true, answer: "על הנחה נשמח לענות בוואטסאפ.", package: "none", handoff: true });
+    render(<HelpChoose />);
+    fireEvent.change(document.querySelector("dialog select"), { target: { value: "חתונה" } });
+    typeAndSend("יש הנחה?");
+    await waitFor(() => expect(callbackButton()).not.toBeNull());
+    fireEvent.click(callbackButton());
+    const form = screen.getByTestId("callback-form");
+    const send = form.querySelector('button[type="submit"]');
+    fireEvent.change(form.querySelector('input[type="tel"]'), { target: { value: "050-1234567" } });
+    expect(send.disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(submitLead).not.toHaveBeenCalled();
+    fireEvent.click(form.querySelector('input[type="checkbox"]'));
+    expect(send.disabled).toBe(false);
+    fireEvent.submit(form);
+    await waitFor(() => expect(screen.getByRole("status", { hidden: true }).textContent).toContain("נחזור אליכם"));
+    const lead = submitLead.mock.calls[0][0];
+    expect(lead).toMatchObject({ source: "bot", contact: "050-1234567", consent: true, message: "יש הנחה?" });
+    expect(lead.context.type).toBe("חתונה");
+    expect(lead.context.transcript).toContain("אתם: יש הנחה?");
+    expect(lead.context.transcript).toContain("אנחנו: על הנחה נשמח לענות בוואטסאפ.");
+    expect(askAdvisor.mock.calls.flatMap(c => c[1].messages.map(m => m.text)).join(" ")).not.toContain("050-1234567");
   });
 });

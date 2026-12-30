@@ -67,6 +67,18 @@ const REPORTS = [
     user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile/15E148 Safari/604.1", device: "iPhone · Safari · 390×844",
     event_id: E(1), event_name: "החתונה של דנה ויוסי", mail: { support: "skipped", customer: "skipped", reason: "no_key", at: ago(0, 1) } },
 ];
+/* 195 (17) — 20261230100200_leads: one of each source. */
+const LEADS = [
+  { id: "1ead0000-0000-4000-8000-000000000001", created_at: ago(0, 2), source: "form", contact: "michal.l@example.com", message: "מתכננים חתונה ל־400 איש בקיץ, אפשר לדבר?",
+    context: { kind: "other", route: "/feedback" }, consent: false, status: "new", status_at: null, mail: { plan: "skipped", reason: "no_key", at: ago(0, 2) },
+    user_id: null, user_email: null, signed_up_at: null, stage: null },
+  { id: "1ead0000-0000-4000-8000-000000000002", created_at: ago(0, 6), source: "bot", contact: "052-7654321", message: "יש הנחה לבר מצווה?",
+    context: { type: "בר מצווה", records: "220", transcript: "אתם: יש הנחה לבר מצווה?\nאנחנו: על הנחות נשמח לענות בוואטסאפ." }, consent: true, status: "new", status_at: null,
+    mail: { plan: "sent", reason: null, at: ago(0, 6) }, user_id: null, user_email: null, signed_up_at: null, stage: null },
+  { id: "1ead0000-0000-4000-8000-000000000003", created_at: ago(1), source: "signup", contact: null, message: null, context: { days: 3 }, consent: false,
+    status: "in_progress", status_at: ago(0, 20), mail: null, user_id: U(2), user_email: "yossi.levi@example.com", signed_up_at: ago(9), stage: "no_purchase" },
+];
+
 const ALL_REPORTS = [...REPORTS, ...FEEDBACK.map((f) => ({ ...f, user_agent: null, device: null, event_id: null, event_name: null, mail: null }))];
 
 /** Generated customers for paging flows ("הצגת עוד 50"): bulk-0 … bulk-(n-1), newest first after the named ones. */
@@ -139,6 +151,8 @@ export function makeAdminState({ bulkCustomers: bulk = 0, quiet = false, catalog
     feedbackSeen: Object.fromEntries(ALL_REPORTS.map((f) => [f.id, quiet ? true : f.seen])),
     // 195.7b: the three statuses; `seen` above follows them (done ⇔ seen).
     feedbackStatus: Object.fromEntries(ALL_REPORTS.map((f) => [f.id, quiet || f.seen ? "done" : "open"])),
+    // 195 (17): lead id → status.
+    leadStatus: Object.fromEntries(LEADS.map((l) => [l.id, l.status])),
     owners: {},       // event id → { id, email } after a transfer
     rotations: [],    // [event id, key] — admin_rotate_event_link
     errorsSeen: quiet ? Object.fromEntries(ERROR_GROUPS.map((g) => [g.fingerprint, true])) : {},
@@ -385,6 +399,29 @@ export const FIXTURES = {
     const all = Object.values(s.feedbackStatus);
     return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }),
       summary: a.p_cursor ? null : { open: all.filter((x) => x === "open").length, in_progress: all.filter((x) => x === "in_progress").length, done: all.filter((x) => x === "done").length } };
+  },
+
+  // 195 (17) — the "לידים" screen.
+  admin_list_leads: (a = {}, s) => {
+    const want = { active: ["new", "in_progress"], all: ["new", "in_progress", "closed", "irrelevant"], new: ["new"], in_progress: ["in_progress"],
+      closed: ["closed"], irrelevant: ["irrelevant"] }[a.p_status ?? "active"];
+    const src = { all: ["form", "bot", "signup"], form: ["form"], bot: ["bot"], signup: ["signup"] }[a.p_source ?? "all"];
+    if (!want || !src) invalid("מצב לא מוכר");
+    const rows = LEADS.map((l) => ({ ...l, status: s.leadStatus[l.id] })).filter((l) => want.includes(l.status) && src.includes(l.source));
+    const all = LEADS.filter((l) => src.includes(l.source)).map((l) => s.leadStatus[l.id]);
+    const n = (st) => all.filter((x) => x === st).length;
+    return { ...page(rows, { limit: a.p_limit ?? 50, cursor: a.p_cursor }),
+      summary: a.p_cursor ? null : { new: n("new"), in_progress: n("in_progress"), closed: n("closed"), irrelevant: n("irrelevant") } };
+  },
+
+  admin_set_lead_status: (a = {}, s) => {
+    if (!["new", "in_progress", "closed", "irrelevant"].includes(a.p_status)) invalid("מצב לא מוכר");
+    if (!Array.isArray(a.p_ids) || a.p_ids.length === 0 || a.p_ids.length > 200) invalid("אפשר לעדכן בין ליד אחד ל־200 בבת אחת");
+    const ids = a.p_ids.filter((id) => id in s.leadStatus && s.leadStatus[id] !== a.p_status);
+    if (!ids.length) return { count: 0, audit_id: null };
+    const before = Object.fromEntries(ids.map((id) => [id, s.leadStatus[id]]));
+    ids.forEach((id) => { s.leadStatus[id] = a.p_status; });
+    return { count: ids.length, audit_id: audit(s, "lead.status", "lead", ids.length === 1 ? ids[0] : null, { status: before }, { status: a.p_status, count: ids.length, ids }, a.p_note ?? null) };
   },
 
   admin_event_sync_status: (a = {}) => {
