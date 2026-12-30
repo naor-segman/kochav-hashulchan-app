@@ -16305,3 +16305,80 @@ end;
 $$;
 revoke all on function public.admin_user_detail(uuid) from public, anon;
 grant execute on function public.admin_user_detail(uuid) to authenticated;
+
+-- ── 2. Account deletion with a live package stays blocked (13d) ────────────────
+-- Same body as 20261222100200; only the purchase test changed.
+create or replace function public.account_delete_begin(p_confirm text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public, pg_temp
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_email  text;
+  v_created timestamptz;
+  v_role   text;
+  v_events jsonb;
+  v_ids    uuid[];
+  v_fb     uuid[];
+  v_rsvp   bigint;
+  v_files  bigint;
+  v_audit  bigint;
+begin
+  if v_uid is null then
+    raise exception 'sign in first' using errcode = '42501';
+  end if;
+  if p_confirm is null or btrim(p_confirm) <> 'מחיקה' then
+    raise exception 'כדי למחוק, הקלידו את המילה: מחיקה' using errcode = '22023';
+  end if;
+  select u.email, u.created_at into v_email, v_created from auth.users u where u.id = v_uid;
+  if not found then
+    raise exception 'not found' using errcode = 'P0002';
+  end if;
+  select p.role into v_role from public.profiles p where p.id = v_uid;
+  if v_role = 'admin' then
+    raise exception 'חשבון מנהל לא נמחק מכאן' using errcode = '22023';
+  end if;
+  -- A live package of the account: a provider purchase, or ANY live paid
+  -- package for one of its events, the admin's included — event_paid_lock's
+  -- rule (decision 13d; review of 30.12 #2). An account comp is a gift, not a
+  -- purchase: it does not block.
+  if exists (
+       select 1 from public.subscriptions s
+        where s.user_id = v_uid
+          and (s.is_manually_managed = false
+               or (s.event_id is not null and s.plan in ('pro', 'enterprise')))
+          and s.status in ('active', 'trialing')
+          and (s.expires_at is null or s.expires_at > now())) then
+    raise exception 'יש בחשבון רכישה פעילה — כתבו לנו ונמחק את החשבון יחד איתכם' using errcode = '22023';
+  end if;
+  -- One open request at a time: a second tap while the first is running.
+  if exists (select 1 from public.admin_audit_log a
+              where a.action = 'user.self_delete' and a.target_id = v_uid::text
+                and a.at > now() - interval '2 minutes'
+                and not exists (select 1 from public.admin_audit_log d
+                                 where d.after ->> 'of' = a.id::text)) then
+    raise exception 'המחיקה כבר בתהליך — חכו רגע' using errcode = '22023';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'name', e.name, 'date', e.date)
+                            order by e.created_at, e.id), '[]'::jsonb),
+         coalesce(array_agg(e.id), '{}')
+    into v_events, v_ids
+    from public.events e where e.user_id = v_uid;
+  select coalesce(array_agg(f.id order by f.created_at, f.id), '{}') into v_fb
+    from public.feedback f where f.user_id = v_uid;
+  select count(*) into v_rsvp from public.rsvp_responses r where r.event_id = any (v_ids);
+  begin
+    select count(*) into v_files from public.admin_storage_paths_for_user(v_uid);
+  exception when others then v_files := null;
+  end;
+  v_audit := public.admin_log('user.self_delete', 'user', v_uid::text,
+               jsonb_build_object('email', v_email, 'created_at', v_created, 'events', v_events,
+                 'counts', jsonb_build_object('events', cardinality(v_ids), 'rsvp', v_rsvp, 'files', v_files),
+                 'feedback_count', cardinality(v_fb), 'feedback_ids', to_jsonb(v_fb)),
+               null, 'הלקוח מחק את החשבון בעצמו');
+  return jsonb_build_object('audit_id', v_audit);
+end;
+$$;
+revoke all on function public.account_delete_begin(text) from public, anon, service_role;
+grant execute on function public.account_delete_begin(text) to authenticated;

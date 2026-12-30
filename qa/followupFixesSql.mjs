@@ -56,6 +56,12 @@ const MUTANTS = [
     to: '' },
   { file: LOCK, name: '1: the cancelled package is not logged',
     from: "    perform public.admin_log('package.revoke', 'event', e.id::text,", to: "    perform public.admin_log('package.other', 'event', e.id::text," },
+  // 2 — account deletion with a live package
+  { file: FIX, name: '2: account deletion counts provider purchases only',
+    from: "          and (s.is_manually_managed = false\n               or (s.event_id is not null and s.plan in ('pro', 'enterprise')))\n",
+    to: "          and s.is_manually_managed = false\n" },
+  { file: FIX, name: '2: account deletion no longer counts a provider purchase',
+    from: "          and (s.is_manually_managed = false\n               or (s.event_id is not null", to: "          and (false\n               or (s.event_id is not null" },
 ];
 
 if (process.argv.includes('--prove-fail')) {
@@ -112,6 +118,8 @@ const live = (id) => q(`select deleted_at is null from public.events where id = 
 const purge = (id) => { q(`update public.events set deleted_at = now() - interval '31 days' where id = '${id}'`); return sh(`select public.event_bin_purge_finalize('${id}')`, 'service'); };
 
 const ADM = uid(1);
+// 2 — account deletion
+const D1 = uid(21), D2 = uid(22), D3 = uid(23), ED1 = eid(21), ED3 = eid(23);
 // 1 — packages
 const U1 = uid(11), U2 = uid(12), U3 = uid(13), U4 = uid(14), U5 = uid(15);
 const E1 = eid(11), E1b = eid(111), E2 = eid(12), E2b = eid(121), E3 = eid(13), E3b = eid(131), E4 = eid(14), E5 = eid(15), E5b = eid(151);
@@ -121,7 +129,7 @@ newDb(DB);
 const base = applyAll(DB, allMigs().filter(f => f < FIRST), { log: false });
 if (base.some(r => !r.ok)) { console.log(base.filter(r => !r.ok).map(r => r.f + ' ' + r.err.slice(0, 300))); process.exit(1); }
 q(`insert into auth.users (id, email, created_at, email_confirmed_at) values ('${ADM}', 'admin@x.test', now(), now()),
-   ${[U1, U2, U3, U4, U5].map((u, i) => `('${u}', 'u${i + 1}@x.test', now(), now())`).join(', ')}`);
+   ${[U1, U2, U3, U4, U5, D1, D2, D3].map((u, i) => `('${u}', 'u${i + 1}@x.test', now(), now())`).join(', ')}`);
 q(`update public.profiles set role = 'admin' where id = '${ADM}'`);
 q(`insert into public.events (id, user_id, name, payload) values
    ('${E1}', '${U1}', 'נמכרה ביד', ${lit({ guests: [] })}), ('${E1b}', '${U1}', 'אירוע אחר', ${lit({ guests: rows(100) })}),
@@ -226,6 +234,27 @@ console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·
     back.ok && live(E5) && q(`select public.event_paid_lock('${E5}')::text || '|' || public.event_entitlement_plan('${E5}')`) === 'false|free', back.err);
   const del = sh(`delete from public.events where id = '${E5}'`, U5);
   pass('1 …and, free, the customer can delete it again', del.ok && !live(E5), del.err);
+}
+
+// ── 2. account deletion with a live package stays blocked (13d) ─────────────
+{
+  q(`insert into public.events (id, user_id, name, payload) values
+     ('${ED1}', '${D1}', 'נמכרה ביד', ${lit({ guests: [] })}), ('${ED3}', '${D3}', 'אירוע', ${lit({ guests: [] })})`);
+  const g = J(sh(`select public.admin_grant_package('${D1}', '${ED1}', 'pro', null, 'נמכר ביד')`, ADM));
+  const r = sh(`select public.account_delete_begin('מחיקה')`, D1);
+  pass('2 a package the admin gave for an event blocks deleting the account (the review measured it passing)',
+    !r.ok && /רכישה פעילה/.test(r.err) && q(`select count(*) from public.admin_audit_log where action = 'user.self_delete' and target_id = '${D1}'`) === '0', r.ok ? r.out : r.err);
+  J(sh(`select public.admin_revoke_package('${g.id}', 'הוחזר')`, ADM));
+  const r2 = sh(`select public.account_delete_begin('מחיקה')`, D1);
+  pass('2 …taken back → the account can be deleted', r2.ok && JSON.parse(r2.out).audit_id > 0, r2.err);
+
+  J(sh(`select public.admin_grant_package('${D2}', null, 'pro', null, 'מתנה')`, ADM));
+  const r3 = sh(`select public.account_delete_begin('מחיקה')`, D2);
+  pass('2 an account comp (a gift, not a purchase) does not block it', r3.ok, r3.err);
+
+  q(`insert into public.subscriptions (user_id, event_id, plan, status) values ('${D3}', null, 'pro', 'active')`);
+  const r4 = sh(`select public.account_delete_begin('מחיקה')`, D3);
+  pass('2 a live provider purchase still blocks it (as before)', !r4.ok && /רכישה פעילה/.test(r4.err), r4.ok ? r4.out : r4.err);
 }
 
 const failed = checks.filter(c => !c).length;
