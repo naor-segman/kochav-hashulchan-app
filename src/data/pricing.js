@@ -134,7 +134,7 @@ export const PLANS = [
           // is { value: "none", label: "בלי ארוחה" }.
           "חמש מנות לבחירה ואפשרות ״בלי ארוחה״ — האורח בוחר בעצמו",
           "הרשמה להסעה — ואתם רואים כמה מקומות להזמין בכל נקודה",
-          "התשובות נכנסות לרשימה לבד, לפי טלפון ואז לפי שם",
+          "התשובות מגיעות אליכם לבד, ומזוהות לפי טלפון",
           "תחזית מנות עם מקדם אי-הגעה שאתם קובעים",
         ],
       },
@@ -207,8 +207,9 @@ export const PLANS = [
     // "במחיר של שתי מנות באולם" put a hall meal at ₪345. Nothing in the repo
     // sources that number, and rule 3 above bans an unearned one.
     desc: "כל הערב מסודר — מההושבה ועד הדלת",
-    cta: "קונים את האירוע",
-    ctaTo: "/signup",
+    // Not "קונים את האירוע": buying on the site is not open yet (104).
+    cta: "מחשבים את המחיר",
+    ctaTo: "/pricing",
     highlight: true,
     note: "תשלום אחד לאירוע. לא מנוי.",
     inherits: "כל מה שבחינם, ועוד:",

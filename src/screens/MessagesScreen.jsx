@@ -184,7 +184,7 @@ export default function MessagesScreen({ activeEvent: ev, patchEvent, showToast 
     patchEvent(e => ({ ...e, messageTemplates: { ...(e.messageTemplates || {}), [stageKey]: body } }));
     dropDraft(stageKey);
     setEditing(null);
-    showToast("התבנית נשמרה ✓");
+    showToast("התבנית עודכנה ✓");
   };
 
   const resetTemplate = (stageKey) => {

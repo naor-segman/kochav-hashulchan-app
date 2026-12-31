@@ -9,6 +9,7 @@ import { vendorFileRefs } from "./vendorFileRefs.js";
 import { normalizeGroupPrefs } from "./groupPrefs.js";
 import { normalizeTaskTopics } from "./taskTopics.js";
 import { normalizePersonalGreeting } from "./personalGreeting.js";
+import { publishedString } from "./publishedPages.js";
 
 // ── Event schema helpers ──────────────────────────────────────────────────────
 //
@@ -273,8 +274,14 @@ export function normalizeEvent(ev) {
     // `syncedVersion` — the common ancestor for the merge (סב55, syncBase.js).
     // Client-side only, like syncedVersion.
     syncBase: (ev.syncBase && typeof ev.syncBase === "object" && !Array.isArray(ev.syncBase))
-      ? Object.fromEntries(Object.entries(ev.syncBase).filter(([k, v]) => typeof v === "string"
-          || (["guests", "tables", "tasks", "vendors"].includes(k) && v && typeof v === "object" && !Array.isArray(v))))
+      ? {
+          // A base from before 31.12 does not say what is published. While
+          // nothing is waiting to be sent, this copy IS the cloud's — so it is
+          // filled here, before the first tap on "publish" needs it (107).
+          ...(Number.isFinite(ev.syncedVersion) && ev.version === ev.syncedVersion ? { pub: publishedString(ev) } : {}),
+          ...Object.fromEntries(Object.entries(ev.syncBase).filter(([k, v]) => typeof v === "string"
+            || (["guests", "tables", "tasks", "vendors"].includes(k) && v && typeof v === "object" && !Array.isArray(v)))),
+        }
       : null,
     // Locking — guests/tables excluded from smart-assistant suggestions.
     // Must be preserved here so locks survive page reload (localStorage round-trip).

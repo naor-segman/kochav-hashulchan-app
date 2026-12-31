@@ -1,5 +1,6 @@
 import { SYNC_STATUS } from "./cloudSync.js";
 import { cloudHoldsEventData } from "./storage.js";
+import { cloudPublished } from "./syncBase.js";
 
 /* Where THIS event's data is, said in the header (audit 192 SY-05, M-01).
  *
@@ -58,4 +59,34 @@ export function eventSaveState({ signedIn, cloudPaused = false, syncStatus, refu
              label: "עוד לא בענן — האירוע שמור רק במכשיר הזה, ובמכשיר אחר הוא עוד לא יופיע." };
   }
   return { key: "pending", text: "ממתין לשמירה", label: "ממתין לשמירה — יש שינויים שעוד לא נשמרו בענן, והם יישמרו בעוד רגע." };
+}
+
+/** A screen's own "saved" line, under the same state as the chip (107): null
+ *  when "נשמר" is the whole truth — the cloud holds it, or there is no account
+ *  and this browser is where it lives — else the words that are true meanwhile.
+ *  Without this the setup form said "הפרטים נשמרו ✓" under a header that said
+ *  "שגיאה בשמירה". */
+export function notInCloudYet(save) {
+  if (!save || save.key === "synced" || save.key === "device") return null;
+  return save.key === "error"
+    ? "נשמר במכשיר הזה בלבד, עוד לא בענן"
+    : "נשמר במכשיר, ונשלח עכשיו לענן";
+}
+
+/** What guests get from a page's link NOW (107, 31.12): the editors said
+ *  "האתר מפורסם ✓" at the tap, while the link still answered "בהכנה" — and,
+ *  when the write failed, went on saying it.
+ *    off · live          the switch is where the cloud has it
+ *    opening · closing   switched, the write is on its way
+ *    openFailed · closeFailed   switched, and the write did not go through
+ *  `on` is the switch on this device; `page` is "site" or an announcement's
+ *  key. No account: the switch alone (the screens say the rest themselves). */
+export function publishState({ event, page, on, save }) {
+  const settled = on ? "live" : "off";
+  if (!save || save.key === "synced" || save.key === "device") return settled;
+  // Never in the cloud: nothing is open. A base that does not say: as before.
+  const cloud = event?.cloudId ? cloudPublished(event.syncBase, page) : false;
+  if (cloud === null || cloud === !!on) return settled;
+  if (save.key === "error") return on ? "openFailed" : "closeFailed";
+  return on ? "opening" : "closing";
 }

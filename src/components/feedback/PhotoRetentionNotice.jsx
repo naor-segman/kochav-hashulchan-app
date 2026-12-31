@@ -39,7 +39,9 @@ export default function PhotoRetentionNotice({ ev, patchEvent, showToast, showPu
     const postpone = () => {
       const until = postponeToYmd();
       patchEvent(e => ({ ...e, eventSite: { ...e.eventSite, photosKeepUntil: until } }));
-      showToast(`התמונות יישמרו ל-${PURGE_AFTER_DAYS} ימים נוספים ✓`);
+      // Not "יישמרו ✓": the server deletes by ITS copy of the date, so the
+      // postponement holds only once this change has reached the cloud (107).
+      showToast(`התמונות יישמרו ל-${PURGE_AFTER_DAYS} ימים נוספים, ברגע שהשינוי יישמר בענן`);
     };
 
     return (

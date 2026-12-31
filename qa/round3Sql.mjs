@@ -69,10 +69,16 @@ const MUTANTS = [
   { name: '4: no_access is counted',
     from: "  if public.support_bot_access(v_uid) is null then\n    return jsonb_build_object('ok', false, 'reason', 'no_access');\n  end if;\n  perform pg_advisory_xact_lock(hashtextextended('support_bot', 0));",
     to: "  perform pg_advisory_xact_lock(hashtextextended('support_bot', 0));\n  insert into public.support_bot_daily (day) values (d) on conflict (day) do nothing;\n  if public.support_bot_access(v_uid) is null then\n    update public.support_bot_daily set refused = refused + 1 where day = d;\n    return jsonb_build_object('ok', false, 'reason', 'no_access');\n  end if;" },
-  { name: '4: every account counts as paid',
+  { name: '4: every account counts as paid', file: '20261230100700_support_bot_comanager.sql',
     from: "    when public.account_best_plan(p_user) in ('pro', 'enterprise') then 'paid'", to: "    when true then 'paid'" },
-  { name: '4: the admin\'s opening does nothing',
+  { name: '4: the admin\'s opening does nothing', file: '20261230100700_support_bot_comanager.sql',
     from: "    when exists (select 1 from public.support_bot_grants g where g.user_id = p_user) then 'granted'\n", to: '' },
+  { name: '4: a second manager is left out', file: '20261230100700_support_bot_comanager.sql',
+    from: "                    and public.event_entitlement_plan(e.id) in ('pro', 'enterprise')) then 'manager'", to: "                    and false) then 'manager'" },
+  { name: '4: a second manager of a FREE event gets in', file: '20261230100700_support_bot_comanager.sql',
+    from: "                    and public.event_entitlement_plan(e.id) in ('pro', 'enterprise')) then 'manager'", to: "                    ) then 'manager'" },
+  { name: '4: a second manager of an event in the bin gets in', file: '20261230100700_support_bot_comanager.sql',
+    from: "on e.id = m.event_id and e.deleted_at is null", to: "on e.id = m.event_id" },
   { name: '4: the switch without admin_assert',
     from: "  perform public.admin_assert('write');\n  if p_user is null or p_enabled is null then", to: "  if p_user is null or p_enabled is null then" },
   { name: '4: the switch writes no audit row',
@@ -86,12 +92,13 @@ const MUTANTS = [
 if (process.argv.includes('--prove-fail')) {
   const only = process.argv.find(a => a.startsWith('--only='))?.slice(7);
   const list = only ? MUTANTS.filter(m => m.name.startsWith(only + ':')) : MUTANTS;
-  const file = `${MIGDIR}/${NEW}`;
-  const orig = readFileSync(file);
-  const text = orig.toString();
+  // A mutant of a function a later migration redefines names that file.
+  const pathOf = (m) => `${MIGDIR}/${m.file ?? NEW}`;
+  const origs = new Map(MUTANTS.map(m => [pathOf(m), readFileSync(pathOf(m))]));
   let allRed = true;
   try {
     for (const m of list) {
+      const file = pathOf(m), orig = origs.get(file), text = orig.toString();
       const mutated = typeof m.from === 'string' ? text.split(m.from).join(m.to) : text.replace(m.from, m.to);
       if (mutated === text) { console.log(`✗ mutation "${m.name}" did not apply`); allRed = false; continue; }
       writeFileSync(file, mutated);
@@ -103,9 +110,9 @@ if (process.argv.includes('--prove-fail')) {
       console.log(`${red ? '✓' : '✗'} mutant "${m.name}" → ${red ? 'RED' : 'still green'}  — ${why.slice(0, 300)}`);
     }
   } finally {
-    writeFileSync(file, orig);
+    for (const [f, o] of origs) writeFileSync(f, o);
   }
-  const back = readFileSync(file).equals(orig);
+  const back = [...origs].every(([f, o]) => readFileSync(f).equals(o));
   console.log(`migration restored byte for byte: ${back}`);
   process.exit(allRed && back ? 0 : 1);
 }
@@ -314,7 +321,8 @@ console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·
   pass('the column default is 1', q(`select column_default from information_schema.columns where table_name = 'app_settings' and column_name = 'leads_stalled_days'`) === '1');
   // A number the admin chose survives a second run of the migration.
   q(`update ${SET.replace(' where', ' set leads_stalled_days = 5 where')}`);
-  const rerun = runScript(DB, mig(NEW));
+  // The later files again too: this one alone would bring back functions they redefine.
+  const rerun = LATER.map(f => runScript(DB, mig(f))).find(r => !r.ok) ?? { ok: true };
   pass('an admin\'s own number (5) is left alone by a re-run', rerun.ok && q(`select leads_stalled_days from ${SET}`) === '5', rerun.err?.slice(0, 200));
   q(`update ${SET.replace(' where', ' set leads_stalled_days = 1 where')}`);
 
@@ -391,6 +399,21 @@ console.log(q('select version()').split(' ').slice(0, 2).join(' '), '(local)  ·
   const cp = J(sh(`select public.claim_support_turn()`, PAID));
   pass('a paid account → ok, counted', cp?.ok === true && q(`select count(*) from public.support_bot_turns where user_id = '${PAID}'`) === '1', JSON.stringify(cp));
   pass('anon still cannot claim', sh(`select public.claim_support_turn()`, 'anon').state === '42501');
+
+  // b2. the second manager of a paid event (owner 31.12)
+  const MGR = 'b4000000-0000-4000-8000-000000000005';
+  q(`insert into auth.users (id, email, email_confirmed_at) values ('${MGR}', 'mgr@x.test', now())`);
+  q(`insert into public.event_managers (event_id, user_id) values ('${EEX}', '${MGR}')`);
+  pass('second manager of an event whose package ended → no', mine(MGR).allowed === false, JSON.stringify(mine(MGR)));
+  q(`delete from public.event_managers where user_id = '${MGR}'; insert into public.event_managers (event_id, user_id) values ('${EPD}', '${MGR}')`);
+  pass('second manager of a PAID event → manager, and the gate lets them in',
+    mine(MGR).why === 'manager' && J(sh(`select public.claim_support_turn()`, MGR))?.ok === true, JSON.stringify(mine(MGR)));
+  pass('… the panel says so', J(sh(`select public.admin_user_detail('${MGR}')`, A)).support_bot?.access === 'manager');
+  q(`update public.events set deleted_at = now() where id = '${EPD}'`);
+  pass('… the event in the bin → no', mine(MGR).allowed === false, JSON.stringify(mine(MGR)));
+  q(`update public.events set deleted_at = null where id = '${EPD}'`);
+  q(`delete from public.event_managers where user_id = '${MGR}'`);
+  pass('… removed from the event → no', mine(MGR).allowed === false, JSON.stringify(mine(MGR)));
 
   // c. the admin's switch
   const asCust = sh(`select public.admin_set_support_bot('${FREE}', true, null)`, PAID);

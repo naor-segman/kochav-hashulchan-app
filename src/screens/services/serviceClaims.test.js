@@ -75,3 +75,25 @@ describe("/services/rsvp says what /pricing says (owner, 5.10: ליישר לדף
     expect(t).toMatch(/const SUMMARY_OFFERED = !!VAPID_PUBLIC_KEY;/);
   });
 });
+
+describe("what the public pages promise about answers and buying (104)", () => {
+  it("answers 'arrive' — nothing says they all enter the guest list by themselves", async () => {
+    // Only a personal link or a phone match updates the list, and only when
+    // "אישורי הגעה" opens; an answer matched by name waits for a tap.
+    const { SEO_PAGES } = await import("../../data/seo.js");
+    const seo = SEO_PAGES.find(p => p.path === "/services/rsvp").description;
+    for (const [name, t] of [["home", copy("../LandingScreen.jsx")], ["rsvp", copy("./RsvpServiceScreen.jsx")], ["seo", seo]]) {
+      expect(t, name).not.toMatch(/(נכנסת|נכנסות) לרשימה (שלכם )?לבד|הרשימה מתעדכנת אצלכם/);
+    }
+    expect(copy("../LandingScreen.jsx").match(/(מגיעה|מגיעות) אליכם לבד/g)).toHaveLength(3);
+    const rsvp = copy("./RsvpServiceScreen.jsx");
+    expect(rsvp).toMatch(/מתעדכנת ברשימה כשנכנסים ל\\"אישורי הגעה\\"/);
+    expect(rsvp).toMatch(/רק לפי שם, או שלא זוהתה, מחכה לכם שם ללחיצה/);
+  });
+
+  it("no package button says 'buy' while buying on the site is not open", async () => {
+    const { PLANS } = await import("../../data/pricing.js");
+    for (const p of PLANS) expect(p.cta, p.key).not.toMatch(/קונים|קנו|רכש|רוכש/);
+    expect(copy("../SignupScreen.jsx")).toMatch(/רכישת החבילות עוד לא פתוחה/);
+  });
+});

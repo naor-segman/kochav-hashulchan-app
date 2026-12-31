@@ -17,6 +17,7 @@ import { prefixed } from "../utils/hebrewPrefix.js";
 import DraftText from "../components/ui/DraftText.jsx";
 import LinkText from "../components/share/LinkText.jsx";
 import { faqShown, scheduleShown, shuttlesShown, externalUrl } from "../utils/siteContent.js";
+import { publishState } from "../utils/saveState.js";
 
 // `compressImage` and `blobToDataUrl` moved to utils/imageCompress.js, where
 // the cover, the gallery and the invitation photo now share one implementation
@@ -55,12 +56,23 @@ import { faqShown, scheduleShown, shuttlesShown, externalUrl } from "../utils/si
 // front of him.
 const GALLERY_MAX = 10;
 
-export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, showToast }) {
+/* What guests get from the link now (107, saveState.js publishState). */
+const PUBLISH_WORDS = {
+  off:         ["האתר עדיין לא מפורסם", "פרסמו כדי שהאורחים יראו את האתר בקישור."],
+  live:        ["האתר מפורסם ✓", "האורחים שנכנסים לקישור רואים את האתר המלא."],
+  opening:     ["מפרסמים את האתר…", "השינוי נשלח עכשיו לענן. עוד רגע האורחים יוכלו להיכנס."],
+  openFailed:  ["האתר עוד לא עלה", "השמירה בענן נכשלה, ולכן האורחים עוד לא רואים אותו. בדקו את החיבור לאינטרנט."],
+  closing:     ["סוגרים את האתר…", "עד שהשינוי יגיע לענן, האורחים עוד יכולים להיכנס."],
+  closeFailed: ["האתר עדיין פתוח לאורחים", "השמירה בענן נכשלה, ולכן הסגירה עוד לא נכנסה לתוקף. בדקו את החיבור לאינטרנט."],
+};
+
+export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, showToast, saveState = null }) {
   // Sharing is the moment guest mode stops being free. A guest event has no
   // cloud row, so the link resolves to nothing for everyone it is sent to —
   // withholding it is honest; showing it and letting it be copied is not.
   const { guard, copyGuard, gate, isGuest } = useShareGate();
   const site = ev.eventSite;
+  const pub = publishState({ event: ev, page: "site", on: site.enabled, save: isGuest ? null : saveState });
   const fileRef = useRef(null);
   const [copied, setCopied] = useState(false);
 
@@ -300,18 +312,16 @@ export default function EventSiteEditorScreen({ activeEvent: ev, patchEvent, sho
       {/* Without an account the site exists only in this browser: "published"
           would be a promise the link cannot keep — every guest gets "הקישור
           אינו פעיל" (192 SI-04). Said here as the share screen says it. */}
-      <div data-tour="site.publish" className={[base.card, site.enabled && !isGuest ? "" : base.cardDirty].filter(Boolean).join(" ")}>
+      <div data-tour="site.publish" className={[base.card, pub === "live" && !isGuest ? "" : base.cardDirty].filter(Boolean).join(" ")}>
         <div className={styles.publishRow}>
-          <div>
+          <div aria-live="polite">
             <div className={styles.publishTitle}>
-              {!site.enabled ? "האתר עדיין לא מפורסם" : isGuest ? "מוכן לפרסום — עוד לא נפתח לאורחים" : "האתר מפורסם ✓"}
+              {site.enabled && isGuest ? "מוכן לפרסום — עוד לא נפתח לאורחים" : PUBLISH_WORDS[pub][0]}
             </div>
             <div className={styles.publishSub}>
-              {!site.enabled
-                ? "פרסמו כדי שהאורחים יראו את האתר בקישור."
-                : isGuest
-                  ? "האירוע נשמר רק בדפדפן הזה, ולכן הקישור לא ייפתח אצל האורחים. אחרי פתיחת חשבון האתר עולה כמו שהוא."
-                  : "האורחים שנכנסים לקישור רואים את האתר המלא."}
+              {site.enabled && isGuest
+                ? "האירוע נשמר רק בדפדפן הזה, ולכן הקישור לא ייפתח אצל האורחים. אחרי פתיחת חשבון האתר עולה כמו שהוא."
+                : PUBLISH_WORDS[pub][1]}
             </div>
             {site.enabled && isGuest && (
               <button type="button" className={[base.btnSm, styles.guestCta].join(" ")}

@@ -131,10 +131,10 @@ export default function AdminCustomerScreen() {
 // ── controls ────────────────────────────────────────────────────────────────
 
 /* The support assistant ("שאלו את העוזר") for this account — 195 round 3
- * (owner 30.12): open to every account with a paid package; the owner opens
- * it here for anyone else (admin_set_support_bot). A paid account needs no
+ * (owner 30.12): open to every account with a paid package, and to the second
+ * manager of a paid event (owner 31.12); the owner opens it here for anyone else (admin_set_support_bot). A paid account needs no
  * switch: the row says so. Tier 1: before → after, an optional note, אישור. */
-const BOT_WHY = { paid: "פתוח — יש לחשבון חבילה בתשלום", admin: "פתוח — חשבון מנהל", granted: "פתוח — פתחתם אותו מכאן" };
+const BOT_WHY = { paid: "פתוח — יש לחשבון חבילה בתשלום", manager: "פתוח — מנהל/ת נוסף/ת באירוע ששולם", admin: "פתוח — חשבון מנהל", granted: "פתוח — פתחתם אותו מכאן" };
 function SupportBotRow({ user, onChanged }) {
   const [step, setStep] = useState("closed");
   const [msg, setMsg] = useState("");
@@ -145,7 +145,7 @@ function SupportBotRow({ user, onChanged }) {
     <ControlRow title="העוזר האוטומטי (שאלו את העוזר)" open={step !== "closed"} testId="row-support-bot">
       <p className={c.why}>
         {bot.access ? BOT_WHY[bot.access] ?? "פתוח" : "סגור — חשבון בלי חבילה בתשלום רואה רק את טופס הפנייה לתמיכה"}
-        {bot.access === "paid" && on ? ". גם פתחתם אותו מכאן — זה יישאר פתוח אם החבילה תסתיים" : ""}
+        {(bot.access === "paid" || bot.access === "manager") && on ? ". גם פתחתם אותו מכאן — זה יישאר פתוח אם החבילה תסתיים" : ""}
       </p>
       {msg && step === "closed" && <p className={c.ok} role="status">{msg}</p>}
       {step === "closed" ? (

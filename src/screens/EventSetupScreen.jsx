@@ -15,6 +15,7 @@ import styles from "./EventSetupScreen.module.css";
 import { setUnsavedWork } from "../utils/unsavedWork.js";
 import EventManagersCard from "../components/managers/EventManagersCard.jsx";
 import { changedFields } from "../utils/formChanges.js";
+import { notInCloudYet } from "../utils/saveState.js";
 import { hebrewCalendarDate, hebrewDateTime, startsAfterSunset } from "../utils/hebrewDate.js";
 
 /* The form as the event holds it now. */
@@ -43,7 +44,7 @@ function formFromEvent(ev) {
   };
 }
 
-export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, showToast, userId = null, onLeaveEvent }) {
+export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, showToast, saveState = null, userId = null, onLeaveEvent }) {
   const [form, setForm] = useState(() => formFromEvent(ev));
   // What the form was seeded from: the base "changed" is measured against.
   const [initial, setInitial] = useState(() => formFromEvent(ev));
@@ -57,6 +58,8 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
     setForm(fresh);
   }
   const [saved, setSaved] = useState(false);
+  // null once "נשמר" is true; until then, where the details really are (107).
+  const notYet = notInCloudYet(saveState);
   // The time the guest pages date the event by (hebrewDateTime): the reception
   // time, else — on a PUBLISHED site — the first time in its schedule. This
   // line read the reception time alone, so with it empty and the site's
@@ -93,7 +96,7 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
       if (!p.dirty) return;
       const changes = changedFields(p.form.name.trim() ? p.form : { ...p.form, name: p.name }, p.initial);
       if (Object.keys(changes).length) p.patchEvent(changes);
-      p.showToast?.("פרטי האירוע נשמרו ✓");
+      p.showToast?.("פרטי האירוע עודכנו ✓");
     };
   }, []);
 
@@ -134,7 +137,7 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
     pending.current.dirty = false;
     setDirty(false);
     setSaved(true);
-    showToast("פרטי האירוע נשמרו ✓");
+    showToast("פרטי האירוע עודכנו ✓");
   };
 
   // The step that follows comes from the build model, not from a string in
@@ -179,7 +182,9 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
       </div>
 
       {dirty && <Banner variant="warn">יש שינויים שלא נשמרו — שמרו בכפתור למטה.</Banner>}
-      {saved && !dirty && <Banner variant="ok">הפרטים נשמרו <Icon name="check" size={15} /></Banner>}
+      {saved && !dirty && (notYet
+        ? <Banner variant={saveState.key === "error" ? "warn" : "ok"}>{notYet}.</Banner>
+        : <Banner variant="ok">הפרטים נשמרו <Icon name="check" size={15} /></Banner>)}
 
       <div className={[base.card, dirty ? base.cardDirty : ""].filter(Boolean).join(" ")}>
         <SectionLabel>פרטי האירוע</SectionLabel>
@@ -438,9 +443,9 @@ export default function EventSetupScreen({ activeEvent: ev, patchEvent, go, show
             שמרו והמשיכו ל{next.label} <Icon name="arrowLeft" size={15} />
           </button>
           <button className={base.btnSecondary} onClick={save}>
-            {dirty ? "שמרו בלבד" : (saved ? <>נשמר <Icon name="check" size={14} /></> : "שמרו פרטים")}
+            {dirty ? "שמרו בלבד" : (saved && !notYet ? <>נשמר <Icon name="check" size={14} /></> : "שמרו פרטים")}
           </button>
-          {saved && !dirty && (
+          {saved && !dirty && !notYet && (
             <span className={styles.savedNote}>עודכן בהצלחה</span>
           )}
         </div>
