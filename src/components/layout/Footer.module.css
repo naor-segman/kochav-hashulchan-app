@@ -120,6 +120,12 @@
   .bottomInner { padding-block-end: 88px; }
 }
 
+/* The same for the bot's character (home and pricing, 31.12) up to the width
+   where the page's own margin is wider than it: 1200 + 2×96. */
+@media (max-width: 1392px) {
+  :global(body):has([data-bot-float]) .bottomInner { padding-block-end: 96px; }
+}
+
 @media (max-width: 640px) {
   .inner {
     grid-template-columns: 1fr;

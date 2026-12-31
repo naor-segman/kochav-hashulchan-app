@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { useState } from "react";
+import { writeAssistantHistory } from "../../utils/assistantHistory.js";
 import { MemoryRouter } from "react-router-dom";
-import { render, screen, fireEvent, waitFor } from "../../test/dom.js";
+import { render, screen, fireEvent, waitFor, act } from "../../test/dom.js";
 
 /* The conversation with the bot in the app (195, 16c/16d): asks the support-bot function with the whole
  * conversation and the screen; an answer that cannot help offers "להעביר
@@ -103,6 +105,68 @@ describe("the support assistant's panel (195, 16c)", () => {
   it("says who it is: the bot's name, and that it is a bot", () => {
     show();
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("מיקה");
-    expect(screen.getByTestId("support-bot").textContent).toMatch(/היי, כאן מיקה[\s\S]*מיקה היא בוט\./);
+    expect(screen.getByTestId("support-bot").textContent).toMatch(/היי, כאן מיקה[\s\S]*מיקה היא עוזרת דיגיטלית\./);
+  });
+});
+
+/* Owner, 31.12: "כשמיקה פתוחה אני רוצה שתהיה להם האפשרות לעבוד על הדברים
+ * במקביל… לעשות משימה, לצאת ממיקה, להכנס שוב ואז לצאת שוב זה מתיש". */
+describe("beside the work, not over it (31.12)", () => {
+  const answer = (text) => invoke.mockResolvedValueOnce({ data: { answer: text, handoff: false }, error: null });
+  function Work() {
+    const [mode, setMode] = useState("open");
+    return <MemoryRouter><input aria-label="שם ראשון" />
+      {mode && <SupportBotPanel mode={mode} onMode={setMode} userId="u1" support={SUPPORT} onClose={() => setMode(null)} />}</MemoryRouter>;
+  }
+  const field = () => screen.getByRole("textbox", { name: "שם ראשון" });
+  const phone = (on) => { window.matchMedia = (q) => ({ matches: on && /max-width|coarse/.test(q), addEventListener() {}, removeEventListener() {} }); };
+  beforeEach(() => phone(false));
+
+  it("is never a modal: the page behind stays live", () => {
+    const modal = vi.fn();
+    const was = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = modal;
+    try { render(<Work />); } finally { HTMLDialogElement.prototype.showModal = was; }
+    expect(modal).not.toHaveBeenCalled();
+    expect(screen.getByTestId("support-bot").hasAttribute("open")).toBe(true);
+    expect(field()).toBeTruthy();   // reachable by role: nothing hides the page
+  });
+  it("an answer that arrives while the host types in the page does not take the focus", async () => {
+    let done; invoke.mockReturnValueOnce(new Promise(r => { done = r; }));
+    render(<Work />);
+    await ask("איך מושיבים?");
+    act(() => field().focus());
+    await act(async () => done({ data: { answer: "במסך הושבה.", handoff: false }, error: null }));
+    await screen.findByText("במסך הושבה.");
+    expect(document.activeElement).toBe(field());
+  });
+  it("made small: the last answer stays in sight, and a half-written question is kept", async () => {
+    answer("לחצו \"אירוע חדש\".");
+    render(<Work />);
+    await ask("איך מתחילים?");
+    await screen.findByText(/אירוע חדש/);
+    fireEvent.change(screen.getByRole("textbox", { name: "ההודעה שלכם" }), { target: { value: "ואיך מוסיפים" } });
+    fireEvent.click(screen.getByRole("button", { name: /^מזעור/ }));
+    const strip = screen.getByRole("region", { name: /התשובה האחרונה/ });
+    expect(strip.textContent).toContain('לחצו "אירוע חדש".');
+    expect(screen.getByTestId("support-bot").hasAttribute("open")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "להמשיך בשיחה" }));
+    expect(screen.getByRole("textbox", { name: "ההודעה שלכם" }).value).toBe("ואיך מוסיפים");
+    expect(screen.queryByRole("region", { name: /התשובה האחרונה/ })).toBeNull();
+  });
+  it("on a phone or a tablet, touching a field of the page makes it small by itself; on a computer it stays", () => {
+    render(<Work />);
+    act(() => field().focus());
+    expect(screen.getByTestId("support-bot").hasAttribute("open")).toBe(true);
+    act(() => field().blur());
+    phone(true);
+    act(() => field().focus());
+    expect(screen.getByTestId("support-bot").hasAttribute("open")).toBe(false);
+    expect(document.activeElement).toBe(field());
+  });
+  it("an answer written by the window before it (the frame was built anew) appears", () => {
+    render(<Work />);
+    act(() => writeAssistantHistory("u1", [{ role: "user", text: "ש", at: Date.now() }, { role: "assistant", text: "הגיעה באיחור", at: Date.now() }]));
+    expect(screen.getByText("הגיעה באיחור")).toBeTruthy();
   });
 });

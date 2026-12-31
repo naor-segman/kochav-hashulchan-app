@@ -84,6 +84,8 @@
    undimmed on the gate's backdrop and opened the preview on top of it — two
    dialogs at once (192 SI-08). The guided tour (1000) already covers it. */
 :global(body:has([aria-modal="true"])) .fab { display: none; }
+/* On a phone the bot's window and strip hold this place (BotChat). */
+@media (max-width: 599px) { :global(body:has([data-bot-window])) .fab { display: none; } }
 
 /* On the phone's screen, just under the status band: what a tapped link did,
    and the way back. Under the phone it fell below the fold of the phone sheet

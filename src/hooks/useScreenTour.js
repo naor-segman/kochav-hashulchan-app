@@ -49,6 +49,9 @@ export function useScreenTour(key) {
       // exactly over "מזל טוב — האירוע נפתח" and a host who followed the tour
       // never read it (review 6.10). Not marked seen — it opens next visit.
       if (document.querySelector("[data-tour-hold]")) return;
+      // In the middle of doing what the bot said (31.12): the window follows
+      // the host to this screen, and the tour would land on top of both.
+      if (document.querySelector("[data-bot-window]")) return;
       if (document.querySelector('[aria-modal="true"], [aria-busy="true"]') || Date.now() - lastInput < 1500) {
         // Still blocked after ~30s: give up for this visit rather than open
         // over a dialog the host is in the middle of, or over a screen whose

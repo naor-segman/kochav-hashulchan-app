@@ -31,21 +31,23 @@ const show = (screenId = "seating", path = "/events/loc-1/seating") => render(
       <Route path="*" element={<Shell screen={screenId} activeEvent={EVENT} go={vi.fn()}><p>תוכן</p></Shell>} />
     </Routes>
   </MemoryRouter>);
-const press = () => fireEvent.click(screen.getByRole("button", { name: "עזרה ותמיכה" }));
+const press = () => fireEvent.click(screen.getByRole("button", { name: "דברו איתי — עזרה ותמיכה" }));
 const openMenu = async () => { press(); await screen.findByRole("menu"); };
 
 beforeEach(() => {
   botAllowed = false;
   auth = { user: { id: "u1", email: "dana@walla.co.il" }, loading: false, sessionLost: false, dismissSessionLost: vi.fn() };
-  try { localStorage.clear(); } catch { /* none */ }
+  try { localStorage.clear(); sessionStorage.clear(); } catch { /* none */ }
 });
 
 describe("the bot's character on every app screen (31.12)", () => {
   it("is drawn, says what it is for, and is not in the top bar", () => {
     show();
-    const btn = screen.getByRole("button", { name: "עזרה ותמיכה" });
-    expect(btn.querySelector("svg")).not.toBeNull();
-    expect(btn.textContent).toBe("עזרה");
+    const btn = screen.getByRole("button", { name: "דברו איתי — עזרה ותמיכה" });
+    expect(btn.querySelector("img[data-bot-face]").getAttribute("src")).toBeTruthy();
+    // 31.12: "מה זה עזרה? זה ממש מוזר… משהו יותר מזמין ונחמד"
+    expect(btn.textContent).toBe("דברו איתי");
+    expect(btn.getAttribute("aria-label")).toContain(btn.textContent);
     expect(btn.closest("header")).toBeNull();
     expect(btn.getAttribute("aria-expanded")).toBe("false");
   });
@@ -62,6 +64,29 @@ describe("the bot's character on every app screen (31.12)", () => {
     // The ways to a person and to the guide are in it, in sight.
     expect(panel.querySelector('a[href="/feedback"]').textContent).toBe("פנייה לתמיכה");
     expect(panel.querySelector('a[href="/help"]')).not.toBeNull();
+  });
+  it("stays as it was left when the app's frame is built anew (the event list → an event), without taking the focus", async () => {
+    botAllowed = true;
+    const first = show();
+    press();
+    await screen.findByTestId("support-bot");
+    first.unmount();
+    show("guests", "/events/loc-1/guests");
+    const panel = await screen.findByTestId("support-bot");
+    expect(panel.hasAttribute("open")).toBe(true);
+    expect(panel.contains(document.activeElement)).toBe(false);
+    // Closed, it is closed there too.
+    fireEvent.click(screen.getByRole("button", { name: "סגירה" }));
+    expect(screen.queryByTestId("support-bot")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "דברו איתי — עזרה ותמיכה" }));
+    expect(sessionStorage.getItem("kh_assistant_open:u1")).toBeNull();
+  });
+  it("an account whose access ended does not get the window back", async () => {
+    sessionStorage.setItem("kh_assistant_open:u1", "open");
+    show();
+    await act(async () => {});
+    expect(screen.queryByTestId("support-bot")).toBeNull();
+    expect(screen.getByRole("button", { name: "דברו איתי — עזרה ותמיכה" })).toBeTruthy();
   });
   it("round 3: neither a paid package nor the admin's opening → the short menu, support first, no chat", async () => {
     show();
@@ -95,7 +120,7 @@ describe("the bot's character on every app screen (31.12)", () => {
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(items[0], { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "עזרה ותמיכה" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "דברו איתי — עזרה ותמיכה" }));
   });
   it("a press outside closes it, and a second press on the character too", async () => {
     show();
@@ -112,7 +137,7 @@ describe("the bot's character on every app screen (31.12)", () => {
     unmount();
     auth = { ...auth, user: null };
     show();
-    expect(screen.queryByRole("button", { name: "עזרה ותמיכה" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "דברו איתי — עזרה ותמיכה" })).toBeNull();
     expect(screen.getByRole("button", { name: "סיור במסך הזה" })).toBeTruthy();
   });
 });

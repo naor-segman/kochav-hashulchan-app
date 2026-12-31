@@ -2,26 +2,11 @@
    Under every sheet, dialog and toast; over the page. */
 .root {
   position: fixed;
-  inset-inline-start: calc(16px + env(safe-area-inset-right, 0px));
+  inset-inline-start: calc(24px + env(safe-area-inset-right, 0px));
   inset-block-end: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 170;
 }
-.btn {
-  position: relative; display: block; width: 56px; height: 72px; padding: 0;
-  background: none; border: 0; cursor: pointer; font: inherit;
-  -webkit-tap-highlight-color: transparent;
-}
-.face { display: block; border-radius: 50%; box-shadow: var(--shadow-lg); transition: transform .18s var(--ease-out); }
-/* The word, always: a face alone says "who", not "what for". */
-.tag {
-  position: absolute; inset-block-end: 0; inset-inline: 0; margin-inline: auto; width: max-content;
-  padding: 1px 10px;
-  background: var(--text); color: var(--surface); border: 2px solid var(--surface);
-  font-size: var(--step--2); font-weight: 800; line-height: 1.4;
-}
-.btn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
-@media (hover: hover) { .btn:hover .face { transform: translateY(-3px); } }
-@media (prefers-reduced-motion: reduce) { .face { transition: none; } .btn:hover .face { transform: none; } }
+/* The button itself is ui/BotButton. */
 
 .menu {
   position: absolute; inset-inline-start: 0; inset-block-end: calc(100% + 10px);

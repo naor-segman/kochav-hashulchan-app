@@ -12,6 +12,9 @@
  *     and the answer is shown;
  *   • a ceiling ends the chat and keeps WhatsApp; "not deployed" says so and
  *     hands the question to WhatsApp (the link carries it);
+ *   • her character floats bottom right over the page (31.12): clear of every
+ *     bar at the top, middle and end, off the footer's last line, under the
+ *     phone's menu, and opens the same window with the same conversation;
  *   • every control in the window is at least 44px to tap; no sideways scroll
  *     on the page or inside the window; contrast of every text in the chat
  *     against its OWN ground (bug class 5); ours at the right, theirs at the
@@ -55,6 +58,61 @@ async function openWindow(ctx, path, fnReply) {
   await page.locator('dialog[open]').waitFor();
   return { page, sent };
 }
+
+// The floating character, before any window is open.
+async function floats(ctx, path, tag, shot, { open = true } = {}) {
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', e => errs.push(String(e)));
+  await page.route(`${MOCK}/**`, r => r.fulfill({ status: 404, headers: { ...CORS, 'content-type': 'application/json' }, body: '{}' }));
+  await page.goto(server.base + path, { waitUntil: 'networkidle' });
+  const face = page.getByRole('button', { name: 'דברו איתי — שיחה עם מיקה' });
+  const seen = [];
+  for (const at of [0, 0.5, 1]) {
+    seen.push(await page.evaluate((at) => {
+      window.scrollTo({ top: (document.documentElement.scrollHeight - innerHeight) * at, behavior: 'instant' });
+      const root = document.querySelector('[data-bot-float]'), btn = root.querySelector('button'), b = btn.getBoundingClientRect();
+      const t = btn.lastElementChild.getBoundingClientRect();
+      const over = (q) => q.width && q.height && q.left < b.right && q.right > b.left && q.top < b.bottom && q.bottom > b.top;
+      const bars = [...document.querySelectorAll('body *')].filter(e => !root.contains(e) && !e.contains(root) && /^(fixed|sticky)$/.test(getComputedStyle(e).position) && over(e.getBoundingClientRect())).map(e => String(e.className).slice(0, 40));
+      // At the end of the page there is nowhere further to scroll: no text may be under her.
+      const text = [];
+      if (at === 1) {
+        const w = document.createTreeWalker(document.querySelector('footer'), NodeFilter.SHOW_TEXT);
+        while (w.nextNode()) { const g = document.createRange(); g.selectNodeContents(w.currentNode); if ([...g.getClientRects()].some(over)) text.push(w.currentNode.data.trim().slice(0, 30)); }
+      }
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return { bars, text, hit: btn.contains(hit), right: innerWidth - b.right, bottom: innerHeight - b.bottom, w: b.width, h: b.height, tag: Math.abs((t.left + t.right) / 2 - (b.left + b.right) / 2) < 1.5 };
+    }, at));
+    if (shot) await page.screenshot({ path: join(OUT, `${shot}float${at * 10}.png`) });
+  }
+  pass(`${tag}: the character is bottom right and on top at the start, middle and end of the page`,
+    seen.every(s => s.hit && !s.bars.length && s.right > 0 && s.right < 40 && s.bottom > 0 && s.bottom < 40 && s.w >= 44 && s.h >= 44 && s.tag), JSON.stringify(seen));
+  pass(`${tag}: at the end of the page no footer text is under her`, seen[2].text.length === 0, JSON.stringify(seen[2].text));
+  const x = await page.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); return window.scrollX; });
+  pass(`${tag}: no sideways scroll with her on the page`, x === 0, String(x));
+  if (open) {
+    await face.click();
+    await page.locator('dialog[open]').waitFor();
+    const one = await page.locator('dialog[open]').count() === 1 && /היי, כאן מיקה/.test(await page.locator('dialog[open]').innerText());
+    await page.keyboard.press('Escape');
+    const back = await page.evaluate(() => !document.querySelector('dialog[open]') && !!document.activeElement.closest('[data-bot-float]'));
+    pass(`${tag}: a press opens her chat; Escape closes it and the focus is back on her`, one && back, JSON.stringify([one, back]));
+    const menu = page.getByRole('button', { name: /תפריט/ }).first();
+    if (await menu.isVisible().catch(() => false)) {
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await menu.click(); await page.waitForTimeout(300);
+      const covered = await page.evaluate(() => [...document.querySelectorAll('header a, header button')].filter(e => {
+        const r = e.getBoundingClientRect(); if (!r.width || r.bottom > innerHeight || r.top < 0) return false;
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-bot-float]') || !!document.elementFromPoint(r.right - 8, r.top + r.height / 2)?.closest('[data-bot-float]');
+      }).map(e => e.textContent.trim()));
+      pass(`${tag}: the phone's menu opens over her`, covered.length === 0, JSON.stringify(covered));
+      if (shot) await page.screenshot({ path: join(OUT, `${shot}menu.png`) });
+    }
+  }
+  pass(`${tag}: no page errors`, errs.length === 0, errs.join(' '));
+  await page.close();
+}
 const bubbles = (page) => page.$$eval('dialog[open] [role="log"] li', els => els.map(e => e.textContent));
 
 function lum([r, g, b]) {
@@ -68,10 +126,12 @@ const VIEWS = [
   ['1440x900', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }],
 ];
 try {
-  for (const [label, opts] of VIEWS) {
+  // Side by side: each has its own context, and the last one waits 30 s.
+  await Promise.all([...VIEWS.map(async ([label, opts]) => {
     const ctx = await browser.newContext({ ...opts, locale: 'he-IL' });
     for (const path of ['/pricing', '/']) {
       const tag = `${label} ${path}`;
+      await floats(ctx, path, tag, `${label.replace(/\W+/g, '_')}${path.replace(/\W+/g, '_')}`);
       // ── 1. an answer ──────────────────────────────────────────────────────
       const { page, sent } = await openWindow(ctx, path, () => ({ status: 200,
         body: { answer: 'לחתונה של 320 רשומות מתאים לכם רץ אוטומטי — ההזמנות והתזכורות יוצאות לבד.', package: 'auto', handoff: false } }));
@@ -80,7 +140,7 @@ try {
         return { fields: d.querySelectorAll('input, select, textarea').length, text: d.innerText, inView: r.top >= 0 && r.bottom <= innerHeight && f.bottom <= r.bottom, noScroll: d.firstElementChild.scrollHeight <= d.firstElementChild.clientHeight };
       });
       pass(`${tag}: opens as a chat — the bot says its name and that it is a bot, one line to write in`,
-        first.fields === 1 && /היי, כאן מיקה/.test(first.text) && /מיקה היא בוט\./.test(first.text) && /ספרו לי קצת על האירוע/.test(first.text), `${first.fields} field(s)`);
+        first.fields === 1 && /היי, כאן מיקה/.test(first.text) && /מיקה היא עוזרת דיגיטלית/.test(first.text) && /ספרו לי קצת על האירוע/.test(first.text), `${first.fields} field(s)`);
       pass(`${tag}: the whole window, with the line to write in, is on the screen`, first.inView && first.noScroll, JSON.stringify([first.inView, first.noScroll]));
       await page.screenshot({ path: join(OUT, `${label.replace(/\W+/g, '_')}${path.replace(/\W+/g, '_')}open.png`) });
       await page.getByRole('button', { name: 'מה ההבדל בין החבילות?' }).click();
@@ -156,6 +216,12 @@ try {
       await missing.page.close();
     }
     await ctx.close();
+  }), (async () => {
+  // The widths between: the footer's own margin is narrower than she is there.
+  for (const width of [360, 900, 1100, 1280, 1393]) {
+    const c = await browser.newContext({ viewport: { width, height: 760 }, locale: 'he-IL' });
+    await floats(c, '/pricing', `${width}px /pricing`, null, { open: false });
+    await c.close();
   }
 
   // ── 4. a server that never answers: the 30 s deadline ends in WhatsApp ────
@@ -170,6 +236,7 @@ try {
   const fell = (await bubbles(hang.page)).some(t => t.includes('כרגע אין לי אפשרות לענות כאן'));
   pass('a server that never answers: "כותבת תשובה" while waiting, then WhatsApp at the deadline', typing && fell && waited < 40, `${waited.toFixed(1)} s`);
   await ctx.close();
+  })()]);
 } finally {
   await browser.close();
   server.stop();
