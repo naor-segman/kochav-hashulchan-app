@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import Icon from "../ui/Icon.jsx";
-import BotFace from "../ui/BotFace.jsx";
+import BotButton from "../ui/BotButton.jsx";
 import { useAuth } from "../../hooks/useAuth.js";
 import { readSupportBotAccess } from "../../utils/supportBotAccess.js";
 import styles from "./HelpBuddy.module.css";
@@ -96,19 +96,15 @@ export default function HelpBuddy({ event, screenLabel = "", tour }) {
         </div>
       )}
 
-      <button
-        type="button"
+      <BotButton
         ref={btnRef}
-        className={styles.btn}
+        tag="עזרה"
         onClick={press}
         aria-label="עזרה ותמיכה"
         aria-haspopup={open === "menu" ? "menu" : "dialog"}
         aria-expanded={open !== null}
         aria-controls={open === "menu" ? `${id}-menu` : undefined}
-      >
-        <BotFace size={56} className={styles.face} />
-        <span className={styles.tag} aria-hidden="true">עזרה</span>
-      </button>
+      />
 
       {open === "chat" && (
         <Suspense fallback={null}>

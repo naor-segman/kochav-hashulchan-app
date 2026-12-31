@@ -24,6 +24,30 @@ const bubbles = () => [...document.querySelectorAll('[role="log"] li')].map(li =
 
 beforeEach(() => { askAdvisor.mockReset(); submitLead.mockClear(); });
 
+/* Owner, 31.12: "להציף גם שם" — the character floats on the home and pricing
+ * pages too, and opens the band's window: one conversation, two ways in. */
+describe("the character floats over the page (196)", () => {
+  const face = () => screen.getByRole("button", { name: `שאלות? שיחה עם ${BOT_NAME}` });
+  it("is drawn, and its visible word is in its name", () => {
+    render(<HelpChoose />);
+    expect(face().querySelector("svg")).not.toBeNull();
+    expect(face().getAttribute("aria-label")).toContain(face().textContent);
+  });
+  it("opens the same window as the band, with what was already said", async () => {
+    askAdvisor.mockResolvedValue({ ok: true, answer: "שלוש חבילות.", package: "none", handoff: false });
+    render(<HelpChoose />);
+    const dialog = document.querySelector("dialog");
+    expect(document.querySelectorAll("dialog").length).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: `לשיחה עם ${BOT_NAME} ←` }));
+    typeAndSend("חתונה, 300");
+    await waitFor(() => expect(bubbles().some(t => t.includes("שלוש חבילות"))).toBe(true));
+    dialog.removeAttribute("open");
+    fireEvent.click(screen.getByRole("button", { name: /שאלות\?/, hidden: true }));
+    expect(dialog.hasAttribute("open")).toBe(true);
+    expect(bubbles().some(t => t.includes("שלוש חבילות"))).toBe(true);
+  });
+});
+
 /* Owner, 31.12, as a first-time visitor: "זה נראה כרגע כאילו צריך למלא טופס" —
  * so the window is a chat with a bot that says its name, and nothing to fill in. */
 describe("the window is a chat with a bot, not a form (181, 31.12)", () => {

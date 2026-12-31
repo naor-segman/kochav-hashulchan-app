@@ -19,6 +19,15 @@
 .open:hover { background: var(--cta-dark); border-color: var(--cta-dark); }
 @media (max-width: 599px) { .open { flex: 1 1 100%; } }
 
+/* Her character over the page, in the corner it has in the app (HelpBuddy).
+   Under the site's bar and its phone menu (200) and the cookie question. */
+.float {
+  position: fixed; z-index: 170;
+  inset-inline-start: calc(16px + env(safe-area-inset-right, 0px));
+  inset-block-end: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+@media print { .float { display: none; } }
+
 /* The window itself is ui/BotChat.module.css. Below, what only this one has. */
 .field { display: grid; gap: 6px; min-width: 0; }
 .label { font-size: var(--step--1); font-weight: 700; color: var(--text); }

@@ -24,7 +24,8 @@ import styles from "./LandingScreen.module.css";
  *
  * The rule over all of it, in his words: speak to the emotion, the need and
  * the experience — "מאד מאד מאד חשוב". Square corners, our colours, nothing
- * that pops or floats. No numbers we have not earned, no press we do not have.
+ * that pops or floats — except מיקה, the bot's character, which he asked for
+ * here on 31.12 (HelpChoose). No numbers we have not earned, no press we do not have.
  * Reviews come in when there are real ones (WORKPLAN 141).
  */
 

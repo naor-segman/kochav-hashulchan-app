@@ -1,0 +1,19 @@
+/* The bot's character as a button: the face, and a word that says what for.
+   Where it floats is the caller's. */
+.btn {
+  position: relative; display: block; width: 56px; height: 72px; padding: 0;
+  background: none; border: 0; cursor: pointer; font: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.face { display: block; border-radius: 50%; box-shadow: var(--shadow-lg); transition: transform .18s var(--ease-out); }
+/* The word, always: a face alone says "who", not "what for". The box it is
+   centred in is wider than the face: a longer word hung off one side. */
+.tag {
+  position: absolute; inset-block-end: 0; inset-inline: -14px; margin-inline: auto; width: max-content;
+  padding: 1px 10px;
+  background: var(--text); color: var(--surface); border: 2px solid var(--surface);
+  font-size: var(--step--2); font-weight: 800; line-height: 1.4;
+}
+.btn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+@media (hover: hover) { .btn:hover .face { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .face { transition: none; } .btn:hover .face { transform: none; } }

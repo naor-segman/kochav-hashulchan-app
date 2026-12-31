@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import styles from "./HelpChoose.module.css";
 import { COMPANY } from "../../data/company.js";
 import bot from "../ui/BotChat.module.css";
+import BotButton from "../ui/BotButton.jsx";
 import { BotHead, BotInput, BotTyping } from "../ui/BotChat.jsx";
 import { helpMessage } from "../../utils/helpMessage.js";
 import { askAdvisor, newConversationId, BOT_NAME, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
@@ -17,6 +18,10 @@ import { submitLead } from "../../utils/leadClient.js";
  * says its name and that it is a bot — מיקה, in the window the two bots
  * share (ui/BotChat, the look he picked the same day). (Until then it was deliberately not
  * labelled at all, WORKPLAN 164; "AI" is still not written.)
+ *
+ * The same day: her character also floats over the page, as in the app ("להציף
+ * גם שם"), so the chat is a press away from the first screen and not only down
+ * at the packages. It opens THIS window — one conversation, two ways in.
  *
  * WhatsApp is the human path, always there, as a link. Nothing is stored on
  * our side; the server keeps hashed counters only. When the chat cannot
@@ -128,6 +133,10 @@ export default function HelpChoose() {
           <p className={styles.sub}>ספרו ל{BOT_NAME}, העוזרת שלנו, בכמה מילים על האירוע — והיא תמליץ על חבילה.</p>
         </div>
         <button type="button" className={styles.open} onClick={open}>לשיחה עם {BOT_NAME} ←</button>
+      </div>
+
+      <div className={styles.float} data-bot-float>
+        <BotButton tag="שאלות?" onClick={open} aria-haspopup="dialog" aria-label={`שאלות? שיחה עם ${BOT_NAME}`} />
       </div>
 
       <dialog ref={dialogRef} className={bot.dialog} aria-labelledby={`${id}-t`}
