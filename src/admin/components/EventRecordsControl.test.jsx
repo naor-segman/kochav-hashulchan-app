@@ -36,7 +36,7 @@ describe("רשומות בחבילה — the admin's number for one event", () =>
   it("usage against what was bought, in words, never a bare 270/300", async () => {
     open();
     const r = await row();
-    expect(within(r).getByTestId("records-usage").textContent).toBe("ברשימה 270 רשומות מתוך 300 (90%)");
+    expect(within(r).getByTestId("records-usage").textContent).toBe("בשימוש: 270 מתוך 300 · כפי שנקנה");
     expect(r.textContent).toContain("כפי שנקנה");
     expect(r.textContent).not.toMatch(/\d\/\d/);
   });
@@ -44,22 +44,22 @@ describe("רשומות בחבילה — the admin's number for one event", () =>
   it("a free event: the free package's 100, for the notices only", async () => {
     open(IDS.E(2));
     const r = await row();
-    expect(within(r).getByTestId("records-usage").textContent).toBe("ברשימה 12 רשומות מתוך 100 (12%)");
+    expect(within(r).getByTestId("records-usage").textContent).toBe("בשימוש: 12 מתוך 100 · החבילה החינמית");
     expect(r.textContent).toContain("החבילה החינמית");
   });
 
   it("set 400 → before/after, confirm, the RPC with the event and the note, the log row, the new usage", async () => {
     open();
     const r = await row();
-    fireEvent.change(within(r).getByLabelText("מספר רשומות לאירוע הזה"), { target: { value: "400" } });
-    fireEvent.click(within(r).getByRole("button", { name: "המשך" }));
+    fireEvent.change(within(r).getByLabelText("המספר החדש (סך הכול, לא תוספת)"), { target: { value: "400" } });
+    fireEvent.click(within(r).getByRole("button", { name: "שינוי" }));
     expect(r.textContent).toContain("300 רשומות (כפי שנקנה)");
     expect(r.textContent).toContain("400 רשומות");
     fireEvent.change(within(r).getByLabelText("למה (לא חובה, נשמר ביומן)"), { target: { value: "דני ביקש" } });
     fireEvent.click(within(r).getByRole("button", { name: "אישור" }));
     await waitFor(() => expect(calls("admin_set_event_records")).toHaveLength(1));
     expect(calls("admin_set_event_records")[0].args).toEqual({ p_event: IDS.E(1), p_records: 400, p_note: "דני ביקש" });
-    await waitFor(() => expect(within(r).getByTestId("records-usage").textContent).toBe("ברשימה 270 רשומות מתוך 400 (67%)"));
+    await waitFor(() => expect(within(r).getByTestId("records-usage").textContent).toMatch(/^בשימוש: 270 מתוך 400 · נקבע ידנית \(נקנו 300\) · /));
     expect(within(r).getByRole("status").textContent).toBe("עכשיו 400 רשומות לאירוע הזה.");
     expect(state.audit[0]).toMatchObject({ action: "records.set", target_id: IDS.E(1), after: { records: 400 } });
     await waitFor(() => expect(screen.getByText("שינוי רשומות בחבילה לאירוע")).toBeTruthy());
@@ -72,14 +72,14 @@ describe("רשומות בחבילה — the admin's number for one event", () =>
     fireEvent.click(within(r).getByRole("button", { name: "חזרה לברירת המחדל (בלי מספר ידני)" }));
     fireEvent.click(within(r).getByRole("button", { name: "אישור" }));
     await waitFor(() => expect(calls("admin_set_event_records")[0]?.args).toEqual({ p_event: IDS.E(1), p_records: null, p_note: null }));
-    await waitFor(() => expect(within(r).getByTestId("records-usage").textContent).toBe("ברשימה 270 רשומות מתוך 300 (90%)"));
+    await waitFor(() => expect(within(r).getByTestId("records-usage").textContent).toBe("בשימוש: 270 מתוך 300 · כפי שנקנה"));
   });
 
   it("out of range is refused in the browser, nothing sent", async () => {
     open();
     const r = await row();
-    fireEvent.change(within(r).getByLabelText("מספר רשומות לאירוע הזה"), { target: { value: "0" } });
-    fireEvent.click(within(r).getByRole("button", { name: "המשך" }));
+    fireEvent.change(within(r).getByLabelText("המספר החדש (סך הכול, לא תוספת)"), { target: { value: "0" } });
+    fireEvent.click(within(r).getByRole("button", { name: "שינוי" }));
     expect(within(r).getByRole("alert").textContent).toMatch(/בין 1 ל/);
     expect(calls("admin_set_event_records")).toHaveLength(0);
   });
@@ -88,7 +88,7 @@ describe("רשומות בחבילה — the admin's number for one event", () =>
     notMigrated = true;
     open();
     await screen.findByRole("heading", { level: 1 });
-    await waitFor(() => expect(screen.getByText("רשומות בחבילה").closest("[aria-disabled]")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("הגדלת מספר הרשומות").closest("[aria-disabled]")).toBeTruthy());
     expect(screen.getByTestId("ai-bonus")).toBeTruthy();
   });
 
