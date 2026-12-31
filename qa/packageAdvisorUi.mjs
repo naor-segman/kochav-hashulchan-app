@@ -66,7 +66,7 @@ async function floats(ctx, path, tag, shot, { open = true } = {}) {
   page.on('pageerror', e => errs.push(String(e)));
   await page.route(`${MOCK}/**`, r => r.fulfill({ status: 404, headers: { ...CORS, 'content-type': 'application/json' }, body: '{}' }));
   await page.goto(server.base + path, { waitUntil: 'networkidle' });
-  const face = page.getByRole('button', { name: 'שאלות? שיחה עם מיקה' });
+  const face = page.getByRole('button', { name: 'דברו איתי — שיחה עם מיקה' });
   const seen = [];
   for (const at of [0, 0.5, 1]) {
     seen.push(await page.evaluate((at) => {
@@ -140,7 +140,7 @@ try {
         return { fields: d.querySelectorAll('input, select, textarea').length, text: d.innerText, inView: r.top >= 0 && r.bottom <= innerHeight && f.bottom <= r.bottom, noScroll: d.firstElementChild.scrollHeight <= d.firstElementChild.clientHeight };
       });
       pass(`${tag}: opens as a chat — the bot says its name and that it is a bot, one line to write in`,
-        first.fields === 1 && /היי, כאן מיקה/.test(first.text) && /מיקה היא בוט\./.test(first.text) && /ספרו לי קצת על האירוע/.test(first.text), `${first.fields} field(s)`);
+        first.fields === 1 && /היי, כאן מיקה/.test(first.text) && /מיקה היא עוזרת דיגיטלית/.test(first.text) && /ספרו לי קצת על האירוע/.test(first.text), `${first.fields} field(s)`);
       pass(`${tag}: the whole window, with the line to write in, is on the screen`, first.inView && first.noScroll, JSON.stringify([first.inView, first.noScroll]));
       await page.screenshot({ path: join(OUT, `${label.replace(/\W+/g, '_')}${path.replace(/\W+/g, '_')}open.png`) });
       await page.getByRole('button', { name: 'מה ההבדל בין החבילות?' }).click();
@@ -218,7 +218,7 @@ try {
     await ctx.close();
   }), (async () => {
   // The widths between: the footer's own margin is narrower than she is there.
-  for (const width of [360, 900, 1100, 1280, 1353]) {
+  for (const width of [360, 900, 1100, 1280, 1393]) {
     const c = await browser.newContext({ viewport: { width, height: 760 }, locale: 'he-IL' });
     await floats(c, '/pricing', `${width}px /pricing`, null, { open: false });
     await c.close();

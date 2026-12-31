@@ -27,10 +27,10 @@ beforeEach(() => { askAdvisor.mockReset(); submitLead.mockClear(); });
 /* Owner, 31.12: "להציף גם שם" — the character floats on the home and pricing
  * pages too, and opens the band's window: one conversation, two ways in. */
 describe("the character floats over the page (196)", () => {
-  const face = () => screen.getByRole("button", { name: `שאלות? שיחה עם ${BOT_NAME}` });
+  const face = () => screen.getByRole("button", { name: `דברו איתי — שיחה עם ${BOT_NAME}` });
   it("is drawn, and its visible word is in its name", () => {
     render(<HelpChoose />);
-    expect(face().querySelector("svg")).not.toBeNull();
+    expect(face().querySelector("img[data-bot-face]")).not.toBeNull();
     expect(face().getAttribute("aria-label")).toContain(face().textContent);
   });
   it("opens the same window as the band, with what was already said", async () => {
@@ -41,8 +41,9 @@ describe("the character floats over the page (196)", () => {
     fireEvent.click(screen.getByRole("button", { name: `לשיחה עם ${BOT_NAME} ←` }));
     typeAndSend("חתונה, 300");
     await waitFor(() => expect(bubbles().some(t => t.includes("שלוש חבילות"))).toBe(true));
-    dialog.removeAttribute("open");
-    fireEvent.click(screen.getByRole("button", { name: /שאלות\?/, hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "סגירה" }));
+    expect(dialog.hasAttribute("open")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /דברו איתי/, hidden: true }));
     expect(dialog.hasAttribute("open")).toBe(true);
     expect(bubbles().some(t => t.includes("שלוש חבילות"))).toBe(true);
   });
@@ -58,7 +59,7 @@ describe("the window is a chat with a bot, not a form (181, 31.12)", () => {
     expect(ask).toMatch(/ספרו לי קצת על האירוע/);
     expect(document.querySelector("dialog h2").textContent).toBe(BOT_NAME);
     expect(document.querySelector("dialog h2 + p").textContent).toBe(`העוזרת האישית של ${COMPANY.name}`);
-    expect(document.querySelector("dialog").textContent).toContain(`${BOT_NAME} היא בוט.`);
+    expect(document.querySelector("dialog").textContent).toContain(`${BOT_NAME} היא עוזרת דיגיטלית`);
   });
   it("one line to write in: no other field, and no second send button", () => {
     render(<HelpChoose />);
@@ -152,7 +153,7 @@ describe("help choosing a package: the chat (181 part 2)", () => {
   it("says bot, and the word AI is not written (164; 'bot' — owner, 31.12)", () => {
     render(<HelpChoose />);
     expect(document.querySelector("dialog").textContent).not.toMatch(/\bAI\b|בינה מלאכותית/);
-    expect(document.querySelector("dialog").textContent).toMatch(/היא בוט/);
+    expect(document.querySelector("dialog").textContent).toMatch(/היא עוזרת דיגיטלית/);
   });
 });
 

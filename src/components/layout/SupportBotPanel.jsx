@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import styles from "./SupportBotPanel.module.css";
 import bot from "../ui/BotChat.module.css";
-import { BotHead, BotInput, BotTyping } from "../ui/BotChat.jsx";
-import { readAssistantHistory, writeAssistantHistory, recentTurns } from "../../utils/assistantHistory.js";
+import { BotWindow, BotInput, BotTyping } from "../ui/BotChat.jsx";
+import { backToInput } from "../ui/backToInput.js";
+import { readAssistantHistory, writeAssistantHistory, recentTurns, HISTORY_EVENT } from "../../utils/assistantHistory.js";
 import { supabase } from "../../lib/supabase.js";
 import { askSupportBot, handoffMessage, BOT_NAME, MAX_INPUT } from "../../utils/supportBotClient.js";
 import { submitProblemReport } from "../../utils/feedbackReport.js";
@@ -34,11 +35,10 @@ const NO_ACCESS = "העוזר פתוח לחשבונות עם חבילה בתשל
 const turn = (role, text, more) => ({ role, text, at: Date.now(), ...more });
 
 /**
- * @param {{ userId: string|null, onTour?: (() => void)|null, screen?: string, support: {eventId: string|null, eventName: string, from: string}, onClose: () => void }} p
+ * @param {{ mode: "open"|"mini", onMode: (m: "open"|"mini") => void, takeFocus?: boolean, userId: string|null, onTour?: (() => void)|null, screen?: string, support: {eventId: string|null, eventName: string, from: string}, onClose: () => void }} p
  */
-export default function SupportBotPanel({ userId = null, screen = "", support, onTour = null, onClose }) {
+export default function SupportBotPanel({ mode = "open", onMode, takeFocus = true, userId = null, screen = "", support, onTour = null, onClose }) {
   const id = useId();
-  const dialogRef = useRef(null);
   const logRef = useRef(null);
   const inputRef = useRef(null);
   // [{ role, text, local?, offer? }] — `local` turns (a question that got no
@@ -56,16 +56,19 @@ export default function SupportBotPanel({ userId = null, screen = "", support, o
   const asked = chat.filter(m => m.role === "user").length;
   const done = capped || noAccess;
 
+  // Going from the event list into an event builds the app's frame anew, and
+  // this window with it. An answer that was on its way then lands in the
+  // history, written by the window that asked: read it from there.
   useEffect(() => {
-    const d = dialogRef.current;
-    if (d && !d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
-    inputRef.current?.focus();
-  }, []);
+    const again = () => setChatState(readAssistantHistory(userId));
+    window.addEventListener(HISTORY_EVENT, again);
+    return () => window.removeEventListener(HISTORY_EVENT, again);
+  }, [userId]);
 
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [chat, busy, handoff]);
+  }, [chat, busy, handoff, mode]);
 
   const ask = async (raw) => {
     const text = String(raw ?? "").trim().slice(0, MAX_INPUT);
@@ -88,7 +91,7 @@ export default function SupportBotPanel({ userId = null, screen = "", support, o
       const turns = next.map((m, i) => i === next.length - 1 ? { ...m, local: true } : m);
       setChat([...turns, turn("assistant", res.capped ? CAPPED : FALLBACK, { local: true, offer: true })]);
     }
-    inputRef.current?.focus();
+    backToInput(inputRef);
   };
 
   const sendToTeam = async () => {
@@ -102,16 +105,12 @@ export default function SupportBotPanel({ userId = null, screen = "", support, o
     setHandoff(r.ok ? "sent" : "failed");
   };
 
-  const onClick = (e) => { if (e.target === dialogRef.current) dialogRef.current?.close?.(); };
-
   return (
-    <dialog ref={dialogRef} className={bot.dialog} aria-labelledby={`${id}-t`}
-            onClose={onClose} onClick={onClick} data-testid="support-bot">
-      <div className={bot.sheet}>
-        <BotHead id={`${id}-t`} onClose={() => dialogRef.current?.close?.()} />
+    <BotWindow mode={mode} onMode={onMode} onClose={onClose} takeFocus={takeFocus} labelId={`${id}-t`} inputRef={inputRef}
+               last={[...chat].reverse().find(m => m.role === "assistant")?.text} busy={busy} testId="support-bot">
         <nav className={styles.ways} aria-label="עוד דרכים לקבל עזרה">
-          <Link to="/feedback" state={support} className={styles.way}>פנייה לתמיכה</Link>
-          <Link to="/help" className={styles.way}>מדריך שימוש</Link>
+          <Link to="/feedback" state={support} className={styles.way} onClick={onClose}>פנייה לתמיכה</Link>
+          <Link to="/help" className={styles.way} onClick={onClose}>מדריך שימוש</Link>
           {onTour && <button type="button" className={styles.way} onClick={onTour}>סיור במסך</button>}
         </nav>
 
@@ -168,11 +167,10 @@ export default function SupportBotPanel({ userId = null, screen = "", support, o
         )}
 
         <div className={`${bot.fine} ${styles.foot}`}>
-          <span>{BOT_NAME} היא בוט.</span>
+          <span>{BOT_NAME} היא עוזרת דיגיטלית.</span>
           {!handoff && !noAccess && asked > 0 && !chat.at(-1)?.offer && <button type="button" onClick={() => setHandoff("confirm")}>להעביר את השיחה לצוות</button>}
           {!handoff && !noAccess && asked > 0 && <button type="button" onClick={() => { setChat([]); inputRef.current?.focus(); }} disabled={busy}>שיחה חדשה</button>}
         </div>
-      </div>
-    </dialog>
+    </BotWindow>
   );
 }

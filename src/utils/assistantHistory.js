@@ -5,6 +5,9 @@
  * leave by themselves. */
 export const HISTORY_PREFIX = "kh_assistant:";
 export const HISTORY_MAX = 60;                 // turns, both sides
+/** Fired on `window` after the conversation was written. */
+export const HISTORY_EVENT = "kh-assistant";
+const OPEN_KEY = "kh_assistant_open:";
 const MAX_AGE_MS = 30 * 24 * 60 * 60_000;      // a retention window, not a calendar date
 
 const valid = (m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string" && m.text && Number.isFinite(m.at);
@@ -26,6 +29,7 @@ export function writeAssistantHistory(userId, chat) {
   try {
     if (!chat.length) localStorage.removeItem(HISTORY_PREFIX + userId);
     else localStorage.setItem(HISTORY_PREFIX + userId, JSON.stringify(chat.slice(-HISTORY_MAX)));
+    window.dispatchEvent(new Event(HISTORY_EVENT));   // only when it was written
   } catch { /* blocked or full — the conversation still lives in the window */ }
 }
 
@@ -33,7 +37,17 @@ export function writeAssistantHistory(userId, chat) {
 export function clearAssistantHistory() {
   try {
     Object.keys(localStorage).filter(k => k.startsWith(HISTORY_PREFIX)).forEach(k => localStorage.removeItem(k));
+    Object.keys(sessionStorage).filter(k => k.startsWith(OPEN_KEY)).forEach(k => sessionStorage.removeItem(k));
   } catch { /* blocked */ }
+}
+
+/** Is the window open in this tab — "open" | "mini" | null. It stays as it was
+ *  left from screen to screen and through a reload (owner, 31.12). */
+export function readAssistantOpen(userId) {
+  try { const v = sessionStorage.getItem(OPEN_KEY + userId); return v === "open" || v === "mini" ? v : null; } catch { return null; }
+}
+export function writeAssistantOpen(userId, mode) {
+  try { if (mode) sessionStorage.setItem(OPEN_KEY + userId, mode); else sessionStorage.removeItem(OPEN_KEY + userId); } catch { /* blocked */ }
 }
 
 /** What goes to the server: the last `turns` questions and what lies between

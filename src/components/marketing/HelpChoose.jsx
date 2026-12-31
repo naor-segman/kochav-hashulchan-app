@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import styles from "./HelpChoose.module.css";
 import { COMPANY } from "../../data/company.js";
 import bot from "../ui/BotChat.module.css";
 import BotButton from "../ui/BotButton.jsx";
-import { BotHead, BotInput, BotTyping } from "../ui/BotChat.jsx";
+import { BotWindow, BotInput, BotTyping } from "../ui/BotChat.jsx";
+import { backToInput } from "../ui/backToInput.js";
 import { helpMessage } from "../../utils/helpMessage.js";
 import { askAdvisor, newConversationId, BOT_NAME, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
 import { submitLead } from "../../utils/leadClient.js";
@@ -15,9 +16,10 @@ import { submitLead } from "../../utils/leadClient.js";
  * Owner, 31.12, looking at it as a first-time visitor: with two fields on top
  * and a big "send" at the bottom it read as a form to fill in, and nobody saw
  * a bot. So the fields are gone — the bot asks about the event itself — and it
- * says its name and that it is a bot — מיקה, in the window the two bots
+ * says its name and that it is not a person — מיקה, in the window the two bots
  * share (ui/BotChat, the look he picked the same day). (Until then it was deliberately not
- * labelled at all, WORKPLAN 164; "AI" is still not written.)
+ * labelled at all, WORKPLAN 164; "AI" is still not written. "היא בוט" was, for
+ * a day: "משפט על הפנים", so "עוזרת דיגיטלית" — asked, she says she is a bot.)
  *
  * The same day: her character also floats over the page, as in the app ("להציף
  * גם שם"), so the chat is a press away from the first screen and not only down
@@ -57,7 +59,10 @@ const waUrl = (question) =>
 
 export default function HelpChoose() {
   const id = useId();
-  const dialogRef = useRef(null);
+  const faceRef = useRef(null);
+  const bandRef = useRef(null);
+  const openedBy = useRef(null);
+  const [mode, setMode] = useState(null);   // null | "open" | "mini" (BotWindow)
   const logRef = useRef(null);
   const inputRef = useRef(null);
   const sessionRef = useRef(null);
@@ -81,13 +86,12 @@ export default function HelpChoose() {
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [chat, busy]);
+  }, [chat, busy, mode]);
 
-  const open = () => {
-    const d = dialogRef.current;
-    if (d && !d.open) { if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
-  };
-  const close = () => dialogRef.current?.close?.();
+  const open = (from) => { openedBy.current = from; setMode("open"); };
+  const close = useCallback(() => setMode(null), []);
+  // Back to whichever of the two opened it, once it is drawn again.
+  useEffect(() => { if (mode === null && openedBy.current) { openedBy.current.current?.focus(); openedBy.current = null; } }, [mode]);
 
   const ask = async (raw) => {
     const text = String(raw ?? "").trim().slice(0, MAX_INPUT);
@@ -110,7 +114,7 @@ export default function HelpChoose() {
       const turns = next.map((m, i) => i === next.length - 1 ? { ...m, local: true } : m);
       setChat([...turns, { role: "assistant", text: res.capped ? CAPPED : FALLBACK, local: true, wa: text }]);
     }
-    inputRef.current?.focus();
+    backToInput(inputRef);
   };
 
   const sendCallback = async (e) => {
@@ -132,17 +136,15 @@ export default function HelpChoose() {
           <h2 className={styles.title}>צריכים עזרה בבחירת החבילה?</h2>
           <p className={styles.sub}>ספרו ל{BOT_NAME}, העוזרת שלנו, בכמה מילים על האירוע — והיא תמליץ על חבילה.</p>
         </div>
-        <button type="button" className={styles.open} onClick={open}>לשיחה עם {BOT_NAME} ←</button>
+        <button type="button" ref={bandRef} className={styles.open} onClick={() => open(bandRef)}>לשיחה עם {BOT_NAME} ←</button>
       </div>
 
-      <div className={styles.float} data-bot-float>
-        <BotButton tag="שאלות?" onClick={open} aria-haspopup="dialog" aria-label={`שאלות? שיחה עם ${BOT_NAME}`} />
+      <div className={styles.float} data-bot-float hidden={mode !== null}>
+        <BotButton ref={faceRef} tag="דברו איתי" onClick={() => open(faceRef)} aria-haspopup="dialog" aria-label={`דברו איתי — שיחה עם ${BOT_NAME}`} />
       </div>
 
-      <dialog ref={dialogRef} className={bot.dialog} aria-labelledby={`${id}-t`}
-              onClick={e => { if (e.target === dialogRef.current) close(); }}>
-        <div className={bot.sheet}>
-          <BotHead id={`${id}-t`} onClose={close} />
+      <BotWindow mode={mode} onMode={setMode} onClose={close} labelId={`${id}-t`} inputRef={inputRef}
+                 last={[...chat].reverse().find(m => m.role === "assistant")?.text} busy={busy}>
 
           <ol ref={logRef} className={bot.log} role="log" aria-live="polite" aria-relevant="additions" aria-label="השיחה">
             {GREETING.map((t) => <li key={t} className={bot.them}><span className="sr-only">{BOT_NAME}: </span>{t}</li>)}
@@ -199,10 +201,9 @@ export default function HelpChoose() {
             <p className={styles.count} aria-live="polite">{draft.length} מתוך {MAX_INPUT} תווים</p>
           )}
           <p className={bot.fine}>
-            {BOT_NAME} היא בוט. <a href={waUrl(unanswered)} target="_blank" rel="noopener noreferrer">אפשר תמיד להמשיך איתנו בוואטסאפ</a>
+            {BOT_NAME} היא עוזרת דיגיטלית, ו<a href={waUrl(unanswered)} target="_blank" rel="noopener noreferrer">תמיד אפשר להמשיך איתנו בוואטסאפ</a>
           </p>
-        </div>
-      </dialog>
+      </BotWindow>
     </>
   );
 }

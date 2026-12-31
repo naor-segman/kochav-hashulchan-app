@@ -5,14 +5,15 @@
   background: none; border: 0; cursor: pointer; font: inherit;
   -webkit-tap-highlight-color: transparent;
 }
-.face { display: block; border-radius: 50%; box-shadow: var(--shadow-lg); transition: transform .18s var(--ease-out); }
-/* The word, always: a face alone says "who", not "what for". The box it is
-   centred in is wider than the face: a longer word hung off one side. */
+.face { display: block; border-radius: 50%; border: 2px solid var(--surface); box-sizing: border-box; box-shadow: var(--shadow-lg); transition: transform .18s var(--ease-out); }
+/* The words, always: a face alone says "who", not "what for". An invitation,
+   not a label ("עזרה" on a black slab read as strange — owner, 31.12). The box
+   they are centred in is wider than the face, or they hang off one side. */
 .tag {
-  position: absolute; inset-block-end: 0; inset-inline: -14px; margin-inline: auto; width: max-content;
-  padding: 1px 10px;
-  background: var(--text); color: var(--surface); border: 2px solid var(--surface);
-  font-size: var(--step--2); font-weight: 800; line-height: 1.4;
+  position: absolute; inset-block-end: 0; inset-inline: -20px; margin-inline: auto; width: max-content;
+  padding: 1px 10px; border-radius: 12px;
+  background: var(--cta); color: var(--on-accent); border: 2px solid var(--surface);
+  font-size: var(--step--2); font-weight: 800; line-height: 1.5; white-space: nowrap;
 }
 .btn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 @media (hover: hover) { .btn:hover .face { transform: translateY(-3px); } }

@@ -647,6 +647,16 @@
    would stop above that room, right behind the character standing on it. */
 .main:has([data-bottom-bar="always"]) { padding-block-end: 0; }
 
+/* The bot's window is beside the work, not over it (31.12). Wide enough for
+   both, the page moves aside; on a phone it can be scrolled clear of it. */
+@media (min-width: 1280px) {
+  :global(body):has([data-bot-window="open"]) .main { padding-inline-start: 432px; }
+}
+:global(body):has([data-bot-window="mini"]) .main { padding-block-end: 250px; }
+@media (max-width: 599px) {
+  :global(body):has([data-bot-window="open"]) .main { padding-block-end: calc(var(--bot-sheet) + 24px); }
+}
+
 /* Focused only by the skip link (tabIndex -1); a ring around the whole page
    body would say nothing the jump itself does not. */
 .main:focus { outline: none; }

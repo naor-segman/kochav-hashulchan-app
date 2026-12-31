@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from "vitest";
-import { readAssistantHistory, writeAssistantHistory, clearAssistantHistory, recentTurns, HISTORY_PREFIX, HISTORY_MAX } from "./assistantHistory.js";
+import { readAssistantOpen, writeAssistantOpen, readAssistantHistory, writeAssistantHistory, clearAssistantHistory, recentTurns, HISTORY_PREFIX, HISTORY_MAX } from "./assistantHistory.js";
 import { validateSupportRequest } from "../../supabase/functions/_shared/supportBot.js";
 import { pruneAccountFromDevice, clearAllEventSideKeys } from "./accountLeftovers.js";
 import { userStorageKey } from "./storage.js";
@@ -36,8 +36,11 @@ describe("the conversation with the bot, on this device", () => {
   it("leaves with the account at sign-out, and with the local wipe", () => {
     for (const wipe of [() => pruneAccountFromDevice(userStorageKey("u1")), clearAllEventSideKeys, clearAssistantHistory]) {
       writeAssistantHistory("u1", [u("שאלה")]);
+      writeAssistantOpen("u1", "open");
+      expect(readAssistantOpen("u1")).toBe("open");
       wipe();
       expect(localStorage.getItem(HISTORY_PREFIX + "u1")).toBeNull();
+      expect(readAssistantOpen("u1")).toBeNull();   // the open window leaves with it
     }
   });
 });

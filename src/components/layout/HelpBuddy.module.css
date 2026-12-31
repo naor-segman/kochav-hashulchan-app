@@ -2,7 +2,7 @@
    Under every sheet, dialog and toast; over the page. */
 .root {
   position: fixed;
-  inset-inline-start: calc(16px + env(safe-area-inset-right, 0px));
+  inset-inline-start: calc(24px + env(safe-area-inset-right, 0px));
   inset-block-end: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 170;
 }

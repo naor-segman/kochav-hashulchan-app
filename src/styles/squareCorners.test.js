@@ -17,7 +17,7 @@ const EXEMPT = [
   /^src\/components\/(guest|consent|marketing)\//,
   // 31.12: the bot's chat window — the owner chose a rounded one ("אפשר לעשות
   // את זה ככה פחות או יותר", with a picture). It is a conversation, not a form.
-  /^src\/components\/ui\/BotChat\.module\.css$/,
+  /^src\/components\/ui\/Bot(Chat|Button)\.module\.css$/,
   // 148: the live preview draws a real phone (rounded glass, island, handle).
   /^src\/components\/preview\//,
 ];

@@ -153,10 +153,9 @@
   --cta-dark:      #B01253;
   --cta-bg:        #FDECF2;
 
-  /* מיקה, the bot's drawn face (BotFace.jsx) — the drawing's own, nothing else. */
-  --mika-hair:       #4B2A33;
-  --mika-skin:       #F9DCC8;
-  --mika-skin-shade: #EBBFA7;
+  /* The bot's window on a phone: its height, which the page under it also has
+     to know, to be able to scroll its last line clear (BotChat, Shell). */
+  --bot-sheet: clamp(424px, 58dvh, 560px);
 
   /* Navigation bar — near-black chrome, so the accent is the only colour on it */
   /* A WhatsApp conversation, drawn on the home page (136): the chat ground and

@@ -13,6 +13,12 @@
  *               report-problem with the event's cloud id and the conversation
  *               (read off the wire). On another screen, after a reload, the
  *               conversation is there.
+ *     beside    (31.12) the window is beside the work: on every event screen
+ *               nothing of the page is under it from 1280, no sideways
+ *               scroll; a guest is added in the page while it is open (read
+ *               from localStorage); it follows to the next screen; on a phone
+ *               touching a field leaves a strip with the answer.
+ *               SL_ONLY=beside runs this part alone.
  *     account   one small line "פנייה לתמיכה"; the old words gone.
  *     leads     signed out, /feedback is "פנייה לתמיכה"; with a contact it goes
  *               to submit-lead (source form) — and to the submit_lead RPC when
@@ -49,7 +55,9 @@ mkdirSync(SHOTS, { recursive: true });
 
 let fails = 0, total = 0;
 const ok = (c, what, detail = '') => { total++; if (!c) fails++; console.log(`  ${c ? 'ok  ' : 'FAIL'} ${what}${detail ? '  — ' + String(detail).slice(0, 300) : ''}`); };
-const VIEWPORTS = { 'iPhone 13': { ...devices['iPhone 13'] }, '1440×900': { viewport: { width: 1440, height: 900 } } };
+const MAIN = ['iPhone 13', '1440×900'];
+const VIEWPORTS = { 'iPhone 13': { ...devices['iPhone 13'] }, '1440×900': { viewport: { width: 1440, height: 900 } },
+  '1280×800': { viewport: { width: 1280, height: 800 } }, '1862×830': { viewport: { width: 1862, height: 830 } }, '1024×768': { viewport: { width: 1024, height: 768 } } };
 
 // ── shared page checks (as qa/supportUi.mjs) ─────────────────────────────────
 const tappable = (p, sel, min) => p.evaluate(({ sel, min }) => {
@@ -170,7 +178,9 @@ async function context(vp, { signedIn = true, lead = 'ok', bot = 'handoff', acce
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|WebSocket connection to 'ws:\/\/127\.0\.0\.1/.test(m.text())) errs.push(m.text()); });
   await p.goto(server.base + '/app');
   await waitForMount(p);
-  if (signedIn) {
+  // The app writes its own empty list as it mounts; on a busy machine that can
+  // land after the seed. Seed again then — and still fail if it never holds.
+  for (let tries = 0; signedIn && tries < 4; tries++) {
     await p.evaluate(({ ev, key }) => {
       const year = Math.floor(Date.now() / 1000) + 31536000;
       localStorage.setItem('sb-127-auth-token', JSON.stringify({ access_token: 'a', refresh_token: 'r', token_type: 'bearer', expires_in: 31536000, expires_at: year,
@@ -179,7 +189,9 @@ async function context(vp, { signedIn = true, lead = 'ok', bot = 'handoff', acce
       // The guided tours would open by themselves on a first visit.
       for (const k of ['seating', 'guests', 'hub', 'dashboard', 'tables']) localStorage.setItem(`kochav_tour_seen_${k}`, '1');
     }, { ev, key: USER_KEY });
-    await assertSeedHeld(p, [USER_KEY]);
+    const held = await assertSeedHeld(p, [USER_KEY]).then(() => true, (e) => { if (tries === 3) throw e; return false; });
+    if (held) break;
+    await p.waitForTimeout(400);
   }
   return { ctx, p, wire, errs };
 }
@@ -195,8 +207,81 @@ const closeTour = async (p, wait = 0) => {
   await p.waitForTimeout(400);
 };
 
+// ── the window beside the work (31.12) ───────────────────────────────────────
+const SCREENS = ['setup', 'guests', 'tables', 'constraints', 'seating', 'rsvps', 'collab', 'tasks', 'costs', 'quotes', 'vendors', 'announce', 'site', 'share', 'messages', 'history', 'nametags'];
+async function beside(vp) {
+  const phone = vp === 'iPhone 13', overlay = VIEWPORTS[vp].viewport.width < 1280, wide = VIEWPORTS[vp].viewport.width >= 1280, tag = vp.replace(/\W/g, '');
+  const { ctx, p, errs } = await context(vp, { bot: 'answer' });
+  const say = (c, what, d) => ok(c, `[beside ${vp}] ${what}`, d);
+  try {
+    await p.goto(server.base + '/events/e1/guests');
+    await p.locator('[data-help-buddy]').waitFor(); await p.waitForTimeout(500); await closeTour(p);
+    await p.locator('[data-help-buddy] button').click();
+    const win = p.getByTestId('support-bot');
+    await win.waitFor();
+    await win.getByRole('textbox', { name: 'ההודעה שלכם' }).fill('איך מושיבים?');
+    await win.getByRole('button', { name: 'שליחה' }).click();
+    await win.getByText('לחצו להושבה אוטומטית', { exact: false }).waitFor();
+    await p.screenshot({ path: join(SHOTS, `beside-guests-${tag}.png`) });
+    say((await insideViewport(p, '[data-testid="support-bot"]')) === 'inside', 'the window is inside the screen', await insideViewport(p, '[data-testid="support-bot"]'));
+    const small = await p.evaluate(() => [...document.querySelectorAll('[data-testid="support-bot"] button, [data-testid="support-bot"] a, [data-testid="support-bot"] input')].map(e => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width && (r.width < 44 || r.height < 44)).map(([e, r]) => `${e.textContent || e.ariaLabel} ${r.width}x${r.height}`));
+    say(!phone || !small.length, 'its controls are ≥ 44×44', small.join(' · '));
+    // Work in the page with the window there.
+    const field = p.locator('main input[type="text"], main input:not([type])').first();
+    await field.scrollIntoViewIfNeeded();
+    await p.evaluate(() => { const f = document.querySelector('main input[type="text"], main input:not([type])'); f.scrollIntoView({ block: 'start', behavior: 'instant' }); window.scrollBy({ top: -190, behavior: 'instant' }); });
+    const label = await field.evaluate(e => e.getAttribute('aria-label') || e.labels?.[0]?.textContent || e.placeholder);
+    await field.click({ timeout: 4000 }).then(() => field.pressSequentially('דנה בדיקה')).catch(e => say(false, 'a field of the page can be pressed', e.message.slice(0, 200)));
+    say((await field.inputValue()) === 'דנה בדיקה', `typing in the page ("${label}") works with the window there`, await field.inputValue());
+    if (overlay) {
+      const strip = p.locator('[data-bot-window="mini"]');
+      say(await strip.count() === 1 && /לחצו להושבה אוטומטית/.test(await strip.innerText()) && !(await win.isVisible()), 'touching a field leaves a strip with the answer', await strip.innerText().catch(() => 'no strip'));
+      await p.screenshot({ path: join(SHOTS, `beside-strip-${tag}.png`) });
+    } else say(await win.isVisible(), 'the window stays while the page is worked on');
+    // To another screen by the page's own tabs: it follows, and without the focus.
+    await p.locator('[data-nav="tables"]').click();
+    await p.waitForURL(/\/tables$/); await p.waitForTimeout(400);
+    say(await p.locator('[data-bot-window]').count() === 1 && !(await p.evaluate(() => !!document.activeElement.closest('[data-bot-window]'))), 'it follows to the next screen, without taking the focus');
+    if (overlay) await p.getByRole('button', { name: 'להמשיך בשיחה' }).click();
+    for (const s of SCREENS) {
+      await p.goto(server.base + '/events/e1/' + s);
+      if (!(await p.locator('[data-bot-window="open"]').waitFor({ timeout: 8000 }).then(() => true, () => false))) { say(false, `/${s}: the window is there after a reload`); continue; }
+      await p.waitForTimeout(300); await closeTour(p);
+      const x = await hScroll(p);
+      // Twice: a screen that is still building grows under the first scroll.
+      for (let i = 0; i < 2; i++) { await p.evaluate(() => window.scrollTo({ top: 1e6, behavior: 'instant' })); await p.waitForTimeout(150); }
+      await p.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      const r = await p.evaluate(() => {
+        const w = document.querySelector('[data-bot-window]').getBoundingClientRect();
+        const seen = (e) => { const c = getComputedStyle(e); return e.checkVisibility() && c.visibility !== 'hidden' && c.opacity !== '0'; };
+        const ctl = () => [...document.querySelectorAll('main button, main a[href], main input, main select, main textarea')].filter(seen).map(e => [e, e.getBoundingClientRect()]).filter(([, q]) => q.width > 1 && q.height > 1);
+        const under = ctl().filter(([e, q]) => q.right > w.left + 1 && q.left < w.right && !e.closest('dialog')).map(([e]) => (e.textContent || e.ariaLabel || e.tagName).trim().slice(0, 24));
+        window.scrollTo({ top: 1e6, behavior: 'instant' });
+        const w2 = document.querySelector('[data-bot-window]').getBoundingClientRect();
+        const last = ctl().filter(([e, q]) => getComputedStyle(e).position !== 'fixed' && !e.closest('[data-bottom-bar],[data-sticky-actions]') && q.bottom > w2.top + 1 && q.top < w2.bottom && q.right > w2.left && q.left < w2.right).map(([e]) => (e.textContent || e.ariaLabel || e.tagName).trim().slice(0, 24));
+        return { under, last };
+      });
+      say(x === 0, `/${s}: no sideways scroll`, String(x));
+      if (wide) say(!r.under.length, `/${s}: nothing to press is under the window`, r.under.slice(0, 6).join(' · '));
+      if (phone) say(!r.last.length, `/${s}: the end of the page scrolls clear of the window`, r.last.slice(0, 6).join(' · '));
+      if (['seating', 'setup', 'tables', 'costs'].includes(s)) { await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ path: join(SHOTS, `beside-${s}-${tag}.png`) }); }
+      if (phone && ['seating', 'setup', 'nametags', 'site'].includes(s)) {
+        await p.getByRole('button', { name: /^מזעור/ }).click();
+        const over = await p.evaluate(() => { const w = document.querySelector('[data-bot-window="mini"]'), b = w.getBoundingClientRect();
+          return [...document.querySelectorAll('body *')].filter(e => !w.contains(e) && !e.contains(w) && /^(fixed|sticky)$/.test(getComputedStyle(e).position)).map(e => [e, e.getBoundingClientRect()]).filter(([, q]) => q.width && q.height && q.height < 200 && q.left < b.right && q.right > b.left && q.top < b.bottom && q.bottom > b.top).map(([e]) => String(e.className).slice(0, 40)); });
+        say(!over.length, `/${s}: the strip is clear of every bar and floating button`, over.join(' '));
+        await p.screenshot({ path: join(SHOTS, `strip-${s}-${tag}.png`) });
+        await p.getByRole('button', { name: 'להמשיך בשיחה' }).click();
+      }
+    }
+    say(errs.length === 0, 'no console errors', errs.join(' | '));
+  } catch (e) { say(false, 'ran to the end', e.message.slice(0, 300)); }
+  await ctx.close();
+}
+
 try {
-  for (const vp of Object.keys(VIEWPORTS)) {
+  await Promise.all(Object.keys(VIEWPORTS).map(beside));
+  await Promise.all((process.env.SL_ONLY === 'beside' ? [] : MAIN).map(async (vp) => {
     const touch = vp === 'iPhone 13';
     const tag = vp.replace(/\W/g, '');
 
@@ -215,7 +300,7 @@ try {
       // The bot's character (31.12): bottom right, on every screen, ≥ 44px, and
       // nothing that stays on the screen — a sticky bar, another floating
       // button — under or over it, at the top, middle and end of the page.
-      ok(await p.locator('header button[aria-label="עזרה ותמיכה"]').count() === 0, 'no "?" in the top bar');
+      ok(await p.locator('header button[aria-label*="עזרה ותמיכה"]').count() === 0, 'no "?" in the top bar');
       for (const path of ['/app', '/account', '/events/e1', ...['setup', 'guests', 'tables', 'constraints', 'seating', 'rsvps', 'collab', 'tasks', 'costs', 'quotes', 'vendors', 'announce', 'site', 'share', 'messages', 'history', 'nametags'].map(x => '/events/e1/' + x)]) {
         await p.goto(server.base + path);
         if (!(await p.locator('[data-help-buddy]').waitFor({ timeout: 8000 }).then(() => true, () => false))) { ok(false, `${path}: the character is there`, 'missing'); continue; }
@@ -243,7 +328,7 @@ try {
       await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
       const chat = p.getByTestId('support-bot');
       await chat.waitFor();
-      ok(/היי, כאן מיקה[\s\S]*מיקה היא בוט\./.test(await chat.innerText()), 'a press opens the conversation; the bot says who it is');
+      ok(/היי, כאן מיקה[\s\S]*מיקה היא עוזרת דיגיטלית\./.test(await chat.innerText()), 'a press opens the conversation; the bot says who it is');
       await chat.getByRole('button', { name: 'סיור במסך' }).click();
       ok(await p.getByRole('button', { name: 'דלגו על ההסבר' }).first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'סיור במסך opens the tour');
       await closeTour(p, 5000);
@@ -270,7 +355,7 @@ try {
       await p.screenshot({ path: join(SHOTS, `menu-${tag}.png`) });
       await pageChecks(p, 'the menu', '[data-help-buddy]', errs, { touch });
       await p.keyboard.press('Escape');
-      ok(await p.getByRole('menu').count() === 0 && await p.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'עזרה ותמיכה', 'Escape closes it, focus back on the character');
+      ok(await p.getByRole('menu').count() === 0 && await p.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'דברו איתי — עזרה ותמיכה', 'Escape closes it, focus back on the character');
       await ctx.close();
     }
 
@@ -390,10 +475,11 @@ try {
       ok(errs.length === 0, 'no console errors', errs.join(' | '));
       await ctx.close();
     }
-  }
+  }));
 } finally {
   await server.stop();
 }
+if (process.env.SL_ONLY === 'beside') { await browser.close(); console.log(fails ? `\n${fails} of ${total} FAILED — ${SHOTS}` : `\nall ${total} passed — ${SHOTS}`); process.exit(fails ? 1 : 0); }
 
 // ═════════════════════════════════════════════════════════════════════════════
 // admin

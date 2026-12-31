@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import Icon from "../ui/Icon.jsx";
 import BotButton from "../ui/BotButton.jsx";
 import { useAuth } from "../../hooks/useAuth.js";
 import { readSupportBotAccess } from "../../utils/supportBotAccess.js";
+import { readAssistantOpen, writeAssistantOpen } from "../../utils/assistantHistory.js";
 import styles from "./HelpBuddy.module.css";
 
 // Loaded on the first press only: the chat is not part of every screen.
@@ -23,6 +24,9 @@ const SupportBotPanel = lazy(() => import("./SupportBotPanel.jsx"));
  *     and to the screen's tour are inside it;
  *   • for anyone else, those same three as a short menu.
  *
+ * The conversation stays as it was left — open, or a strip with the last
+ * answer — while the host works and moves between screens (BotWindow).
+ *
  * "פנייה לתמיכה" is /feedback, carrying the event and the screen in the
  * router's STATE: the address bar (and the page-view analytics that read it)
  * never carries an event's name or id.
@@ -36,7 +40,7 @@ const SupportBotPanel = lazy(() => import("./SupportBotPanel.jsx"));
 export default function HelpBuddy({ event, screenLabel = "", tour }) {
   const id = useId();
   const { pathname } = useLocation();
-  const [open, setOpen] = useState(null);   // null | "menu" | "chat"
+  const [open, setOpen] = useState(null);   // null | "menu" | "open" | "mini"
   const { user } = useAuth();
   const uid = user?.id ?? null;
   const rootRef = useRef(null);
@@ -48,11 +52,24 @@ export default function HelpBuddy({ event, screenLabel = "", tour }) {
 
   // Asked ahead of the press (cached, a few minutes), so the press opens the
   // right thing at once instead of a menu that changes under the finger.
-  useEffect(() => { if (uid) readSupportBotAccess(uid); }, [uid]);
+  // A conversation left open in this tab is there again, without the focus.
+  const [pressed, setPressed] = useState(false);
+  useEffect(() => {
+    if (!uid) return undefined;
+    let off = false;
+    readSupportBotAccess(uid).then((may) => {
+      const left = readAssistantOpen(uid);
+      if (!off && may && left) setOpen(now => now ?? left);
+    });
+    return () => { off = true; };
+  }, [uid]);
+  const setChat = useCallback((mode) => { writeAssistantOpen(uid, mode); setOpen(mode); }, [uid]);
 
   const press = async () => {
     if (open) { setOpen(null); return; }
-    setOpen(await readSupportBotAccess(uid) ? "chat" : "menu");
+    if (!(await readSupportBotAccess(uid))) { setOpen("menu"); return; }
+    setPressed(true);
+    setChat("open");
   };
 
   useEffect(() => {
@@ -76,10 +93,16 @@ export default function HelpBuddy({ event, screenLabel = "", tour }) {
     list[(to + list.length) % list.length].focus();
   };
 
-  const startTour = () => { close(false); tour.start(); };
+  const chatting = open === "open" || open === "mini";
+  // The character is hidden while the window is there, so it gets the focus
+  // back only once it is drawn again.
+  const back = useRef(false);
+  useEffect(() => { if (back.current && !chatting) { back.current = false; btnRef.current?.focus(); } }, [chatting]);
+  const closeChat = (refocus = true) => { back.current = refocus; setChat(null); };
+  const startTour = () => { if (chatting) closeChat(false); else close(false); tour.start(); };
 
-  return (
-    <div className={styles.root} ref={rootRef} data-help-buddy>
+  return (<>
+    <div className={styles.root} ref={rootRef} data-help-buddy hidden={chatting}>
       {open === "menu" && (
         <div id={`${id}-menu`} ref={menuRef} role="menu" aria-label="עזרה ותמיכה" className={styles.menu} onKeyDown={onMenuKey}>
           <Link to="/feedback" state={support} role="menuitem" className={styles.item} tabIndex={-1} onClick={() => setOpen(null)}>
@@ -98,20 +121,21 @@ export default function HelpBuddy({ event, screenLabel = "", tour }) {
 
       <BotButton
         ref={btnRef}
-        tag="עזרה"
+        tag="דברו איתי"
         onClick={press}
-        aria-label="עזרה ותמיכה"
+        aria-label="דברו איתי — עזרה ותמיכה"
         aria-haspopup={open === "menu" ? "menu" : "dialog"}
         aria-expanded={open !== null}
         aria-controls={open === "menu" ? `${id}-menu` : undefined}
       />
 
-      {open === "chat" && (
-        <Suspense fallback={null}>
-          <SupportBotPanel userId={uid} screen={screenLabel} support={support}
-            onTour={tour?.available ? startTour : null} onClose={() => close()} />
-        </Suspense>
-      )}
     </div>
+    {chatting && (
+      <Suspense fallback={null}>
+        <SupportBotPanel mode={open} onMode={setChat} takeFocus={pressed} userId={uid} screen={screenLabel} support={support}
+          onTour={tour?.available ? startTour : null} onClose={() => closeChat()} />
+      </Suspense>
+    )}
+  </>
   );
 }
