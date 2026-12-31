@@ -291,7 +291,7 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
         ) : (
           <>
             <p className={base.fieldHint}>
-              תמונה (JPG, PNG, WEBP) או PDF. האורחים יראו רק אותה — בלי כותרות, תאריך או כפתורים מתחתיה, רק שורה קטנה "נבנה עם {COMPANY.name}".
+              תמונה (JPG, PNG, WEBP) או PDF. האורחים יראו רק אותה, ומתחתיה {kind === "invitation" ? "כפתור \"אישור הגעה\" ו" : "רק "}שורה קטנה "נבנה עם {COMPANY.name}".
               מה שעיצבתם כאן נשמר, ואפשר לחזור אליו בכל רגע.
             </p>
             <input ref={readyRef} type="file" data-ready-input
@@ -324,6 +324,15 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
                 </button>
               )}
             </div>
+            {/* The one thing of "מה להציג" that a ready invitation shows (31.12). */}
+            {ready && kind === "invitation" && (
+              <div className={styles.toggles}>
+                <label className={styles.toggle}>
+                  <input type="checkbox" checked={!!ann.showRsvp} onChange={e => set({ showRsvp: e.target.checked })} />
+                  <span>כפתור אישור הגעה מתחת להזמנה</span>
+                </label>
+              </div>
+            )}
             {readyErr && <p role="alert" className={base.fieldError}>{readyErr}</p>}
             {!ready && !readyErr && (
               <p className={base.fieldHint}>עד שתעלו קובץ, האורחים רואים את הדף שמעוצב כאן.</p>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import { render } from "../test/dom.js";
+import { render, cleanup } from "../test/dom.js";
 import { normalizeEvent } from "../utils/eventHelpers.js";
 import AnnouncementScreen from "./AnnouncementScreen.jsx";
 import { COMPANY } from "../data/company.js";
@@ -10,7 +10,9 @@ import { COMPANY } from "../data/company.js";
  * uploaded, "לא מופיע כלום רק זה" — no names, date, RSVP, calendar or other
  * sections under it; asked the same day whether the small "נבנה עם Unica
  * Plan" line should come back, he answered "כן" — so it is the one thing
- * under the file. Rendered through the host-preview path (localEvent),
+ * under a save-the-date. Under an INVITATION there is also the way to answer
+ * (31.12, "כן"): the WhatsApp message with this link says "נשמח שתאשרו הגעה
+ * כאן", and the page had nowhere to. Rendered through the host-preview path (localEvent),
  * which is the same component and the same branch the public link takes. */
 
 const IMG = "https://x.supabase.co/storage/v1/object/public/event-site/c1/inv.webp";
@@ -28,17 +30,19 @@ function browser({ pdfViewer, fine }) {
   window.matchMedia = (q) => ({ matches: q === "(pointer: fine) and (min-width: 700px)" ? fine : false, media: q, addEventListener() {}, removeEventListener() {} });
 }
 
-function page(kind, ann) {
+function page(kind, ann, patch = {}) {
   const ev = normalizeEvent({
     id: "e1", name: "החתונה של דנה ויוסי", type: "חתונה", date: "2027-06-10", venue: "אולם הגן",
     brideName: "דנה", groomName: "יוסי",
     tokens: { invite: "tok-invite-1234", rsvp: "tok-rsvp-1234" },
     eventSite: { enabled: true },
     announcements: { [kind]: { enabled: true, showRsvp: true, showSite: true, showLocation: true, showCountdown: true, message: "נשמח לראותכם", ...ann } },
+    ...patch,
   });
   return render(<MemoryRouter><AnnouncementScreen kind={kind} localEvent={ev} /></MemoryRouter>);
 }
 
+const rsvpLink = () => [...document.querySelectorAll("a")].find(a => a.textContent.includes("אישור הגעה")) ?? null;
 const NOTHING_ELSE = ["אולם הגן", "נשמח לראותכם", "אישור הגעה", "הוסיפו ליומן", "לאתר האירוע", "ימים לאירוע"];
 
 /* The credit: the same footer, link and class as under the designed page,
@@ -89,19 +93,47 @@ describe("151 — a ready image: the image and nothing else", () => {
   });
 });
 
+describe("31.12 — a ready invitation can be answered", () => {
+  const image = { mode: "ready", ready: { kind: "image", src: IMG } };
+  it("the button is under the file, leads to this event's RSVP form, and nothing else came with it", () => {
+    page("invitation", image);
+    const a = rsvpLink();
+    expect(a.getAttribute("href")).toBe("/rsvp/tok-rsvp-1234");
+    expect(document.querySelector("img").compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...document.querySelectorAll("a, button")]).toEqual([a, expectCredit()]);
+    for (const t of NOTHING_ELSE.filter(t => t !== "אישור הגעה")) expect(document.body.textContent, t).not.toContain(t);
+  });
+  it("under a PDF too, after its own 'open' button", () => {
+    browser({ pdfViewer: false, fine: false });
+    page("invitation", { mode: "ready", ready: { kind: "pdf", src: PDF } });
+    expect([...document.querySelectorAll("main a")].map(a => a.textContent.trim())).toEqual(["פתחו את ההזמנה", "אישור הגעה ←"]);
+  });
+  it("not on a save-the-date, not when the host switched it off, not after the event", () => {
+    page("saveTheDate", image);
+    expect(rsvpLink()).toBeNull();
+    cleanup();
+    page("invitation", { ...image, showRsvp: false });
+    expect(rsvpLink()).toBeNull();
+    cleanup();
+    page("invitation", image, { date: "2020-06-10" });
+    expect(document.querySelector("[data-ready-kind]")).not.toBeNull();
+    expect(rsvpLink()).toBeNull();
+  });
+});
+
 describe("151 — a ready PDF", () => {
   it("on a phone: the 'open' button only, in a new tab — no frame a phone cannot scroll", () => {
     browser({ pdfViewer: true, fine: false }); // iPhone Safari reports a viewer
     page("invitation", { mode: "ready", ready: { kind: "pdf", src: PDF } });
     const credit = expectCredit();
-    const a = [...document.querySelectorAll("a")].filter(x => x !== credit);
+    const a = [...document.querySelectorAll("a")].filter(x => x !== credit && x !== rsvpLink());
     expect(a).toHaveLength(1);
     expect(a[0].textContent).toContain("פתחו את ההזמנה");
     expect(a[0].getAttribute("href")).toBe(PDF);
     expect(a[0].getAttribute("target")).toBe("_blank");
     expect(a[0].getAttribute("rel")).toContain("noopener");
     expect(document.querySelector("iframe")).toBeNull();
-    for (const t of NOTHING_ELSE) expect(document.body.textContent, t).not.toContain(t);
+    for (const t of NOTHING_ELSE.filter(t => t !== "אישור הגעה")) expect(document.body.textContent, t).not.toContain(t);
   });
 
   it("on a desktop with a PDF viewer: drawn inline, and the button is still there", () => {
