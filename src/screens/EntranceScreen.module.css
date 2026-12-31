@@ -945,7 +945,7 @@
   position: fixed;
   inset-inline: 16px;
   bottom: 16px;
-  z-index: 150;
+  z-index: 175;   /* over the bot's character, under the sheets */
   display: flex;
   align-items: center;
   gap: 12px;

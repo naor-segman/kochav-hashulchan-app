@@ -2,14 +2,17 @@
  * support assistant, and leads, in a real browser at iPhone 13 and 1440×900.
  *
  *   customer  (the customer build, a fake server answered here)
- *     menu      signed in, on the event list, the event map, seating and
- *               guests: no "משהו לא עובד? דווחו על תקלה" line anywhere; the "?"
- *               beside the account opens a menu (the tour, מדריך שימוש, שאלו
- *               את העוזר, פנייה לתמיכה); every item ≥ 44px, inside the screen.
- *     bot       "שאלו את העוזר": the question goes to support-bot with the
- *               screen and the session's JWT; an answer with handoff offers
- *               "להעביר לצוות"; sending it goes to report-problem with the
- *               event's cloud id and the conversation (read off the wire).
+ *     character  signed in, on every host screen: the bot's drawn character,
+ *               bottom right, ≥ 44px, clear of every sticky or floating bar at
+ *               the top, middle and end of the page; no "?" in the top bar and
+ *               no "דווחו על תקלה" line. Without access it opens a short menu
+ *               (פנייה לתמיכה first).
+ *     bot       a press opens the conversation: the question goes to
+ *               support-bot with the screen and the session's JWT; an answer
+ *               with handoff offers "להעביר לצוות"; sending it goes to
+ *               report-problem with the event's cloud id and the conversation
+ *               (read off the wire). On another screen, after a reload, the
+ *               conversation is there.
  *     account   one small line "פנייה לתמיכה"; the old words gone.
  *     leads     signed out, /feedback is "פנייה לתמיכה"; with a contact it goes
  *               to submit-lead (source form) — and to the submit_lead RPC when
@@ -117,7 +120,7 @@ const CLOUD = '6f1c2a40-1111-4111-8111-000000000001';
 const USER_KEY = 'kochav_hashulchan_v1::u_u-host';
 const mkEv = () => ({
   id: 'e1', cloudId: CLOUD, name: 'החתונה של משפחת אלכסנדרוביץ׳-רוזנבלום', type: 'חתונה', date: '2027-06-01',
-  guests: [{ id: 'g1', name: 'רונית', count: 2, rsvp: 'pending' }], tables: [{ id: 't1', name: 'שולחן 1', capacity: 10 }], seating: {}, constraints: [],
+  guests: [{ id: 'g1', name: 'רונית', count: 2, rsvp: 'pending' }, ...Array.from({ length: 40 }, (_, i) => ({ id: 'x' + i, name: 'אורח ' + i, count: 1, rsvp: 'confirmed' }))], tables: [{ id: 't1', name: 'שולחן 1', capacity: 10 }], seating: {}, constraints: [],
   tokens: { rsvp: 'r1', invite: 'i1', gift: 'g1', album: 'a1', hostess: 'h1', collab: 'c1' },
   createdAt: 1700000000000, updatedAt: 1700000000000, version: 1, syncedVersion: 1,
 });
@@ -127,7 +130,7 @@ const row = (ev) => ({
   created_at: new Date(1700000000000).toISOString(), updated_at: new Date(1700000000000).toISOString(), payload: { ...ev, localId: 'e1' },
 });
 
-async function context(vp, { signedIn = true, lead = 'ok', bot = 'handoff' } = {}) {
+async function context(vp, { signedIn = true, lead = 'ok', bot = 'handoff', access = true } = {}) {
   const ctx = await browser.newContext({ ...VIEWPORTS[vp], serviceWorkers: 'block', locale: 'he-IL', timezoneId: 'Asia/Jerusalem' });
   const ev = mkEv();
   const wire = [];
@@ -155,6 +158,7 @@ async function context(vp, { signedIn = true, lead = 'ok', bot = 'handoff' } = {
       return j({ answer: 'על הנחות נשמח לענות בוואטסאפ.', package: 'none', handoff: true });
     }
     const rpc = (u.pathname.match(/\/rest\/v1\/rpc\/([a-z_]+)/) || [])[1];
+    if (rpc === 'my_support_bot_access') return j({ allowed: access });
     if (rpc === 'submit_lead') { wire.push({ rpc, args: body() }); return j({ ok: true, id: 'l-2', fresh: true }); }
     if (rpc) { wire.push({ rpc, args: rpc === 'submit_feedback' ? body() : undefined }); return j(null); }
     return j(req.method() === 'GET' ? [] : {});
@@ -196,7 +200,7 @@ try {
     const touch = vp === 'iPhone 13';
     const tag = vp.replace(/\W/g, '');
 
-    console.log(`\n── customer: the "?" menu and no foot line @ ${vp}`);
+    console.log(`\n── customer: the floating character @ ${vp}`);
     {
       const { ctx, p, errs } = await context(vp);
       for (const path of ['/app', '/events/e1', '/events/e1/seating', '/events/e1/guests']) {
@@ -208,40 +212,65 @@ try {
         ok(!foot, `${path}: no "משהו לא עובד? דווחו על תקלה" line`);
       }
       ok((await rtl(p)) === 'rtl', 'the page is RTL');
-      // On the seating screen: the button sits next to the account link.
-      const pos = await p.evaluate(() => {
-        const b = document.querySelector('button[aria-label="עזרה ותמיכה"]');
-        const a = document.querySelector('a[href="/account"]');
-        if (!b || !a) return null;
-        const rb = b.getBoundingClientRect(), ra = a.getBoundingClientRect();
-        return { gap: Math.round(rb.left - ra.right), sameRow: Math.abs(rb.top + rb.height / 2 - (ra.top + ra.height / 2)) < 4, w: Math.round(rb.width), h: Math.round(rb.height),
-          name: Math.round([...document.querySelectorAll('header [title]')].find(e => e.textContent.startsWith('החתונה'))?.getBoundingClientRect().width ?? -1) };
-      });
-      ok(pos && pos.sameRow && pos.gap >= 0 && pos.gap <= 16, 'the "?" sits right beside the account (RTL: to its right), same row', JSON.stringify(pos));
-      ok(!touch || (pos.w >= 44 && pos.h >= 44), 'the "?" is ≥ 44×44 on touch', JSON.stringify(pos));
-      ok(pos.name >= 60, 'the event name in the bar keeps its room', `${pos.name}px`);
-      ok(await p.getByRole('button', { name: 'סיור במסך הזה' }).count() === 0, 'signed in, no second "?" for the tour beside it');
+      // The bot's character (31.12): bottom right, on every screen, ≥ 44px, and
+      // nothing that stays on the screen — a sticky bar, another floating
+      // button — under or over it, at the top, middle and end of the page.
+      ok(await p.locator('header button[aria-label="עזרה ותמיכה"]').count() === 0, 'no "?" in the top bar');
+      for (const path of ['/app', '/account', '/events/e1', ...['setup', 'guests', 'tables', 'constraints', 'seating', 'rsvps', 'collab', 'tasks', 'costs', 'quotes', 'vendors', 'announce', 'site', 'share', 'messages', 'history', 'nametags'].map(x => '/events/e1/' + x)]) {
+        await p.goto(server.base + path);
+        if (!(await p.locator('[data-help-buddy]').waitFor({ timeout: 8000 }).then(() => true, () => false))) { ok(false, `${path}: the character is there`, 'missing'); continue; }
+        await p.waitForTimeout(350); await closeTour(p);
+        const hits = [];
+        let box = null;
+        for (const at of [0, 0.5, 1]) {
+          const r = await p.evaluate((at) => {
+            window.scrollTo({ top: (document.documentElement.scrollHeight - innerHeight) * at, behavior: 'instant' });
+            const root = document.querySelector('[data-help-buddy]'), b = root.querySelector('button').getBoundingClientRect();
+            const stuck = [...document.querySelectorAll('body *')].filter(e => !root.contains(e) && !e.contains(root) && /^(fixed|sticky)$/.test(getComputedStyle(e).position) && getComputedStyle(e).visibility !== 'hidden')
+              .map(e => [e, e.getBoundingClientRect()]).filter(([, q]) => q.width && q.height && q.left < b.right && q.right > b.left && q.top < b.bottom && q.bottom > b.top)
+              // a tall sticky column scrolls under it like any page; a BAR is the problem
+              .filter(([, q]) => q.height < 200).map(([e]) => String(e.className).slice(0, 40));
+            return { stuck, box: { right: Math.round(innerWidth - b.right), bottom: Math.round(innerHeight - b.bottom), w: b.width, h: b.height } };
+          }, at);
+          box = r.box; for (const h of r.stuck) hits.push(`${at}:${h}`);
+        }
+        ok(hits.length === 0 && box.w >= 44 && box.h >= 44 && box.right < 40 && box.bottom < (/setup|nametags/.test(path) ? 110 : 40), `${path}: the character, bottom right, clear of every bar`, hits.length ? hits.join(' ') : '');
+        if (['/events/e1/seating', '/events/e1/guests', '/app'].includes(path)) await p.screenshot({ path: join(SHOTS, `buddy-${path.split('/').pop()}-${tag}.png`) });
+      }
+      await p.goto(server.base + '/events/e1/seating');
+      await p.locator('[data-help-buddy]').waitFor(); await p.waitForTimeout(600); await closeTour(p);
+      // With access (this customer has it) the tour is inside the conversation.
+      await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
+      const chat = p.getByTestId('support-bot');
+      await chat.waitFor();
+      ok(/היי, אני עדי, הבוט של Unica Plan/.test(await chat.innerText()), 'a press opens the conversation; the bot says who it is');
+      await chat.getByRole('button', { name: 'סיור במסך' }).click();
+      ok(await p.getByRole('button', { name: 'דלגו על ההסבר' }).first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'סיור במסך opens the tour');
+      await closeTour(p, 5000);
+      // מדריך שימוש
+      await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
+      await p.getByTestId('support-bot').getByRole('link', { name: 'מדריך שימוש' }).click();
+      await p.waitForURL(/\/help$/);
+      await p.getByRole('link', { name: 'פנייה לתמיכה' }).waitFor({ timeout: 5000 }).catch(() => {});
+      ok(/שלחו\s*פנייה לתמיכה/.test(await p.locator('main').innerText()) && !/ספרו לנו/.test(await p.locator('main').innerText()), 'the guide: "פנייה לתמיכה", never "ספרו לנו"');
+      await ctx.close();
+    }
+
+    console.log(`\n── customer: the character without access to the assistant @ ${vp}`);
+    {
+      const { ctx, p, errs } = await context(vp, { access: false });
+      await p.goto(server.base + '/events/e1/guests');
+      await p.locator('[data-help-buddy]').waitFor(); await p.waitForTimeout(600); await closeTour(p);
       await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
       const menu = p.getByRole('menu', { name: 'עזרה ותמיכה' });
       await menu.waitFor();
       const items = await menu.getByRole('menuitem').allInnerTexts();
-      ok(JSON.stringify(items) === JSON.stringify(['סיור במסך הזה', 'מדריך שימוש', 'שאלו את העוזר', 'פנייה לתמיכה']), 'the menu: tour, guide, assistant, support', JSON.stringify(items));
+      ok(JSON.stringify(items) === JSON.stringify(['פנייה לתמיכה', 'מדריך שימוש', 'סיור במסך הזה']), 'support first, the guide, the tour — no chat', JSON.stringify(items));
       ok((await insideViewport(p, '[role="menu"]')) === 'inside', 'the menu is inside the screen', await insideViewport(p, '[role="menu"]'));
       await p.screenshot({ path: join(SHOTS, `menu-${tag}.png`) });
-      await pageChecks(p, 'the menu', '[role="menu"], button[aria-label="עזרה ותמיכה"]', errs, { touch });
+      await pageChecks(p, 'the menu', '[data-help-buddy]', errs, { touch });
       await p.keyboard.press('Escape');
-      ok(await p.getByRole('menu').count() === 0 && await p.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'עזרה ותמיכה', 'Escape closes it, focus back on the "?"');
-      // The tour from the menu.
-      await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
-      await p.getByRole('menuitem', { name: 'סיור במסך הזה' }).click();
-      ok(await p.locator('[role="dialog"][data-side]').count() >= 1 || await p.getByRole('button', { name: 'דלגו על ההסבר' }).count() >= 1, 'סיור במסך הזה opens the tour');
-      await closeTour(p, 5000);
-      // מדריך שימוש
-      await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
-      await p.getByRole('menuitem', { name: 'מדריך שימוש' }).click();
-      await p.waitForURL(/\/help$/);
-      await p.getByRole('link', { name: 'פנייה לתמיכה' }).waitFor({ timeout: 5000 }).catch(() => {});
-      ok(/שלחו\s*פנייה לתמיכה/.test(await p.locator('main').innerText()) && !/ספרו לנו/.test(await p.locator('main').innerText()), 'the guide: "פנייה לתמיכה", never "ספרו לנו"');
+      ok(await p.getByRole('menu').count() === 0 && await p.evaluate(() => document.activeElement?.getAttribute('aria-label')) === 'עזרה ותמיכה', 'Escape closes it, focus back on the character');
       await ctx.close();
     }
 
@@ -253,10 +282,9 @@ try {
       await p.waitForTimeout(600);
       await closeTour(p);
       await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
-      await p.getByRole('menuitem', { name: 'שאלו את העוזר' }).click();
       const panel = p.getByTestId('support-bot');
       await panel.waitFor();
-      await p.getByRole('textbox', { name: 'השאלה שלכם' }).fill('למה השולחנות נעלמו?');
+      await p.getByRole('textbox', { name: 'ההודעה שלכם' }).fill('למה השולחנות נעלמו?');
       await panel.getByRole('button', { name: 'שליחה' }).click();
       await panel.getByText('את זה אנחנו לא יודעים לענות כאן', { exact: false }).waitFor();
       const asked = wire.find((w) => w.fn === 'support-bot');
@@ -280,6 +308,13 @@ try {
       await panel.getByRole('button', { name: 'סגירה' }).click();
       await p.getByTestId('support-bot').waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
       ok(await p.getByTestId('support-bot').count() === 0, 'the panel closes');
+      // Another screen, a reload: the conversation is where it was.
+      await p.goto(server.base + '/events/e1/guests');
+      await p.locator('[data-help-buddy]').waitFor(); await p.waitForTimeout(600); await closeTour(p);
+      await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
+      await panel.waitFor();
+      ok((await panel.innerText()).includes('למה השולחנות נעלמו?'), 'on another screen, after a reload: the history is there');
+      await p.screenshot({ path: join(SHOTS, `history-${tag}.png`) });
       await ctx.close();
     }
 

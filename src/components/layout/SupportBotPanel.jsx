@@ -1,23 +1,28 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import styles from "./SupportBotPanel.module.css";
+import BotFace from "../ui/BotFace.jsx";
+import { COMPANY } from "../../data/company.js";
+import { readAssistantHistory, writeAssistantHistory, recentTurns } from "../../utils/assistantHistory.js";
 import { supabase } from "../../lib/supabase.js";
-import { askSupportBot, handoffMessage, MAX_TURNS, MAX_INPUT } from "../../utils/supportBotClient.js";
+import { askSupportBot, handoffMessage, BOT_NAME, MAX_INPUT } from "../../utils/supportBotClient.js";
 import { submitProblemReport } from "../../utils/feedbackReport.js";
 
 /**
- * "שאלו את העוזר" — the support assistant, stage 1 on the site (WORKPLAN 195,
- * owner's decisions 16c/16d, 30.12). Opened from the top bar's "?" menu.
+ * The conversation with the bot inside the app — the support assistant, stage
+ * 1 (WORKPLAN 195, owner's decisions 16c/16d, 30.12). Opened by the floating
+ * character (HelpBuddy, 31.12), with what was said before.
  *
  * It answers from the app's own guide (the support-bot function). What it
  * does not know — or a customer who asks for a person — ends in "להעביר
  * לצוות": the conversation goes as a problem report (report-problem →
  * plansupport@ and the panel's "תקלות ופניות"), with the event and the screen,
  * the same way "פנייה לתמיכה" does. Nothing is kept on our side otherwise;
- * the conversation lives in this panel and ends when it closes.
+ * the conversation is kept on this device (assistantHistory.js) and only its
+ * last few turns go with a new question.
  */
 
-const GREETING = "היי! במה נוכל לעזור? אפשר לשאול איך עושים משהו באפליקציה — למשל איך מוסיפים אורחים מאקסל.";
+const GREETING = `היי, אני ${BOT_NAME}, הבוט של ${COMPANY.name}. איך אוכל לעזור? אפשר לשאול איך עושים כל דבר באתר — למשל איך מוסיפים אורחים מאקסל.`;
 const FALLBACK = "כרגע לא נוכל לענות כאן. אפשר להעביר את השאלה לצוות, ונחזור אליכם.";
 const CAPPED = "הגעתם למספר השאלות להיום. אפשר להעביר את השיחה לצוות, ונחזור אליכם.";
 // Round 3 (owner 30.12): the assistant is for accounts with a paid package and
@@ -26,9 +31,9 @@ const CAPPED = "הגעתם למספר השאלות להיום. אפשר להעב
 const NO_ACCESS = "העוזר פתוח לחשבונות עם חבילה בתשלום. אפשר לכתוב לנו בפנייה לתמיכה, ונחזור אליכם.";
 
 /**
- * @param {{ screen?: string, support: {eventId: string|null, eventName: string, from: string}, onClose: () => void }} p
+ * @param {{ userId: string|null, onTour?: (() => void)|null, screen?: string, support: {eventId: string|null, eventName: string, from: string}, onClose: () => void }} p
  */
-export default function SupportBotPanel({ screen = "", support, onClose }) {
+export default function SupportBotPanel({ userId = null, screen = "", support, onTour = null, onClose }) {
   const id = useId();
   const dialogRef = useRef(null);
   const logRef = useRef(null);
@@ -36,7 +41,8 @@ export default function SupportBotPanel({ screen = "", support, onClose }) {
   // [{ role, text, local?, offer? }] — `local` turns (a question that got no
   // answer, and our fallback) never go to the server, so the conversation it
   // sees still alternates; `offer` shows "להעביר לצוות" under an answer.
-  const [chat, setChat] = useState([]);
+  const [chat, setChatState] = useState(() => readAssistantHistory(userId));
+  const setChat = (next) => { setChatState(next); writeAssistantHistory(userId, next); };
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [capped, setCapped] = useState(false);
@@ -45,7 +51,7 @@ export default function SupportBotPanel({ screen = "", support, onClose }) {
   const [note, setNote] = useState("");
 
   const asked = chat.filter(m => m.role === "user").length;
-  const done = capped || noAccess || asked >= MAX_TURNS;
+  const done = capped || noAccess;
 
   useEffect(() => {
     const d = dialogRef.current;
@@ -61,23 +67,23 @@ export default function SupportBotPanel({ screen = "", support, onClose }) {
   const ask = async (raw) => {
     const text = String(raw ?? "").trim().slice(0, MAX_INPUT);
     if (!text || busy || done) return;
-    const next = [...chat, { role: "user", text }];
+    const next = [...chat, { role: "user", text, at: Date.now() }];
     setChat(next);
     setDraft("");
     setBusy(true);
-    const messages = next.filter(m => !m.local).map(({ role, text: t }) => ({ role, text: t }));
+    const messages = recentTurns(next);
     const res = await askSupportBot(supabase, { messages, screen });
     setBusy(false);
     if (res.ok) {
-      setChat([...next, { role: "assistant", text: res.answer, offer: res.handoff }]);
+      setChat([...next, { role: "assistant", text: res.answer, at: Date.now(), offer: res.handoff }]);
     } else if (res.noAccess) {
       setNoAccess(true);
       const turns = next.map((m, i) => i === next.length - 1 ? { ...m, local: true } : m);
-      setChat([...turns, { role: "assistant", text: NO_ACCESS, local: true }]);
+      setChat([...turns, { role: "assistant", text: NO_ACCESS, at: Date.now(), local: true }]);
     } else {
       if (res.capped) setCapped(true);
       const turns = next.map((m, i) => i === next.length - 1 ? { ...m, local: true } : m);
-      setChat([...turns, { role: "assistant", text: res.capped ? CAPPED : FALLBACK, local: true, offer: true }]);
+      setChat([...turns, { role: "assistant", text: res.capped ? CAPPED : FALLBACK, at: Date.now(), local: true, offer: true }]);
     }
     inputRef.current?.focus();
   };
@@ -100,18 +106,26 @@ export default function SupportBotPanel({ screen = "", support, onClose }) {
             onClose={onClose} onClick={onClick} data-testid="support-bot">
       <div className={styles.sheet}>
         <div className={styles.head}>
-          <h2 id={`${id}-t`} className={styles.title}>שאלו את העוזר</h2>
+          <BotFace size={44} className={styles.face} />
+          <div className={styles.who}>
+            <h2 id={`${id}-t`} className={styles.title}>{BOT_NAME}</h2>
+            <p className={styles.lead}>הבוט של <bdi>{COMPANY.name}</bdi></p>
+          </div>
           <button type="button" className={styles.close} onClick={() => dialogRef.current?.close?.()} aria-label="סגירה">✕</button>
         </div>
-        <p className={styles.lead}>עוזר אוטומטי שעונה מתוך מדריך השימוש. מה שלא נדע — נעביר לצוות.</p>
+        <nav className={styles.ways} aria-label="עוד דרכים לקבל עזרה">
+          <Link to="/feedback" state={support} className={styles.way}>פנייה לתמיכה</Link>
+          <Link to="/help" className={styles.way}>מדריך שימוש</Link>
+          {onTour && <button type="button" className={styles.way} onClick={onTour}>סיור במסך</button>}
+        </nav>
 
         <ol ref={logRef} className={styles.log} role="log" aria-live="polite" aria-relevant="additions">
-          <li className={styles.them}><span className="sr-only">העוזר: </span>{GREETING}</li>
+          <li className={styles.them}><span className="sr-only">{BOT_NAME}: </span>{GREETING}</li>
           {chat.map((m, i) => (
             <li key={i} className={m.role === "user" ? styles.me : styles.them}>
-              <span className="sr-only">{m.role === "user" ? "אתם: " : "העוזר: "}</span>
+              <span className="sr-only">{m.role === "user" ? "אתם: " : `${BOT_NAME}: `}</span>
               {m.text}
-              {m.offer && !handoff && (
+              {m.offer && i === chat.length - 1 && !handoff && (
                 <button type="button" className={styles.handoff} onClick={() => setHandoff("confirm")}>להעביר לצוות</button>
               )}
             </li>
@@ -146,18 +160,21 @@ export default function SupportBotPanel({ screen = "", support, onClose }) {
             <Link to="/feedback" state={support} className={styles.link}>פנייה לתמיכה</Link>
           </p>
         ) : done ? (
-          <p className={styles.doneNote}>{capped ? CAPPED : "לעוד שאלות — אפשר להעביר את השיחה לצוות."}</p>
+          <p className={styles.doneNote}>{CAPPED}</p>
         ) : (
           <form className={styles.ask} onSubmit={(e) => { e.preventDefault(); ask(draft); }}>
             <input ref={inputRef} className={styles.input} value={draft} onChange={e => setDraft(e.target.value)}
-                   maxLength={MAX_INPUT} aria-label="השאלה שלכם" placeholder="כתבו כאן את השאלה"
+                   maxLength={MAX_INPUT} aria-label="ההודעה שלכם" placeholder="כתבו הודעה…"
                    enterKeyHint="send" autoComplete="off" />
             <button type="submit" className={styles.send} disabled={busy || !draft.trim()}>שליחה</button>
           </form>
         )}
 
-        {!handoff && !noAccess && asked > 0 && !chat.some(m => m.offer) && (
-          <button type="button" className={styles.quiet} onClick={() => setHandoff("confirm")}>מעדיפים שהצוות יענה? להעביר לצוות</button>
+        {!handoff && !noAccess && asked > 0 && (
+          <div className={styles.foot}>
+            {!chat.at(-1)?.offer && <button type="button" className={styles.quiet} onClick={() => setHandoff("confirm")}>להעביר את השיחה לצוות</button>}
+            <button type="button" className={styles.quiet} onClick={() => { setChat([]); inputRef.current?.focus(); }} disabled={busy}>שיחה חדשה</button>
+          </div>
         )}
       </div>
     </dialog>

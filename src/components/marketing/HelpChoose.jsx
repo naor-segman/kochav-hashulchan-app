@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import styles from "./HelpChoose.module.css";
 import { COMPANY } from "../../data/company.js";
-import Icon from "../ui/Icon.jsx";
+import BotFace from "../ui/BotFace.jsx";
 import { helpMessage } from "../../utils/helpMessage.js";
 import { askAdvisor, newConversationId, BOT_NAME, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
 import { submitLead } from "../../utils/leadClient.js";
@@ -134,7 +134,7 @@ export default function HelpChoose() {
               onClick={e => { if (e.target === dialogRef.current) close(); }}>
         <div className={styles.sheet}>
           <div className={styles.head}>
-            <span className={styles.avatar} aria-hidden="true"><Icon name="chat" size={20} /></span>
+            <BotFace size={44} className={styles.avatar} />
             <div className={styles.who}>
               <h2 id={`${id}-t`} className={styles.sheetTitle}>{BOT_NAME}</h2>
               <p className={styles.role}>הבוט של <bdi>{COMPANY.name}</bdi></p>

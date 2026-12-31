@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
-  BOT_NAME,
   validateAdvisorRequest, readContext, priceFor, visitorLine, advisorSystemPrompt,
   normalizeAdvisorAnswer, sizesInConversation, advisorSystemBlocks, advisorRules, MAX_TURNS, MAX_INPUT, MAX_ANSWER,
 } from "../functions/_shared/packageAdvisor.js";
+import { BOT_NAME } from "../functions/_shared/botPersona.js";
 import { ADVISOR_FACTS } from "../functions/_shared/advisorFacts.js";
 import { priceFor as curvePrice, stepFor } from "../../src/data/pricingCurve.js";
 

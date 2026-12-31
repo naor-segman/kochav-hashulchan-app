@@ -7,7 +7,8 @@
  * It never throws.
  */
 import { readFunctionFailure } from "./functionError.js";
-import { BOT_NAME, MAX_TURNS, MAX_INPUT } from "../../supabase/functions/_shared/packageAdvisor.js";
+import { MAX_TURNS, MAX_INPUT } from "../../supabase/functions/_shared/packageAdvisor.js";
+import { BOT_NAME } from "../../supabase/functions/_shared/botPersona.js";
 
 export { BOT_NAME, MAX_TURNS, MAX_INPUT };
 

@@ -19,7 +19,8 @@
   align-items: center;
   gap: 8px;
   min-height: 52px;
-  max-width: calc(100vw - 32px);
+  /* the bot's character is in the other corner (HelpBuddy) */
+  max-width: calc(100vw - 104px);
   padding-inline: 14px 10px;
   border: 2px solid transparent;
   border-radius: 0;

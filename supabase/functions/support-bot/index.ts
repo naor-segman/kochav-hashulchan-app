@@ -4,7 +4,7 @@ import { handleSupportBot } from "../_shared/supportBot.js";
 // =============================================================================
 // support-bot — Supabase Edge Function (WORKPLAN 195, owner's decisions 16c/16d)
 //
-// "שאלו את העוזר" in the app's "?" menu: a signed-in customer's question,
+// The bot's character that floats in the app: a signed-in customer's question,
 // answered by Claude Sonnet from the app's own help content. The logic is in
 // ../_shared/supportBot.js (tested in supabase/tests/supportBot.test.js);
 // why a sibling of package-advisor and not an extension of it is written

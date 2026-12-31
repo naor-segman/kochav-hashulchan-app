@@ -4,6 +4,7 @@ import {
   handleSupportBot, validateSupportRequest, supportSystemBlocks, supportRules, normalizeSupportAnswer,
   handoffMessage, SUPPORT_MODEL, MAX_TURNS, MAX_INPUT, HANDOFF_MAX,
 } from "../functions/_shared/supportBot.js";
+import { BOT_NAME } from "../functions/_shared/botPersona.js";
 import { SUPPORT_FACTS } from "../functions/_shared/supportFacts.js";
 import { ADVISOR_FACTS } from "../functions/_shared/advisorFacts.js";
 
@@ -191,5 +192,17 @@ describe("the hand-off message", () => {
     expect(m.length).toBeLessThanOrEqual(HANDOFF_MAX);
     expect(m).toContain("השאלה האחרונה");
     expect(m).toContain("תחילת השיחה קוצרה");
+  });
+});
+
+/* Owner, 31.12: one character, with a name, that says it is a bot. */
+describe("support-bot: who it is", () => {
+  const p = supportRules();
+  it("has the bot's name, speaks as it, says it is a bot, and never claims to be a person", () => {
+    expect(p).toContain(`You are "${BOT_NAME}", the bot of Unica Plan`);
+    expect(p).toMatch(/say plainly that you are עדי, a bot/);
+    expect(p).toMatch(/Never claim to be a person/);
+    expect(p).toMatch(/For yourself write אני/);
+    expect(p).not.toMatch(/"\?" menu|שאלו את העוזר/);
   });
 });

@@ -107,7 +107,7 @@ describe("tours — the texts keep up with the screens", () => {
     for (const word of ["בפינה", "הציון", "שולחן עמוס", "אילוץ", "ממתינים", "בטלו"]) expect(a.text).toContain(word);
     expect(step("seating", "seating.tables").text).not.toMatch(/העוזר/);
     const help = readFileSync("src/screens/HelpScreen.jsx", "utf8");
-    expect(help).toContain("העוזר החכם הוא הכפתור שבפינת המסך");
+    expect(help).toContain("העוזר החכם הוא הכפתור שבפינה השמאלית של המסך");
     expect(help).not.toContain("העוזר החכם ורשימת הודעות הווטסאפ נמצאים מתחת לשולחנות");
   });
 
