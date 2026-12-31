@@ -99,8 +99,9 @@ export default function AdminEventDetailScreen() {
                 <p className={c.why}>
                   {getPlanLabel(plan)}{ev.plan?.source ? ` — ${SOURCE[ev.plan.source] ?? ""}` : plan === "free" ? " — לא נקנתה חבילה" : ""}
                 </p>
+                {ev.owner && <p className={c.why}>ללקוח ששילם לכם ישירות, או במתנה. לא גובה כסף.</p>}
                 {ev.owner && (
-                  <Link to={`/admin/customers/${ev.owner.id}?grant=${ev.id}`} className={styles.linkBtn}>מתן חבילה לאירוע הזה</Link>
+                  <Link to={`/admin/customers/${ev.owner.id}?grant=${ev.id}`} className={styles.linkBtn}>פתיחת חבילה בתשלום</Link>
                 )}
               </ControlRow>
               {(ev.flags ?? []).map((f) => <FlagControl key={f.key} eventId={ev.id} flag={f} onChanged={q.reload} />)}

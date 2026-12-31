@@ -27,7 +27,7 @@ import styles from "./AdminCustomerScreen.module.css";
 
 const HELP = {
   see: ["פרטי החשבון, האירועים, הרכישות, הפניות ופעולות המנהל על הלקוח הזה"],
-  change: ["מתן חבילה לאירוע אחד או לכל החשבון (אפשר לבטל מיד)", "החזרת אירוע שהלקוח מחק (30 יום)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור",
+  change: ["פתיחת חבילה בתשלום לאירוע אחד או לכל החשבון, בלי לגבות (אפשר לבטל מיד)", "החזרת אירוע שהלקוח מחק (30 יום)", "שליחת קישור לאיפוס סיסמה, ושליחה חוזרת של מייל אישור",
     "אישור המייל ידנית, ושינוי המייל של הלקוח (רק מכאן)", "פתיחת העוזר האוטומטי לחשבון בלי חבילה בתשלום (וסגירה)", "הערה פנימית — רק מנהלים רואים אותה",
     "חסימת חשבון וביטול חסימה (אישור אחד)", "מחיקת חשבון — מקלידים את המייל של הלקוח לאישור. לא ניתן לבטל"],
   code: ["לא ניתן לחסום או למחוק מנהל או את החשבון שלכם", "חשבון עם רכישה פעילה בתשלום לא נמחק — השרת מסרב ואומר למה"],
@@ -168,7 +168,7 @@ function SupportBotRow({ user, onChanged }) {
 /** Tier 1 (spec §4.3): choose target and plan → before → after → אישור → 10 s undo. */
 function GrantPackage({ user, onChanged }) {
   const showUndo = useUndo();
-  // "מתן חבילה לאירוע הזה" on the event screen lands here with ?grant=<event>:
+  // "פתיחת חבילה בתשלום" on the event screen lands here with ?grant=<event>:
   // the form opens with that event chosen (spec §4.5 — the same form).
   const [params] = useSearchParams();
   // Never an event in the bin (195 review #4): the server leaves them out of
@@ -187,15 +187,16 @@ function GrantPackage({ user, onChanged }) {
   const expires = until ? new Date(`${until}T23:59:59`).toISOString() : null;
 
   return (
-    <ControlRow title="מתן חבילה" open={step !== "closed"}>
+    <ControlRow title="פתיחת חבילה בתשלום" open={step !== "closed"}>
+      <p className={c.why}>ללקוח ששילם לכם ישירות, או במתנה. לא גובה כסף.</p>
       {done && step === "closed" && <p className={styles.ok} role="status">{done}</p>}
       {step === "closed" && (
-        <button type="button" className={s.btn} onClick={() => { setDone(""); setStep("form"); }}>מתן חבילה ללקוח</button>
+        <button type="button" className={s.btn} onClick={() => { setDone(""); setStep("form"); }}>פתיחת חבילה בתשלום</button>
       )}
       {step === "form" && (
         <div className={styles.form}>
           <label className={styles.field}>
-            <span>למה</span>
+            <span>לאיזה אירוע</span>
             <select value={target} onChange={(e) => setTarget(e.target.value)} className={styles.select}>
               {events.map((e) => <option key={e.id} value={e.id}>{e.name || "אירוע בלי שם"}</option>)}
               <option value="account">כל החשבון</option>
@@ -221,7 +222,7 @@ function GrantPackage({ user, onChanged }) {
         </div>
       )}
       {step === "confirm" && (
-        <InlineConfirm title={`מתן חבילה ל${targetName === "כל החשבון" ? "כל החשבון" : `אירוע „${targetName}”`}`}
+        <InlineConfirm title={`פתיחת חבילה בתשלום ל${targetName === "כל החשבון" ? "כל החשבון" : `אירוע „${targetName}”`}`}
           before={getPlanLabel(beforePlan || "free")}
           after={`${PLAN_META[plan].label}${until ? ` · עד ${formatDate(until)}` : ""}`}
           note noteLabel="למה (לא חובה, נשמר ביומן)"
@@ -231,12 +232,12 @@ function GrantPackage({ user, onChanged }) {
           })}
           onDone={(res) => {
             setStep("closed");
-            setDone(`החבילה „${PLAN_META[plan].label}” ניתנה ל${targetName === "כל החשבון" ? "כל החשבון" : `אירוע „${targetName}”`}.`);
+            setDone(`החבילה „${PLAN_META[plan].label}” נפתחה ל${targetName === "כל החשבון" ? "כל החשבון" : `אירוע „${targetName}”`}.`);
             onChanged();
             showUndo({
-              message: "החבילה ניתנה",
+              message: "החבילה נפתחה",
               ms: UNDO_MS.tier1,
-              undo: () => rpc("admin_revoke_package", { p_subscription: res.id, p_note: "בוטל מיד אחרי המתן" }),
+              undo: () => rpc("admin_revoke_package", { p_subscription: res.id, p_note: "בוטל מיד אחרי הפתיחה" }),
               onUndone: () => { setDone(""); onChanged(); },
             });
           }} />

@@ -64,7 +64,7 @@ describe("auditLabels", () => {
 describe("auditChange — before → after in words, never a bare number line", async () => {
   const { auditChange, auditTargetLink } = await import("./auditLabels.js");
   const rows = [
-    [{ action: "package.grant", after: { plan: "pro", event_id: "e1" } }, "ניתנה „רץ אוטומטי” לאירוע"],
+    [{ action: "package.grant", after: { plan: "pro", event_id: "e1" } }, "נפתחה „רץ אוטומטי” לאירוע"],
     [{ action: "package.revoke", before: { plan: "enterprise" }, after: { plan: "enterprise" } }, "בוטלה „הכל עלינו — כולל שיחות”"],
     [{ action: "ai_bonus.set", before: { extra: 10 }, after: { extra: 15 } }, "תוספת זיהויים: מ־10 ל־15"],
     [{ action: "records.set", before: { records: null, purchased: 300 }, after: { records: 400 } }, "רשומות לאירוע: מ־ברירת המחדל ל־400 רשומות"],

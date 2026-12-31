@@ -249,14 +249,14 @@ try {
     const seq = [];
     page.on('request', (r) => { const u = new URL(r.url()); if (u.origin === MOCK && r.method() === 'POST') seq.push(u.pathname + (u.search || '')); });
     await ready(page, `/admin/customers/${DANA}`);
-    await page.getByRole('button', { name: 'מתן חבילה ללקוח' }).click();
-    await page.getByRole('combobox', { name: 'למה' }).selectOption({ label: 'בר המצווה של איתי' });
+    await page.getByRole('button', { name: 'פתיחת חבילה בתשלום' }).click();
+    await page.getByRole('combobox', { name: 'לאיזה אירוע' }).selectOption({ label: 'בר המצווה של איתי' });
     await page.getByLabel('הכל עלינו — כולל שיחות').check();
     await page.getByRole('button', { name: 'המשך' }).click();
     const ba = [await page.getByTestId('confirm-before').innerText(), await page.getByTestId('confirm-after').innerText()];
     pass(`${label}: grant — before → after read from the DOM`, ba[0] === 'חינם באהבה' && ba[1] === 'הכל עלינו — כולל שיחות', ba.join(' → '));
     await page.getByRole('button', { name: 'אישור' }).click();
-    await page.getByText('החבילה ניתנה', { exact: true }).waitFor({ timeout: 5000 });
+    await page.getByText('החבילה נפתחה', { exact: true }).waitFor({ timeout: 5000 });
     const granted = state.purchases.find((p) => p.event_id === 'e0000000-0000-4000-8000-000000000002');
     pass(`${label}: the server got admin_grant_package and the purchase row exists`, granted?.plan === 'enterprise' && granted.display_status === 'active');
     await page.getByRole('button', { name: 'ביטול', exact: true }).click();

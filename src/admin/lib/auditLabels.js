@@ -6,7 +6,7 @@ import { CAPS, toShown } from "./capsConfig.js";
    accepts, and fails if one has no label here — an unlabelled row would show
    the raw key ("package.grant") to the owner. */
 export const AUDIT_LABELS = {
-  "package.grant":       "מתן חבילה",
+  "package.grant":       "פתיחת חבילה בתשלום",
   "package.revoke":      "ביטול חבילה שניתנה",
   "ai_bonus.set":        "זיהויי AI נוספים לאירוע",
   "caps.update":         "שינוי מגבלות שימוש",
@@ -95,7 +95,7 @@ export function auditChange(row) {
   const a = row?.after ?? {};
   switch (row?.action) {
     case "package.grant":
-      return `ניתנה „${getPlanLabel(a.plan)}”${a.event_id ? " לאירוע" : " לכל החשבון"}${a.expires_at ? ", עם תאריך סיום" : ""}`;
+      return `נפתחה „${getPlanLabel(a.plan)}”${a.event_id ? " לאירוע" : " לכל החשבון"}${a.expires_at ? ", עם תאריך סיום" : ""}`;
     case "package.revoke":
       return `בוטלה „${getPlanLabel(a.plan ?? b.plan)}”`;
     case "ai_bonus.set":
