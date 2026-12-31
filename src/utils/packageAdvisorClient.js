@@ -1,16 +1,15 @@
 /**
  * The package-help chat, from the page's side (WORKPLAN 181 part 2).
  *
- * The server keeps no conversation: every turn sends the whole of it, and the
- * two optional fields of the form. Whatever goes wrong — no Supabase in this
+ * The server keeps no conversation: every turn sends the whole of it. Whatever goes wrong — no Supabase in this
  * build, the function not deployed yet, a ceiling, the model down, a timeout —
  * comes back as `{ ok: false }`, and the window offers WhatsApp in its place.
  * It never throws.
  */
 import { readFunctionFailure } from "./functionError.js";
-import { MAX_TURNS, MAX_INPUT } from "../../supabase/functions/_shared/packageAdvisor.js";
+import { BOT_NAME, MAX_TURNS, MAX_INPUT } from "../../supabase/functions/_shared/packageAdvisor.js";
 
-export { MAX_TURNS, MAX_INPUT };
+export { BOT_NAME, MAX_TURNS, MAX_INPUT };
 
 /** A random id for one conversation — the server counts turns by it. Held in
  *  memory only: a new window is a new conversation. */

@@ -1,22 +1,25 @@
 import { useEffect, useId, useRef, useState } from "react";
 import styles from "./HelpChoose.module.css";
 import { COMPANY } from "../../data/company.js";
-import { EVENT_TYPES } from "../../data/constants.js";
-import { RECORD_EXPLAINED } from "../../data/advisorFacts.js";
+import Icon from "../ui/Icon.jsx";
 import { helpMessage } from "../../utils/helpMessage.js";
-import { askAdvisor, newConversationId, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
+import { askAdvisor, newConversationId, BOT_NAME, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
 import { submitLead } from "../../utils/leadClient.js";
 
 /**
  * "צריכים עזרה בבחירת החבילה?" — 181. A band under the package cards; the
- * button opens a window with the two optional fields (owner, 8.12), a short
- * chat that answers questions about the packages (181 part 2, owner 13.12),
- * and WhatsApp — the human path, always there.
+ * button opens a chat with the package bot, and nothing else.
  *
- * The chat is NOT labelled AI (owner's rule, WORKPLAN 164: where people look
- * for a human touch). Nothing is stored on our side; the server keeps hashed
- * counters only. When the chat cannot answer — not deployed, a ceiling, the
- * model down — it says so and hands the question over to WhatsApp.
+ * Owner, 31.12, looking at it as a first-time visitor: with two fields on top
+ * and a big "send" at the bottom it read as a form to fill in, and nobody saw
+ * a bot. So the fields are gone — the bot asks about the event itself — and it
+ * says its name and that it is a bot. (Until then it was deliberately not
+ * labelled at all, WORKPLAN 164; "AI" is still not written.)
+ *
+ * WhatsApp is the human path, always there, as a link. Nothing is stored on
+ * our side; the server keeps hashed counters only. When the chat cannot
+ * answer — not deployed, a ceiling, the model down — it says so and hands the
+ * question over to WhatsApp.
  *
  * 195 (owner's decision 17, 30.12): once the chat hands over, it also offers
  * "רוצים שנחזור אליכם?" — a phone and a consent box, OUTSIDE the chat (the
@@ -25,22 +28,25 @@ import { submitLead } from "../../utils/leadClient.js";
  * this conversation attached.
  */
 
-const GREETING = "היי! ספרו לנו על האירוע או שאלו כל שאלה על החבילות — ונעזור לבחור.";
-const QUICK = "איזו חבילה מתאימה לנו?";
-const FALLBACK = "כרגע לא נוכל לענות כאן. כתבו לנו בוואטסאפ — השאלה כבר כתובה שם, ונחזור אליכם.";
+const GREETING = [
+  `היי, אני ${BOT_NAME}, הבוט של ${COMPANY.name}.`,
+  "כדי שאוכל לעזור לכם לבחור חבילה, ספרו לי קצת על האירוע: מה חוגגים, וכמה אורחים בערך?",
+];
+const QUICK = ["מה ההבדל בין החבילות?", "כמה זה עולה?", "מה מקבלים בחינם?"];
+const FALLBACK = "כרגע אין לי אפשרות לענות כאן. כתבו לנו בוואטסאפ — השאלה כבר כתובה שם, ונחזור אליכם.";
 const CAPPED = "לשאלות נוספות כתבו לנו בוואטסאפ — נשמח להמשיך שם.";
 const HANDOFF = "כתבו לנו בוואטסאפ ←";
 const TRANSCRIPT_MAX = 3000;
 
 /** The conversation for the lead, newest turns kept. */
 function transcriptOf(chat) {
-  const lines = chat.map(m => `${m.role === "user" ? "אתם" : "אנחנו"}: ${m.text}`);
+  const lines = chat.map(m => `${m.role === "user" ? "אתם" : BOT_NAME}: ${m.text}`);
   while (lines.length > 1 && lines.join("\n").length > TRANSCRIPT_MAX) lines.shift();
   return lines.join("\n").slice(-TRANSCRIPT_MAX);
 }
 
-const waUrl = (form, question) =>
-  `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(helpMessage({ ...form, question }))}`;
+const waUrl = (question) =>
+  `https://wa.me/${COMPANY.whatsapp}?text=${encodeURIComponent(helpMessage({ question }))}`;
 
 export default function HelpChoose() {
   const id = useId();
@@ -48,8 +54,6 @@ export default function HelpChoose() {
   const logRef = useRef(null);
   const inputRef = useRef(null);
   const sessionRef = useRef(null);
-  const [form, setForm] = useState({ type: "", records: "" });
-  const [whatIs, setWhatIs] = useState(false);
   // [{ role: "user"|"assistant", text, local?, wa?: question }] — `local`
   // turns (a question that got no answer, and our fallback) never go to the
   // server, so the conversation it sees still alternates.
@@ -57,7 +61,6 @@ export default function HelpChoose() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [capped, setCapped] = useState(false);
-  const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
   // "רוצים שנחזור אליכם?" — null | "open" | "sending" | "sent" | a failure reason
   const [callback, setCallback] = useState(null);
   const [phone, setPhone] = useState("");
@@ -79,13 +82,6 @@ export default function HelpChoose() {
   };
   const close = () => dialogRef.current?.close?.();
 
-  // Nothing is required (owner, 8.12): WhatsApp brings the name and number.
-  const send = (e) => {
-    e.preventDefault();
-    window.open(waUrl(form, unanswered), "_blank", "noopener");
-    close();
-  };
-
   const ask = async (raw) => {
     const text = String(raw ?? "").trim().slice(0, MAX_INPUT);
     if (!text || busy || done) return;
@@ -98,7 +94,7 @@ export default function HelpChoose() {
     // Loaded on the first question only; a failed load (offline) is just
     // another way to land on WhatsApp.
     const client = await import("../../lib/supabase.js").then(m => m.supabase, () => null);
-    const res = await askAdvisor(client, { session: sessionRef.current, messages, context: form });
+    const res = await askAdvisor(client, { session: sessionRef.current, messages, context: {} });
     setBusy(false);
     if (res.ok) {
       setChat([...next, { role: "assistant", text: res.answer, wa: res.handoff ? text : null }]);
@@ -119,7 +115,7 @@ export default function HelpChoose() {
     const lastQuestion = [...chat].reverse().find(m => m.role === "user")?.text ?? "";
     const r = await submitLead({
       source: "bot", contact: phone, message: lastQuestion, consent: true,
-      context: { type: form.type, records: form.records, transcript: transcriptOf(chat) },
+      context: { transcript: transcriptOf(chat) },
     });
     setCallback(r.ok ? "sent" : r.reason);
   };
@@ -129,79 +125,45 @@ export default function HelpChoose() {
       <div className={styles.band}>
         <div className={styles.text}>
           <h2 className={styles.title}>צריכים עזרה בבחירת החבילה?</h2>
-          <p className={styles.sub}>ספרו לנו בכמה מילים על האירוע, ונמליץ על החבילה שמתאימה לכם.</p>
+          <p className={styles.sub}>ספרו ל{BOT_NAME}, הבוט שלנו, בכמה מילים על האירוע — ותקבלו המלצה על חבילה.</p>
         </div>
-        <button type="button" className={styles.open} onClick={open}>לעזרה בבחירה ←</button>
+        <button type="button" className={styles.open} onClick={open}>לשיחה עם {BOT_NAME} ←</button>
       </div>
 
       <dialog ref={dialogRef} className={styles.dialog} aria-labelledby={`${id}-t`}
               onClick={e => { if (e.target === dialogRef.current) close(); }}>
         <div className={styles.sheet}>
           <div className={styles.head}>
-            <h2 id={`${id}-t`} className={styles.sheetTitle}>בואו נדבר על האירוע</h2>
+            <span className={styles.avatar} aria-hidden="true"><Icon name="chat" size={20} /></span>
+            <div className={styles.who}>
+              <h2 id={`${id}-t`} className={styles.sheetTitle}>{BOT_NAME}</h2>
+              <p className={styles.role}>הבוט של <bdi>{COMPANY.name}</bdi></p>
+            </div>
             <button type="button" className={styles.close} onClick={close} aria-label="סגירה">✕</button>
           </div>
-          <p className={styles.lead}>שני פרטים קטנים, לא חובה — ושאלו כאן, או כתבו לנו בוואטסאפ.</p>
 
-          {/* The WhatsApp form: the two fields, and its button at the bottom
-              (form attribute). The fields are the chat's context too. */}
-          <form id={`${id}-wa`} className={styles.fields} onSubmit={send} noValidate>
-            <label className={styles.field}>
-              <span className={styles.label}>סוג האירוע</span>
-              <select className={styles.input} value={form.type} onChange={set("type")}>
-                <option value="">בחרו…</option>
-                {EVENT_TYPES.map(t => <option key={t}>{t}</option>)}
-              </select>
-            </label>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor={`${id}-n`}>כמה רשומות, בערך</label>
-              <input id={`${id}-n`} className={styles.input} value={form.records} onChange={set("records")}
-                     inputMode="numeric" placeholder="300" />
-              {/* Owner, 8.12: "אנשים נורמליים מדברים באורחים ולא ברשומות". */}
-              <button type="button" className={styles.what} aria-expanded={whatIs}
-                      aria-controls={`${id}-w`} onClick={() => setWhatIs(v => !v)}>
-                מה זה רשומה?
-              </button>
-              <p id={`${id}-w`} className={styles.whatText} hidden={!whatIs}>{RECORD_EXPLAINED}</p>
+          <ol ref={logRef} className={styles.log} role="log" aria-live="polite" aria-relevant="additions" aria-label="השיחה">
+            {GREETING.map((t) => <li key={t} className={styles.them}><span className="sr-only">{BOT_NAME}: </span>{t}</li>)}
+            {chat.map((m, i) => (
+              <li key={i} className={m.role === "user" ? styles.me : styles.them}>
+                <span className="sr-only">{m.role === "user" ? "אתם: " : `${BOT_NAME}: `}</span>
+                {m.text}
+                {m.wa && (
+                  <a className={styles.waLink} href={waUrl(m.wa)} target="_blank" rel="noopener noreferrer">{HANDOFF}</a>
+                )}
+              </li>
+            ))}
+            {busy && <li className={`${styles.them} ${styles.typing}`}><span className="sr-only">כותבים תשובה</span><span aria-hidden="true">…</span></li>}
+          </ol>
+
+          {!done && asked === 0 && (
+            <div className={styles.quicks}>
+              {QUICK.map(q => <button key={q} type="button" className={styles.quick} onClick={() => ask(q)} disabled={busy}>{q}</button>)}
             </div>
-          </form>
-
-          <section className={styles.chat} aria-labelledby={`${id}-c`}>
-            <h3 id={`${id}-c`} className={styles.chatTitle}>שאלו אותנו</h3>
-            <ol ref={logRef} className={styles.log} role="log" aria-live="polite" aria-relevant="additions">
-              <li className={styles.them}><span className="sr-only">אנחנו: </span>{GREETING}</li>
-              {chat.map((m, i) => (
-                <li key={i} className={m.role === "user" ? styles.me : styles.them}>
-                  <span className="sr-only">{m.role === "user" ? "אתם: " : "אנחנו: "}</span>
-                  {m.text}
-                  {m.wa && (
-                    <a className={styles.waLink} href={waUrl(form, m.wa)} target="_blank" rel="noopener noreferrer">{HANDOFF}</a>
-                  )}
-                </li>
-              ))}
-              {busy && <li className={`${styles.them} ${styles.typing}`}><span className="sr-only">כותבים תשובה</span><span aria-hidden="true">…</span></li>}
-            </ol>
-
-            {!done && asked === 0 && (
-              <button type="button" className={styles.quick} onClick={() => ask(QUICK)} disabled={busy}>{QUICK}</button>
-            )}
-            {done ? (
-              <p className={styles.doneNote}>{capped ? CAPPED : "לעוד שאלות — כתבו לנו בוואטסאפ, נשמח לעזור."}</p>
-            ) : (
-              <form className={styles.ask} onSubmit={onAsk}>
-                <input ref={inputRef} className={styles.input} value={draft} onChange={e => setDraft(e.target.value)}
-                       maxLength={MAX_INPUT} aria-label="השאלה שלכם" placeholder="למשל: מה ההבדל בין החבילות?"
-                       enterKeyHint="send" autoComplete="off" />
-                <button type="submit" className={styles.askBtn} disabled={busy || !draft.trim()}>שליחה</button>
-              </form>
-            )}
-            {draft.length >= MAX_INPUT - 60 && !done && (
-              <p className={styles.count} aria-live="polite">{draft.length} מתוך {MAX_INPUT} תווים</p>
-            )}
-          </section>
+          )}
 
           {handedOver && callback === null && (
-            <button type="button" className={styles.quick} onClick={() => setCallback("open")}>רוצים שנחזור אליכם בטלפון?</button>
+            <button type="button" className={`${styles.quick} ${styles.back}`} onClick={() => setCallback("open")}>רוצים שנחזור אליכם בטלפון?</button>
           )}
           {handedOver && callback !== null && callback !== "sent" && (
             <form className={styles.callback} onSubmit={sendCallback} data-testid="callback-form">
@@ -226,8 +188,20 @@ export default function HelpChoose() {
           )}
           {callback === "sent" && <p className={styles.doneNote} role="status">תודה! נחזור אליכם בהקדם.</p>}
 
-          <p className={styles.or}>מעדיפים לדבר איתנו ישירות?</p>
-          <button type="submit" form={`${id}-wa`} className={styles.send}>שליחה בוואטסאפ ←</button>
+          {done ? (
+            <p className={styles.doneNote}>{capped ? CAPPED : "לעוד שאלות — כתבו לנו בוואטסאפ, נשמח לעזור."}</p>
+          ) : (
+            <form className={styles.ask} onSubmit={onAsk}>
+              <input ref={inputRef} className={styles.input} value={draft} onChange={e => setDraft(e.target.value)}
+                     maxLength={MAX_INPUT} aria-label="ההודעה שלכם" placeholder="כתבו הודעה…"
+                     enterKeyHint="send" autoComplete="off" />
+              <button type="submit" className={styles.askBtn} disabled={busy || !draft.trim()}>שליחה</button>
+            </form>
+          )}
+          {draft.length >= MAX_INPUT - 60 && !done && (
+            <p className={styles.count} aria-live="polite">{draft.length} מתוך {MAX_INPUT} תווים</p>
+          )}
+          <a className={styles.person} href={waUrl(unanswered)} target="_blank" rel="noopener noreferrer">מעדיפים לדבר עם אדם? כתבו לנו בוואטסאפ</a>
         </div>
       </dialog>
     </>

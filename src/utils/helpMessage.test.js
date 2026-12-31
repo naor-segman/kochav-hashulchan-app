@@ -1,18 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { helpMessage } from "./helpMessage.js";
 
-/* 181: the help form writes the WhatsApp message the visitor sends — the
-   kind of event and its size, nothing else (owner, 8.12). */
+/* 181: the WhatsApp message the chat's links write. The two fields (event,
+   size) went with the form, 31.12 — the bot asks about them. */
 describe("helpMessage (181)", () => {
-  it("the event and its size", () => {
-    expect(helpMessage({ type: "בר מצווה", records: " 250 " }))
-      .toBe("היי, אשמח לעזרה בבחירת חבילה.\nהאירוע: בר מצווה\nבערך 250 רשומות");
+  it("the greeting alone", () => {
+    expect(helpMessage()).toBe("היי, אשמח לעזרה בבחירת חבילה.");
+    expect(helpMessage({ question: "  " })).toBe("היי, אשמח לעזרה בבחירת חבילה.");
   });
-  it("nothing filled in still sends the greeting", () => {
-    expect(helpMessage({ type: "", records: "" })).toBe("היי, אשמח לעזרה בבחירת חבילה.");
-  });
-  it("181 part 2: a question the chat could not answer travels with it", () => {
-    expect(helpMessage({ type: "חתונה", records: "", question: " יש הנחה? " }))
-      .toBe("היי, אשמח לעזרה בבחירת חבילה.\nהאירוע: חתונה\nהשאלה שלי: יש הנחה?");
+  it("a question the chat could not answer travels with it", () => {
+    expect(helpMessage({ question: " יש הנחה? " })).toBe("היי, אשמח לעזרה בבחירת חבילה.\nהשאלה שלי: יש הנחה?");
   });
 });

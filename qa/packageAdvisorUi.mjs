@@ -7,7 +7,8 @@
  * the function is answered here: an answer, a ceiling, "not deployed" (404) and
  * a server that never answers. At iPhone 13 and 1440x900, on /pricing and on
  * the home page. Read back from the DOM and from the request the page sent:
- *   • the question goes out with the form's two fields and a conversation id,
+ *   • it opens as a chat with a bot that says its name, one line to write in,
+ *     no other field (owner, 31.12); the question goes out with a conversation id,
  *     and the answer is shown;
  *   • a ceiling ends the chat and keeps WhatsApp; "not deployed" says so and
  *     hands the question to WhatsApp (the link carries it);
@@ -50,7 +51,7 @@ async function openWindow(ctx, path, fnReply) {
     return route.fulfill({ status: 404, headers: { ...CORS, 'content-type': 'application/json' }, body: '{}' });
   });
   await page.goto(server.base + path, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'לעזרה בבחירה ←' }).first().click();
+  await page.getByRole('button', { name: 'לשיחה עם עדי ←' }).first().click();
   await page.locator('dialog[open]').waitFor();
   return { page, sent };
 }
@@ -74,19 +75,24 @@ try {
       // ── 1. an answer ──────────────────────────────────────────────────────
       const { page, sent } = await openWindow(ctx, path, () => ({ status: 200,
         body: { answer: 'לחתונה של 320 רשומות מתאים לכם רץ אוטומטי — ההזמנות והתזכורות יוצאות לבד.', package: 'auto', handoff: false } }));
-      await page.locator('dialog[open] select').selectOption('חתונה');
-      await page.locator('dialog[open] input[inputmode="numeric"]').fill('320');
-      await page.getByRole('button', { name: 'איזו חבילה מתאימה לנו?' }).click();
+      const first = await page.evaluate(() => {
+        const d = document.querySelector('dialog[open]'), r = d.getBoundingClientRect(), f = d.querySelector('form').getBoundingClientRect();
+        return { fields: d.querySelectorAll('input, select, textarea').length, text: d.innerText, inView: r.top >= 0 && r.bottom <= innerHeight && f.bottom <= r.bottom, noScroll: d.firstElementChild.scrollHeight <= d.firstElementChild.clientHeight };
+      });
+      pass(`${tag}: opens as a chat — the bot says its name and that it is a bot, one line to write in`,
+        first.fields === 1 && /היי, אני עדי, הבוט של Unica Plan/.test(first.text) && /ספרו לי קצת על האירוע/.test(first.text), `${first.fields} field(s)`);
+      pass(`${tag}: the whole window, with the line to write in, is on the screen`, first.inView && first.noScroll, JSON.stringify([first.inView, first.noScroll]));
+      await page.screenshot({ path: join(OUT, `${label.replace(/\W+/g, '_')}${path.replace(/\W+/g, '_')}open.png`) });
+      await page.getByRole('button', { name: 'מה ההבדל בין החבילות?' }).click();
       await page.waitForFunction(() => [...document.querySelectorAll('dialog[open] [role="log"] li')].some(li => li.textContent.includes('רץ אוטומטי')));
       const req = sent[0];
-      pass(`${tag}: the question goes out with the two fields and a conversation id`,
-        req?.messages?.length === 1 && req.messages[0].text === 'איזו חבילה מתאימה לנו?' && req.context?.type === 'חתונה'
-        && req.context?.records === '320' && /^[A-Za-z0-9-]{8,64}$/.test(req.session ?? ''), JSON.stringify(req));
+      pass(`${tag}: the question goes out with a conversation id`,
+        req?.messages?.length === 1 && req.messages[0].text === 'מה ההבדל בין החבילות?' && /^[A-Za-z0-9-]{8,64}$/.test(req.session ?? ''), JSON.stringify(req));
       const b = await bubbles(page);
-      pass(`${tag}: the answer is shown under the question`, b.length === 3 && b[1].includes('איזו חבילה') && b[2].includes('רץ אוטומטי'), JSON.stringify(b));
+      pass(`${tag}: the answer is shown under the question`, b.length === 4 && b[2].includes('מה ההבדל') && b[3].includes('רץ אוטומטי'), JSON.stringify(b));
 
       // a second turn carries the whole conversation
-      await page.getByRole('textbox', { name: 'השאלה שלכם' }).fill('ומה ההבדל מהחבילה עם השיחות?');
+      await page.getByRole('textbox', { name: 'ההודעה שלכם' }).fill('ומה ההבדל מהחבילה עם השיחות?');
       await page.getByRole('button', { name: 'שליחה', exact: true }).click();
       // The second ANSWER, not five items: the "…" while waiting is an item too.
       await page.waitForFunction(() => [...document.querySelectorAll('dialog[open] [role="log"] li')].filter(li => li.textContent.includes('רץ אוטומטי')).length === 2);
@@ -102,25 +108,25 @@ try {
           .filter(r => r.h < 44 || r.w < 44);
         const log = d.querySelector('[role="log"]').getBoundingClientRect();
         const them = d.querySelectorAll('[role="log"] li')[0].getBoundingClientRect();
-        const me = d.querySelectorAll('[role="log"] li')[1].getBoundingClientRect();
+        const me = d.querySelectorAll('[role="log"] li')[2].getBoundingClientRect();
         d.scrollTo({ left: -1e5, behavior: 'instant' });
         const dialogX = d.scrollLeft;
         const parse = (c) => (c.match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number);
         const groundOf = (el) => { for (let n = el; n; n = n.parentElement) { const bg = getComputedStyle(n).backgroundColor; if (!/rgba\(0, 0, 0, 0\)|transparent/.test(bg)) return bg; } return 'rgb(255, 255, 255)'; };
         const texts = [...d.querySelectorAll('[role="log"] li, .' + 'x').values()];
         const pairs = [];
-        for (const el of [...d.querySelectorAll('[role="log"] li'), ...d.querySelectorAll('[role="log"] a'), ...d.querySelectorAll('section button, section p, section h3, section input')]) {
+        for (const el of [...d.querySelectorAll('[role="log"] li'), ...d.querySelectorAll('[role="log"] a'), ...d.querySelectorAll('button, p, h2, input, a')]) {
           if (!el.getClientRects().length || el.classList.contains('sr-only')) continue;
           pairs.push({ t: (el.textContent || el.placeholder || '').trim().slice(0, 24), fg: parse(getComputedStyle(el).color), bg: parse(groundOf(el)), disabled: el.disabled === true });
         }
-        return { small, themRight: Math.abs(them.right - log.right) < 2, meLeft: Math.abs(me.left - log.left) < 2, dialogX, pairs, text: d.textContent, n: texts.length };
+        return { small, themRight: Math.abs(them.right - log.right) < 20 && them.left - log.left > 20, meLeft: Math.abs(me.left - log.left) < 20 && log.right - me.right > 20, dialogX, pairs, text: d.textContent, n: texts.length };
       });
       pass(`${tag}: every control in the window is at least 44px to tap`, geo.small.length === 0, JSON.stringify(geo.small));
       pass(`${tag}: ours at the right, the visitor's at the left (a Hebrew chat)`, geo.themRight && geo.meLeft);
       pass(`${tag}: no sideways scroll inside the window`, geo.dialogX === 0, String(geo.dialogX));
       const low = geo.pairs.filter(p => !p.disabled).map(p => ({ ...p, r: ratio(p.fg, p.bg) })).filter(p => p.r < 4.5);
       pass(`${tag}: every text in the chat is at least 4.5:1 on its own ground`, low.length === 0, JSON.stringify(low.map(p => `${p.t} ${p.r.toFixed(2)}`)));
-      pass(`${tag}: the word AI appears nowhere in the window (164)`, !/\bAI\b|בינה מלאכותית|בוט/.test(geo.text));
+      pass(`${tag}: the word AI appears nowhere in the window (164)`, !/\bAI\b|בינה מלאכותית/.test(geo.text));
       const pageX = await page.evaluate(() => { window.scrollTo({ left: -1e5, behavior: 'instant' }); return window.scrollX; });
       pass(`${tag}: no sideways scroll on the page`, pageX === 0, String(pageX));
       await page.screenshot({ path: join(OUT, `${label.replace(/\W+/g, '_')}${path.replace(/\W+/g, '_')}answer.png`) });
@@ -128,23 +134,23 @@ try {
 
       // ── 2. a ceiling ──────────────────────────────────────────────────────
       const capped = await openWindow(ctx, path, () => ({ status: 429, body: { error: 'limit', reason: 'ip_hour', note: 'x' } }));
-      await capped.page.getByRole('textbox', { name: 'השאלה שלכם' }).fill('אפשר עוד שאלה?');
+      await capped.page.getByRole('textbox', { name: 'ההודעה שלכם' }).fill('אפשר עוד שאלה?');
       await capped.page.getByRole('button', { name: 'שליחה', exact: true }).click();
-      await capped.page.waitForFunction(() => !document.querySelector('dialog[open] input[aria-label="השאלה שלכם"]'));
+      await capped.page.waitForFunction(() => !document.querySelector('dialog[open] input[aria-label="ההודעה שלכם"]'));
       const cappedLink = await capped.page.$eval('dialog[open] [role="log"] a', a => decodeURIComponent(a.href)).catch(() => '');
       pass(`${tag}: at the ceiling the input goes, and a WhatsApp link carries the question`, cappedLink.includes('השאלה שלי: אפשר עוד שאלה?'), cappedLink.slice(-60));
       await capped.page.close();
 
       // ── 3. not deployed yet ───────────────────────────────────────────────
       const missing = await openWindow(ctx, path, () => ({ status: 404, body: { code: 'NOT_FOUND', message: 'Requested function was not found' } }));
-      await missing.page.getByRole('textbox', { name: 'השאלה שלכם' }).fill('יש הנחה?');
+      await missing.page.getByRole('textbox', { name: 'ההודעה שלכם' }).fill('יש הנחה?');
       await missing.page.getByRole('button', { name: 'שליחה', exact: true }).click();
-      await missing.page.waitForFunction(() => [...document.querySelectorAll('dialog[open] [role="log"] li')].some(li => li.textContent.includes('כרגע לא נוכל לענות כאן')));
+      await missing.page.waitForFunction(() => [...document.querySelectorAll('dialog[open] [role="log"] li')].some(li => li.textContent.includes('כרגע אין לי אפשרות לענות כאן')));
       const href = await missing.page.$eval('dialog[open] [role="log"] a', a => decodeURIComponent(a.href));
-      const stillOpen = await missing.page.$('dialog[open] input[aria-label="השאלה שלכם"]');
+      const stillOpen = await missing.page.$('dialog[open] input[aria-label="ההודעה שלכם"]');
       const linkBox = await missing.page.$eval('dialog[open] [role="log"] a', a => a.getBoundingClientRect().height);
       pass(`${tag}: the WhatsApp link in the bubble is at least 44px to tap`, linkBox >= 44, String(linkBox));
-      pass(`${tag}: function not deployed → "כרגע לא נוכל לענות כאן" and WhatsApp with the question; the chat stays open`,
+      pass(`${tag}: function not deployed → "כרגע אין לי אפשרות לענות כאן" and WhatsApp with the question; the chat stays open`,
         href.startsWith('https://wa.me/') && href.includes('השאלה שלי: יש הנחה?') && !!stillOpen, href.slice(-40));
       await missing.page.screenshot({ path: join(OUT, `${label.replace(/\W+/g, '_')}${path.replace(/\W+/g, '_')}fallback.png`) });
       await missing.page.close();
@@ -155,13 +161,13 @@ try {
   // ── 4. a server that never answers: the 30 s deadline ends in WhatsApp ────
   const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'he-IL' });
   const hang = await openWindow(ctx, '/pricing', () => 'hang');
-  await hang.page.getByRole('textbox', { name: 'השאלה שלכם' }).fill('שלום?');
+  await hang.page.getByRole('textbox', { name: 'ההודעה שלכם' }).fill('שלום?');
   await hang.page.getByRole('button', { name: 'שליחה', exact: true }).click();
   const typing = await hang.page.waitForSelector('dialog[open] [role="log"] li >> text=כותבים תשובה', { state: 'attached', timeout: 3000 }).then(() => true).catch(() => false);
   const t0 = Date.now();
-  await hang.page.waitForFunction(() => [...document.querySelectorAll('dialog[open] [role="log"] li')].some(li => li.textContent.includes('כרגע לא נוכל לענות כאן')), null, { timeout: 45000 }).catch(() => {});
+  await hang.page.waitForFunction(() => [...document.querySelectorAll('dialog[open] [role="log"] li')].some(li => li.textContent.includes('כרגע אין לי אפשרות לענות כאן')), null, { timeout: 45000 }).catch(() => {});
   const waited = (Date.now() - t0) / 1000;
-  const fell = (await bubbles(hang.page)).some(t => t.includes('כרגע לא נוכל לענות כאן'));
+  const fell = (await bubbles(hang.page)).some(t => t.includes('כרגע אין לי אפשרות לענות כאן'));
   pass('a server that never answers: "כותבים תשובה" while waiting, then WhatsApp at the deadline', typing && fell && waited < 40, `${waited.toFixed(1)} s`);
   await ctx.close();
 } finally {

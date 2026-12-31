@@ -334,10 +334,10 @@ try {
     {
       const { ctx, p, wire, errs } = await context(vp, { signedIn: false });
       await p.goto(server.base + '/pricing');
-      await p.getByRole('button', { name: 'לעזרה בבחירה ←' }).first().click();
+      await p.getByRole('button', { name: 'לשיחה עם עדי ←' }).first().click();
       ok(await p.getByRole('button', { name: 'עזרה ותמיכה' }).count() === 0, 'no "?" menu on a public page');
       const dlg = p.locator('dialog[open]');
-      await dlg.getByRole('textbox', { name: 'השאלה שלכם' }).fill('יש הנחה?');
+      await dlg.getByRole('textbox', { name: 'ההודעה שלכם' }).fill('יש הנחה?');
       await dlg.getByRole('button', { name: 'שליחה', exact: true }).click();
       await dlg.getByRole('button', { name: 'רוצים שנחזור אליכם בטלפון?' }).click();
       const form = dlg.getByTestId('callback-form');

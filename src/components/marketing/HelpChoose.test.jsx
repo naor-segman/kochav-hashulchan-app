@@ -8,13 +8,14 @@ vi.mock("../../utils/packageAdvisorClient.js", async (importOriginal) => ({
   ...(await importOriginal()),
   askAdvisor: vi.fn(),
 }));
-import { askAdvisor, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
+import { askAdvisor, BOT_NAME, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
 vi.mock("../../utils/leadClient.js", () => ({ submitLead: vi.fn(async () => ({ ok: true })) }));
 import { submitLead } from "../../utils/leadClient.js";
 import HelpChoose from "./HelpChoose.jsx";
+import { COMPANY } from "../../data/company.js";
 
-const waForm = () => document.querySelector("dialog form");
-const input = () => screen.queryByRole("textbox", { name: "השאלה שלכם", hidden: true });
+const personLink = () => decodeURIComponent([...document.querySelectorAll("dialog a")].find(a => /לדבר עם אדם/.test(a.textContent)).getAttribute("href"));
+const input = () => screen.queryByRole("textbox", { name: "ההודעה שלכם", hidden: true });
 const typeAndSend = (text) => {
   fireEvent.change(input(), { target: { value: text } });
   fireEvent.submit(input().closest("form"));
@@ -23,59 +24,64 @@ const bubbles = () => [...document.querySelectorAll('[role="log"] li')].map(li =
 
 beforeEach(() => { askAdvisor.mockReset(); submitLead.mockClear(); });
 
-/* 181 (owner, 8.12): WhatsApp already brings the name and the number — the
- * form asks only the kind of event and its size, neither required. */
-describe("help choosing a package (181)", () => {
-  it("the WhatsApp form asks two optional things, and sends even when nothing is filled in", () => {
+/* Owner, 31.12, as a first-time visitor: "זה נראה כרגע כאילו צריך למלא טופס" —
+ * so the window is a chat with a bot that says its name, and nothing to fill in. */
+describe("the window is a chat with a bot, not a form (181, 31.12)", () => {
+  it("opens with the bot's name, that it is a bot, and a request to hear about the event", () => {
     render(<HelpChoose />);
-    const wa = waForm();
-    expect(wa.querySelectorAll("input, select").length).toBe(2);
-    expect(wa.querySelector("[aria-required], [required]")).toBeNull();
-    // Its button sits at the bottom of the window, tied to it by `form`.
-    expect(document.querySelector(`button[type="submit"][form="${wa.id}"]`).textContent).toMatch(/וואטסאפ/);
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    fireEvent.submit(wa);
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(decodeURIComponent(open.mock.calls[0][0])).toMatch(/^https:\/\/wa\.me\/\d+\?text=היי, אשמח לעזרה בבחירת חבילה\.$/);
-    open.mockRestore();
+    const [hi, ask] = bubbles();
+    expect(hi).toContain(`היי, אני ${BOT_NAME}, הבוט של ${COMPANY.name}`);
+    expect(ask).toMatch(/ספרו לי קצת על האירוע/);
+    expect(document.querySelector("dialog h2").textContent).toBe(BOT_NAME);
+    expect(document.querySelector("dialog h2 + p").textContent).toBe(`הבוט של ${COMPANY.name}`);
   });
-
-  it("explains what a record is, on a tap", () => {
+  it("one line to write in: no other field, and no second send button", () => {
     render(<HelpChoose />);
-    const btn = screen.getByRole("button", { name: "מה זה רשומה?", hidden: true });
-    const note = document.getElementById(btn.getAttribute("aria-controls"));
-    expect(note.hidden).toBe(true);
-    fireEvent.click(btn);
-    expect(note.hidden).toBe(false);
+    expect(document.querySelectorAll("dialog input, dialog select, dialog textarea").length).toBe(1);
+    expect(document.querySelectorAll('dialog button[type="submit"]').length).toBe(1);
+  });
+  it("a person is one link away, before anything is asked", () => {
+    render(<HelpChoose />);
+    expect(personLink()).toMatch(/^https:\/\/wa\.me\/\d+\?text=היי, אשמח לעזרה בבחירת חבילה\.$/);
+  });
+  it("a ready question goes out as the visitor's message, and the ready ones leave", async () => {
+    askAdvisor.mockResolvedValue({ ok: true, answer: "שלוש חבילות.", package: "none", handoff: false });
+    render(<HelpChoose />);
+    fireEvent.click(screen.getByRole("button", { name: "מה ההבדל בין החבילות?", hidden: true }));
+    await waitFor(() => expect(bubbles().some(t => t.includes("שלוש חבילות"))).toBe(true));
+    expect(askAdvisor.mock.calls[0][1].messages).toEqual([{ role: "user", text: "מה ההבדל בין החבילות?" }]);
+    expect(screen.queryByRole("button", { name: "כמה זה עולה?", hidden: true })).toBeNull();
+  });
+  it("the greeting never goes to the server — it is the page's, not a turn", async () => {
+    askAdvisor.mockResolvedValue({ ok: true, answer: "כן", package: "none", handoff: false });
+    render(<HelpChoose />);
+    typeAndSend("חתונה, 300");
+    await waitFor(() => expect(askAdvisor).toHaveBeenCalled());
+    expect(JSON.stringify(askAdvisor.mock.calls[0][1])).not.toContain(BOT_NAME);
   });
 });
 
 /* 181 part 2 (owner 13.12: "181 - תבנה") — the chat. */
 describe("help choosing a package: the chat (181 part 2)", () => {
-  it("sends the question with the form's fields, and shows the answer", async () => {
+  it("sends the question, and shows the answer", async () => {
     askAdvisor.mockResolvedValue({ ok: true, answer: "לחתונה של 300 רשומות — רץ אוטומטי.", package: "auto", handoff: false });
     render(<HelpChoose />);
-    fireEvent.change(document.querySelector("dialog select"), { target: { value: "חתונה" } });
-    fireEvent.change(document.querySelector("dialog input[inputmode=numeric]"), { target: { value: "300" } });
     typeAndSend("  כמה זה עולה?  ");
     await waitFor(() => expect(bubbles().some(t => t.includes("רץ אוטומטי"))).toBe(true));
     const req = askAdvisor.mock.calls[0][1];
     expect(req.messages).toEqual([{ role: "user", text: "כמה זה עולה?" }]);
-    expect(req.context).toEqual({ type: "חתונה", records: "300" });
+    expect(req.context).toEqual({});
     expect(req.session).toMatch(/^[A-Za-z0-9-]{8,64}$/);
   });
 
-  it("when it cannot answer, says so and hands the question to WhatsApp — in the bubble and in the main button", async () => {
+  it("when it cannot answer, says so and hands the question to WhatsApp — in the bubble and in the link below", async () => {
     askAdvisor.mockResolvedValue({ ok: false, capped: false });
     render(<HelpChoose />);
     typeAndSend("יש הנחה לזוגות צעירים?");
-    await waitFor(() => expect(bubbles().some(t => t.includes("כרגע לא נוכל לענות כאן"))).toBe(true));
+    await waitFor(() => expect(bubbles().some(t => t.includes("כרגע אין לי אפשרות לענות כאן"))).toBe(true));
     const link = document.querySelector('[role="log"] a[href^="https://wa.me/"]');
     expect(decodeURIComponent(link.getAttribute("href"))).toContain("השאלה שלי: יש הנחה לזוגות צעירים?");
-    const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    fireEvent.submit(waForm());
-    expect(decodeURIComponent(open.mock.calls[0][0])).toContain("השאלה שלי: יש הנחה לזוגות צעירים?");
-    open.mockRestore();
+    expect(personLink()).toContain("השאלה שלי: יש הנחה לזוגות צעירים?");
     expect(input()).not.toBeNull();   // a failure is not the end of the chat
   });
 
@@ -118,9 +124,10 @@ describe("help choosing a package: the chat (181 part 2)", () => {
     await waitFor(() => expect(document.querySelector('[role="log"] a[href^="https://wa.me/"]')).not.toBeNull());
   });
 
-  it("is never labelled AI (owner's rule, WORKPLAN 164)", () => {
+  it("says bot, and the word AI is not written (164; 'bot' — owner, 31.12)", () => {
     render(<HelpChoose />);
-    expect(document.querySelector("dialog").textContent).not.toMatch(/\bAI\b|בינה מלאכותית|בוט/);
+    expect(document.querySelector("dialog").textContent).not.toMatch(/\bAI\b|בינה מלאכותית/);
+    expect(document.querySelector("dialog").textContent).toMatch(/הבוט/);
   });
 });
 
@@ -133,7 +140,7 @@ describe("the privacy policy says what the chat sends, and what it keeps (181)",
   it("section 6: Anthropic receives the questions in this window, each up to the server's limit", () => {
     expect(anthropic).toContain("צריכים עזרה בבחירת החבילה?");
     expect(anthropic).toContain(`עד ${MAX_INPUT} תווים`);
-    expect(anthropic).toMatch(/סוג האירוע ומספר הרשומות/);
+    expect(anthropic).not.toMatch(/סוג האירוע ומספר הרשומות/);   // the window has no fields since 31.12
   });
   it("section 8: the text is not kept; only a hashed address and conversation id, for about a day", () => {
     expect(privacy).toMatch(/<strong>שאלות בחלון העזרה בבחירת חבילה<\/strong> — מה שנכתב בחלון לא נשמר אצלנו/);
@@ -156,7 +163,6 @@ describe("help choosing a package: the call back (195, 17)", () => {
   it("after a hand-off: phone + consent → a bot lead with the chat; never without the box", async () => {
     askAdvisor.mockResolvedValue({ ok: true, answer: "על הנחה נשמח לענות בוואטסאפ.", package: "none", handoff: true });
     render(<HelpChoose />);
-    fireEvent.change(document.querySelector("dialog select"), { target: { value: "חתונה" } });
     typeAndSend("יש הנחה?");
     await waitFor(() => expect(callbackButton()).not.toBeNull());
     fireEvent.click(callbackButton());
@@ -172,9 +178,8 @@ describe("help choosing a package: the call back (195, 17)", () => {
     await waitFor(() => expect(screen.getByRole("status", { hidden: true }).textContent).toContain("נחזור אליכם"));
     const lead = submitLead.mock.calls[0][0];
     expect(lead).toMatchObject({ source: "bot", contact: "050-1234567", consent: true, message: "יש הנחה?" });
-    expect(lead.context.type).toBe("חתונה");
     expect(lead.context.transcript).toContain("אתם: יש הנחה?");
-    expect(lead.context.transcript).toContain("אנחנו: על הנחה נשמח לענות בוואטסאפ.");
+    expect(lead.context.transcript).toContain(`${BOT_NAME}: על הנחה נשמח לענות בוואטסאפ.`);
     expect(askAdvisor.mock.calls.flatMap(c => c[1].messages.map(m => m.text)).join(" ")).not.toContain("050-1234567");
   });
 });
