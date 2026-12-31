@@ -266,7 +266,7 @@ try {
       await waitForMount(p);
       await p.waitForSelector('main', { timeout: 6000 });
       const body = (await p.textContent('main')).replace(/\s+/g, ' ');
-      ok(want.test(body) && /עודכן לאחרונה: 30 בדצמבר 2026/.test(body), `${path}: the new line and the 30.12 date`);
+      ok(want.test(body) && /עודכן לאחרונה: 3[01] בדצמבר 2026/.test(body), `${path}: the new line and the 30.12 date`);
       ok(await hscroll(p) === 0, `${path}: no sideways scroll`);
       const low = lowContrast(await contrasts(p, 'main'));
       ok(low.length === 0, `${path}: text contrast ≥ 4.5`, low.slice(0, 3).join(' | '));

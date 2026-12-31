@@ -9,8 +9,9 @@
  */
 import { readFunctionFailure } from "./functionError.js";
 import { MAX_TURNS, MAX_INPUT, handoffMessage } from "../../supabase/functions/_shared/supportBot.js";
+import { BOT_NAME } from "../../supabase/functions/_shared/botPersona.js";
 
-export { MAX_TURNS, MAX_INPUT, handoffMessage };
+export { BOT_NAME, MAX_TURNS, MAX_INPUT, handoffMessage };
 
 /**
  * @param {object|null} client   the Supabase client (null when not configured)

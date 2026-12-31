@@ -3,16 +3,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { render, screen, fireEvent, act } from "../../test/dom.js";
 
-/* 195 (owner's decisions 16/16c, 30.12) — the "?" in the top bar replaced the
- * line at the foot of every app screen. Signed in only; "פנייה לתמיכה" carries
- * the event and the screen in router STATE, never in the URL (as the foot line
- * did, 195.7b); the screen's tour is its first line. */
+/* Owner, 31.12: the "?" in the top bar "מופיע מאוד לא ברור, מאוד בקטן" — the
+ * bot is a drawn character floating on every screen; a press opens the
+ * conversation (for an account that may use it), and "פנייה לתמיכה" is not
+ * hidden. Signed in only; "פנייה לתמיכה" carries the event and the screen in
+ * router STATE, never in the URL. */
 let auth;
 vi.mock("../../hooks/useAuth.js", () => ({ useAuth: () => auth, AuthProvider: ({ children }) => children }));
 // Round 3 (owner 30.12): the assistant is shown to a paid account or one the
 // admin opened it for — the server's answer, mocked here.
-let botAllowed = true;
+let botAllowed = false;
 vi.mock("../../utils/supportBotAccess.js", () => ({ readSupportBotAccess: vi.fn(async () => botAllowed) }));
+vi.mock("../../lib/supabase.js", () => ({ supabase: { functions: { invoke: vi.fn() }, rpc: vi.fn() }, isSupabaseConfigured: true }));
 Element.prototype.scrollBy ??= () => {};
 const Shell = (await import("./Shell.jsx")).default;
 
@@ -29,57 +31,62 @@ const show = (screenId = "seating", path = "/events/loc-1/seating") => render(
       <Route path="*" element={<Shell screen={screenId} activeEvent={EVENT} go={vi.fn()}><p>תוכן</p></Shell>} />
     </Routes>
   </MemoryRouter>);
-const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "עזרה ותמיכה" }));
+const press = () => fireEvent.click(screen.getByRole("button", { name: "עזרה ותמיכה" }));
+const openMenu = async () => { press(); await screen.findByRole("menu"); };
 
 beforeEach(() => {
-  botAllowed = true;
+  botAllowed = false;
   auth = { user: { id: "u1", email: "dana@walla.co.il" }, loading: false, sessionLost: false, dismissSessionLost: vi.fn() };
   try { localStorage.clear(); } catch { /* none */ }
 });
 
-describe('the "?" menu (195, 16/16c)', () => {
-  it("the foot line is gone from the screen", () => {
-    show();
-    expect(screen.queryByText(/משהו לא עובד/)).toBeNull();
-    expect(screen.queryByText(/דווחו על תקלה/)).toBeNull();
-  });
-  it("closed until pressed; then the guide, the assistant and פנייה לתמיכה, as menu items", async () => {
+describe("the bot's character on every app screen (31.12)", () => {
+  it("is drawn, says what it is for, and is not in the top bar", () => {
     show();
     const btn = screen.getByRole("button", { name: "עזרה ותמיכה" });
+    expect(btn.querySelector("svg")).not.toBeNull();
+    expect(btn.textContent).toBe("עזרה");
+    expect(btn.closest("header")).toBeNull();
     expect(btn.getAttribute("aria-expanded")).toBe("false");
+  });
+  it("an account that may use the assistant: a press opens the conversation, with what was said before", async () => {
+    botAllowed = true;
+    localStorage.setItem("kh_assistant:u1", JSON.stringify([
+      { role: "user", text: "איך מושיבים?", at: Date.now() }, { role: "assistant", text: "במסך הושבה.", at: Date.now() }]));
+    show();
+    press();
+    const panel = await screen.findByTestId("support-bot");
     expect(screen.queryByRole("menu")).toBeNull();
-    openMenu();
-    expect(btn.getAttribute("aria-expanded")).toBe("true");
-    await screen.findByRole("menuitem", { name: "שאלו את העוזר" });
+    expect(panel.textContent).toContain("איך מושיבים?");
+    expect(panel.textContent).toContain("במסך הושבה.");
+    // The ways to a person and to the guide are in it, in sight.
+    expect(panel.querySelector('a[href="/feedback"]').textContent).toBe("פנייה לתמיכה");
+    expect(panel.querySelector('a[href="/help"]')).not.toBeNull();
+  });
+  it("round 3: neither a paid package nor the admin's opening → the short menu, support first, no chat", async () => {
+    show();
+    await openMenu();
+    expect(screen.queryByTestId("support-bot")).toBeNull();
     const names = screen.getAllByRole("menuitem").map(i => i.textContent);
-    expect(names).toEqual(expect.arrayContaining(["מדריך שימוש", "שאלו את העוזר", "פנייה לתמיכה"]));
+    expect(names).toEqual(["פנייה לתמיכה", "מדריך שימוש", "סיור במסך הזה"]);
   });
-  it("round 3: an account with neither a paid package nor the admin's opening sees no assistant — the contact form stays", async () => {
-    botAllowed = false;
+  it("פנייה לתמיכה: /feedback, the event and the screen in STATE — not in the URL", async () => {
     show();
-    openMenu();
-    await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole("menuitem", { name: "שאלו את העוזר" })).toBeNull();
-    expect(screen.getByRole("menuitem", { name: "פנייה לתמיכה" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "מדריך שימוש" })).toBeTruthy();
-  });
-  it("פנייה לתמיכה: /feedback, the event and the screen in STATE — not in the URL", () => {
-    show();
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "פנייה לתמיכה" }));
     const [url, state] = screen.getByTestId("landed").textContent.split("|");
     expect(url).toBe("/feedback");
     expect(JSON.parse(state)).toEqual({ eventId: EVENT.cloudId, eventName: "החתונה של דנה", from: "/events/loc-1/seating" });
   });
-  it("מדריך שימוש goes to /help", () => {
+  it("מדריך שימוש goes to /help", async () => {
     show();
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "מדריך שימוש" }));
     expect(screen.getByTestId("landed").textContent.startsWith("/help|")).toBe(true);
   });
-  it("Escape closes it and gives the focus back to the button; arrows move between items", () => {
+  it("Escape closes it and gives the focus back to the button; arrows move between items", async () => {
     show();
-    openMenu();
+    await openMenu();
     const items = screen.getAllByRole("menuitem");
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(items[0], { key: "ArrowDown" });
@@ -90,19 +97,19 @@ describe('the "?" menu (195, 16/16c)', () => {
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "עזרה ותמיכה" }));
   });
-  it("a press outside closes it", () => {
+  it("a press outside closes it, and a second press on the character too", async () => {
     show();
-    openMenu();
+    await openMenu();
     act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(screen.queryByRole("menu")).toBeNull();
+    await openMenu();
+    press();
+    expect(screen.queryByRole("menu")).toBeNull();
   });
-  it("signed in, the screen's tour is in the menu — not a second ? beside it", () => {
-    show();
+  it("signed in, there is no second ? for the tour; signed out, the tour keeps its own and there is no character", () => {
+    const { unmount } = show();
     expect(screen.queryByRole("button", { name: "סיור במסך הזה" })).toBeNull();
-    openMenu();
-    expect(screen.getByRole("menuitem", { name: "סיור במסך הזה" })).toBeTruthy();
-  });
-  it("signed out: no menu (the tour keeps its own button)", () => {
+    unmount();
     auth = { ...auth, user: null };
     show();
     expect(screen.queryByRole("button", { name: "עזרה ותמיכה" })).toBeNull();

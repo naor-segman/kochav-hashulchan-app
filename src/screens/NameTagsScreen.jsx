@@ -550,7 +550,7 @@ export default function NameTagsScreen({ activeEvent: ev, patchEvent, showToast 
             design. A bar of its own, held at the bottom of the window from the
             top of the screen to the last page, on a phone and on a wide
             screen alike — the pages run to fifteen screens and more. */}
-        <div data-tour="nametags.print" className={[styles.screenOnly, styles.printBar].join(" ")}>
+        <div data-tour="nametags.print" data-bottom-bar="always" className={[styles.screenOnly, styles.printBar].join(" ")}>
           <button className={base.btnPrimary} onClick={() => window.print()} disabled={cards.length === 0}>
             <Icon name="print" /> הדפיסו {cards.length} {isTableMode ? "כרטיסי שולחן" : "כרטיסים"}
           </button>

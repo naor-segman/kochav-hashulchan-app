@@ -640,8 +640,12 @@
 
 /* ── Main ── */
 .main {
-  padding: 0 0 80px;
+  /* Room for the floating character under the last row (HelpBuddy). */
+  padding: 0 0 100px;
 }
+/* …and none where a bar holds the bottom edge: at the end of the page the bar
+   would stop above that room, right behind the character standing on it. */
+.main:has([data-bottom-bar="always"]) { padding-block-end: 0; }
 
 /* Focused only by the skip link (tabIndex -1); a ring around the whole page
    body would say nothing the jump itself does not. */

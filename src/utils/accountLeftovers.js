@@ -1,4 +1,5 @@
 import { loadState, isCloudBacked, pruneCloudBackedEvents } from "./storage.js";
+import { clearAssistantHistory } from "./assistantHistory.js";
 
 /* What else an event leaves in localStorage beside the account's bucket
  * (audit G1-07, 11.12): the shared family table's last agreed rows — names,
@@ -16,8 +17,9 @@ export function clearEventSideKeys(cloudIds) {
   }
 }
 
-/** Remove every event's side keys — the deliberate local wipe. */
+/** Remove every event's side keys, and the conversation with the bot — the deliberate local wipe. */
 export function clearAllEventSideKeys() {
+  clearAssistantHistory();
   try {
     const doomed = [];
     for (let i = 0; i < localStorage.length; i++) {
@@ -37,5 +39,6 @@ export function pruneAccountFromDevice(key) {
   const gone = (loadState(key).events || []).filter(ev => isCloudBacked(ev)).map(ev => ev.cloudId);
   const r = pruneCloudBackedEvents(key);
   clearEventSideKeys(gone);
+  clearAssistantHistory();   // what was asked is the account's, not the device's
   return r;
 }

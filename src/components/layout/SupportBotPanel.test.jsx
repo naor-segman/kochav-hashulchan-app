@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { render, screen, fireEvent, waitFor } from "../../test/dom.js";
 
-/* "שאלו את העוזר" (195, 16c/16d): asks the support-bot function with the whole
+/* The conversation with the bot in the app (195, 16c/16d): asks the support-bot function with the whole
  * conversation and the screen; an answer that cannot help offers "להעביר
  * לצוות", which sends the conversation as a problem report with the event. */
 const invoke = vi.fn();
@@ -12,13 +12,13 @@ vi.mock("../../lib/supabase.js", () => ({ supabase: { functions: { invoke: (...a
 const SupportBotPanel = (await import("./SupportBotPanel.jsx")).default;
 
 const SUPPORT = { eventId: "11111111-1111-4111-8111-111111111111", eventName: "החתונה של דנה", from: "/events/e1/seating" };
-const show = (onClose = vi.fn()) => render(<MemoryRouter><SupportBotPanel screen="הושבה" support={SUPPORT} onClose={onClose} /></MemoryRouter>);
+const show = (onClose = vi.fn()) => render(<MemoryRouter><SupportBotPanel userId="u1" screen="הושבה" support={SUPPORT} onClose={onClose} /></MemoryRouter>);
 const ask = async (text) => {
-  fireEvent.change(screen.getByRole("textbox", { name: "השאלה שלכם" }), { target: { value: text } });
+  fireEvent.change(screen.getByRole("textbox", { name: "ההודעה שלכם" }), { target: { value: text } });
   fireEvent.click(screen.getByRole("button", { name: "שליחה" }));
 };
 
-beforeEach(() => { invoke.mockReset(); rpc.mockReset(); });
+beforeEach(() => { invoke.mockReset(); rpc.mockReset(); localStorage.clear(); });
 
 describe("the support assistant's panel (195, 16c)", () => {
   it("sends the conversation and the screen; shows the answer; no hand-off offer when it answered", async () => {
@@ -67,14 +67,42 @@ describe("the support assistant's panel (195, 16c)", () => {
     await screen.findByText(/העוזר פתוח לחשבונות עם חבילה בתשלום/);
     expect(screen.getByTestId("support-bot-no-access").querySelector("a").getAttribute("href")).toBe("/feedback");
     expect(screen.queryByRole("button", { name: "להעביר לצוות" })).toBeNull();
-    expect(screen.queryByRole("textbox", { name: "השאלה שלכם" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /מעדיפים שהצוות יענה/ })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "ההודעה שלכם" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "להעביר את השיחה לצוות" })).toBeNull();
   });
   it("the day's ceiling (429 limit) → no more questions here, the hand-off stays", async () => {
     invoke.mockResolvedValueOnce({ data: null, error: { message: "x", context: { status: 429, json: async () => ({ error: "limit", handoff: true }) } } });
     show();
     await ask("שאלה");
-    await waitFor(() => expect(screen.queryByRole("textbox", { name: "השאלה שלכם" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "ההודעה שלכם" })).toBeNull());
     expect(screen.getAllByText(/הגעתם למספר השאלות להיום/).length).toBeGreaterThan(0);
+  });
+  it("closed and opened again: the conversation is there, and a new question carries it", async () => {
+    invoke.mockResolvedValueOnce({ data: { answer: "תשובה ראשונה", handoff: false }, error: null })
+      .mockResolvedValueOnce({ data: { answer: "תשובה שנייה", handoff: false }, error: null });
+    const first = show();
+    await ask("שאלה ראשונה");
+    await screen.findByText("תשובה ראשונה");
+    first.unmount();
+    show();
+    expect(screen.getByText("תשובה ראשונה")).toBeTruthy();
+    await ask("שאלה שנייה");
+    await screen.findByText("תשובה שנייה");
+    expect(invoke.mock.calls[1][1].body.messages.map(m => m.text)).toEqual(["שאלה ראשונה", "תשובה ראשונה", "שאלה שנייה"]);
+  });
+  it("שיחה חדשה empties it — here and on the device", async () => {
+    invoke.mockResolvedValueOnce({ data: { answer: "תשובה", handoff: false }, error: null });
+    show();
+    await ask("שאלה");
+    await screen.findByText("תשובה");
+    expect(localStorage.getItem("kh_assistant:u1")).toContain("שאלה");
+    fireEvent.click(screen.getByRole("button", { name: "שיחה חדשה" }));
+    expect(screen.queryByText("תשובה")).toBeNull();
+    expect(localStorage.getItem("kh_assistant:u1")).toBeNull();
+  });
+  it("says who it is: the bot's name, and that it is a bot", () => {
+    show();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("מיקה");
+    expect(screen.getByTestId("support-bot").textContent).toMatch(/היי, כאן מיקה[\s\S]*מיקה היא בוט\./);
   });
 });

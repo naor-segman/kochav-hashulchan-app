@@ -14,7 +14,7 @@ import Icon from "../ui/Icon.jsx";
 import { makeOpenScreen } from "../../utils/eventNameGate.js";
 import { COMPANY } from "../../data/company.js";
 import { markDraftCarry } from "../../utils/draftCarry.js";
-import HelpMenu from "./HelpMenu.jsx";
+import HelpBuddy from "./HelpBuddy.jsx";
 import SaveNudge from "./SaveNudge.jsx";
 import GuidedTour from "../tour/GuidedTour.jsx";
 import { TOURS } from "../../data/tours.js";
@@ -272,8 +272,8 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
         )}
 
         <div className={styles.topRight}>
-          {/* Signed in, the tour is the first line of the "?" menu below
-              (195, 16) — two "?" side by side read as one control twice. */}
+          {/* Signed in, the tour is with the rest of the help, behind the
+              floating character (HelpBuddy, 31.12). */}
           {tour.available && !user && (
             <button
               className={styles.tourBtn}
@@ -297,10 +297,6 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
             <Icon name="home" size={15} />
             <span className={styles.homeLabel}>עמוד הבית</span>
           </Link>
-
-          {/* "?" — the guide, the assistant and "פנייה לתמיכה" (195, 16/16c);
-              it replaced the line at the foot of every screen. */}
-          {!authLoading && user && <HelpMenu event={activeEvent} screenLabel={screenLabel || ""} tour={tour} />}
 
           {!authLoading && (
             user
@@ -431,6 +427,9 @@ export default function Shell({ screen, tourKey = screen, activeEvent, go, child
         <StorageFailBanner signedIn={!!user} />
         {children}
       </main>
+
+      {/* The bot's character: the conversation, "פנייה לתמיכה", the guide. */}
+      {!authLoading && user && <HelpBuddy event={activeEvent} screenLabel={screenLabel || ""} tour={tour} />}
 
       {tour.open && <GuidedTour key={tourKey} steps={TOURS[tourKey]} onClose={tour.close} />}
     </div>

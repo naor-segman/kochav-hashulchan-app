@@ -61,7 +61,7 @@ export function buildSupportFacts(faq) {
     faq: faq.map(({ q, a }) => ({ q, a })),
     selfServe: SELF_SERVE,
     teamOnly: TEAM_ONLY,
-    // The way to a person — the "?" menu holds the same two.
-    reachUs: "בתפריט \"?\" שבסרגל העליון: \"פנייה לתמיכה\" — או להעביר את השיחה הזו לצוות, ונחזור אליכם למייל של החשבון.",
+    // The way to a person — in the chat's own header.
+    reachUs: "\"פנייה לתמיכה\" בראש החלון הזה — או להעביר את השיחה הזו לצוות, ונחזור אליכם למייל של החשבון.",
   };
 }
