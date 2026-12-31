@@ -25,6 +25,7 @@
 import { normalizeEvent } from "./eventHelpers.js";
 import { MEAL_DEFAULT } from "../data/constants.js";
 import { arrivedSeatsOf } from "./arrival.js";
+import { publishedString } from "./publishedPages.js";
 
 export const SCALAR_FIELDS = [
   "name", "type", "date", "venue",
@@ -368,6 +369,19 @@ export function threeWaySet(fallback, local, cloud, syncBase, field, exists = ()
   return { list: out, localKept };
 }
 
+/* ── What guests can open (107, 31.12) ───────────────────────────────────────
+ * Which of the event's pages the cloud's copy has PUBLISHED: "site:1,
+ * saveTheDate:0,…". The fingerprints above say a field moved, not which way,
+ * and the editors have to know whether the publish itself has arrived — an
+ * edit to the text of a page already out must not read "מפרסמים". Written by
+ * publishedPages.js; a base from before 31.12 gets it in normalizeEvent. */
+/** Is `page` ("site" or an announcement's key) published in the copy the cloud
+ *  last held? null when this device does not know (no base yet). */
+export function cloudPublished(syncBase, page) {
+  if (typeof syncBase?.pub !== "string") return null;
+  return syncBase.pub.split(",").includes(`${page}:1`);
+}
+
 /** Fingerprints of `ev`'s scalar fields, as normalizeEvent would store them —
  *  so a copy read back from the cloud and the copy that was sent agree — and
  *  of every guest's fields, under `guests`. */
@@ -384,6 +398,7 @@ export function syncBaseOf(ev) {
     if (vd) f.vendors = vd;
     for (const [field, k] of Object.entries(SET_FIELDS)) f[k] = setString(ev?.[field]);
     f.siteKeys = siteKeysString(siteOf(ev));
+    f.pub = publishedString(ev);
   }
   return f;
 }

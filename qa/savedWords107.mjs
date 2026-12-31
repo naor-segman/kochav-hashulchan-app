@@ -36,18 +36,26 @@ const EV = {
   tokens: { rsvp: 'r1', invite: 'i1', gift: 'g1', album: 'a1', hostess: 'h1', collab: 'c1' }, createdAt: T, updatedAt: T,
 };
 
+const { createServer } = await import('vite');      // the app's own modules read import.meta.env
+const vite = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+const { syncBaseOf } = await vite.ssrLoadModule('/src/utils/syncBase.js'), { normalizeEvent } = await vite.ssrLoadModule('/src/utils/eventHelpers.js');
+const OLD_BASE = syncBaseOf(normalizeEvent(EV)); delete OLD_BASE.pub;
+await vite.close();
+
 async function open(path, { signedIn, mode }) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block', locale: 'he-IL', timezoneId: 'Asia/Jerusalem' });
-  const ev = signedIn ? { ...EV, cloudId: CLOUD, version: 4, syncedVersion: 4 } : EV;
+  // The base as every device held it before 31.12: without `pub` (what is published).
+  const ev = signedIn ? { ...EV, cloudId: CLOUD, version: 4, syncedVersion: 4, syncBase: OLD_BASE } : EV;
   let row = { id: CLOUD, user_id: WHO.id, name: ev.name, type: ev.type, date: ev.date, venue: ev.venue, version: 4, guest_count: 100, table_count: 0, seated_pct: 0,
     rsvp_token: 'r1', invite_token: 'i1', gift_token: 'g1', hostess_token: 'h1', collab_token: 'c1',
-    created_at: new Date(T).toISOString(), updated_at: new Date(T).toISOString(), payload: { ...ev, localId: 'e1', version: 4 } };
+    created_at: new Date(T).toISOString(), updated_at: new Date(T).toISOString(), payload: { ...EV, localId: 'e1', version: 4 } };
   await ctx.route(u => !/^(127\.0\.0\.1|localhost)$/.test(new URL(u).hostname), r => r.fulfill({ status: 204, body: '' }));
   await ctx.route(SUPA + '/**', async r => {
     const req = r.request(), u = new URL(req.url()), method = req.method();
     const j = (b, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b) });
     if (u.pathname.startsWith('/auth/v1/user')) return j({ ...WHO, aud: 'authenticated', role: 'authenticated', email_confirmed_at: new Date().toISOString(), app_metadata: {}, user_metadata: {} });
     if (u.pathname === '/rest/v1/events') {
+      if (method === 'GET') while (mode.read === 'hold') await new Promise(s => setTimeout(s, 100));
       if (method === 'GET') return (req.headers().accept || '').includes('vnd.pgrst.object') ? j(row) : j([row]);
       if (method === 'PATCH') {
         while (mode.v === 'hold') await new Promise(s => setTimeout(s, 100));
@@ -134,6 +142,41 @@ try {
     await p.locator('input[value="20000"]').first().fill('21000');
     await waitChip(p, 'error');
     ok((await line()).trim() === DEVICE, 'the write failed: the line says so', await line());
+    ok(errs.length === 0, 'no page errors', errs.join(' | '));
+    await ctx.close();
+  }
+  // 31.12: "האתר מפורסם ✓" was said at the tap, while the link still answered "בהכנה".
+  for (const [path, tour, on, off, words] of [
+    ['/events/e1/site', 'site.publish', 'פרסמו אתר', 'בטלו פרסום', { live: 'האתר מפורסם ✓', opening: 'מפרסמים את האתר', openFailed: 'האתר עוד לא עלה', closing: 'סוגרים את האתר', off: 'האתר עדיין לא מפורסם' }],
+    ['/events/e1/announce', 'announce.publish', 'פרסמו', 'בטלו פרסום', { live: 'הדף מפורסם —', opening: 'מפרסמים את הדף', openFailed: 'הדף עוד לא עלה', closing: 'סוגרים את הדף', off: 'הדף עדיין לא מפורסם' }],
+  ]) {
+    console.log('── signed in: publishing, ' + path);
+    // The tap comes before the first read of the cloud: a slow phone.
+    const mode = { v: 'hold', read: 'hold' };
+    const { ctx, p, errs } = await open(path, { signedIn: true, mode });
+    await p.waitForSelector(`[data-tour="${tour}"]`); await waitChip(p, 'synced');
+    const card = p.locator(`[data-tour="${tour}"]`);
+    const says = async (k, what) => { const t = await card.innerText(); ok(t.includes(words[k]) && (k === 'live' || !t.includes(words.live)), what + ': "' + words[k] + '"', t.includes(words[k]) ? '' : t.replace(/\n/g, ' ')); };
+    await says('off', 'before');
+    await card.getByRole('button', { name: on }).click();
+    await says('opening', 'at the tap');
+    mode.read = 'ok';
+    await waitChip(p, 'saving'); await says('opening', 'in flight');
+    ok(await noScroll(p), 'no sideways scroll'); await shot(p, tour + '-opening');
+    mode.v = 'fail'; await waitChip(p, 'error'); await says('openFailed', 'refused');
+    ok(await noScroll(p), 'no sideways scroll'); await shot(p, tour + '-failed');
+    mode.v = 'ok'; await p.evaluate(() => window.dispatchEvent(new Event('online')));
+    await waitChip(p, 'synced'); await says('live', 'the cloud has it'); await shot(p, tour + '-live');
+    // The text of a page already out: it stays published while the edit is on its way.
+    mode.v = 'hold';
+    const field = p.locator('main textarea').first();
+    await field.fill('נשמח לראות אתכם'); await field.blur();
+    await waitChip(p, 'saving'); await says('live', 'its text is being edited');
+    mode.v = 'ok'; await waitChip(p, 'synced');
+    mode.v = 'hold';
+    await card.getByRole('button', { name: off }).click();
+    await says('closing', 'unpublishing');
+    mode.v = 'ok'; await waitChip(p, 'synced'); await says('off', 'closed');
     ok(errs.length === 0, 'no page errors', errs.join(' | '));
     await ctx.close();
   }

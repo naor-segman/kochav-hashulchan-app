@@ -22,6 +22,7 @@ import { useShareGate } from "../components/share/useShareGate.jsx";
 import { uploadSitePhoto, deleteSitePhoto } from "../utils/sitePhotos.js";
 import { compressImage, blobToDataUrl } from "../utils/imageCompress.js";
 import { COMPANY } from "../data/company.js";
+import { publishState } from "../utils/saveState.js";
 
 // The local `compress`/`blobToDataUrl` pair moved to utils/imageCompress.js,
 // shared with the event-site cover and gallery. Two things changed in the move,
@@ -34,7 +35,17 @@ import { COMPANY } from "../data/company.js";
 //   The decode goes through an object URL instead of a FileReader data URL,
 //   which skips base64-ing a 5MB phone photo into a string just to hand it to
 //   an <img>.
-export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent, showToast }) {
+/* What guests get from the page's link now (107, saveState.js publishState). */
+const PUBLISH_WORDS = {
+  off:         "הדף עדיין לא מפורסם. אפשר לערוך בשקט; מי שייכנס לקישור יראה הודעה שהדף בהכנה.",
+  live:        "הדף מפורסם — כל מי שיש לו את הקישור יכול לראות אותו.",
+  opening:     "מפרסמים את הדף… השינוי נשלח עכשיו לענן, ועוד רגע אפשר יהיה להיכנס לקישור.",
+  openFailed:  "הדף עוד לא עלה: השמירה בענן נכשלה, ולכן האורחים עוד לא רואים אותו. בדקו את החיבור לאינטרנט.",
+  closing:     "סוגרים את הדף… עד שהשינוי יגיע לענן, האורחים עוד יכולים להיכנס.",
+  closeFailed: "הדף עדיין פתוח לאורחים: השמירה בענן נכשלה, ולכן הסגירה עוד לא נכנסה לתוקף. בדקו את החיבור לאינטרנט.",
+};
+
+export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent, showToast, saveState = null }) {
   // Sharing is the moment guest mode stops being free. A guest event has no
   // cloud row, so the link resolves to nothing for everyone it is sent to —
   // withholding it is honest; showing it and letting it be copied is not.
@@ -223,12 +234,10 @@ export default function AnnouncementsEditorScreen({ activeEvent: ev, patchEvent,
         <SectionLabel>פרסום</SectionLabel>
         {/* Without an account the page exists only in this browser — "anyone
             with the link can see it" was not true for anyone (192 SI-04). */}
-        <p className={base.fieldHint}>
-          {!ann.enabled
-            ? "הדף עדיין לא מפורסם. אפשר לערוך בשקט; מי שייכנס לקישור יראה הודעה שהדף בהכנה."
-            : isGuest
-              ? "הדף מוכן לפרסום, אבל עוד לא נפתח לאורחים: האירוע נשמר רק בדפדפן הזה, ולכן הקישור לא ייפתח אצלם. אחרי פתיחת חשבון הוא עולה כמו שהוא."
-              : "הדף מפורסם — כל מי שיש לו את הקישור יכול לראות אותו."}
+        <p className={base.fieldHint} aria-live="polite">
+          {ann.enabled && isGuest
+            ? "הדף מוכן לפרסום, אבל עוד לא נפתח לאורחים: האירוע נשמר רק בדפדפן הזה, ולכן הקישור לא ייפתח אצלם. אחרי פתיחת חשבון הוא עולה כמו שהוא."
+            : PUBLISH_WORDS[publishState({ event: ev, page: kind, on: ann.enabled, save: isGuest ? null : saveState })]}
         </p>
         <div className={styles.publishRow}>
           <button

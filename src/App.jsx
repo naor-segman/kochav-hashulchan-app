@@ -205,7 +205,7 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, ref
         <Route path="guests"      element={<Suspense fallback={<Loading />}><GuestManagerScreen {...sp} /></Suspense>} />
         <Route path="constraints" element={<Suspense fallback={<Loading />}><ConstraintsScreen {...sp} /></Suspense>} />
         <Route path="seating"     element={<Suspense fallback={<Loading />}><SeatingScreen {...sp} /></Suspense>} />
-        <Route path="site"        element={<Suspense fallback={<Loading />}><EventSiteEditorScreen {...sp} /></Suspense>} />
+        <Route path="site"        element={<Suspense fallback={<Loading />}><EventSiteEditorScreen {...sp} saveState={saveState} /></Suspense>} />
         <Route path="share"       element={<Suspense fallback={<Loading />}><ShareLinksScreen {...sp} /></Suspense>} />
         {/* 195.7a — earlier versions of the event, and putting one back. */}
         <Route path="history"     element={<Suspense fallback={<Loading />}><EventHistoryScreen activeEvent={activeEvent} showToast={showToast} onRestored={adoptRestored} /></Suspense>} />
@@ -213,7 +213,7 @@ function EventRoutes({ events, patchEventById, showToast, toast, syncStatus, ref
         <Route path="collab"      element={<Suspense fallback={<Loading />}><CollabReviewScreen {...sp} /></Suspense>} />
         <Route path="costs"       element={<Suspense fallback={<Loading />}><CostScreen key={activeEvent.id} saveState={saveState} activeEvent={activeEvent} patchEvent={patchEvent} go={go} showToast={showToast} /></Suspense>} />
         <Route path="tasks"       element={<Suspense fallback={<Loading />}><TasksScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
-        <Route path="announce"    element={<Suspense fallback={<Loading />}><AnnouncementsEditorScreen activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
+        <Route path="announce"    element={<Suspense fallback={<Loading />}><AnnouncementsEditorScreen saveState={saveState} activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} /></Suspense>} />
         <Route path="vendors"     element={<Suspense fallback={<Loading />}><VendorsScreen view="booked" activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} go={go} /></Suspense>} />
         {/* 167: the same suppliers, before they are closed. */}
         <Route path="quotes"      element={<Suspense fallback={<Loading />}><VendorsScreen view="quotes" activeEvent={activeEvent} patchEvent={patchEvent} showToast={showToast} go={go} /></Suspense>} />
