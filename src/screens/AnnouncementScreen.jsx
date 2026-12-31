@@ -187,11 +187,18 @@ export default function AnnouncementScreen({ kind, localEvent }) {
 
   /* 151 — the host uploaded a finished invitation (Canva and the like). The
      guest sees ONLY it (owner 12.12: "לא מופיע כלום רק זה"): no names, date,
-     RSVP or calendar under it — only the small "נבנה עם" credit, which the
-     owner asked back (12.12: "כן"). */
+     or calendar under it — only the small "נבנה עם" credit, which the owner
+     asked back (12.12: "כן"), and, on an INVITATION, a way to answer (31.12:
+     "כן"): the message that carries this link says "נשמח שתאשרו הגעה כאן",
+     and the page had nowhere to. Never on a save-the-date, which asks for
+     nothing; off with the host's own switch; gone after the day, as on the
+     designed page. */
   const ready = readyInvitation(ann);
   if (ready) {
-    return <ReadyInvitation file={ready} vars={vars}
+    const left = event.date ? daysUntilIsrael(event.date) : null;
+    const rsvp = kind === "invitation" && ann.showRsvp && event.rsvpToken && !(left !== null && left < 0)
+      ? withPersonalToken(`/rsvp/${event.rsvpToken}`, guestToken) : null;
+    return <ReadyInvitation file={ready} vars={vars} rsvp={rsvp}
       label={`${kind === "saveTheDate" ? "שמרו את התאריך" : "ההזמנה"} — ${guestHosts(event) || event.name || ""}`} />;
   }
 
@@ -322,8 +329,8 @@ function canEmbedPdf() {
   try { return window.matchMedia(INLINE_PDF_QUERY).matches; } catch { return false; }
 }
 
-/** The host's own invitation, and nothing else but the credit (151). */
-function ReadyInvitation({ file, label, vars }) {
+/** The host's own invitation, the way to answer it, and the credit (151). */
+function ReadyInvitation({ file, label, vars, rsvp }) {
   const [embed] = useState(canEmbedPdf);
   /* The same small line as under the designed page, on the same ground and
      in the same class — so its contrast is the one AnnouncementScreen.brand
@@ -343,6 +350,7 @@ function ReadyInvitation({ file, label, vars }) {
           <h1 className={styles.srOnly}>{label}</h1>
           <img className={styles.readyImg} src={file.src} alt={label}
             width={file.width || undefined} height={file.height || undefined} />
+          {rsvp && <a className={styles.readyRsvp} href={rsvp}>אישור הגעה ←</a>}
         </main>
         {credit}
       </div>
@@ -358,6 +366,7 @@ function ReadyInvitation({ file, label, vars }) {
         {embed && (
           <iframe className={styles.readyFrame} src={file.src} title={label} />
         )}
+        {rsvp && <a className={styles.readyRsvp} href={rsvp}>אישור הגעה ←</a>}
       </main>
       {credit}
     </div>

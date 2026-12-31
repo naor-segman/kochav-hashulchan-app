@@ -3,7 +3,8 @@
  * Owner 7.12: "אפשרות להעלות משלהם אחת מוכנה (נגיד שהם מכינים בקאנבה)";
  * 12.12: an image AND a PDF ("גם וגם"), and the guest sees ONLY it ("לא
  * מופיע כלום רק זה") — and, asked the same day, "כן" to keeping the small
- * "נבנה עם Unica Plan" line under it.
+ * "נבנה עם Unica Plan" line under it. 31.12: on an invitation, a button to
+ * answer ("כן") — never on a save-the-date.
  *
  *   node qa/readyInvite.mjs                  build a stub build, then run
  *   READY_PORT / READY_SUPA_PORT             the page's and the stub Supabase's ports
@@ -418,6 +419,29 @@ try {
       ok(url.endsWith('.pdf') && url.includes('/storage/v1/object/public/event-site/'), 'the button opens the PDF itself, in a new tab', url.split('/').slice(-2).join('/'));
       ok(resp.status() === 200 && /application\/pdf/.test(resp.headers()['content-type'] || ''), 'which is served as a PDF', `status ${resp.status()} ${resp.headers()['content-type'] || ''}`);
       ok(await sideways(p) === 0, 'no sideways scroll');
+      ok(errs.length === 0, 'no page errors', errs.join(' | '));
+      await c.close();
+    }
+
+    // 31.12 ("כן"): the invitation's message says "נשמח שתאשרו הגעה כאן".
+    for (const [kind, stored] of [['image', lastImageAnn], ['pdf', lastPdfAnn]]) {
+      console.log(`\n── guest, ${view}: answering from under a ready ${kind} invitation`);
+      const { c, p, errs } = await guest(view, `/invitation/${ev.tokens.invite}`, { invitation: { ...stored, enabled: true, showRsvp: true } }, ev);
+      const btn = p.getByRole('link', { name: /אישור הגעה/ });
+      ok(await btn.count() === 1, 'the button is there, once');
+      const g = await btn.evaluate(b => {
+        const r = b.getBoundingClientRect(), prev = document.querySelector('[data-ready-kind] img, [data-ready-kind] iframe') || document.querySelector('[data-ready-kind] a');
+        const lum = c => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; const [x, y, z] = c.match(/[\d.]+/g).map(Number); return .2126 * f(x) + .7152 * f(y) + .0722 * f(z); };
+        let bg = getComputedStyle(b).backgroundColor; for (let e = b; /, 0\)$/.test(bg); e = e.parentElement) bg = getComputedStyle(e).backgroundColor;
+        const [hi, lo] = [lum(getComputedStyle(b).color), lum(bg)].sort((m, n) => n - m);
+        return { below: r.top >= prev.getBoundingClientRect().bottom, centred: Math.abs((r.left + r.right) / 2 - document.documentElement.clientWidth / 2) < 2, ratio: (hi + .05) / (lo + .05) };
+      });
+      ok(g.below && g.centred && g.ratio >= 4.5, 'under the file, centred, readable', JSON.stringify(g));
+      const h = await hitReach(btn); ok(h.w >= 44 && h.h >= 44, 'a 44px target', `${h.w}x${h.h}`);
+      await shot(p, `guest-${view}-${kind}-rsvp`);
+      ok(await sideways(p) === 0, 'no sideways scroll');
+      await btn.click(); await p.waitForURL(/\/rsvp\//, { timeout: 8000 }).catch(() => {});
+      ok(new URL(p.url()).pathname === `/rsvp/${ev.tokens.rsvp}`, "it opens this event's RSVP form", p.url());
       ok(errs.length === 0, 'no page errors', errs.join(' | '));
       await c.close();
     }

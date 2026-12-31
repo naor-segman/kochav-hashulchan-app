@@ -205,3 +205,22 @@ describe("151 — replace and remove", () => {
     expect(document.body.textContent).toContain("ההזמנה שהעליתם שמורה, אבל האורחים רואים את הדף שמעוצב כאן.");
   });
 });
+
+/* 31.12: the guest can answer from under the uploaded invitation — and the
+ * host decides, on the one switch that applies to it. */
+describe("the RSVP button under a ready invitation", () => {
+  const READY = { mode: "ready", ready: { kind: "image", src: "https://x.supabase.co/storage/v1/object/public/event-site/c1/a.webp" } };
+  const box = () => screen.queryByRole("checkbox", { name: "כפתור אישור הגעה מתחת להזמנה" });
+  it("is on by default, and switching it off is stored", () => {
+    const out = mount(makeEvent({ announcements: { invitation: READY } }));
+    fireEvent.click(screen.getByRole("button", { name: /הזמנה דיגיטלית/ }));
+    expect(box().checked).toBe(true);
+    fireEvent.click(box());
+    expect(out.ev.announcements.invitation.showRsvp).toBe(false);
+    expect(out.ev.announcements.invitation.mode).toBe("ready");
+  });
+  it("is not offered on a save-the-date", () => {
+    mount(makeEvent({ announcements: { saveTheDate: READY } }));
+    expect(box()).toBeNull();
+  });
+});
