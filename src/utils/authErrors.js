@@ -26,6 +26,12 @@ const RATE_LIMITED = "יותר מדי ניסיונות. המתינו כמה דק
 const EMAIL_RATE_LIMITED = "נשלחו יותר מדי הודעות לכתובת הזו. המתינו כמה דקות ונסו שוב.";
 const NETWORK = "אין חיבור לשרת. בדקו את החיבור לאינטרנט ונסו שוב.";
 
+// Leaked-password protection (on since 31.12, 176) refuses with the same
+// `weak_password` code and "pwned" among the reasons. "Longer, with letters and
+// digits" is the wrong advice for a password that already has them.
+const LEAKED_PASSWORD = "הסיסמה הזו מופיעה ברשימות של סיסמאות שדלפו מאתרים אחרים. בחרו סיסמה אחרת.";
+const isLeaked = (err) => Array.isArray(err.reasons) && err.reasons.includes("pwned");
+
 const FALLBACK = {
   signIn: "הכניסה לא הצליחה. נסו שוב.",
   signUp: "ההרשמה לא הצליחה. נסו שוב.",
@@ -85,6 +91,7 @@ export function authErrorMessage(err, action = "signIn") {
   if (!err || typeof err !== "object") return fallback;
 
   const code = typeof err.code === "string" ? err.code : "";
+  if (code === "weak_password" && isLeaked(err)) return LEAKED_PASSWORD;
   if (BY_CODE[code]) return BY_CODE[code];
   if (err.status === 429) return code.includes("email") ? EMAIL_RATE_LIMITED : RATE_LIMITED;
   if (isNetworkFailure(err)) return NETWORK;

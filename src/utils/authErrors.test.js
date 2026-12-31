@@ -25,6 +25,16 @@ describe("authErrorMessage (37b)", () => {
     expect(msg).not.toMatch(LATIN);
   });
 
+  it("a leaked password is told apart from a weak one (176)", () => {
+    // AuthWeakPasswordError as supabase-js builds it: the code plus `reasons`.
+    const weak = (reasons) => Object.assign(api("weak_password", 422), { name: "AuthWeakPasswordError", reasons });
+    for (const action of ["signUp", "updatePassword", "changePassword"]) {
+      expect(authErrorMessage(weak(["pwned"]), action)).toMatch(/דלפו/);
+      expect(authErrorMessage(weak(["pwned"]), action)).not.toMatch(LATIN);
+      expect(authErrorMessage(weak(["length", "characters"]), action)).toMatch(/חלשה/);
+    }
+  });
+
   it("a 429 with no code it knows is still the rate limit", () => {
     expect(authErrorMessage(api(undefined, 429, "Email rate limit exceeded"))).toMatch(/יותר מדי/);
   });
