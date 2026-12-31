@@ -51,7 +51,7 @@ async function openWindow(ctx, path, fnReply) {
     return route.fulfill({ status: 404, headers: { ...CORS, 'content-type': 'application/json' }, body: '{}' });
   });
   await page.goto(server.base + path, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'לשיחה עם עדי ←' }).first().click();
+  await page.getByRole('button', { name: 'לשיחה עם מיקה ←' }).first().click();
   await page.locator('dialog[open]').waitFor();
   return { page, sent };
 }
@@ -80,7 +80,7 @@ try {
         return { fields: d.querySelectorAll('input, select, textarea').length, text: d.innerText, inView: r.top >= 0 && r.bottom <= innerHeight && f.bottom <= r.bottom, noScroll: d.firstElementChild.scrollHeight <= d.firstElementChild.clientHeight };
       });
       pass(`${tag}: opens as a chat — the bot says its name and that it is a bot, one line to write in`,
-        first.fields === 1 && /היי, אני עדי, הבוט של Unica Plan/.test(first.text) && /ספרו לי קצת על האירוע/.test(first.text), `${first.fields} field(s)`);
+        first.fields === 1 && /היי, כאן מיקה/.test(first.text) && /מיקה היא בוט\./.test(first.text) && /ספרו לי קצת על האירוע/.test(first.text), `${first.fields} field(s)`);
       pass(`${tag}: the whole window, with the line to write in, is on the screen`, first.inView && first.noScroll, JSON.stringify([first.inView, first.noScroll]));
       await page.screenshot({ path: join(OUT, `${label.replace(/\W+/g, '_')}${path.replace(/\W+/g, '_')}open.png`) });
       await page.getByRole('button', { name: 'מה ההבדל בין החבילות?' }).click();
@@ -163,12 +163,12 @@ try {
   const hang = await openWindow(ctx, '/pricing', () => 'hang');
   await hang.page.getByRole('textbox', { name: 'ההודעה שלכם' }).fill('שלום?');
   await hang.page.getByRole('button', { name: 'שליחה', exact: true }).click();
-  const typing = await hang.page.waitForSelector('dialog[open] [role="log"] li >> text=כותבים תשובה', { state: 'attached', timeout: 3000 }).then(() => true).catch(() => false);
+  const typing = await hang.page.waitForSelector('dialog[open] [role="log"] li >> text=כותבת תשובה', { state: 'attached', timeout: 3000 }).then(() => true).catch(() => false);
   const t0 = Date.now();
   await hang.page.waitForFunction(() => [...document.querySelectorAll('dialog[open] [role="log"] li')].some(li => li.textContent.includes('כרגע אין לי אפשרות לענות כאן')), null, { timeout: 45000 }).catch(() => {});
   const waited = (Date.now() - t0) / 1000;
   const fell = (await bubbles(hang.page)).some(t => t.includes('כרגע אין לי אפשרות לענות כאן'));
-  pass('a server that never answers: "כותבים תשובה" while waiting, then WhatsApp at the deadline', typing && fell && waited < 40, `${waited.toFixed(1)} s`);
+  pass('a server that never answers: "כותבת תשובה" while waiting, then WhatsApp at the deadline', typing && fell && waited < 40, `${waited.toFixed(1)} s`);
   await ctx.close();
 } finally {
   await browser.close();

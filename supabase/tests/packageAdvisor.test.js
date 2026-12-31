@@ -84,7 +84,7 @@ describe("package-help chat: the prompt holds the owner's rules (181, 164)", () 
     expect(p).toMatch(/WhatsApp — and set handoff to true/);
   });
   it("has a name, says it is a bot, and never claims to be a person (owner, 31.12)", () => {
-    expect(p).toContain(`You are "${BOT_NAME}", its bot`);
+    expect(p).toContain(`You are "${BOT_NAME}", its assistant — a bot —`);
     expect(p).toMatch(/say plainly and warmly that you are a bot/);
     expect(p).toMatch(/Never claim to be a person and never dodge it/);
   });
@@ -172,11 +172,11 @@ describe("package-help chat: the rules the live test showed missing (181, 14.12)
     // "שדרוג בתשלום ההפרש הוא כבר כלול בחבילה"
     expect(p).toMatch(/upgrading and paying only the difference .* is ⏳/);
   });
-  it("answers in Hebrew even to another language, and speaks as the bot — with no gender", () => {
+  it("answers in Hebrew even to another language, and speaks as the bot — in the feminine", () => {
     // Arabic in → Arabic out; "אין לי מידע", "אשמח", "לא אוכל"
     expect(p).toMatch(/even when the visitor writes in another language/);
-    expect(p).toMatch(/For yourself write אני, and for the service and the team אנחנו/);
-    expect(p).toMatch(/never יכול \/ יכולה/);
+    expect(p).toMatch(/for yourself write אני with feminine forms .*for the service and the team write אנחנו/);
+    expect(p).toMatch(/never יכול, שמח, ממליץ/);
   });
   it("off-topic is declined, not sent to WhatsApp", () => {
     // "על המלצות לאולמות נשמח לענות לכם בוואטסאפ"
@@ -240,7 +240,7 @@ describe("package-help chat: the re-test of v2 (181, 15.12)", () => {
   const p = advisorSystemPrompt({});
   it("'is this AI / a bot / a person?' gets a warm, plain answer — not a dodge (164; a bot since 31.12)", () => {
     // v2 said "אנחנו לא נכנסים לשאלה איזה סוג של מערכת זו" and "לא יכולים להגיד בדיוק איך לקרוא לה".
-    expect(p).toContain(`אני ${BOT_NAME}, הבוט של Unica Plan. התשובות כאן אוטומטיות, מתוך המחירים והחבילות שלנו. בוואטסאפ עונה לכם אדם.`);
+    expect(p).toContain(`אני ${BOT_NAME}, בוט — העוזרת של Unica Plan. התשובות שלי אוטומטיות, מתוך המחירים והחבילות שלנו. בוואטסאפ עונה לכם אדם.`);
     expect(p).not.toMatch(/Never say you are AI|do not answer yes or no/);
   });
 

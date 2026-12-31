@@ -199,10 +199,10 @@ describe("the hand-off message", () => {
 describe("support-bot: who it is", () => {
   const p = supportRules();
   it("has the bot's name, speaks as it, says it is a bot, and never claims to be a person", () => {
-    expect(p).toContain(`You are "${BOT_NAME}", the bot of Unica Plan`);
-    expect(p).toMatch(/say plainly that you are עדי, a bot/);
+    expect(p).toContain(`You are "${BOT_NAME}", the assistant — a bot — of Unica Plan`);
+    expect(p).toMatch(/say plainly that you are מיקה, a bot/);
     expect(p).toMatch(/Never claim to be a person/);
-    expect(p).toMatch(/For yourself write אני/);
+    expect(p).toMatch(/for yourself write אני with feminine forms/);
     expect(p).not.toMatch(/"\?" menu|שאלו את העוזר/);
   });
 });

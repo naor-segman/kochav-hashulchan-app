@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import styles from "./HelpChoose.module.css";
 import { COMPANY } from "../../data/company.js";
-import BotFace from "../ui/BotFace.jsx";
+import bot from "../ui/BotChat.module.css";
+import { BotHead, BotInput, BotTyping } from "../ui/BotChat.jsx";
 import { helpMessage } from "../../utils/helpMessage.js";
 import { askAdvisor, newConversationId, BOT_NAME, MAX_TURNS, MAX_INPUT } from "../../utils/packageAdvisorClient.js";
 import { submitLead } from "../../utils/leadClient.js";
@@ -13,7 +14,8 @@ import { submitLead } from "../../utils/leadClient.js";
  * Owner, 31.12, looking at it as a first-time visitor: with two fields on top
  * and a big "send" at the bottom it read as a form to fill in, and nobody saw
  * a bot. So the fields are gone — the bot asks about the event itself — and it
- * says its name and that it is a bot. (Until then it was deliberately not
+ * says its name and that it is a bot — מיקה, in the window the two bots
+ * share (ui/BotChat, the look he picked the same day). (Until then it was deliberately not
  * labelled at all, WORKPLAN 164; "AI" is still not written.)
  *
  * WhatsApp is the human path, always there, as a link. Nothing is stored on
@@ -29,7 +31,7 @@ import { submitLead } from "../../utils/leadClient.js";
  */
 
 const GREETING = [
-  `היי, אני ${BOT_NAME}, הבוט של ${COMPANY.name}.`,
+  `היי, כאן ${BOT_NAME} :)`,
   "כדי שאוכל לעזור לכם לבחור חבילה, ספרו לי קצת על האירוע: מה חוגגים, וכמה אורחים בערך?",
 ];
 const QUICK = ["מה ההבדל בין החבילות?", "כמה זה עולה?", "מה מקבלים בחינם?"];
@@ -106,8 +108,6 @@ export default function HelpChoose() {
     inputRef.current?.focus();
   };
 
-  const onAsk = (e) => { e.preventDefault(); ask(draft); };
-
   const sendCallback = async (e) => {
     e.preventDefault();
     if (!consent || !phone.trim() || callback === "sending") return;
@@ -125,27 +125,20 @@ export default function HelpChoose() {
       <div className={styles.band}>
         <div className={styles.text}>
           <h2 className={styles.title}>צריכים עזרה בבחירת החבילה?</h2>
-          <p className={styles.sub}>ספרו ל{BOT_NAME}, הבוט שלנו, בכמה מילים על האירוע — ותקבלו המלצה על חבילה.</p>
+          <p className={styles.sub}>ספרו ל{BOT_NAME}, העוזרת שלנו, בכמה מילים על האירוע — והיא תמליץ על חבילה.</p>
         </div>
         <button type="button" className={styles.open} onClick={open}>לשיחה עם {BOT_NAME} ←</button>
       </div>
 
-      <dialog ref={dialogRef} className={styles.dialog} aria-labelledby={`${id}-t`}
+      <dialog ref={dialogRef} className={bot.dialog} aria-labelledby={`${id}-t`}
               onClick={e => { if (e.target === dialogRef.current) close(); }}>
-        <div className={styles.sheet}>
-          <div className={styles.head}>
-            <BotFace size={44} className={styles.avatar} />
-            <div className={styles.who}>
-              <h2 id={`${id}-t`} className={styles.sheetTitle}>{BOT_NAME}</h2>
-              <p className={styles.role}>הבוט של <bdi>{COMPANY.name}</bdi></p>
-            </div>
-            <button type="button" className={styles.close} onClick={close} aria-label="סגירה">✕</button>
-          </div>
+        <div className={bot.sheet}>
+          <BotHead id={`${id}-t`} onClose={close} />
 
-          <ol ref={logRef} className={styles.log} role="log" aria-live="polite" aria-relevant="additions" aria-label="השיחה">
-            {GREETING.map((t) => <li key={t} className={styles.them}><span className="sr-only">{BOT_NAME}: </span>{t}</li>)}
+          <ol ref={logRef} className={bot.log} role="log" aria-live="polite" aria-relevant="additions" aria-label="השיחה">
+            {GREETING.map((t) => <li key={t} className={bot.them}><span className="sr-only">{BOT_NAME}: </span>{t}</li>)}
             {chat.map((m, i) => (
-              <li key={i} className={m.role === "user" ? styles.me : styles.them}>
+              <li key={i} className={m.role === "user" ? bot.me : bot.them}>
                 <span className="sr-only">{m.role === "user" ? "אתם: " : `${BOT_NAME}: `}</span>
                 {m.text}
                 {m.wa && (
@@ -153,23 +146,23 @@ export default function HelpChoose() {
                 )}
               </li>
             ))}
-            {busy && <li className={`${styles.them} ${styles.typing}`}><span className="sr-only">כותבים תשובה</span><span aria-hidden="true">…</span></li>}
+            {busy && <BotTyping />}
           </ol>
 
           {!done && asked === 0 && (
-            <div className={styles.quicks}>
-              {QUICK.map(q => <button key={q} type="button" className={styles.quick} onClick={() => ask(q)} disabled={busy}>{q}</button>)}
+            <div className={bot.quicks}>
+              {QUICK.map(q => <button key={q} type="button" className={bot.quick} onClick={() => ask(q)} disabled={busy}>{q}</button>)}
             </div>
           )}
 
           {handedOver && callback === null && (
-            <button type="button" className={`${styles.quick} ${styles.back}`} onClick={() => setCallback("open")}>רוצים שנחזור אליכם בטלפון?</button>
+            <button type="button" className={`${bot.quick} ${styles.back}`} onClick={() => setCallback("open")}>רוצים שנחזור אליכם בטלפון?</button>
           )}
           {handedOver && callback !== null && callback !== "sent" && (
             <form className={styles.callback} onSubmit={sendCallback} data-testid="callback-form">
               <label className={styles.field}>
                 <span className={styles.label}>מספר טלפון</span>
-                <input className={styles.input} value={phone} onChange={e => setPhone(e.target.value)}
+                <input className={bot.input} value={phone} onChange={e => setPhone(e.target.value)}
                        type="tel" inputMode="tel" dir="ltr" autoComplete="tel" maxLength={20} placeholder="050-0000000" />
               </label>
               <label className={styles.consent}>
@@ -191,17 +184,14 @@ export default function HelpChoose() {
           {done ? (
             <p className={styles.doneNote}>{capped ? CAPPED : "לעוד שאלות — כתבו לנו בוואטסאפ, נשמח לעזור."}</p>
           ) : (
-            <form className={styles.ask} onSubmit={onAsk}>
-              <input ref={inputRef} className={styles.input} value={draft} onChange={e => setDraft(e.target.value)}
-                     maxLength={MAX_INPUT} aria-label="ההודעה שלכם" placeholder="כתבו הודעה…"
-                     enterKeyHint="send" autoComplete="off" />
-              <button type="submit" className={styles.askBtn} disabled={busy || !draft.trim()}>שליחה</button>
-            </form>
+            <BotInput inputRef={inputRef} value={draft} onChange={setDraft} onSend={ask} maxLength={MAX_INPUT} busy={busy} />
           )}
           {draft.length >= MAX_INPUT - 60 && !done && (
             <p className={styles.count} aria-live="polite">{draft.length} מתוך {MAX_INPUT} תווים</p>
           )}
-          <a className={styles.person} href={waUrl(unanswered)} target="_blank" rel="noopener noreferrer">מעדיפים לדבר עם אדם? כתבו לנו בוואטסאפ</a>
+          <p className={bot.fine}>
+            {BOT_NAME} היא בוט. <a href={waUrl(unanswered)} target="_blank" rel="noopener noreferrer">אפשר תמיד להמשיך איתנו בוואטסאפ</a>
+          </p>
         </div>
       </dialog>
     </>

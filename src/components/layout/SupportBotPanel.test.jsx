@@ -102,7 +102,7 @@ describe("the support assistant's panel (195, 16c)", () => {
   });
   it("says who it is: the bot's name, and that it is a bot", () => {
     show();
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("עדי");
-    expect(screen.getByTestId("support-bot").textContent).toMatch(/היי, אני עדי, הבוט של/);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("מיקה");
+    expect(screen.getByTestId("support-bot").textContent).toMatch(/היי, כאן מיקה[\s\S]*מיקה היא בוט\./);
   });
 });

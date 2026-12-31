@@ -153,6 +153,11 @@
   --cta-dark:      #B01253;
   --cta-bg:        #FDECF2;
 
+  /* מיקה, the bot's drawn face (BotFace.jsx) — the drawing's own, nothing else. */
+  --mika-hair:       #4B2A33;
+  --mika-skin:       #F9DCC8;
+  --mika-skin-shade: #EBBFA7;
+
   /* Navigation bar — near-black chrome, so the accent is the only colour on it */
   /* A WhatsApp conversation, drawn on the home page (136): the chat ground and
      the outgoing bubble, so the scene reads as the app people already know. */

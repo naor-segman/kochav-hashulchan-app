@@ -14,7 +14,7 @@ import { submitLead } from "../../utils/leadClient.js";
 import HelpChoose from "./HelpChoose.jsx";
 import { COMPANY } from "../../data/company.js";
 
-const personLink = () => decodeURIComponent([...document.querySelectorAll("dialog a")].find(a => /לדבר עם אדם/.test(a.textContent)).getAttribute("href"));
+const personLink = () => decodeURIComponent([...document.querySelectorAll("dialog a")].find(a => /להמשיך איתנו בוואטסאפ/.test(a.textContent)).getAttribute("href"));
 const input = () => screen.queryByRole("textbox", { name: "ההודעה שלכם", hidden: true });
 const typeAndSend = (text) => {
   fireEvent.change(input(), { target: { value: text } });
@@ -30,10 +30,11 @@ describe("the window is a chat with a bot, not a form (181, 31.12)", () => {
   it("opens with the bot's name, that it is a bot, and a request to hear about the event", () => {
     render(<HelpChoose />);
     const [hi, ask] = bubbles();
-    expect(hi).toContain(`היי, אני ${BOT_NAME}, הבוט של ${COMPANY.name}`);
+    expect(hi).toContain(`היי, כאן ${BOT_NAME}`);
     expect(ask).toMatch(/ספרו לי קצת על האירוע/);
     expect(document.querySelector("dialog h2").textContent).toBe(BOT_NAME);
-    expect(document.querySelector("dialog h2 + p").textContent).toBe(`הבוט של ${COMPANY.name}`);
+    expect(document.querySelector("dialog h2 + p").textContent).toBe(`העוזרת האישית של ${COMPANY.name}`);
+    expect(document.querySelector("dialog").textContent).toContain(`${BOT_NAME} היא בוט.`);
   });
   it("one line to write in: no other field, and no second send button", () => {
     render(<HelpChoose />);
@@ -127,7 +128,7 @@ describe("help choosing a package: the chat (181 part 2)", () => {
   it("says bot, and the word AI is not written (164; 'bot' — owner, 31.12)", () => {
     render(<HelpChoose />);
     expect(document.querySelector("dialog").textContent).not.toMatch(/\bAI\b|בינה מלאכותית/);
-    expect(document.querySelector("dialog").textContent).toMatch(/הבוט/);
+    expect(document.querySelector("dialog").textContent).toMatch(/היא בוט/);
   });
 });
 

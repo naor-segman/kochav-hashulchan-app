@@ -142,7 +142,7 @@ function SupportBotRow({ user, onChanged }) {
   if (!bot) return null;   // the migration is not applied yet
   const on = bot.granted;
   return (
-    <ControlRow title="הבוט שבתוך האתר (השיחה עם עדי)" open={step !== "closed"} testId="row-support-bot">
+    <ControlRow title="הבוט שבתוך האתר (השיחה עם מיקה)" open={step !== "closed"} testId="row-support-bot">
       <p className={c.why}>
         {bot.access ? BOT_WHY[bot.access] ?? "פתוח" : "סגור — חשבון בלי חבילה בתשלום רואה רק את טופס הפנייה לתמיכה"}
         {(bot.access === "paid" || bot.access === "manager") && on ? ". גם פתחתם אותו מכאן — זה יישאר פתוח אם החבילה תסתיים" : ""}

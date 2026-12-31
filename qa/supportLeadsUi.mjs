@@ -243,7 +243,7 @@ try {
       await p.getByRole('button', { name: 'עזרה ותמיכה' }).click();
       const chat = p.getByTestId('support-bot');
       await chat.waitFor();
-      ok(/היי, אני עדי, הבוט של Unica Plan/.test(await chat.innerText()), 'a press opens the conversation; the bot says who it is');
+      ok(/היי, כאן מיקה[\s\S]*מיקה היא בוט\./.test(await chat.innerText()), 'a press opens the conversation; the bot says who it is');
       await chat.getByRole('button', { name: 'סיור במסך' }).click();
       ok(await p.getByRole('button', { name: 'דלגו על ההסבר' }).first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'סיור במסך opens the tour');
       await closeTour(p, 5000);
@@ -369,7 +369,7 @@ try {
     {
       const { ctx, p, wire, errs } = await context(vp, { signedIn: false });
       await p.goto(server.base + '/pricing');
-      await p.getByRole('button', { name: 'לשיחה עם עדי ←' }).first().click();
+      await p.getByRole('button', { name: 'לשיחה עם מיקה ←' }).first().click();
       ok(await p.getByRole('button', { name: 'עזרה ותמיכה' }).count() === 0, 'no "?" menu on a public page');
       const dlg = p.locator('dialog[open]');
       await dlg.getByRole('textbox', { name: 'ההודעה שלכם' }).fill('יש הנחה?');
