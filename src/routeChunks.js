@@ -38,6 +38,7 @@ export const CHUNK_SOURCES = {
 
   Landing: "src/screens/LandingScreen.jsx",
   Pricing: "src/screens/PricingScreen.jsx",
+  Checkout: "src/screens/CheckoutScreen.jsx",
   SampleInvitation: "src/screens/SampleInvitationScreen.jsx",
   Login: "src/screens/LoginScreen.jsx",
   Signup: "src/screens/SignupScreen.jsx",
@@ -92,7 +93,7 @@ export const CHUNK_SOURCES = {
  *  prefixes — the test holds it equal to utils/guestRoutes.js. */
 export const ROUTE_TABLES = {
   HOST: {
-    "": ["Landing"], home: ["Landing"], pricing: ["Pricing"],
+    "": ["Landing"], home: ["Landing"], pricing: ["Pricing"], checkout: ["Checkout"],
     "sample-invitation": ["SampleInvitation"],
     login: ["Login"], signup: ["Signup"], "reset-password": ["ResetPassword"],
     account: ["Shell", "Account"],
