@@ -49,7 +49,7 @@ describe("the support assistant's panel (195, 16c)", () => {
     expect(body.kind).toBe("other");
     expect(body.message.startsWith("לפני האירוע")).toBe(true);
     expect(body.message).toContain("הלקוח: למה השולחנות נעלמו?");
-    expect(body.message).toContain("העוזר: את זה אנחנו לא יודעים לענות כאן.");
+    expect(body.message).toContain("מיקה: את זה אנחנו לא יודעים לענות כאן.");
   });
   it("the function fails → our own words and the hand-off offer; the unanswered turn is not sent again", async () => {
     invoke.mockResolvedValueOnce({ data: null, error: { message: "x", context: { status: 404, json: async () => ({}) } } })

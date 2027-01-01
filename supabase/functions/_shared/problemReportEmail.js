@@ -18,8 +18,8 @@
 import { BRAND, EMAIL_COLORS as C, esc } from "./summaryEmail.js";
 
 export const SUPPORT_ADDRESS = `${BRAND.supportMailbox}@${BRAND.domain}`;
-/** The panel's reports screen. The panel's own domain is not live yet (176, D6). */
-export const ADMIN_REPORTS_URL = "https://unica-plan-admin.netlify.app/admin/feedback";
+/** The panel's reports screen, on its own domain since 31.12 (176). */
+export const ADMIN_REPORTS_URL = "https://admin.plan.unica-events.co.il/admin/feedback";
 
 const FONT = "Arial, 'Segoe UI', Helvetica, sans-serif";
 export const KIND_WORDS = { bug: "משהו לא עובד", idea: "רעיון לשיפור", other: "משהו אחר" };
@@ -30,10 +30,20 @@ export const oneLine = (v, max = 120) => Array.from(String(v ?? ""), (ch) => {
   return c < 32 || c === 127 ? " " : ch;
 }).join("").replace(/\s+/g, () => " ").trim().slice(0, max);
 
-function frame(title, bodyHtml) {
+/**
+ * What a phone shows next to the subject. Without it the preview is the first
+ * text of the body — the brand, then the heading, which IS the subject, so the
+ * owner's lock screen said it twice (31.12). The run of zero-width joiners
+ * keeps the rest of the body out of the preview.
+ */
+export const previewLine = (t) =>
+  `<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:${C.bg};">${esc(oneLine(t, 140))}${"&zwnj;&nbsp;".repeat(90)}</div>`;
+
+function frame(title, preview, bodyHtml) {
   return `<!doctype html>
 <html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title></head>
 <body dir="rtl" style="margin:0;padding:0;background:${C.bg};">
+${previewLine(preview)}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="background:${C.bg};"><tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="max-width:560px;background:${C.surface};border:1px solid ${C.border};font-family:${FONT};text-align:right;">
 <tr><td style="padding:22px 24px;">
@@ -76,7 +86,7 @@ export function supportReportEmail({ report, userEmail, replyReachesCustomer = f
     + `<td style="padding:4px 0;font-size:14px;color:${C.text};" dir="auto">${esc(v)}</td></tr>`).join("");
   const message = String(r.message ?? "");
   const replyLine = replyReachesCustomer ? REPLY_REACHES : REPLY_UNCONFIRMED;
-  const html = frame(subject,
+  const html = frame(subject, message,
     `<h1 style="margin:6px 0 0;font-size:20px;line-height:1.35;color:${C.text};" dir="auto">${esc(subject)}</h1>`
     + `<div style="margin:14px 0 0;padding:12px 14px;background:${C.bg};border:1px solid ${C.border};font-size:15px;line-height:1.6;color:${C.text};white-space:pre-wrap;" dir="auto">${esc(message)}</div>`
     + `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">${table}</table>`
@@ -103,7 +113,7 @@ export function customerReceiptEmail({ report, to }) {
     : "קיבלנו את ההודעה שלכם, ואנחנו קוראים כל אחת. אם יהיה צורך — נחזור אליכם.";
   const phone = "במידת הצורך ניצור קשר גם בטלפון.";
   const quote = oneLine(r.message, 300);
-  const html = frame(subject,
+  const html = frame(subject, lead,
     `<h1 style="margin:6px 0 0;font-size:22px;line-height:1.35;color:${C.text};">${esc(subject)}</h1>`
     + para(esc(lead))
     + para(esc(phone), C.text2)

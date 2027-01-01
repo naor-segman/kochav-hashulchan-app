@@ -152,6 +152,17 @@ describe("the two emails", () => {
     expect(m.text).toContain("מאת: host@x.test");
     expect(m.html).toMatch(/^<!doctype html>\n<html lang="he" dir="rtl">/);
   });
+  it("the preview on a lock screen is what was written, not the subject again (31.12)", () => {
+    // What a mail client reads after the subject: the body's first text.
+    const first = (html) => html.slice(html.indexOf("<body")).replace(/<body[^>]*>/, "").match(/>([^<]+)/)[1].replace(/(&zwnj;&nbsp;)+$/, "");
+    const r = customerReceiptEmail({ report: REPORT, to: "host@x.test" });
+    expect(first(r.html)).toMatch(/^קיבלנו את הדיווח שלכם/);
+    expect(first(r.html)).not.toContain(r.subject);
+    expect(first(supportReportEmail({ report: { ...REPORT, message: "<b>$&</b> x" }, userEmail: "h@x.test" }).html)).toBe("&lt;b&gt;$&amp;&lt;/b&gt; x");
+  });
+  it("the link opens the panel on its own domain", () => {
+    expect(supportReportEmail({ report: REPORT, userEmail: "h@x.test" }).html).toContain('href="https://admin.plan.unica-events.co.il/admin/feedback"');
+  });
   it("a subject never carries a line break (a subject is a header)", () => {
     const m = supportReportEmail({ report: { ...REPORT, event_name: "a\r\nBcc: x@y" }, userEmail: "h@x.test" });
     expect(m.subject).not.toMatch(/[\r\n]/);

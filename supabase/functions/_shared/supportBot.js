@@ -148,7 +148,7 @@ export function normalizeSupportAnswer(raw) {
 /* ── The hand-off: the conversation as a problem report's message ──────────── */
 
 export const HANDOFF_MAX = 4000;   // submit_problem_report keeps 4,000 characters
-const HEAD = "פנייה מתוך \"שאלו את העוזר\" — השיחה:";
+const HEAD = `השיחה עם ${BOT_NAME}:`;
 
 /**
  * The text that goes to the team. The newest turns win: when it is too long,
@@ -159,7 +159,7 @@ const HEAD = "פנייה מתוך \"שאלו את העוזר\" — השיחה:";
 export function handoffMessage(messages, note = "") {
   const lines = (Array.isArray(messages) ? messages : [])
     .filter(m => m && typeof m.text === "string" && m.text.trim())
-    .map(m => `${m.role === "user" ? "הלקוח" : "העוזר"}: ${m.text.trim()}`);
+    .map(m => `${m.role === "user" ? "הלקוח" : BOT_NAME}: ${m.text.trim()}`);
   const extra = String(note || "").trim();
   const head = extra ? `${extra}\n\n${HEAD}` : HEAD;
   let body = lines.join("\n");

@@ -386,7 +386,7 @@ try {
       await panel.getByRole('button', { name: 'שליחה לצוות' }).click();
       await panel.getByRole('status').waitFor();
       const rep = wire.find((w) => w.fn === 'report-problem')?.body;
-      ok(rep && rep.event_id === CLOUD && rep.kind === 'other' && rep.message.includes('הלקוח: למה השולחנות נעלמו?') && rep.message.includes('העוזר: את זה אנחנו לא יודעים') && /seating/.test(rep.route),
+      ok(rep && rep.event_id === CLOUD && rep.kind === 'other' && rep.message.includes('הלקוח: למה השולחנות נעלמו?') && rep.message.includes('מיקה: את זה אנחנו לא יודעים') && /seating/.test(rep.route),
         'the hand-off created a report with the event and the conversation', JSON.stringify(rep).slice(0, 260));
       ok(/שלחנו לצוות/.test(await panel.getByRole('status').innerText()), '"שלחנו לצוות" shown');
       await pageChecks(p, 'the receipt', '[data-testid="support-bot"]', errs, { touch });
