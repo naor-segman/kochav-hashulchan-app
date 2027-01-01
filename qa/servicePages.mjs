@@ -92,6 +92,10 @@ try {
          whose card text already names them): no one is told about it at all. */
       described: (el.closest('[role="img"]')?.getAttribute("aria-label") || "").trim().length > 10
         || !!el.closest('[aria-hidden="true"]'),
+      /* Mika's face beside her name (196, 30.12): a small icon built into the
+         page, alt="" on purpose, drawn at a third of its size for sharp
+         screens. It failed here on /home and /pricing from the day it landed. */
+      icon: el.src.startsWith("data:") && el.getAttribute("alt") === "" && el.width <= 64,
     })));
     /* Only where a page is BUILT out of screenshots. The check exists because a
        404 on a landing page is a grey box where the proof was — but /pricing is
@@ -104,10 +108,12 @@ try {
     for (const im of imgs) {
       check(`${route}: loaded ${im.src}`,
         im.complete && im.naturalW > 0, `natural ${im.naturalW}x${im.naturalH}`);
-      if (!im.described) check(`${route}: alt on ${im.src}`, im.alt.trim().length > 10, im.alt);
+      if (!im.described && !im.icon) check(`${route}: alt on ${im.src}`, im.alt.trim().length > 10, im.alt);
       if (im.declaredW && im.declaredH) {
         check(`${route}: declared size matches ${im.src}`,
-          im.declaredW === im.naturalW && im.declaredH === im.naturalH,
+          im.icon
+            ? im.naturalW >= im.declaredW && im.naturalW * im.declaredH === im.naturalH * im.declaredW
+            : im.declaredW === im.naturalW && im.declaredH === im.naturalH,
           `declared ${im.declaredW}x${im.declaredH}, file ${im.naturalW}x${im.naturalH}`);
       }
     }
