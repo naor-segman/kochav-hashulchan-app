@@ -110,6 +110,11 @@ describe("the lead email", () => {
     expect(m.subject).not.toMatch(/[\n\r]/);
     expect(m.html).toContain(COMPANY.name);
   });
+  it("previews the visitor's words and links the panel's own domain (31.12)", () => {
+    const html = leadEmail({ lead: { ...LEAD, message: "<i>$&</i> כמה עולה?" } }).html;
+    expect(html.slice(html.indexOf("<body"))).toMatch(/^<body[^>]*>\n<div style="display:none[^>]*>&lt;i&gt;\$&amp;&lt;\/i&gt; כמה עולה\?/);
+    expect(html).toContain('href="https://admin.plan.unica-events.co.il/admin/leads"');
+  });
   it("a bot lead carries the event's type, the records and the chat", () => {
     const m = leadEmail({ lead: { ...LEAD, source: "bot", contact: "050-1234567", context: { type: "חתונה", records: "300", transcript: "אתם: כמה עולה?" } } });
     expect(m.text).toContain("סוג אירוע: חתונה");

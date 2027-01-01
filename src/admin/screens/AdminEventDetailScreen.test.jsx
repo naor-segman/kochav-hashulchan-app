@@ -89,9 +89,9 @@ describe("אירוע — what the owner sees", () => {
   it("the package shortcut opens the customer's grant form for THIS event; the audit links to the full log", async () => {
     open();
     await screen.findByRole("heading", { level: 1 });
-    expect(within(side()).getByRole("link", { name: "מתן חבילה לאירוע הזה" }).getAttribute("href")).toBe(`/admin/customers/${IDS.U(1)}?grant=${WEDDING}`);
+    expect(within(side()).getByRole("link", { name: "פתיחת חבילה בתשלום" }).getAttribute("href")).toBe(`/admin/customers/${IDS.U(1)}?grant=${WEDDING}`);
     const audit = screen.getByRole("heading", { name: "פעולות מנהל על האירוע" }).closest("section");
-    expect(within(audit).getByText("מתן חבילה")).toBeTruthy();
+    expect(within(audit).getByText("פתיחת חבילה בתשלום")).toBeTruthy();
     expect(within(audit).getByRole("link", { name: "לכל היומן" }).getAttribute("href")).toBe(`/admin/audit?target=event:${WEDDING}`);
   });
 

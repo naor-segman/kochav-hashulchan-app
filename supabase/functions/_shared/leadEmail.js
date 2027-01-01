@@ -8,11 +8,11 @@
  * control characters).
  */
 import { BRAND, EMAIL_COLORS as C, esc } from "./summaryEmail.js";
-import { oneLine } from "./problemReportEmail.js";
+import { oneLine, previewLine } from "./problemReportEmail.js";
 
 export const LEADS_ADDRESS = `${BRAND.contactMailbox}@${BRAND.domain}`;
-/** The panel's leads screen. The panel's own domain is not live yet (176, D6). */
-export const ADMIN_LEADS_URL = "https://unica-plan-admin.netlify.app/admin/leads";
+/** The panel's leads screen, on its own domain since 31.12 (176). */
+export const ADMIN_LEADS_URL = "https://admin.plan.unica-events.co.il/admin/leads";
 
 export const SOURCE_WORDS = { form: "טופס פנייה באתר (בלי חשבון)", bot: "בוט החבילות — ביקשו שנחזור אליהם" };
 const FONT = "Arial, 'Segoe UI', Helvetica, sans-serif";
@@ -43,6 +43,7 @@ export function leadEmail({ lead, adminUrl = ADMIN_LEADS_URL }) {
   const html = `<!doctype html>
 <html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head>
 <body dir="rtl" style="margin:0;padding:0;background:${C.bg};">
+${previewLine(message || source)}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="background:${C.bg};"><tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="max-width:560px;background:${C.surface};border:1px solid ${C.border};font-family:${FONT};text-align:right;">
 <tr><td style="padding:22px 24px;">

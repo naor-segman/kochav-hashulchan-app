@@ -178,9 +178,9 @@ describe("the hand-off message", () => {
   const conv = [{ role: "user", text: "איך מוחקים אורח?" }, { role: "assistant", text: "מתוך טופס העריכה." }, { role: "user", text: "אין כפתור כזה" }];
   it("names the source and carries every turn, who said what", () => {
     const m = handoffMessage(conv);
-    expect(m).toMatch(/^פנייה מתוך "שאלו את העוזר"/);
+    expect(m).toMatch(/^השיחה עם מיקה:/);
     expect(m).toContain("הלקוח: איך מוחקים אורח?");
-    expect(m).toContain("העוזר: מתוך טופס העריכה.");
+    expect(m).toContain("מיקה: מתוך טופס העריכה.");
     expect(m.trimEnd().endsWith("הלקוח: אין כפתור כזה")).toBe(true);
   });
   it("what the customer added comes first", () => {

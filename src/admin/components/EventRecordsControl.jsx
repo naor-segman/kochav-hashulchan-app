@@ -4,13 +4,13 @@ import { ControlRow, DisabledRow } from "./ControlRows.jsx";
 import { useAdminQuery } from "../lib/useAdminQuery.js";
 import { rpc, rpcErrorMessage } from "../lib/adminRpc.js";
 import { formatCount, formatDateTime } from "../lib/adminFormat.js";
-import { recordAllowance, recordsPercent, RECORDS_RULE_TEXT } from "../../utils/packageRecords.js";
+import { recordAllowance } from "../../utils/packageRecords.js";
 import { RECORDS_MAX, recordsSource } from "../lib/eventRecords.js";
 import s from "../screens/adminScreen.module.css";
 import c from "./ControlRows.module.css";
 
 /**
- * רשומות בחבילה — this event's records, and the owner changing them for this
+ * הגדלת מספר הרשומות — this event's records, and the owner changing them for this
  * event only (WORKPLAN 195.8, 22.12: "האם אני יכול להגדיל לו את הרשומות
  * לאירוע שלו ספציפית?"). admin_event_records reads { plan, purchased,
  * override, used }; admin_set_event_records writes the override (admin_assert,
@@ -31,7 +31,7 @@ export default function EventRecordsControl({ eventId, onChanged }) {
 
   if (q.loading) return null;
   if (!q.data) {
-    return <DisabledRow title="רשומות בחבילה" label="מחכה לעדכון" why={rpcErrorMessage(q.error)} />;
+    return <DisabledRow title="הגדלת מספר הרשומות" label="מחכה לעדכון" why={rpcErrorMessage(q.error)} />;
   }
   const d = q.data;
   const allowance = recordAllowance(d);
@@ -54,27 +54,23 @@ export default function EventRecordsControl({ eventId, onChanged }) {
   }
 
   return (
-    <ControlRow title="רשומות בחבילה" open={next !== undefined} testId="records">
+    <ControlRow title="הגדלת מספר הרשומות" open={next !== undefined} testId="records">
+      {/* One line instead of three (owner, 31.12: "מה זה החלק הזה מה הוא עושה").
+          What counts, and what 100% does, is in the screen's help. */}
       <p className={c.why} data-testid="records-usage">
-        {allowance
-          ? <>ברשימה {formatCount(d.used ?? 0)} רשומות מתוך {formatCount(allowance)} ({formatCount(recordsPercent(d.used ?? 0, allowance))}%)</>
-          : <>ברשימה {formatCount(d.used ?? 0)} רשומות</>}
+        בשימוש: {formatCount(d.used ?? 0)}{allowance ? ` מתוך ${formatCount(allowance)}` : ""} · {recordsSource(d)}{d.set_at ? ` · ${formatDateTime(d.set_at)}` : ""}
       </p>
-      <p className={c.why}>{recordsSource(d)}{d.set_at ? ` · ${formatDateTime(d.set_at)}` : ""}</p>
-      {/* 30.12 (195 decisions 27 / 27b): how the number is counted, and what
-          100% does for the customer. */}
-      <p className={c.why} data-testid="records-rule">{RECORDS_RULE_TEXT} (וגם מי שנשלחה לו הודעה ונמחק). ב-100% הלקוח לא יכול להוסיף רשומות חדשות — רק לערוך.</p>
       {d.note && <p className={c.why}>הערה: {d.note}</p>}
       {done && next === undefined && <p className={c.ok} role="status">{done}</p>}
       {next === undefined ? (
         <>
           <div className={c.row}>
             <label className={c.field}>
-              <span>מספר רשומות לאירוע הזה</span>
+              <span>המספר החדש (סך הכול, לא תוספת)</span>
               <input className={c.input} type="number" inputMode="numeric" min={1} max={RECORDS_MAX} step={1} dir="ltr"
                 value={num} onChange={(e) => { setNum(e.target.value); setErr(null); }} />
             </label>
-            <button type="button" className={s.btn} disabled={num.trim() === ""} onClick={() => propose(Number(num))}>המשך</button>
+            <button type="button" className={s.btn} disabled={num.trim() === ""} onClick={() => propose(Number(num))}>שינוי</button>
           </div>
           {Number.isInteger(d.override) && (
             <button type="button" className={c.textBtn} onClick={() => propose(null)}>חזרה לברירת המחדל (בלי מספר ידני)</button>
@@ -82,7 +78,7 @@ export default function EventRecordsControl({ eventId, onChanged }) {
           {err && <p className={c.bad} role="alert">{err}</p>}
         </>
       ) : (
-        <InlineConfirm title="רשומות בחבילה של האירוע הזה"
+        <InlineConfirm title="מספר הרשומות של האירוע הזה"
           before={words(d.override ?? null)} after={words(next)}
           note noteLabel="למה (לא חובה, נשמר ביומן)"
           onCancel={() => setNext(undefined)}

@@ -75,15 +75,15 @@ describe("לקוח — grant a package (tier 1, then undo)", () => {
   it("before → after → אישור → the purchase appears; 'ביטול' revokes it", async () => {
     open(DANA);
     await screen.findByRole("heading", { level: 1 });
-    fireEvent.click(within(actions()).getByRole("button", { name: "מתן חבילה ללקוח" }));
-    fireEvent.change(within(actions()).getByRole("combobox", { name: "למה" }), { target: { value: IDS.E(2) } });
+    fireEvent.click(within(actions()).getByRole("button", { name: "פתיחת חבילה בתשלום" }));
+    fireEvent.change(within(actions()).getByRole("combobox", { name: "לאיזה אירוע" }), { target: { value: IDS.E(2) } });
     fireEvent.click(within(actions()).getByLabelText("הכל עלינו — כולל שיחות"));
     fireEvent.click(within(actions()).getByRole("button", { name: "המשך" }));
     expect(screen.getByTestId("confirm-before").textContent).toBe("חינם באהבה");
     expect(screen.getByTestId("confirm-after").textContent).toBe("הכל עלינו — כולל שיחות");
     fireEvent.change(screen.getByLabelText(/למה \(לא חובה/), { target: { value: "פיצוי" } });
     fireEvent.click(screen.getByRole("button", { name: "אישור" }));
-    expect(await screen.findByText(/ניתנה לאירוע „בר המצווה של איתי”/)).toBeTruthy();
+    expect(await screen.findByText(/נפתחה לאירוע „בר המצווה של איתי”/)).toBeTruthy();
     const granted = state.purchases.find((p) => p.event_id === IDS.E(2));
     expect(granted).toMatchObject({ plan: "enterprise", is_manually_managed: true, display_status: "active" });
     expect(state.audit[0]).toMatchObject({ action: "package.grant", note: "פיצוי" });
@@ -101,9 +101,9 @@ describe("לקוח — grant a package (tier 1, then undo)", () => {
         <UndoProvider><Routes><Route path="/admin/customers/:userId" element={<AdminCustomerScreen />} /></Routes></UndoProvider>
       </MemoryRouter>);
     await screen.findByRole("heading", { level: 1 });
-    expect(screen.queryByRole("combobox", { name: "למה" })).toBeNull();   // ?grant= of a binned event is ignored
-    fireEvent.click(within(actions()).getByRole("button", { name: "מתן חבילה ללקוח" }));
-    const values = [...within(actions()).getByRole("combobox", { name: "למה" }).options].map((o) => o.value);
+    expect(screen.queryByRole("combobox", { name: "לאיזה אירוע" })).toBeNull();   // ?grant= of a binned event is ignored
+    fireEvent.click(within(actions()).getByRole("button", { name: "פתיחת חבילה בתשלום" }));
+    const values = [...within(actions()).getByRole("combobox", { name: "לאיזה אירוע" }).options].map((o) => o.value);
     expect(values).toContain(IDS.E(2));
     expect(values).not.toContain(IDS.E(90));
   });
@@ -113,7 +113,7 @@ describe("לקוח — grant a package (tier 1, then undo)", () => {
       <MemoryRouter initialEntries={[`/admin/customers/${DANA}?grant=${IDS.E(2)}`]}>
         <UndoProvider><Routes><Route path="/admin/customers/:userId" element={<AdminCustomerScreen />} /></Routes></UndoProvider>
       </MemoryRouter>);
-    const select = await screen.findByRole("combobox", { name: "למה" });
+    const select = await screen.findByRole("combobox", { name: "לאיזה אירוע" });
     expect(select.value).toBe(IDS.E(2));
   });
 
@@ -123,13 +123,13 @@ describe("לקוח — grant a package (tier 1, then undo)", () => {
         <UndoProvider><Routes><Route path="/admin/customers/:userId" element={<AdminCustomerScreen />} /></Routes></UndoProvider>
       </MemoryRouter>);
     await screen.findByRole("heading", { level: 1 });
-    expect(screen.queryByRole("combobox", { name: "למה" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "לאיזה אירוע" })).toBeNull();
   });
 
   it("only the paid plans are offered (frozen split: no tier is invented)", async () => {
     open(DANA);
     await screen.findByRole("heading", { level: 1 });
-    fireEvent.click(within(actions()).getByRole("button", { name: "מתן חבילה ללקוח" }));
+    fireEvent.click(within(actions()).getByRole("button", { name: "פתיחת חבילה בתשלום" }));
     const radios = within(actions()).getAllByRole("radio").map((r) => r.value);
     expect(radios).toEqual(["pro", "enterprise"]);
   });
@@ -137,11 +137,11 @@ describe("לקוח — grant a package (tier 1, then undo)", () => {
   it("a customer with no events can get a package on the whole account", async () => {
     open(ROMI);
     await screen.findByRole("heading", { level: 1 });
-    fireEvent.click(within(actions()).getByRole("button", { name: "מתן חבילה ללקוח" }));
-    expect(within(actions()).getByRole("combobox", { name: "למה" }).value).toBe("account");
+    fireEvent.click(within(actions()).getByRole("button", { name: "פתיחת חבילה בתשלום" }));
+    expect(within(actions()).getByRole("combobox", { name: "לאיזה אירוע" }).value).toBe("account");
     fireEvent.click(within(actions()).getByRole("button", { name: "המשך" }));
     fireEvent.click(screen.getByRole("button", { name: "אישור" }));
-    expect(await screen.findByText(/ניתנה לכל החשבון/)).toBeTruthy();
+    expect(await screen.findByText(/נפתחה לכל החשבון/)).toBeTruthy();
     expect(state.purchases[0]).toMatchObject({ user_id: ROMI, event_id: null });
   });
 });

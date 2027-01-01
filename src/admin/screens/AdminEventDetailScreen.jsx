@@ -24,7 +24,7 @@ import styles from "./AdminEventDetailScreen.module.css";
 
 const HELP = {
   see: ["מצב האירוע במילים: אורחים, אישורי הגעה, הושבה וזיהויי AI", "השולחנות ודפי האורחים — בלי שמות", "את רשימת האורחים רואים רק בלחיצה, והצפייה נרשמת ביומן"],
-  change: ["זיהויי AI נוספים לאירוע הזה (אפשר לבטל מיד)", "חבילה לאירוע הזה — דרך דף הלקוח", "רשומות בחבילה לאירוע הזה (נרשם ביומן)", "הערה פנימית — רק מנהלים רואים אותה",
+  change: ["זיהויי AI נוספים לאירוע הזה (אפשר לבטל מיד)", "חבילה לאירוע הזה — דרך דף הלקוח", "מספר הרשומות לאירוע הזה (נרשם ביומן). כל רשומה נספרת, גם מי שלא מגיע; ב-100% הלקוח לא יכול להוסיף רשומות חדשות, רק לערוך", "הערה פנימית — רק מנהלים רואים אותה",
     "החלפת קישור שדלף, רשימת האורחים לקובץ, העברת האירוע לחשבון אחר",
     "שחזור האירוע לגרסה קודמת, 30 יום אחורה (המצב של עכשיו נשמר קודם)"],
   code: ["עריכת תוכן האירוע — אף פעם מכאן: האירוע שייך ללקוח", "מתנות באשראי וסגירת דפי האורחים — עוד לא נבנו"],
@@ -99,8 +99,9 @@ export default function AdminEventDetailScreen() {
                 <p className={c.why}>
                   {getPlanLabel(plan)}{ev.plan?.source ? ` — ${SOURCE[ev.plan.source] ?? ""}` : plan === "free" ? " — לא נקנתה חבילה" : ""}
                 </p>
+                {ev.owner && <p className={c.why}>ללקוח ששילם לכם ישירות, או במתנה. לא גובה כסף.</p>}
                 {ev.owner && (
-                  <Link to={`/admin/customers/${ev.owner.id}?grant=${ev.id}`} className={styles.linkBtn}>מתן חבילה לאירוע הזה</Link>
+                  <Link to={`/admin/customers/${ev.owner.id}?grant=${ev.id}`} className={styles.linkBtn}>פתיחת חבילה בתשלום</Link>
                 )}
               </ControlRow>
               {(ev.flags ?? []).map((f) => <FlagControl key={f.key} eventId={ev.id} flag={f} onChanged={q.reload} />)}

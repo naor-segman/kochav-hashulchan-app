@@ -82,7 +82,12 @@ export async function night2Track3({ browser, openPage, BASE, pass, SHOTS }) {
       pass(`${label}: מדריך from the nav — one h1, the table of contents and the nine sections`,
         (await page.locator('h1').innerText()) === 'מדריך' && h2.length === 10 && h2[1] === 'הכניסה הראשונה (5 צעדים)' && h2[3] === 'איך מטפלים בפנייה' && h2[9] === 'מה עוד לא בנוי', h2.join(' | '));
       await page.getByRole('navigation', { name: 'בעמוד הזה' }).getByRole('link', { name: 'איבדתי את הטלפון עם הקוד' }).click();
-      await page.waitForTimeout(700);   // reset.css: scroll-behavior smooth
+      // reset.css: scroll-behavior smooth. 700 ms measured mid-scroll on a loaded
+      // machine (31.12: 343px on the way to 0), so wait until it stops moving.
+      await page.waitForFunction(() => {
+        const y = window.scrollY, last = window.__y; window.__y = y;
+        return y > 0 && y === last;
+      }, null, { polling: 150, timeout: 5000 });
       const lost = await page.evaluate(() => { const r = document.getElementById('lost').getBoundingClientRect(); return { top: Math.round(r.top), h: innerHeight, hash: location.hash }; });
       pass(`${label}: the table of contents jumps to the section`, lost.top >= 0 && lost.top < lost.h / 2 && lost.hash === '#lost', JSON.stringify(lost));
       const details = page.locator('#lost details');
