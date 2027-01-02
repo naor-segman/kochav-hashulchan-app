@@ -4,6 +4,7 @@ import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { render, screen, fireEvent } from "../test/dom.js";
 import CheckoutScreen from "./CheckoutScreen.jsx";
 import PackageCards from "../components/marketing/PackageCards.jsx";
+import { readFileSync } from "node:fs";
 import { priceFor, formatShekel, PACKAGES } from "../data/pricingCurve.js";
 
 /* WORKPLAN 41 — the page Grow looks at: details before payment, the terms box
@@ -80,6 +81,25 @@ describe("the details and the terms come before payment", () => {
     expect(screen.queryByText(/הפרטים מלאים/)).toBeNull();
     const links = [...box.closest("label").querySelectorAll("a")].map(a => a.getAttribute("href"));
     expect(links).toEqual(["/terms", "/refunds"]);
+  });
+});
+
+/* What a clearing company's reviewer looks for (2.1) — by the words they look
+ * for: "תקנון" on every page, and when the buyer gets what was paid for. */
+describe("what the site has to show to be approved for clearing", () => {
+  it("the footer links a תקנון, the business address and a phone; the details link the privacy policy", () => {
+    open();
+    const foot = document.querySelector("footer");
+    expect([...foot.querySelectorAll("a")].find(a => a.getAttribute("href") === "/terms").textContent).toMatch(/תקנון/);
+    expect(foot.textContent).toContain("רחובות");
+    expect(foot.querySelector('a[href^="tel:"]')).not.toBeNull();
+    expect(screen.getByLabelText("אימייל").closest("fieldset").querySelector('a[href="/privacy"]')).not.toBeNull();
+  });
+
+  it("the terms are titled תקנון and say when the package is delivered", () => {
+    const terms = readFileSync("src/screens/TermsScreen.jsx", "utf8");
+    expect(terms).toMatch(/<h1[^>]*>תקנון[^<]*<\/h1>/);
+    expect(terms).toMatch(/אספקה:<\/strong>[^<]*אחרי אישור התשלום[^<]*יום עסקים אחד/);
   });
 });
 

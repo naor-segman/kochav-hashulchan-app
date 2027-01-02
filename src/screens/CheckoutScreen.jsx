@@ -156,6 +156,10 @@ export default function CheckoutScreen({ user }) {
                          onChange={e => edit("email", setEmail)(e.target.value)} {...aria("email")} />
                   {problem("email")}
                 </div>
+                <p className={styles.hint}>
+                  איך אנחנו שומרים על הפרטים שלכם:{" "}
+                  <Link to="/privacy" target="_blank" rel="noopener" className={styles.link}>מדיניות הפרטיות</Link>
+                </p>
               </fieldset>
             </div>
 

@@ -58,7 +58,7 @@ export default function Footer() {
             {analyticsConfigured && (
               <button type="button" className={`${styles.colLink} ${styles.colButton}`} onClick={openConsentSettings}>הגדרות עוגיות</button>
             )}
-            <Link to="/terms" className={styles.colLink}>תנאי שימוש</Link>
+            <Link to="/terms" className={styles.colLink}>תקנון ותנאי שימוש</Link>
             <Link to="/refunds" className={styles.colLink}>ביטול והחזרים</Link>
             <Link to="/accessibility" className={styles.colLink}>הצהרת נגישות</Link>
           </div>
