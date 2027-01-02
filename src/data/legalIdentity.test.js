@@ -19,7 +19,7 @@ import { LEGAL, LEGAL_DOCS, ACCESSIBILITY_DOC, legalLine, legalTel } from "./com
 const read = (f) => readFileSync(new URL(`../screens/${f}`, import.meta.url), "utf8");
 
 const PAGES = [
-  ["TermsScreen.jsx",         "תנאי שימוש"],
+  ["TermsScreen.jsx",         "תקנון ותנאי שימוש"],
   ["PrivacyScreen.jsx",       "מדיניות פרטיות"],
   ["AccessibilityScreen.jsx", "הצהרת נגישות"],
   ["RefundScreen.jsx",        "ביטול עסקה והחזרים"],

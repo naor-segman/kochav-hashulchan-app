@@ -42,7 +42,7 @@ describe("titles for the routes that are not indexed", () => {
   it("each title is its page's own h1, so the tab and the page agree", () => {
     const FILE = {
       "/login": "LoginScreen", "/signup": "SignupScreen", "/reset-password": "ResetPasswordScreen",
-      "/auth/callback": "AuthCallbackScreen", "/feedback": "FeedbackScreen",
+      "/auth/callback": "AuthCallbackScreen", "/feedback": "FeedbackScreen", "/checkout": "CheckoutScreen",
     };
     expect(Object.keys(FILE).sort()).toEqual(Object.keys(ROUTE_TITLES).sort());
     for (const [path, name] of Object.entries(FILE)) {

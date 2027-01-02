@@ -45,7 +45,7 @@ const ROUTES = [
   ['/account',                 'החשבון שלי'],
   ['/help',                    'עזרה'],
   ['/privacy',                 'פרטיות'],
-  ['/terms',                   'תנאי שימוש'],
+  ['/terms',                   'תקנון ותנאי שימוש'],
   ['/accessibility',           'נגישות'],
   ['/nope-404',                '404'],
   // ── customer: the event workspace ─────────────────────────────────────

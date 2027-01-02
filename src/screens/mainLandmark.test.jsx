@@ -33,6 +33,7 @@ const imp = async (p) => (await import(p)).default;
 const MARKETING = {
   "/":                    await imp("./LandingScreen.jsx"),
   "/pricing":             await imp("./PricingScreen.jsx"),
+  "/checkout":            await imp("./CheckoutScreen.jsx"),
   "/sample-invitation":   await imp("./SampleInvitationScreen.jsx"),
   "/services/seating":    await imp("./services/SeatingServiceScreen.jsx"),
   "/services/event-site": await imp("./services/EventSiteServiceScreen.jsx"),
@@ -148,6 +149,7 @@ const OWN_MAIN = {
   AlbumScreen:        "src/screens/AlbumScreen.jsx",
   AnnouncementScreen: "src/screens/AnnouncementScreen.jsx",
   CollabScreen:       "src/screens/CollabScreen.jsx",
+  CheckoutScreen:      "src/screens/CheckoutScreen.jsx",
   LoginScreen:         "src/screens/LoginScreen.jsx",
   SignupScreen:        "src/screens/SignupScreen.jsx",
   ResetPasswordScreen: "src/screens/ResetPasswordScreen.jsx",

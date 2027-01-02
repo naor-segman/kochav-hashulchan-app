@@ -76,6 +76,7 @@ const LandingScreen      = lazy(() => import("./screens/LandingScreen.jsx"));
 const AdminApp       = lazy(() => import("./admin/AdminApp.jsx"));
 const SiteNoticeGate = lazy(() => import("./components/layout/SiteNoticeGate.jsx"));   // the owner's notice (176), after the first paint
 const PricingScreen  = lazy(() => import("./screens/PricingScreen.jsx"));
+const CheckoutScreen = lazy(() => import("./screens/CheckoutScreen.jsx"));
 const SampleInvitationScreen = lazy(() => import("./screens/SampleInvitationScreen.jsx"));
 /* Marketing service pages (checklist 87). One chunk each and lazy like the rest
    of the marketing site: a visitor who lands on /services/seating from a search
@@ -539,6 +540,15 @@ function AppRoutes() {
           </Suspense>
         }
       />
+      {/* The purchase page (41) — open without an account, as Grow's review needs. */}
+      <Route
+        path="/checkout"
+        element={
+          <Suspense fallback={<Loading />}>
+            <CheckoutScreen user={user} />
+          </Suspense>
+        }
+      />
       {/* Service pages. Namespaced under /services/ deliberately: eleven public
           routes already own a top-level segment with a :token after it, and a
           marketing page at /rsvp sitting beside /rsvp/:token is a collision
@@ -674,7 +684,7 @@ function AppRoutes() {
 /* The screens a first load can open, by their name in routeChunks.js. A
    static on App rather than an export: this file exports components only. */
 const FIRST_SCREENS = {
-  Shell, Landing: LandingScreen, Pricing: PricingScreen, SampleInvitation: SampleInvitationScreen,
+  Shell, Landing: LandingScreen, Pricing: PricingScreen, Checkout: CheckoutScreen, SampleInvitation: SampleInvitationScreen,
   Login: LoginScreen, Signup: SignupScreen, ResetPassword: ResetPasswordScreen,
   AuthCallback: AuthCallbackScreen, Account: AccountScreen, Dashboard: DashboardScreen,
   Start: StartScreen, Help: HelpScreen, Privacy: PrivacyScreen, Terms: TermsScreen,
